@@ -1,7 +1,7 @@
 [
   {
     "args" : {
-      "headerNames" : "",
+      "headerNames" : "Accept-Language,Authorization,User-Agent",
       "hostRole" : "libraryService",
       "method" : "GET",
       "operation" : "open_book"

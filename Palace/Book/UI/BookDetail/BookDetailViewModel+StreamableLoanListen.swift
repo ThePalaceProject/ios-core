@@ -56,7 +56,7 @@ extension BookDetailViewModel {
     @MainActor
     func openBook(_ book: TPPBook, completion: (() -> Void)?, onLoadingShellPresented: (@MainActor () -> Void)? = nil) {
         Log.debug(#file, "🎬 [OPEN BOOK] User requested to open book: \(book.title) (ID: \(book.identifier))")
-        TPPCirculationAnalytics.postEvent("open_book", withBook: book)
+        postOpenBookEvent(book)
 
         let resolvedBook = registry.book(forIdentifier: book.identifier) ?? book
         let destination = BookOpenRouter.destination(for: resolvedBook)

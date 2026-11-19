@@ -322,6 +322,28 @@ class NetworkQueueTests: XCTestCase {
                        "…and library B's with B's. Sending one library's token to the other's server is a cross-tenant disclosure")
     }
 
+    /// A queued GET (an analytics event) is resent past the response cache, so
+    /// a cached answer to an earlier identical event cannot stand in for it.
+    func testDrain_SendsQueuedRequestsPastTheResponseCache() {
+        let policies = LockIsolated<[URLRequest.CachePolicy]>([])
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard request.url?.host == "analytics.queue.example.org" else { return nil }
+            policies.withValue { $0.append(request.cachePolicy) }
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+
+        queue.addRequest("lib-A", nil,
+                         URL(string: "https://analytics.queue.example.org/works/1/analytics/open_book")!,
+                         HTTPMethodType.GET, nil, nil)
+        queue.serialQueue.sync {}
+        queue.retryQueue()
+        expectEventually("the row to be resent") { !policies.value.isEmpty }
+
+        XCTAssertEqual(policies.value.first, .reloadIgnoringLocalCacheData)
+    }
+
     private static let injectedIdentity = ClientIdentity(appName: "Palace-noDRM", marketingVersion: "9.8.7",
                                                          build: "1", osVersion: "1.2")
 

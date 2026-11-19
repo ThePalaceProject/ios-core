@@ -59,6 +59,17 @@ enum TaskProvenance {
     /// so delivering the request's completion releases all of them from the
     /// active-tasks store.
     static let registrationKey = "reg"
+    /// Present when a 401 must complete as a plain failure: no stale marking,
+    /// token refresh, retry or browser re-authentication.
+    private static let noAuthRecoveryKey = "noauth"
+
+    static func disableAuthRecovery(on task: URLSessionTask) {
+        set("1", forKey: noAuthRecoveryKey, on: task)
+    }
+
+    static func skipsAuthRecovery(_ task: URLSessionTask) -> Bool {
+        value(forKey: noAuthRecoveryKey, of: task) != nil
+    }
 
     static func setAccount(_ accountId: String?, on task: URLSessionTask) {
         guard let accountId, !accountId.isEmpty else { return }
@@ -651,10 +662,28 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
         .failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled), nil)
     }
 
+    /// Sends `req` once for library `accountId` (nil: the selected one) with
+    /// no proactive refresh, and a 401 completes as a failure without any
+    /// credential recovery. For background requests nobody waits on, where a
+    /// sign-in prompt or a stale mark would be out of place.
+    @discardableResult
+    func executeWithoutAuthRecovery(_ req: URLRequest,
+                                    accountId: String?,
+                                    completion: @escaping (_: NYPLResult<Data>) -> Void) -> URLSessionDataTask {
+        performDataTask(with: req,
+                        accountId: accountId ?? accountsManager.currentAccountId,
+                        recoversAuth: false,
+                        completion: completion)
+    }
+
     private func performDataTask(with request: URLRequest,
                                  accountId: String?,
+                                 recoversAuth: Bool = true,
                                  completion: @escaping (_: NYPLResult<Data>) -> Void) -> URLSessionDataTask {
         let task = makeSessionDataTask(with: request)
+        if !recoversAuth {
+            TaskProvenance.disableAuthRecovery(on: task)
+        }
         // Stamp the account this task is being DISPATCHED for. Unlike
         // `currentAccountId` read later, this cannot drift under a library
         // switch — which is the whole defect (PP-4986).
@@ -1321,12 +1350,26 @@ final class CancellableContinuationBox<T>: @unchecked Sendable {
     }
 }
 
-// Package-protocol seam — authorized-request derivation for
-// the circulation-analytics offline enqueue. Distinct name: `request(for:)`'s
-// defaulted `useTokenIfAvailable` param means it cannot witness a protocol
-// requirement directly.
-extension TPPNetworkExecutor: AuthorizedRequestProviding {
-    func authorizedRequest(for url: URL) -> URLRequest {
-        request(for: url)
+// Package-protocol seam for circulation analytics. Distinct name:
+// `request(for:)`'s defaulted `useTokenIfAvailable` param means it cannot
+// witness a protocol requirement directly.
+extension TPPNetworkExecutor: CirculationRequestSending {
+    func authorizedRequest(for url: URL, accountId: String?) -> URLRequest {
+        request(for: url, accountId: accountId)
+    }
+
+    func send(_ request: URLRequest,
+              accountId: String?,
+              completion: @escaping @Sendable (_ statusCode: Int?, _ error: Error?) -> Void) {
+        // Sent once with no auth recovery, and its outcome does not change
+        // credential state: no refresh, stale mark, stale reset or sign-in prompt.
+        executeWithoutAuthRecovery(request, accountId: accountId) { result in
+            switch result {
+            case let .success(_, response):
+                completion((response as? HTTPURLResponse)?.statusCode, nil)
+            case let .failure(error, response):
+                completion((response as? HTTPURLResponse)?.statusCode, error)
+            }
+        }
     }
 }

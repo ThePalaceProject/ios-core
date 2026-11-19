@@ -57,17 +57,18 @@ final class EgressConformanceTests: XCTestCase {
 
     // MARK: - Operations
 
-    /// The open_book analytics event builds its own ephemeral session.
+    /// The open_book analytics event, built off the main thread and sent
+    /// through the executor for the book's library.
     func testOpenBookAnalytics() async throws {
+        let executor = makeExecutor()
+        let analytics = TPPCirculationAnalytics(network: executor, offlineQueue: DiscardingOfflineQueue())
         let book = Self.book(analyticsURL: url("analytics/book-1"), acquisitionURL: url("borrow"))
 
-        TPPCirculationAnalytics.postEvent("open_book", withBook: book)
+        analytics.postEvent("open_book", for: book, libraryAccountID: libraryAccount.tppAccountUUID)
 
         let sent = try await EgressRecorder.waitForRequest(to: url("analytics/book-1/open_book"))
-        check(sent, operation: "open_book", authenticated: true, known: [
-            .missingOrMalformedUserAgent: "PP-5639: open_book is sent with the default CFNetwork User-Agent",
-            .missingAuthorization: "PP-5639: open_book is sent without the patron's credentials"
-        ])
+        check(sent, operation: "open_book", authenticated: true, known: [:])
+        withExtendedLifetime(executor) {}
     }
 
     /// The fetch `MyBooksDownloadCenter`'s borrow closure makes.
@@ -326,4 +327,9 @@ final class EgressConformanceTests: XCTestCase {
             previewLink: nil, seriesURL: nil, revokeURL: nil, reportURL: nil, timeTrackingURL: nil,
             contributors: nil, bookDuration: nil, imageCache: MockImageCache())
     }
+}
+
+private struct DiscardingOfflineQueue: OfflineRequestEnqueuing {
+    func enqueueOfflineRequest(libraryID: String, updateID: String?, url: URL,
+                               method: HTTPMethod, parameters: Data?, headers: [String: String]?) {}
 }

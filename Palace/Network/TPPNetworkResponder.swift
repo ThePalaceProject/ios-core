@@ -425,6 +425,12 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
                     willCacheResponse proposedResponse: CachedURLResponse,
                     completionHandler: @escaping (CachedURLResponse?) -> Void) {
 
+        // A one-off request sent without auth recovery (analytics) is never
+        // read back, so its response is not stored.
+        if TaskProvenance.skipsAuthRecovery(dataTask) {
+            completionHandler(nil)
+            return
+        }
         guard let httpResponse = proposedResponse.response as? HTTPURLResponse else {
             completionHandler(proposedResponse)
             return
@@ -458,6 +464,7 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
         // retry a task whose completion that executor does not hold.
         if let http = task.response as? HTTPURLResponse,
            http.statusCode == 401,
+           !TaskProvenance.skipsAuthRecovery(task),
            canRetry(url: requestURL),
            let owner,
            handleExpiredTokenIfNeeded(for: http, with: task, networkExecutor: owner,
@@ -582,7 +589,10 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
                 // or other unauthenticated discovery calls.
                 let sentAuthHeader = (task.originalRequest?.value(forHTTPHeaderField: "Authorization") != nil)
                     || (task.currentRequest?.value(forHTTPHeaderField: "Authorization") != nil)
-                if sentAuthHeader, let accounts = owner?.accountsManager {
+                // A task sent without auth recovery leaves credential state
+                // alone in both directions.
+                if sentAuthHeader, !TaskProvenance.skipsAuthRecovery(task),
+                   let accounts = owner?.accountsManager {
                     // Heal the library the request was sent for; the patron
                     // may have switched libraries while it was in flight.
                     let user = accounts.userAccount(forRequestOf: task)

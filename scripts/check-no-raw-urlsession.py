@@ -76,8 +76,6 @@ EXCEPTION = "exception"
 # the network layer; a stale entry is reported so this list only shrinks.
 ALLOWLIST: dict[tuple[str, str], tuple[str, str]] = {
     # Removed by PP-5639.
-    ("Palace/OPDS2/Service/TPPCirculationAnalytics.swift", INIT):
-        (REMOVE, "analytics POST sends no Authorization or app User-Agent; PP-5639 routes it through the executor"),
     ("Palace/MyBooks/MyBooksSimplifiedBearerToken.swift", SHARED):
         (REMOVE, "hand-builds a Bearer request on the shared session; PP-5639 moves it to the executor"),
     ("Palace/OPDS2/Service/UnifiedOPDSService.swift", DEFAULT_SHARED):

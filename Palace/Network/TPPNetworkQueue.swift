@@ -590,7 +590,9 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// carries the new token.
     private func makeRequest(for requestRow: Row) -> URLRequest? {
         guard let url = URL(string: requestRow[sqlUrl]) else { return nil }
-        var urlRequest = URLRequest(url: url)
+        // A queued request must reach the server; a cached response to an
+        // earlier identical GET (an analytics event) would drop it.
+        var urlRequest = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         urlRequest.httpMethod = requestRow[sqlMethod]
         urlRequest.httpBody = requestRow[sqlParameters]
 

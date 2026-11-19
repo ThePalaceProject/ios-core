@@ -477,8 +477,13 @@ struct AppContainer: @unchecked Sendable {
             bookOpen: bookOpenDependencies,
             signInPresenter: signInModalSheetPresenter,
             bookCompletion: ratingPromptPresenter,
-            signInNetwork: networkExecutor
+            signInNetwork: networkExecutor,
+            circulationAnalytics: circulationAnalytics
         )
+    }
+
+    var circulationAnalytics: CirculationAnalyticsSending {
+        TPPCirculationAnalytics(network: networkExecutor, offlineQueue: networkQueue)
     }
 
     /// Process-wide visibility, thermal and power state (PP-5508). The scene

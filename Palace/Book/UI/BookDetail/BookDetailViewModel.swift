@@ -871,6 +871,13 @@ final class BookDetailViewModel: ObservableObject {
         }
     }
 
+    /// The registry and this screen hold the selected library's books, so the
+    /// selected library, read when the patron opens the book, owns it.
+    func postOpenBookEvent(_ book: TPPBook) {
+        dependencies.circulationAnalytics.postEvent("open_book", for: book,
+                                                    libraryAccountID: accountsManager.currentAccount?.uuid)
+    }
+
     // MARK: - Audiobook Opening
 
     func openAudiobook(_ book: TPPBook, completion: (() -> Void)? = nil, onLoadingShellPresented: (@MainActor () -> Void)? = nil) {
@@ -886,7 +893,7 @@ final class BookDetailViewModel: ObservableObject {
     /// route straight to `NavigationCoordinator.push(.streamingHTML(...))`.
     @MainActor
     func didSelectReadStreaming(for book: TPPBook, completion: (() -> Void)? = nil) {
-        TPPCirculationAnalytics.postEvent("open_book", withBook: book)
+        postOpenBookEvent(book)
         presentStreamingReader(book)
         completion?()
     }
