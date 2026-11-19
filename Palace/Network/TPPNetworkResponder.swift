@@ -886,6 +886,57 @@ extension TPPNetworkResponder: URLSessionTaskDelegate {
         return TPPBasicAuth(credentialsProvider: challengeCredentialsProvider()).response(to: challenge)
     }
 
+    /// Follows every redirect, removing Authorization when the target is not
+    /// one of the sending library's own hosts (a CDN or vendor link). The async
+    /// spelling for the same reason as the challenge callback above (PP-4895).
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        Self.redirectRequest(request, from: response.url) { libraryServiceHosts(of: task) }
+    }
+
+    /// `request` with its Authorization removed unless the target is the host
+    /// that redirected, on the same scheme, or one of `libraryServiceHosts`,
+    /// which is read only for a cross-host hop that carries Authorization.
+    ///
+    /// A same-host hop keeps it, so a library reached before its account
+    /// details load still authenticates; any other host must be one of the
+    /// sending library's own, so another library's server gets no token either.
+    /// A hop from https to plain http never keeps it.
+    static func redirectRequest(_ request: URLRequest,
+                                from source: URL?,
+                                libraryServiceHosts: () -> Set<String>) -> URLRequest {
+        guard request.value(forHTTPHeaderField: "Authorization") != nil else { return request }
+        let scheme = request.url?.scheme?.lowercased()
+        let sourceScheme = source?.scheme?.lowercased()
+        let downgrades = sourceScheme == "https" && scheme != "https"
+        let target = request.url?.host?.lowercased()
+        if !downgrades, let target, target == source?.host?.lowercased(), scheme == sourceScheme {
+            return request
+        }
+        let hosts = libraryServiceHosts()
+        let classifier = EgressHostClassifier { hosts }
+        if !downgrades, classifier.role(for: request.url) == .libraryService {
+            return request
+        }
+        var stripped = request
+        stripped.setValue(nil, forHTTPHeaderField: "Authorization")
+        return stripped
+    }
+
+    /// The hosts of the library `task` was sent for; empty when the task names
+    /// no library or the executor is gone.
+    private func libraryServiceHosts(of task: URLSessionTask) -> Set<String> {
+        guard let accountId = TaskProvenance.account(of: task),
+              let account = owner?.accountsManager.account(accountId) else {
+            return []
+        }
+        return EgressHostClassifier.libraryServiceHosts(of: account)
+    }
+
     /// Decides WHOSE credentials answer this challenge (PP-4969).
     ///
     /// Three cases:

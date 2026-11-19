@@ -43,7 +43,7 @@ final class EgressConformanceTests: XCTestCase {
                                           pin: "1234",
                                           expirationDate: Date().addingTimeInterval(3600))
         userAccount.markLoggedIn()
-        libraryAccount = TPPLibraryAccountMock()
+        libraryAccount = EgressLibraryAccountMock(libraryHost: Self.libraryHost)
         let resolved: TPPUserAccountMock = userAccount
         libraryAccount.userAccountResolver = { _ in resolved }
     }
@@ -134,14 +134,13 @@ final class EgressConformanceTests: XCTestCase {
         _ = await service.renew(book: book)
 
         let sent = try await EgressRecorder.waitForRequest(to: url("renew"))
-        check(sent, operation: "renew", authenticated: true, known: [
-            .missingAuthorization: "PP-5639: executor.POST does not add the bearer token"
-        ])
+        check(sent, operation: "renew", authenticated: true, known: [:])
     }
 
     /// Renew for a library that signs in with barcode and PIN only. The CM
     /// answers an unauthenticated request with a Basic challenge, as Palace
-    /// circulation managers do; the snapshot records how the app answers it.
+    /// circulation managers do; the first POST carries Basic credentials, so
+    /// no challenge is issued and the snapshot records no challenge answer.
     func testRenewWithBasicAuthAccount() async throws {
         let basicAccount = TPPUserAccountMock()
         basicAccount._authDefinition = try Self.basicAuth()
@@ -161,10 +160,8 @@ final class EgressConformanceTests: XCTestCase {
 
         let sent = try await EgressRecorder.waitForRequest(to: url("renew-basic"))
         let answer = EgressRecorder.challengeAnswer(for: url("renew-basic"))
-        XCTAssertEqual(outcome, LoanRenewalService.RenewOutcome.success, "renew outcome after the Basic challenge; answer: \(String(describing: answer))")
-        check(sent, operation: "renew_basic_auth", authenticated: true, known: [
-            .missingAuthorization: "PP-5639: the first renew POST carries no credentials; the barcode is sent only in answer to the 401 Basic challenge"
-        ], challengeAnswer: answer)
+        XCTAssertEqual(outcome, LoanRenewalService.RenewOutcome.success, "renew outcome; challenge answer: \(String(describing: answer))")
+        check(sent, operation: "renew_basic_auth", authenticated: true, known: [:], challengeAnswer: answer)
         withExtendedLifetime(basicAccount) {}
     }
 
@@ -197,9 +194,25 @@ final class EgressConformanceTests: XCTestCase {
         }
 
         let sent = try await EgressRecorder.waitForRequest(to: content)
-        check(sent, operation: "redirect_to_cdn", authenticated: true, known: [
-            .authorizationToThirdPartyHost: "PP-5639: the library bearer is kept on a library-to-CDN redirect (recorder-simulated hop; device behavior not yet checked)"
-        ])
+        check(sent, operation: "redirect_to_cdn", authenticated: true, known: [:])
+    }
+
+    /// A redirect that stays on the library's host keeps the bearer.
+    func testRedirectWithinLibraryHost() async throws {
+        let executor = makeExecutor()
+        let start = url("loans-old")
+        let moved = url("loans-new")
+        EgressRecorder.respond(to: start, with: .init(status: 301, redirectTo: moved))
+
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            _ = executor.GET(start, cachePolicy: .reloadIgnoringLocalCacheData, useTokenIfAvailable: true) { _, _, _ in
+                done.resume()
+            }
+        }
+
+        let sent = try await EgressRecorder.waitForRequest(to: moved)
+        XCTAssertEqual(sent.header("Authorization"), "Bearer egress-token")
+        check(sent, operation: "redirect_same_host", authenticated: true, known: [:])
     }
 
     /// `request(for:)` on a background queue, as token-refresh retries and
@@ -332,4 +345,25 @@ final class EgressConformanceTests: XCTestCase {
 private struct DiscardingOfflineQueue: OfflineRequestEnqueuing {
     func enqueueOfflineRequest(libraryID: String, updateID: String?, url: URL,
                                method: HTTPMethod, parameters: Data?, headers: [String: String]?) {}
+}
+
+/// Serves the library from the recorder's library host, so host checks that
+/// read the library's own hosts (Basic on renew, redirect stripping) see it.
+private final class EgressLibraryAccountMock: TPPLibraryAccountMock {
+    private let library: Account
+
+    init(libraryHost: String) {
+        let catalog = OPDS2Link(href: "https://\(libraryHost)/", type: "application/atom+xml;profile=opds-catalog",
+                                rel: "http://opds-spec.org/catalog", templated: false,
+                                displayNames: nil, descriptions: nil)
+        let metadata = OPDS2Publication.Metadata(updated: Date(), description: nil,
+                                                 id: "egress-library", title: "Egress Library")
+        library = Account(publication: OPDS2Publication(links: [catalog], metadata: metadata, images: nil),
+                          imageCache: MockImageCache())
+        super.init()
+    }
+
+    override func account(_ uuid: String) -> Account? {
+        uuid.isEmpty ? nil : library
+    }
 }

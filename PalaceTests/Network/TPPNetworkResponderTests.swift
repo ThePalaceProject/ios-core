@@ -250,4 +250,166 @@ class TPPNetworkResponderTests: XCTestCase {
 
         XCTAssertTrue(delivered === proposed)
     }
+
+    // MARK: - Redirects (PP-5639)
+
+    private func authorized(_ url: String) -> URLRequest {
+        var request = URLRequest(url: URL(string: url)!)
+        request.setValue("Bearer library-token", forHTTPHeaderField: "Authorization")
+        request.setValue("Palace/1.0 (iOS; 17.0)", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    private let libraryHosts: Set<String> = ["cm.library.test", "auth.library.test"]
+    private let source = URL(string: "https://cm.library.test/works/1/fulfill")
+
+    /// A library-to-CDN redirect must not carry the patron's token to the CDN.
+    func testRedirect_LibraryToCDN_RemovesAuthorizationAndKeepsOtherHeaders() {
+        let redirected = TPPNetworkResponder.redirectRequest(
+            authorized("https://cdn.vendor.test/content.epub"), from: source) { self.libraryHosts }
+
+        XCTAssertNil(redirected.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(redirected.value(forHTTPHeaderField: "User-Agent"), "Palace/1.0 (iOS; 17.0)")
+        XCTAssertEqual(redirected.url?.host, "cdn.vendor.test")
+    }
+
+    /// A same-host redirect (a path or trailing-slash change) stays authenticated,
+    /// even when the library's hosts are not known yet.
+    func testRedirect_SameHost_KeepsAuthorization() {
+        let redirected = TPPNetworkResponder.redirectRequest(
+            authorized("https://CM.library.test/works/1/fulfill/"), from: source) { [] }
+
+        XCTAssertEqual(redirected.value(forHTTPHeaderField: "Authorization"), "Bearer library-token")
+    }
+
+    /// A hop to another host of the same library stays authenticated.
+    func testRedirect_ToAnotherHostOfTheSendingLibrary_KeepsAuthorization() {
+        let redirected = TPPNetworkResponder.redirectRequest(
+            authorized("https://auth.library.test/patrons/me"), from: source) { self.libraryHosts }
+
+        XCTAssertEqual(redirected.value(forHTTPHeaderField: "Authorization"), "Bearer library-token")
+    }
+
+    /// Another library's server is not one of the sending library's hosts, so
+    /// it does not receive this library's token.
+    func testRedirect_ToAnotherLibrarysHost_RemovesAuthorization() {
+        let redirected = TPPNetworkResponder.redirectRequest(
+            authorized("https://cm.other-library.test/works/1"), from: source) { self.libraryHosts }
+
+        XCTAssertNil(redirected.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    /// A same-host hop from https to plain http does not carry the token.
+    func testRedirect_SameHostDowngradeToHTTP_RemovesAuthorization() {
+        let redirected = TPPNetworkResponder.redirectRequest(
+            authorized("http://cm.library.test/works/1/fulfill"), from: source) { self.libraryHosts }
+
+        XCTAssertNil(redirected.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    /// A downgrade to plain http strips even toward another library host.
+    func testRedirect_DowngradeToLibraryHost_RemovesAuthorization() {
+        let redirected = TPPNetworkResponder.redirectRequest(
+            authorized("http://auth.library.test/patrons/me"), from: source) { self.libraryHosts }
+
+        XCTAssertNil(redirected.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    /// A redirect target with no host is treated as third party.
+    func testRedirect_TargetWithoutHost_RemovesAuthorization() {
+        var request = URLRequest(url: URL(string: "data:text/plain,x")!)
+        request.setValue("Bearer library-token", forHTTPHeaderField: "Authorization")
+
+        let redirected = TPPNetworkResponder.redirectRequest(request, from: source) { self.libraryHosts }
+
+        XCTAssertNil(redirected.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    /// The library lookup runs only for a cross-host hop that carries
+    /// Authorization; an unauthenticated redirect is passed through unchanged.
+    func testRedirect_WithoutAuthorization_PassesThroughWithoutLookingUpHosts() {
+        var lookups = 0
+        let request = URLRequest(url: URL(string: "https://cdn.vendor.test/cover.jpg")!)
+
+        let redirected = TPPNetworkResponder.redirectRequest(request, from: source) {
+            lookups += 1
+            return self.libraryHosts
+        }
+
+        XCTAssertEqual(redirected, request)
+        XCTAssertEqual(lookups, 0)
+    }
+
+    /// Through the delegate: the sending library is the one stamped on the
+    /// task, and its hosts decide the hop.
+    func testRedirectDelegate_UsesTheTasksLibraryHosts() async throws {
+        let library = TPPLibraryAccountMock()
+        let executor = TPPNetworkExecutor(cachingStrategy: .ephemeral,
+                                          accountsManager: library,
+                                          delegateQueue: nil)
+        let hosts = EgressHostClassifier.libraryServiceHosts(of: library.tppAccount)
+        let libraryHost = try XCTUnwrap(hosts.sorted().first, "fixture library has no service host")
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let task = session.dataTask(with: URL(string: "https://unrelated.test/")!)
+        TaskProvenance.setAccount(library.tppAccountUUID, on: task)
+        let response = HTTPURLResponse(url: URL(string: "https://redirector.test/start")!, statusCode: 302,
+                                       httpVersion: nil, headerFields: nil)!
+
+        let toLibrary = await executor.responder.urlSession(
+            session, task: task, willPerformHTTPRedirection: response,
+            newRequest: authorized("https://\(libraryHost)/loans"))
+        let toCDN = await executor.responder.urlSession(
+            session, task: task, willPerformHTTPRedirection: response,
+            newRequest: authorized("https://cdn.vendor.test/content.epub"))
+
+        XCTAssertEqual(toLibrary?.value(forHTTPHeaderField: "Authorization"), "Bearer library-token")
+        XCTAssertNil(toCDN?.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(toCDN?.url?.host, "cdn.vendor.test", "the redirect is followed, not refused")
+    }
+
+    /// A task that names no library keeps Authorization only on a same-host hop.
+    func testRedirectDelegate_TaskWithoutLibrary_StripsCrossHostAuthorization() async throws {
+        let library = TPPLibraryAccountMock()
+        let executor = TPPNetworkExecutor(cachingStrategy: .ephemeral,
+                                          accountsManager: library,
+                                          delegateQueue: nil)
+        let libraryHost = try XCTUnwrap(
+            EgressHostClassifier.libraryServiceHosts(of: library.tppAccount).sorted().first)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let task = session.dataTask(with: URL(string: "https://unrelated.test/")!)
+        let response = HTTPURLResponse(url: URL(string: "https://redirector.test/start")!, statusCode: 302,
+                                       httpVersion: nil, headerFields: nil)!
+
+        let redirected = await executor.responder.urlSession(
+            session, task: task, willPerformHTTPRedirection: response,
+            newRequest: authorized("https://\(libraryHost)/loans"))
+
+        XCTAssertNil(redirected?.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    /// Through the delegate: a task sent for one library that is redirected
+    /// to a host of the SELECTED library loses its token, because only the
+    /// task's own library hosts count.
+    func testRedirectDelegate_TaskForAnotherLibrary_StripsOnTheSelectedLibrarysHost() async throws {
+        let library = TPPLibraryAccountMock()
+        let executor = TPPNetworkExecutor(cachingStrategy: .ephemeral,
+                                          accountsManager: library,
+                                          delegateQueue: nil)
+        let selectedHost = try XCTUnwrap(
+            EgressHostClassifier.libraryServiceHosts(of: library.tppAccount).sorted().first)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let task = session.dataTask(with: URL(string: "https://unrelated.test/")!)
+        TaskProvenance.setAccount("another-library", on: task)
+        let response = HTTPURLResponse(url: URL(string: "https://redirector.test/start")!, statusCode: 302,
+                                       httpVersion: nil, headerFields: nil)!
+
+        let redirected = await executor.responder.urlSession(
+            session, task: task, willPerformHTTPRedirection: response,
+            newRequest: authorized("https://\(selectedHost)/loans"))
+
+        XCTAssertNil(redirected?.value(forHTTPHeaderField: "Authorization"))
+    }
 }

@@ -30,7 +30,7 @@ import PalaceCatalog
 }
 
 // `Sendable`: immutable value-typed `let` storage only; the Task in
-// `execute(completion:)` captures `self` to drive the async POST. `final` makes
+// `execute(session:completion:)` captures `self` to drive the async POST. `final` makes
 // the checked conformance sound (no subclasses exist).
 @objcMembers public final class TokenRequest: NSObject, Sendable {
     public let url: URL
@@ -66,7 +66,11 @@ import PalaceCatalog
     /// server hiccup (intermittent 5xx/429/408) or a retriable network error no
     /// longer surfaces as "Invalid Credentials" on the first try; genuine auth
     /// failures (401/403) still fail immediately and are never retried.
-    public func execute(session: URLSession = .shared) async -> Result<TokenResponse, Error> {
+    /// `session` is the network layer's, so the request carries the app
+    /// User-Agent and follows its redirect rules.
+    // PUBLIC_INTENT: the existing entry point with its `.shared` default removed;
+    // TPPNetworkExecutor (app target) passes its session.
+    public func execute(session: URLSession) async -> Result<TokenResponse, Error> {
         await execute(session: session, maxAttempts: 3, backoff: Self.defaultBackoff)
     }
 
@@ -203,9 +207,12 @@ import PalaceCatalog
 }
 
 extension TokenRequest {
-    @objc public func execute(completion: @escaping @Sendable (TokenResponse?, Error?) -> Void) {
+    // PUBLIC_INTENT: the existing completion form, now taking the session
+    // instead of defaulting to `.shared`; no new capability.
+    @objc public func execute(session: URLSession,
+                              completion: @escaping @Sendable (TokenResponse?, Error?) -> Void) {
         Task {
-            let result = await execute()
+            let result = await execute(session: session)
             switch result {
             case .success(let tokenResponse):
                 completion(tokenResponse, nil)

@@ -143,11 +143,13 @@ extension LoanRenewalService {
     /// `AuthErrorClassifier()` defaults its provider to `{ nil }`, which
     /// disables Rule 4b and reopens the cross-host logout (PR #1018).
     ///
-    /// `poster`, `hostsProvider` and `markCredentialsStale` are injectable
-    /// for tests.
+    /// `accountId` names the library the loan belongs to; nil means the
+    /// selected one. `poster`, `hostsProvider` and `markCredentialsStale` are
+    /// injectable for tests.
     static func production(
         executor: TPPNetworkExecutor,
         bookRegistry: TPPBookRegistryProvider,
+        accountId: String? = nil,
         poster: RenewalPosting? = nil,
         hostsProvider: (@Sendable () -> Set<String>?)? = nil,
         markCredentialsStale: (@Sendable () -> Void)? = nil
@@ -157,7 +159,7 @@ extension LoanRenewalService {
         }
         let classifier = AuthErrorClassifier(currentAccountHostsProvider: hosts)
         return LoanRenewalService(
-            poster: poster ?? NetworkExecutorRenewalPoster(executor: executor),
+            poster: poster ?? NetworkExecutorRenewalPoster(executor: executor, accountId: accountId),
             classifier: classifier,
             bookRegistry: bookRegistry,
             markCredentialsStale: markCredentialsStale ?? {
@@ -168,20 +170,35 @@ extension LoanRenewalService {
 
 // MARK: - Production POST adapter
 
-/// `RenewalPosting` backed by `TPPNetworkExecutor.POST`.
+/// `RenewalPosting` backed by the executor, sent for one library.
 final class NetworkExecutorRenewalPoster: RenewalPosting, @unchecked Sendable {
     private let executor: TPPNetworkExecutor
+    /// nil: the library selected when the renew is sent.
+    private let accountId: String?
 
-    init(executor: TPPNetworkExecutor) {
+    init(executor: TPPNetworkExecutor, accountId: String? = nil) {
         self.executor = executor
+        self.accountId = accountId
     }
 
     func post(to url: URL) async -> (data: Data?, response: HTTPURLResponse?) {
-        await withCheckedContinuation { continuation in
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            _ = executor.POST(request, useTokenIfAvailable: true) { data, response, _ in
-                continuation.resume(returning: (data, response as? HTTPURLResponse))
+        // The first POST carries the library's credentials. The executor's
+        // request verbs send a request as they are given it.
+        var request = executor.credentialedRequest(for: url, accountId: accountId)
+        request.httpMethod = "POST"
+        return await withCheckedContinuation { continuation in
+            _ = executor.executeRequest(request, enableTokenRefresh: true, accountId: accountId) { result in
+                switch result {
+                case let .success(data, response):
+                    continuation.resume(returning: (data, response as? HTTPURLResponse))
+                case let .failure(error, response):
+                    // The responder keeps the parsed problem document, not the
+                    // body; `renew` classifies on it (a 403 can mean re-auth).
+                    let problem = (error as NSError).problemDocument.flatMap {
+                        try? JSONSerialization.data(withJSONObject: $0.dictionaryValue)
+                    }
+                    continuation.resume(returning: (problem, response as? HTTPURLResponse))
+                }
             }
         }
     }

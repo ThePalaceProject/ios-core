@@ -1,8 +1,8 @@
 //  UnifiedOPDSServiceStateMachineTests.swift
 //
 //  `UnifiedOPDSService.fetchLoans()` against the account state machine's
-//  `awaitReady()` gate, on the OPDS2 path where URLSession is injectable so HTTP
-//  requests to the loans URL can be counted. Pinned:
+//  `awaitReady()` gate, on the OPDS2 path, with the executor over a stubbed
+//  session so HTTP requests to the loans URL can be counted. Pinned:
 //    1. While `.detailsLoading`, fetchLoans waits, then fires exactly one loans
 //       request after `.detailsLoaded`.
 //    2. On `.detailsFailed`, fetchLoans surfaces that error (not
@@ -20,7 +20,7 @@ final class UnifiedOPDSServiceStateMachineTests: XCTestCase {
     private var account: Account!
     private var details: AccountDetails!
     private var service: UnifiedOPDSService!
-    private var stubbedSession: URLSession!
+    private var executor: TPPNetworkExecutor!
 
     override func setUp() {
         super.setUp()
@@ -32,9 +32,20 @@ final class UnifiedOPDSServiceStateMachineTests: XCTestCase {
             return
         }
         details = loadedDetails
-        stubbedSession = URLSession.stubbedSession()
         HTTPStubURLProtocol.reset()
-        service = UnifiedOPDSService(urlSession: stubbedSession)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HTTPStubURLProtocol.self]
+        let executor = TPPNetworkExecutor(cachingStrategy: .ephemeral,
+                                          sessionConfiguration: config,
+                                          accountsManager: libraryMock,
+                                          delegateQueue: nil)
+        self.executor = executor
+        let memoryOnly = OPDS2FeedCache.Configuration(staleTTL: 300, maxAge: 3600,
+                                                      maxMemoryEntries: 10, persistToDisk: false)
+        service = UnifiedOPDSService(opds2Cache: OPDS2FeedCache(configuration: memoryOnly),
+                                     opds1Cache: OPDS1FeedCache(),
+                                     executorProvider: { executor },
+                                     opds1FeedService: OPDSFeedService(executorProvider: { executor }))
     }
 
     override func tearDown() {
@@ -46,7 +57,7 @@ final class UnifiedOPDSServiceStateMachineTests: XCTestCase {
         account = nil
         details = nil
         service = nil
-        stubbedSession = nil
+        executor = nil
         super.tearDown()
     }
 

@@ -1,8 +1,7 @@
 [
   {
     "args" : {
-      "basicChallengeAnswer" : "credential",
-      "headerNames" : "User-Agent",
+      "headerNames" : "Accept-Language,Authorization,User-Agent",
       "hostRole" : "libraryService",
       "method" : "POST",
       "operation" : "renew_basic_auth"

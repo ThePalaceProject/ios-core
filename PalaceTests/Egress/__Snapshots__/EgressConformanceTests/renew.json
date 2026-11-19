@@ -1,7 +1,7 @@
 [
   {
     "args" : {
-      "headerNames" : "User-Agent",
+      "headerNames" : "Accept-Language,Authorization,User-Agent",
       "hostRole" : "libraryService",
       "method" : "POST",
       "operation" : "renew"

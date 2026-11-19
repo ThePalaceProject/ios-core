@@ -1,7 +1,7 @@
 [
   {
     "args" : {
-      "headerNames" : "Accept-Language,Authorization,User-Agent",
+      "headerNames" : "Accept-Language,User-Agent",
       "hostRole" : "thirdParty",
       "method" : "GET",
       "operation" : "redirect_to_cdn"

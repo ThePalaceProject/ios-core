@@ -62,6 +62,15 @@ final class NetworkResponderAuthChallengeWitnessTests: XCTestCase {
             """)
     }
 
+    /// The redirect callback strips Authorization on cross-host hops; if it is
+    /// not registered, URLSession follows redirects with every header kept.
+    func testRedirectCallback_isPresentInTheObjCRuntime() {
+        let selector = NSSelectorFromString(
+            "URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:")
+        XCTAssertTrue(TPPNetworkResponder.instancesRespond(to: selector),
+                      "TPPNetworkResponder does not respond to the redirect callback; check for a 'nearly matches optional requirement' warning")
+    }
+
     // MARK: - Credential behaviour, observed through the delegate
 
     func testBasicAuthChallenge_suppliesTheProviderCredential() async {

@@ -73,34 +73,26 @@ REMOVE = "remove"
 EXCEPTION = "exception"
 
 # (path, construct) -> (category, reason). Remove entries as sites move onto
-# the network layer; a stale entry is reported so this list only shrinks.
+# the network layer; a stale entry is reported so this list only shrinks. An
+# exception's reason names the host the site contacts and what it sends.
 ALLOWLIST: dict[tuple[str, str], tuple[str, str]] = {
-    # Removed by PP-5639.
-    ("Palace/MyBooks/MyBooksSimplifiedBearerToken.swift", SHARED):
-        (REMOVE, "hand-builds a Bearer request on the shared session; PP-5639 moves it to the executor"),
-    ("Palace/OPDS2/Service/UnifiedOPDSService.swift", DEFAULT_SHARED):
-        (REMOVE, "default session sends no app User-Agent; PP-5639 injects the executor's session"),
-    # Legitimate exceptions.
+    # Legitimate exceptions, by the host each site contacts.
     ("Palace/Audiobooks/DPLA/DPLAAudiobooks.swift", SHARED):
-        (EXCEPTION, "fetches a third-party certificate; the app's identity and credentials must not go to that host"),
+        (EXCEPTION, "GETs the public JWKS at listen.cantookaudio.com (third party); sends no credentials and must not"),
     ("Palace/Accounts/Library/LibraryRegistryCrawler.swift", SHARED):
-        (EXCEPTION, "crawls the public library registry with no patron credentials"),
+        (EXCEPTION, "GETs the public library registry (registry.palaceproject.io), not a circulation manager; no patron credentials"),
     ("Palace/Book/Models/TPPBookCoverRegistry.swift", INIT):
-        (EXCEPTION, "image-only session with a short timeout, no credentials"),
+        (EXCEPTION, "cover images from the feed's image URLs (CM or CDN hosts); short-timeout session, no credentials"),
     ("Palace/MyBooks/MyBooksDownloadCenter.swift", INIT):
-        (EXCEPTION, "background download sessions need their own configuration and delegate"),
+        (EXCEPTION, "background download sessions: CM fulfill links (library bearer or Basic challenge, app User-Agent), then CDN/vendor content hosts"),
     ("Palace/Reader2/ReaderStackConfiguration/LCP/LicensesService.swift", INIT):
-        (EXCEPTION, "LCP license fetch needs a session with its own delegate"),
+        (EXCEPTION, "background session for the LCP license's publication link (content storage such as googleapis.com); app User-Agent, no patron credentials"),
     ("Palace/Audiobooks/Vendors/Adapters+Production.swift", DEFAULT_SHARED):
-        (EXCEPTION, "vendor adapter fetching third-party audiobook manifests"),
+        (EXCEPTION, "bearer-token manifest leg: GETs the vendor manifest location with the book-scoped token from the CM fulfill response, not the patron's"),
     ("Palace/Utilities/SwiftUI/AsyncImage.swift", DEFAULT_SHARED):
-        (EXCEPTION, "image loading from arbitrary hosts, no credentials"),
-    ("Palace/ReaderStreaming/StreamingReaderViewModel.swift", DEFAULT_SHARED):
-        (EXCEPTION, "streaming reader session; credentials are not attached by this session"),
+        (EXCEPTION, "audiobook sample toolbar image from the book's image URL (CM or CDN host); no credentials"),
     ("Palace/Packages/PalaceTriageBot/Sources/TriageBotIOS/ClaudeFallbackClassifier.swift", DEFAULT_SHARED):
-        (EXCEPTION, "triage bot calls a third-party API"),
-    ("Palace/Packages/PalaceAuth/Sources/PalaceAuth/TokenRequest.swift", DEFAULT_SHARED):
-        (EXCEPTION, "token endpoint call; callers pass the session, the default covers standalone use"),
+        (EXCEPTION, "triage bot calls a third-party model API; no patron identity"),
 }
 
 _EXCLUDED_PREFIXES = ("Palace/Packages/PalaceNetwork/",)
