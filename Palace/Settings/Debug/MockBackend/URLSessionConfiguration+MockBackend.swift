@@ -27,6 +27,21 @@ extension URLSessionConfiguration {
     /// tell whether it must also remove it.
     @MainActor static var mockBackend_isSwizzled: Bool { isSwizzled }
 
+    /// Set while the egress auditor is installed, so the mock backend turning
+    /// off does not take the auditor out of every session with it.
+    @MainActor private static var swizzleHeld = false
+
+    /// Installs the swizzle and keeps it until `mockBackend_releaseSwizzleHold()`.
+    @MainActor static func mockBackend_holdSwizzle() {
+        mockBackend_swizzleProtocolClasses()
+        swizzleHeld = isSwizzled
+    }
+
+    /// Lets the next unswizzle call remove the swizzle. Does not remove it.
+    @MainActor static func mockBackend_releaseSwizzleHold() {
+        swizzleHeld = false
+    }
+
     private static let _injectedProtocolClasses = OSAllocatedUnfairLock<[AnyClass]>(initialState: [])
 
     /// Classes prepended to every configuration while the swizzle is in place,
@@ -58,7 +73,7 @@ extension URLSessionConfiguration {
 
     /// Undo the swizzle.
     @MainActor static func mockBackend_unswizzleProtocolClasses() {
-        guard isSwizzled else { return }
+        guard isSwizzled, !swizzleHeld else { return }
 
         let originalSelector = #selector(getter: protocolClasses)
         let swizzledSelector = #selector(getter: mockBackend_protocolClasses)
@@ -89,6 +104,14 @@ extension URLSessionConfiguration {
         for injected in URLSessionConfiguration.injectedProtocolClasses.reversed()
         where !classes.contains(where: { $0 == injected }) {
             classes.insert(injected, at: 0)
+        }
+
+        // Moved to the front even when a caller stored the list back with
+        // classes ahead of it: the first protocol that accepts a request is
+        // the only one that sees it.
+        if EgressAuditURLProtocol.auditor != nil {
+            classes.removeAll { $0 == EgressAuditURLProtocol.self }
+            classes.insert(EgressAuditURLProtocol.self, at: 0)
         }
 
         return classes

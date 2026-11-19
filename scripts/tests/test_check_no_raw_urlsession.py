@@ -103,9 +103,9 @@ def test_testDirectoriesAndNetworkPackageAreExcluded(tmp_path):
 
 
 def test_allowlistedSitePasses(tmp_path):
-    path, construct = "Palace/Audiobooks/DPLA/DPLAAudiobooks.swift", "shared"
+    path, construct = "Palace/Audiobooks/DPLA/DPLAAudiobooks.swift", gate.DEFAULT_SHARED
     assert (path, construct) in gate.ALLOWLIST
-    _swift(tmp_path, path, "let t = URLSession.shared.dataTask(with: u)\n")
+    _swift(tmp_path, path, "static func f(session: URLSession = .shared) {}\n")
     rc, out = _scan(tmp_path)
     assert rc == 0, out
     assert "RAW-URLSESSION" not in out

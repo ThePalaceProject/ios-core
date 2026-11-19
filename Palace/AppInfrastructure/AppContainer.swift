@@ -680,6 +680,12 @@ struct AppContainer: @unchecked Sendable {
     /// static is race-free without pinning `AppContainer` to an actor.
     private static let _cachedLock = OSAllocatedUnfairLock<AppContainer?>(initialState: nil)
 
+    /// The cached graph if one has been built; never builds it. Waits while
+    /// another thread is building it.
+    static func cachedIfBuilt() -> AppContainer? {
+        _cachedLock.withLock { $0 }
+    }
+
     private static func _cachedValue() -> AppContainer {
         _cachedLock.withLock { slot in
             if let existing = slot { return existing }

@@ -1,7 +1,7 @@
 [
   {
     "args" : {
-      "headerNames" : "",
+      "headerNames" : "User-Agent",
       "hostRole" : "thirdParty",
       "method" : "GET",
       "operation" : "cover_image"

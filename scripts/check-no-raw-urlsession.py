@@ -77,12 +77,12 @@ EXCEPTION = "exception"
 # exception's reason names the host the site contacts and what it sends.
 ALLOWLIST: dict[tuple[str, str], tuple[str, str]] = {
     # Legitimate exceptions, by the host each site contacts.
-    ("Palace/Audiobooks/DPLA/DPLAAudiobooks.swift", SHARED):
-        (EXCEPTION, "GETs the public JWKS at listen.cantookaudio.com (third party); sends no credentials and must not"),
-    ("Palace/Accounts/Library/LibraryRegistryCrawler.swift", SHARED):
-        (EXCEPTION, "GETs the public library registry (registry.palaceproject.io), not a circulation manager; no patron credentials"),
+    ("Palace/Audiobooks/DPLA/DPLAAudiobooks.swift", DEFAULT_SHARED):
+        (EXCEPTION, "GETs the public JWKS at listen.cantookaudio.com (third party); carries the app User-Agent and no credentials"),
+    ("Palace/Accounts/Library/LibraryRegistryCrawler.swift", DEFAULT_SHARED):
+        (EXCEPTION, "GETs the public library registry (registry.palaceproject.io), not a circulation manager; carries the app User-Agent and no credentials"),
     ("Palace/Book/Models/TPPBookCoverRegistry.swift", INIT):
-        (EXCEPTION, "cover images from the feed's image URLs (CM or CDN hosts); short-timeout session, no credentials"),
+        (EXCEPTION, "cover images from the feed's image URLs (CM or CDN hosts); short-timeout session, carries the app User-Agent and no credentials"),
     ("Palace/MyBooks/MyBooksDownloadCenter.swift", INIT):
         (EXCEPTION, "background download sessions: CM fulfill links (library bearer or Basic challenge, app User-Agent), then CDN/vendor content hosts"),
     ("Palace/Reader2/ReaderStackConfiguration/LCP/LicensesService.swift", INIT):

@@ -37,6 +37,26 @@ class PalaceTestSetup: NSObject {
         set { _observer.value = newValue }
     }
 
+    /// The auditor every test's requests go through (PP-5639): the one the
+    /// host app installed at launch, so launch requests count too. Built here
+    /// only if the app did not install one.
+    static let egressAuditor: EgressAuditor = MainActor.assumeIsolated {
+        let auditor = EgressAuditURLProtocol.auditor ?? EgressAuditor(knownAccounts: { [] })
+        auditor.setAllowance({ EgressAuditAllowlist.allows($0) },
+                             isWarnOnly: { EgressGatePolicy.isWarnOnly($0) })
+        auditor.beginRun()
+        EgressAuditing.install(auditor)
+        return auditor
+    }
+
+    /// Held because XCTest holds observers weakly.
+    private static let egressGate = EgressAuditBundleObserver()
+
+    private static func installEgressAudit() {
+        _ = egressAuditor
+        XCTestObservationCenter.shared.addTestObserver(egressGate)
+    }
+
     override init() {
         super.init()
         _ = Self.bootstrap()
@@ -103,6 +123,8 @@ class PalaceTestSetup: NSObject {
         let obs = PalaceSingletonResetObserver()
         XCTestObservationCenter.shared.addTestObserver(obs)
         observer = obs
+
+        installEgressAudit()
 
         registerBuiltInResetters()
 
@@ -222,6 +244,12 @@ class PalaceTestSetup: NSObject {
         // injected into every session configuration.
         registry.register("EgressRecorder.resetForTesting") {
             EgressRecorder.resetForTesting()
+        }
+
+        // A test that swaps in its own auditor and aborts before tearDown
+        // would leave the rest of the run unchecked.
+        registry.register("EgressAuditURLProtocol.restore") {
+            EgressAuditURLProtocol.auditor = PalaceTestSetup.egressAuditor
         }
 
         registry.register("URLSession._resetStubbedSession") {

@@ -174,9 +174,7 @@ final class EgressConformanceTests: XCTestCase {
         _ = await registry.coverImage(for: book)
 
         let sent = try await EgressRecorder.waitForRequest(to: cover)
-        assertConforms(sent, operation: "cover_image", authenticated: false, known: [
-            .missingOrMalformedUserAgent: "PP-5639: TPPBookCoverRegistry sends cover requests without the app User-Agent"
-        ])
+        assertConforms(sent, operation: "cover_image", authenticated: false, known: [:])
     }
 
     /// A library link that redirects to a CDN, as content and cover links do.
