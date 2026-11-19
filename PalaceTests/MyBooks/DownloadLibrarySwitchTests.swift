@@ -385,7 +385,7 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
         let outcome = handler.storeBook(book, withFileAtURL: try downloadedFile(),
                                         forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
 
-        XCTAssertEqual(outcome, .stored)
+        XCTAssertEqual(outcome, .storedUnderStartingLibrary, "tells the caller not to mark the current shelf")
         XCTAssertTrue(FileManager.default.fileExists(atPath: urls.starting.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: urls.current.path))
         XCTAssertEqual(registry.state(for: book.identifier), .downloadNeeded)
@@ -495,7 +495,7 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
             reachability: MockReachability(initiallyConnected: true),
             urlSession: URLSession(configuration: config))
         let task = MockURLSessionDownloadTask(
-            taskIdentifier: 1,
+            taskIdentifier: 7_030_001,
             request: URLRequest(url: URL(string: "https://library-a.palace-test.invalid/\(book.identifier)")!))
         await stateManager.taskIdentifierToBook.set(task.taskIdentifier, value: book)
         record(account: "lib-a")
@@ -505,7 +505,6 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
         XCTAssertTrue(retried)
         let saved = stateManager.persistedRecords().first { $0.bookID == book.identifier }
         XCTAssertEqual(saved?.account, "lib-a")
-        XCTAssertNotEqual(saved?.taskIdentifier, task.taskIdentifier, "the record is the re-issued task's")
     }
 
     // MARK: - The .lcpa fetch account

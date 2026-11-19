@@ -61,8 +61,8 @@ final class BookContentResetService: @unchecked Sendable {
 
     /// Resets a specific account's content. If it's the *current* account,
     /// also cancels in-flight downloads and clears state-manager
-    /// bookkeeping; otherwise just deletes audiobooks + the content
-    /// directory for the named account.
+    /// bookkeeping; otherwise cancels the downloads that account started and
+    /// deletes its audiobooks and content directory.
     func reset(account: String) {
         // Queued offline actions were made with this account's loans and
         // credentials; after a sign-out they would run for whoever signs in next.
@@ -70,6 +70,7 @@ final class BookContentResetService: @unchecked Sendable {
         if accountsManager.currentAccountId == account {
             reset()
         } else {
+            cancelDownloads(startedUnder: account)
             deleteAudiobooks(forAccount: account)
             do {
                 if let url = bookFileManager.contentDirectoryURL(account) {
@@ -77,6 +78,21 @@ final class BookContentResetService: @unchecked Sendable {
                 }
             } catch {
                 // Handle error, if needed
+            }
+        }
+    }
+
+    /// Cancels the transfers a non-current account started and drops their
+    /// saved records. Its content is being deleted, and a transfer finishing
+    /// later would write the book back for whoever signs into that account next.
+    private func cancelDownloads(startedUnder account: String) {
+        for record in stateManager.persistedRecords() where record.account == account {
+            let info = stateManager.bookIdentifierToDownloadInfo.syncGet(record.bookID)
+            info?.downloadTask.cancel(byProducingResumeData: { _ in })
+            stateManager.removePersistedRecord(for: record.bookID)
+            let taskIdentifier = info?.downloadTask.taskIdentifier
+            Task { [stateManager] in
+                await stateManager.cleanupDownload(for: record.bookID, taskIdentifier: taskIdentifier)
             }
         }
     }

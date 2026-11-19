@@ -255,27 +255,16 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
     ///
     /// Resolved from the durable started-task record, keyed by book id.
     ///
-    /// KNOWN BOUND on that record, stated because it is the premise this rests on:
-    /// it is written at download start AND rewritten on each transfer-retry
-    /// re-issue (`persistStartedTaskRecord`, called from `addDownloadTask` and
-    /// from the retry path), and `DownloadTaskPersistence.record` upserts by book
-    /// id. So a transfer retry that happens AFTER a library switch overwrites the
-    /// captured account with the then-current one, and this resolver would then
-    /// return that. It is a narrowing, not a guarantee: the record is the best
-    /// available approximation of "the account this download started under", not a
-    /// true capture of it. Closing that needs the retry to preserve the original
-    /// account, which is out of scope here.
+    /// The record is written at download start, and a transfer-retry re-issue
+    /// carries its account forward (`persistReissuedTransferRecord`) instead of
+    /// restamping it, so a retry after a library switch keeps the starting
+    /// library. `DownloadTaskPersistence.record` still upserts by book id, so a
+    /// later start of the same book replaces it.
     ///
     /// Degrades to `delegate.userAccount` — today's
     /// behaviour — when there is no record or its account is empty, so this can
     /// only ever narrow the set of requests carrying the wrong library's
-    /// credential via THOSE ARMS — never widen it. Scoped deliberately: the
-    /// retry bound above admits one narrow widening sequence (start under A,
-    /// switch to B, transient retry rewrites the record to B, switch back to A,
-    /// re-issue then resolves B where today's current-account read would have
-    /// resolved A). Two switches plus an intervening retry, against a defect
-    /// that fires on one switch — strongly narrowing on net, but not an
-    /// absolute. The start path writes
+    /// credential via THOSE ARMS — never widen it. The start path writes
     /// `account: currentAccountID ?? ""`, so the empty case is real, not defensive.
     ///
     /// Same two-hop shape as the challenge-side resolver PP-4969 added; keyed by
@@ -434,6 +423,29 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
         let marksCurrentShelf: Bool
     }
 
+    /// The library a download started under: the task's own stamp first, since
+    /// the per-book record can be rewritten by a later start of the same book,
+    /// then the saved record.
+    static func startedAccountID(
+        of task: URLSessionDownloadTask,
+        forBookID bookID: String,
+        delegate: BackgroundDownloadHandlerDelegate
+    ) -> String? {
+        if let stamped = TaskProvenance.account(of: task), !stamped.isEmpty {
+            return stamped
+        }
+        return startedAccountID(forBookID: bookID, in: delegate.stateManager.persistedRecords())
+    }
+
+    /// Whether the library a download started under still has a patron signed
+    /// in, or needs none. After a sign-out its content was deleted, and writing
+    /// the download back would hand it to whoever signs into that library next.
+    static func startingLibraryIsSignedIn(_ accountID: String?, delegate: BackgroundDownloadHandlerDelegate) -> Bool {
+        guard let accountID, !accountID.isEmpty else { return false }
+        let account = delegate.userAccount(forCapturedId: accountID)
+        return account.hasCredentials() || account.authDefinition?.needsAuth == false
+    }
+
     /// A download that started under another library is filed under that
     /// library, never the current one; otherwise the current library's file.
     static func contentDestination(
@@ -455,15 +467,17 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
         var removeError: Error?
         var moveError: Error?
 
-        let startedAccountID = Self.startedAccountID(
-            forBookID: book.identifier,
-            in: delegate.stateManager.persistedRecords()
-        )
+        let startedAccountID = Self.startedAccountID(of: downloadTask, forBookID: book.identifier, delegate: delegate)
         let currentAccountID = delegate.userAccount.libraryUUID
         guard let destination = Self.contentDestination(
             for: book, startedAccountID: startedAccountID, currentAccountID: currentAccountID, delegate: delegate
         ) else { return false }
         let finalFileURL = destination.url
+        guard destination.marksCurrentShelf || Self.startingLibraryIsSignedIn(startedAccountID, delegate: delegate) else {
+            Log.info(#file, "'\(book.title)' started under a library that is no longer signed in — discarding the download")
+            try? FileManager.default.removeItem(at: sourceLocation)
+            return true
+        }
 
         // The same window `storeBook` guards, on the sibling writer: this one
         // sets `.downloadSuccessful` itself, so a download finishing after a
@@ -505,6 +519,11 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
                 }
                 delegate.progressReporter.announceDownloadCompleted(for: book)
             } else {
+                // Under another library nothing marks this failed, and that
+                // library's next load would read the file as downloaded.
+                if !destination.marksCurrentShelf {
+                    try? FileManager.default.removeItem(at: finalFileURL)
+                }
                 delegate.logBookDownloadFailure(book, reason: "File validation failed after move", downloadTask: downloadTask, metadata: [
                     "finalFileURL": finalFileURL.absoluteString
                 ])
@@ -531,6 +550,10 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
     enum ContentStoreOutcome: Equatable {
         /// The content is at the book's path.
         case stored
+        /// The content is at the book's path under the library the download
+        /// started in, which is not the current one. The current shelf does not
+        /// hold that loan, so callers must not mark it.
+        case storedUnderStartingLibrary
         /// The patron no longer holds the book, so nothing was written. Not a
         /// failure: there is nothing to tell them and nothing to retry.
         case discardedNotHeld
@@ -547,15 +570,17 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
 
     func storeBook(_ book: TPPBook, withFileAtURL sourceLocation: URL, forDownloadTask downloadTask: URLSessionDownloadTask) -> ContentStoreOutcome {
         guard let delegate = delegate else { return .failed }
-        let startedAccountID = Self.startedAccountID(
-            forBookID: book.identifier,
-            in: delegate.stateManager.persistedRecords()
-        )
+        let startedAccountID = Self.startedAccountID(of: downloadTask, forBookID: book.identifier, delegate: delegate)
         let currentAccountID = delegate.userAccount.libraryUUID
         guard let destination = Self.contentDestination(
             for: book, startedAccountID: startedAccountID, currentAccountID: currentAccountID, delegate: delegate
         ) else { return .failed }
         let destURL = destination.url
+        guard destination.marksCurrentShelf || Self.startingLibraryIsSignedIn(startedAccountID, delegate: delegate) else {
+            Log.info(#file, "'\(book.title)' started under a library that is no longer signed in — discarding the download")
+            try? FileManager.default.removeItem(at: sourceLocation)
+            return .discardedNotHeld
+        }
 
         let fileManager = FileManager.default
 
@@ -588,6 +613,11 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
 
             guard validateDownloadedFile(at: destURL, for: book) else {
                 Log.error(#file, "File validation failed after replace/move for '\(book.title)'")
+                // See `moveFile`: an invalid file under another library would
+                // read as downloaded on that library's next load.
+                if !destination.marksCurrentShelf {
+                    try? fileManager.removeItem(at: destURL)
+                }
                 return .failed
             }
 
@@ -605,7 +635,7 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
             }
             delegate.progressReporter.announceDownloadCompleted(for: book)
             #endif
-            return .stored
+            return destination.marksCurrentShelf ? .stored : .storedUnderStartingLibrary
         } catch {
             delegate.logBookDownloadFailure(book,
                                    reason: "Couldn't replace/move downloaded book",

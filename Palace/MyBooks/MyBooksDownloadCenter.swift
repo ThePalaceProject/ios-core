@@ -1940,11 +1940,9 @@ extension MyBooksDownloadCenter {
     /// `startedForAccount` reads. `persistReissuedTask` carries that field forward
     /// instead of restamping it.
     ///
-    /// KNOWN BOUND, unchanged by PP-5023 and stated so it is not mistaken for
-    /// closed: the transfer-retry re-issue below DOES come through here, so a
-    /// retry after a library switch still overwrites the captured account with the
-    /// then-current one. That is the narrowing documented at
-    /// `BackgroundDownloadHandler.startedForAccount` and it is out of scope here.
+    /// The transfer-retry re-issue does not come through here: it keeps its
+    /// record's account through `persistReissuedTransferRecord`, so a retry after
+    /// a library switch does not restamp the record with the current library.
     func persistStartedTaskRecord(task: URLSessionDownloadTask, book: TPPBook, request: URLRequest) {
         guard let url = task.originalRequest?.url ?? request.url else { return }
         // PP-4986: `stampingAccountOn` puts the SAME account on the live task, so
@@ -1953,9 +1951,8 @@ extension MyBooksDownloadCenter {
         // `TPPNetworkExecutor.performDataTask`, so without it the rebuild falls
         // back to whichever library is current at refresh time.
         //
-        // This covers the two producers routing through here — `addDownloadTask`
-        // and the transfer-resume path. The other two, named in the doc comment
-        // above, stamp in `persistReissuedTask`.
+        // This covers `addDownloadTask`. The re-issue paths, including the
+        // transfer retry, stamp in `persistReissuedTask`.
         stateManager.persistStartedTask(
             bookID: book.identifier,
             taskIdentifier: task.taskIdentifier,
@@ -2021,7 +2018,7 @@ extension MyBooksDownloadCenter {
             Log.warn(#file, "Transfer retry: could not re-issue download for '\(book.title)' (\(exception?.name.rawValue ?? "task=nil"))")
             return
         }
-        persistStartedTaskRecord(task: newTask, book: book, request: previousRequest ?? URLRequest(url: URL(fileURLWithPath: "/dev/null")))
+        persistReissuedTransferRecord(task: newTask, book: book, request: previousRequest)
         Task {
             await self.taskLifecycleService.registerStartedTask(
                 newTask,

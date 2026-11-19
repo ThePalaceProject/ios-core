@@ -14,8 +14,22 @@
 //
 
 import Foundation
+import PalaceBookModel
 
 extension MyBooksDownloadCenter {
+
+    /// Records a transfer retry's new task under the library the download
+    /// started in: the saved record's account carries over to the new record
+    /// and is stamped on the new task, rather than whichever library is
+    /// current when the retry fires.
+    func persistReissuedTransferRecord(task: URLSessionDownloadTask, book: TPPBook, request: URLRequest?) {
+        guard let url = task.originalRequest?.url ?? request?.url else { return }
+        stateManager.persistReissuedTask(
+            bookID: book.identifier,
+            taskIdentifier: task.taskIdentifier,
+            downloadURL: url,
+            stampingAccountOn: task)
+    }
 
     /// The account whose credentials should answer an authentication challenge on
     /// `task` — the account the download was STARTED for, not whichever is
