@@ -231,3 +231,156 @@ private extension MyBooksDownloadCenter {
         return URLSession(configuration: config)
     }
 }
+
+// MARK: - Filing decisions
+
+/// The destination rule and both writers, against the shared mock delegate:
+/// after a switch the content goes under the starting library and the current
+/// shelf is not written.
+@MainActor
+final class DownloadLibrarySwitchFilingTests: XCTestCase {
+
+    private let persistenceURL = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("LibrarySwitchFiling-\(UUID().uuidString).json")
+    private let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("LibrarySwitchFiling-\(UUID().uuidString)")
+    private lazy var stateManager = DownloadStateManager(
+        taskPersistence: DownloadTaskPersistence(fileURL: persistenceURL))
+    private lazy var delegate = MockBackgroundDownloadDelegate(
+        userAccount: TPPUserAccountMock(libraryUUID: "lib-b"), stateManager: stateManager)
+    private lazy var handler = BackgroundDownloadHandler(delegate: delegate)
+    private let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: persistenceURL)
+        try? FileManager.default.removeItem(at: dir)
+        try super.tearDownWithError()
+    }
+
+    private var registry: TPPBookRegistryMock { delegate.bookRegistry as! TPPBookRegistryMock }
+
+    private func record(account: String) {
+        stateManager.persistStartedTask(
+            bookID: book.identifier, taskIdentifier: 1,
+            downloadURL: URL(string: "https://library-a.palace-test.invalid/\(book.identifier)")!,
+            account: account, expectedBytes: nil)
+    }
+
+    /// The current library's file and the starting library's file for `book`.
+    private func stageDestinations() -> (current: URL, starting: URL) {
+        let current = dir.appendingPathComponent("current.epub")
+        let starting = dir.appendingPathComponent("starting.epub")
+        delegate.fileUrls[book.identifier] = current
+        delegate.fileUrlsByAccount["lib-a/\(book.identifier)"] = starting
+        return (current, starting)
+    }
+
+    private func downloadedFile() throws -> URL {
+        let source = dir.appendingPathComponent("download-\(UUID().uuidString)")
+        try Data("downloaded content".utf8).write(to: source)
+        return source
+    }
+
+    private func destination(started: String?, current: String?) -> BackgroundDownloadHandler.ContentDestination? {
+        BackgroundDownloadHandler.contentDestination(
+            for: book, startedAccountID: started, currentAccountID: current, delegate: delegate)
+    }
+
+    func testDestination_startedUnderAnotherLibrary_isThatLibrarysFile_andLeavesTheShelf() {
+        let urls = stageDestinations()
+
+        XCTAssertEqual(destination(started: "lib-a", current: "lib-b"),
+                       .init(url: urls.starting, marksCurrentShelf: false))
+    }
+
+    func testDestination_startedUnderTheCurrentLibrary_isTheCurrentFile_andMarksTheShelf() {
+        let urls = stageDestinations()
+
+        XCTAssertEqual(destination(started: "lib-b", current: "lib-b"),
+                       .init(url: urls.current, marksCurrentShelf: true))
+    }
+
+    func testDestination_withNoRecordedLibrary_isTheCurrentFile() {
+        let urls = stageDestinations()
+
+        XCTAssertEqual(destination(started: nil, current: "lib-b"), .init(url: urls.current, marksCurrentShelf: true))
+        XCTAssertEqual(destination(started: "", current: "lib-b"), .init(url: urls.current, marksCurrentShelf: true))
+    }
+
+    func testMoveFile_afterASwitch_filesUnderTheStartingLibrary_andLeavesTheCurrentShelf() throws {
+        let urls = stageDestinations()
+        registry.addBook(book, state: .downloadNeeded)
+        record(account: "lib-a")
+
+        let moved = handler.moveFile(at: try downloadedFile(), toDestinationForBook: book,
+                                     forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertTrue(moved)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: urls.starting.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.current.path))
+        XCTAssertEqual(registry.state(for: book.identifier), .downloadNeeded)
+    }
+
+    func testStoreBook_afterASwitch_filesUnderTheStartingLibrary_andLeavesTheCurrentShelf() throws {
+        let urls = stageDestinations()
+        registry.addBook(book, state: .downloadNeeded)
+        record(account: "lib-a")
+
+        let outcome = handler.storeBook(book, withFileAtURL: try downloadedFile(),
+                                        forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertEqual(outcome, .stored)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: urls.starting.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.current.path))
+        XCTAssertEqual(registry.state(for: book.identifier), .downloadNeeded)
+    }
+
+    func testStoreBook_withoutASwitch_marksTheCurrentShelf() throws {
+        let urls = stageDestinations()
+        registry.addBook(book, state: .downloading)
+        record(account: "lib-b")
+
+        let outcome = handler.storeBook(book, withFileAtURL: try downloadedFile(),
+                                        forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertEqual(outcome, .stored)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: urls.current.path))
+        XCTAssertEqual(registry.state(for: book.identifier), .downloadSuccessful)
+    }
+
+    // MARK: - The .lcpa fetch account
+
+    func testStartedAccount_isTheRecordedLibrary_orNilWhenUnrecorded() {
+        let center = MyBooksDownloadCenter(
+            bookRegistry: TPPBookRegistryMock(), stateManager: stateManager,
+            reachability: MockReachability(initiallyConnected: true),
+            urlSession: URLSession(configuration: .ephemeral))
+        XCTAssertNil(center.startedAccountID(for: book))
+
+        record(account: "")
+        XCTAssertNil(center.startedAccountID(for: book), "an empty id is not a recorded library")
+
+        record(account: "lib-a")
+        XCTAssertEqual(center.startedAccountID(for: book), "lib-a")
+    }
+
+    /// The completion path's `.lcpa` fetch is given the starting library first.
+    /// `handleDownloadCompletion` cannot reach that fetch with a real LCP book in
+    /// a unit test, so this reads the call the way
+    /// `LocalBookContentServiceTests` reads its account argument.
+    func testCompletionFetch_usesTheStartingLibraryBeforeTheCurrentOne() throws {
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Palace/MyBooks/MyBooksDownloadCenter.swift")
+        let lines = try String(contentsOf: source, encoding: .utf8).components(separatedBy: .newlines)
+        let call = try XCTUnwrap(lines.first { $0.contains("startLCPContentFetchIfNeeded(") && !$0.contains("func ") })
+
+        XCTAssertTrue(call.contains("account: startedAccountID(for: book) ?? accountsManager.currentAccountId"),
+                      "actual call: \(call.trimmingCharacters(in: .whitespaces))")
+    }
+}
