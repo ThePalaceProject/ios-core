@@ -1462,7 +1462,7 @@ extension MyBooksDownloadCenter: URLSessionDownloadDelegate {
         // landed, and fetching the archive for a book just marked
         // `.downloadFailed` would keep moving gigabytes behind an error alert.
         // `failureRequiringAlert` is the dispatcher's final verdict by this line.
-        await startLCPContentFetchIfNeeded(for: book, account: accountsManager.currentAccountId ?? "", afterFailedDownload: failureRequiringAlert)
+        await startLCPContentFetchIfNeeded(for: book, account: startedAccountID(for: book) ?? accountsManager.currentAccountId ?? "", afterFailedDownload: failureRequiringAlert)
         // Terminal outcome: drop the durable record and reset the retry counter,
         // unless the bearer hop left a follow-up task running (PP-5023; the OPDS
         // follow-up early-returns above). The rest of this cleanup, including

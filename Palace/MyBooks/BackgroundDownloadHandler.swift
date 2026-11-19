@@ -36,6 +36,9 @@ protocol BackgroundDownloadHandlerDelegate: AnyObject {
     func alertForProblemDocument(_ problemDoc: TPPProblemDocument?, error: Error?, book: TPPBook)
     func logBookDownloadFailure(_ book: TPPBook, reason: String, downloadTask: URLSessionTask, metadata: [String: Any]?)
     func fileUrl(for identifier: String) -> URL?
+    /// The book's file under a named library. Takes the book itself because the
+    /// registry only holds the current library's shelf.
+    func fileUrl(for book: TPPBook, account: String?) -> URL?
     func fulfillLCPLicense(fileUrl: URL, forBook book: TPPBook, downloadTask: URLSessionDownloadTask)
 }
 
@@ -421,12 +424,46 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
 
     // MARK: - File Operations
 
+    /// Where a completed download is written, and whether the current shelf is
+    /// the one to mark it downloaded.
+    struct ContentDestination: Equatable {
+        let url: URL
+        /// False when the download started under another library: the current
+        /// registry does not hold that loan. The starting library's shelf marks
+        /// the book downloaded when it next loads, from the content on disk.
+        let marksCurrentShelf: Bool
+    }
+
+    /// A download that started under another library is filed under that
+    /// library, never the current one; otherwise the current library's file.
+    static func contentDestination(
+        for book: TPPBook,
+        startedAccountID: String?,
+        currentAccountID: String?,
+        delegate: BackgroundDownloadHandlerDelegate
+    ) -> ContentDestination? {
+        if let startedAccountID, !startedAccountID.isEmpty, startedAccountID != currentAccountID {
+            return delegate.fileUrl(for: book, account: startedAccountID)
+                .map { ContentDestination(url: $0, marksCurrentShelf: false) }
+        }
+        return delegate.fileUrl(for: book.identifier)
+            .map { ContentDestination(url: $0, marksCurrentShelf: true) }
+    }
+
     func moveFile(at sourceLocation: URL, toDestinationForBook book: TPPBook, forDownloadTask downloadTask: URLSessionDownloadTask) -> Bool {
         guard let delegate = delegate else { return false }
         var removeError: Error?
         var moveError: Error?
 
-        guard let finalFileURL = delegate.fileUrl(for: book.identifier) else { return false }
+        let startedAccountID = Self.startedAccountID(
+            forBookID: book.identifier,
+            in: delegate.stateManager.persistedRecords()
+        )
+        let currentAccountID = delegate.userAccount.libraryUUID
+        guard let destination = Self.contentDestination(
+            for: book, startedAccountID: startedAccountID, currentAccountID: currentAccountID, delegate: delegate
+        ) else { return false }
+        let finalFileURL = destination.url
 
         // The same window `storeBook` guards, on the sibling writer: this one
         // sets `.downloadSuccessful` itself, so a download finishing after a
@@ -438,11 +475,8 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
         let registryState = delegate.bookRegistry.state(for: book.identifier)
         guard Self.completedDownloadMayBeStored(
             registryState: registryState,
-            startedAccountID: Self.startedAccountID(
-                forBookID: book.identifier,
-                in: delegate.stateManager.persistedRecords()
-            ),
-            currentAccountID: delegate.userAccount.libraryUUID
+            startedAccountID: startedAccountID,
+            currentAccountID: currentAccountID
         ) else {
             Log.info(#file, "'\(book.title)' is no longer held (state: \(registryState.stringValue())) — discarding the moved file instead of shelving it")
             try? FileManager.default.removeItem(at: sourceLocation)
@@ -466,7 +500,9 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
 
         if success {
             if validateDownloadedFile(at: finalFileURL, for: book) {
-                delegate.bookRegistry.setState(.downloadSuccessful, for: book.identifier)
+                if destination.marksCurrentShelf {
+                    delegate.bookRegistry.setState(.downloadSuccessful, for: book.identifier)
+                }
                 delegate.progressReporter.announceDownloadCompleted(for: book)
             } else {
                 delegate.logBookDownloadFailure(book, reason: "File validation failed after move", downloadTask: downloadTask, metadata: [
@@ -511,7 +547,15 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
 
     func storeBook(_ book: TPPBook, withFileAtURL sourceLocation: URL, forDownloadTask downloadTask: URLSessionDownloadTask) -> ContentStoreOutcome {
         guard let delegate = delegate else { return .failed }
-        guard let destURL = delegate.fileUrl(for: book.identifier) else { return .failed }
+        let startedAccountID = Self.startedAccountID(
+            forBookID: book.identifier,
+            in: delegate.stateManager.persistedRecords()
+        )
+        let currentAccountID = delegate.userAccount.libraryUUID
+        guard let destination = Self.contentDestination(
+            for: book, startedAccountID: startedAccountID, currentAccountID: currentAccountID, delegate: delegate
+        ) else { return .failed }
+        let destURL = destination.url
 
         let fileManager = FileManager.default
 
@@ -521,11 +565,8 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
         let registryState = delegate.bookRegistry.state(for: book.identifier)
         guard Self.completedDownloadMayBeStored(
             registryState: registryState,
-            startedAccountID: Self.startedAccountID(
-                forBookID: book.identifier,
-                in: delegate.stateManager.persistedRecords()
-            ),
-            currentAccountID: delegate.userAccount.libraryUUID
+            startedAccountID: startedAccountID,
+            currentAccountID: currentAccountID
         ) else {
             Log.info(#file, "'\(book.title)' is no longer held (state: \(registryState.stringValue())) — discarding the downloaded file instead of writing it to disk")
             try? fileManager.removeItem(at: sourceLocation)
@@ -553,11 +594,15 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
             #if LCP
             let isLCPAudiobook = book.defaultBookContentType == .audiobook && LCPAudiobooks.canOpenBook(book)
             if !isLCPAudiobook {
-                delegate.bookRegistry.setState(.downloadSuccessful, for: book.identifier)
+                if destination.marksCurrentShelf {
+                    delegate.bookRegistry.setState(.downloadSuccessful, for: book.identifier)
+                }
                 delegate.progressReporter.announceDownloadCompleted(for: book)
             }
             #else
-            delegate.bookRegistry.setState(.downloadSuccessful, for: book.identifier)
+            if destination.marksCurrentShelf {
+                delegate.bookRegistry.setState(.downloadSuccessful, for: book.identifier)
+            }
             delegate.progressReporter.announceDownloadCompleted(for: book)
             #endif
             return .stored
