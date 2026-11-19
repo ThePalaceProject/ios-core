@@ -105,9 +105,10 @@ final class DownloadCompletionOwnershipTests: PalaceWiringTestCase {
                        "a finished download retires its durable record")
     }
 
-    /// Original-library control: a download that starts and finishes under
-    /// library A is filed in A's content directory and is readable there.
-    func testSuccessfulCompletion_withoutLibrarySwitch_filesContentUnderTheStartingLibrary() async throws {
+    /// With one library selected throughout, the content is filed in that
+    /// library's directory. It does not separate the starting library from the
+    /// current one; a library switch mid-download is left to its own fix.
+    func testSuccessfulCompletion_underOneLibrary_filesContentInThatLibrary() async throws {
         let registry = TPPBookRegistryMock()
         let center = try makeCenter(registry: registry)
         let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
@@ -148,7 +149,8 @@ final class DownloadCompletionOwnershipTests: PalaceWiringTestCase {
         XCTAssertEqual(registry.state(for: book.identifier), .downloadNeeded)
         let stored = try XCTUnwrap(center.fileUrl(for: book.identifier, account: libraryA))
         XCTAssertFalse(FileManager.default.fileExists(atPath: stored.path), "nothing is filed for a cancelled download")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: location.path), "the late file is left where the session put it")
+        let info = await stateManager.bookIdentifierToDownloadInfo.get(book.identifier)
+        XCTAssertNil(info, "the late completion does not re-register the transfer")
     }
 
     // MARK: - Helpers

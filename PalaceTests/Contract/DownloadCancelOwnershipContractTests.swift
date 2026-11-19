@@ -69,9 +69,11 @@ final class DownloadCancelOwnershipContractTests: XCTestCase {
 
     // MARK: - Start
 
-    /// The lookup maps are filled before `resume()`, so the first URLSession
-    /// callback can find the book; the `.downloading` write follows the resume.
-    func test_registerStartedTask_mapsThenResumesThenWritesDownloadingThenPumps() async {
+    /// Pins the current order, not an intended contract: the maps are filled
+    /// before `resume()` (the requirement the service documents), and the
+    /// `.downloading` write comes after it. A cancel in that gap can be
+    /// overwritten back to `.downloading`; a fix for that re-records this.
+    func test_registerStartedTask_currentOrder_resumesBeforeWritingDownloading() async {
         let task = makeTask(31)
         registry.addBook(book, state: .downloadNeeded)
         registry.isRecording = true
