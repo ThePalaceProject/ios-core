@@ -1136,6 +1136,12 @@ private final class RedirectCompletionBox: @unchecked Sendable {
         await startCoordinator.startDownloadAsync(for: book, withRequest: initedRequest)
     }
 
+    /// The pending queue's start for a dequeued book; see
+    /// `DownloadStartCoordinator.startDownloadAsync(for:withRequest:resumingFrom:)`.
+    func startDownloadAsync(for book: TPPBook, withRequest initedRequest: URLRequest?, resumingFrom state: TPPBookState) async {
+        await startCoordinator.startDownloadAsync(for: book, withRequest: initedRequest, resumingFrom: state)
+    }
+
     // processUnregisteredState moved to DownloadStartDispatcher
     // (called via startDispatcher.processUnregisteredState above).
 

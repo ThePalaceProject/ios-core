@@ -10,7 +10,8 @@
 //       lifecycle). Otherwise set .downloadNeeded before cancelling the task so
 //       the UI updates immediately, and clear both lookup maps on completion
 //       so a retry is not blocked by stale entries.
-//    Both paths drop the saved download record through `cleanupDownload`.
+//    The no-task and URL-session paths drop the saved download record through
+//    `cleanupDownload`; the Adobe path leaves it to Adobe's own lifecycle.
 //
 
 import Foundation
@@ -158,10 +159,17 @@ final class DownloadCancellationHandler: @unchecked Sendable {
 
             self.lastCancelTeardownTask = Task { [weak self] in
                 guard let self else { return }
-                // Clears both maps so a retry is not blocked by stale entries,
-                // and drops the saved record so launch reconciliation does not
-                // restart a cancelled download.
-                await self.stateManager.cleanupDownload(for: identifier, taskIdentifier: taskId)
+                // A retry can register its own task before this runs; its info,
+                // slot and saved record are not this cancel's to remove.
+                let current = await self.stateManager.bookIdentifierToDownloadInfo.get(identifier)
+                if let current, current.downloadTask.taskIdentifier != taskId {
+                    _ = await self.stateManager.taskIdentifierToBook.remove(taskId)
+                } else {
+                    // Clears both maps so a retry is not blocked by stale
+                    // entries, and drops the saved record so launch
+                    // reconciliation does not restart a cancelled download.
+                    await self.stateManager.cleanupDownload(for: identifier, taskIdentifier: taskId)
+                }
                 let remainingCount = await self.stateManager.downloadCoordinator.activeCount
                 Log.info(#file, "📊 Download cancelled for '\(identifier)', remaining active: \(remainingCount)")
                 self.delegate?.schedulePendingStartsIfPossible()

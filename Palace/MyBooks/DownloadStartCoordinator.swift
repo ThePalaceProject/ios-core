@@ -226,6 +226,26 @@ final class DownloadStartCoordinator: @unchecked Sendable {
     // MARK: - startDownloadAsync
 
     func startDownloadAsync(for book: TPPBook, withRequest initedRequest: URLRequest? = nil) async {
+        await startDownload(for: book, withRequest: initedRequest, resumingFrom: nil)
+    }
+
+    /// The queue's start for a dequeued book: it resumes from the state the
+    /// book had before queueing set `.downloading`. It is the only start that
+    /// may proceed from `.downloading`, and it skips once the registry has
+    /// moved on (a cancel or a return while the start was pending).
+    func startDownloadAsync(
+        for book: TPPBook,
+        withRequest initedRequest: URLRequest? = nil,
+        resumingFrom resumeState: TPPBookState
+    ) async {
+        await startDownload(for: book, withRequest: initedRequest, resumingFrom: resumeState)
+    }
+
+    private func startDownload(
+        for book: TPPBook,
+        withRequest initedRequest: URLRequest?,
+        resumingFrom resumeState: TPPBookState?
+    ) async {
         // Capture-at-start invariant (Option 1 of the TPPUserAccount migration
         // retro): pin the user's currently-selected library UUID into a let-
         // binding BEFORE any branch can re-resolve `currentUserAccount`. The
@@ -262,21 +282,21 @@ final class DownloadStartCoordinator: @unchecked Sendable {
 
         await errorActivityTracker.log("Starting download for '\(book.title)'", category: .download)
 
+        if resumeState != nil, state != .downloading {
+            Log.info(#file, "Queued download for '\(book.title)' is now \(state.stringValue()), not starting it")
+            return
+        }
+
         switch state {
         case .unregistered:
             state = processUnregistered(book, location, loginRequired)
         case .downloading:
-            // Queueing sets `.downloading` before the book has a task. A book
-            // the queue has just released resumes from the state it had then.
-            guard let displacedState = await stateManager.downloadCoordinator
-                .takeDisplacedStateIfDequeued(for: book.identifier) else {
+            guard let resumeState else {
                 Log.debug(#file, "Book '\(book.title)' is already downloading (state check), skipping")
                 return
             }
-            Log.info(#file, "Starting queued download for '\(book.title)' (queued from \(displacedState.stringValue()))")
-            state = displacedState == .unregistered
-                ? processUnregistered(book, location, loginRequired)
-                : displacedState
+            Log.info(#file, "Starting queued download for '\(book.title)' (queued from \(resumeState.stringValue()))")
+            state = resumeState
         case .downloadFailed, .downloadNeeded, .holding, .SAMLStarted:
             break
         case .downloadSuccessful, .used, .unsupported, .returning:
@@ -290,7 +310,9 @@ final class DownloadStartCoordinator: @unchecked Sendable {
 
         if !canStart {
             Log.debug(#file, "Max concurrent downloads reached (\(activeCount)/\(maxConcurrent)), enqueueing '\(book.title)'")
-            queueOrchestrator.enqueuePending(book)
+            // The state this start would have used, so a book that resumed from
+            // the queue keeps its original state rather than `.downloading`.
+            await queueOrchestrator.enqueuePendingAndWait(book, resumeState: state)
             return
         }
 

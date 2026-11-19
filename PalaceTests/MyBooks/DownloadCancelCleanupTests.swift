@@ -325,6 +325,11 @@ private final class CenterWiring: DownloadQueueOrchestratorDelegate, DownloadCan
         await coordinator.startDownloadAsync(for: book, withRequest: request)
     }
 
+    func startDownloadAsync(for book: TPPBook, withRequest request: URLRequest?, resumingFrom state: TPPBookState) async {
+        await beforeStart?()
+        await coordinator.startDownloadAsync(for: book, withRequest: request, resumingFrom: state)
+    }
+
     func schedulePendingStartsIfPossible() {
         // The tests pump explicitly with `schedulePendingStartsAsync` so the
         // order is deterministic; the fire-and-forget pump is not needed.
