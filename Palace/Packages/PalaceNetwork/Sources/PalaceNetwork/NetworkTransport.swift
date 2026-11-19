@@ -25,6 +25,10 @@ import PalaceLogging
 public final class ActiveTasksStore {
     private var tasks: [URLSessionTask] = []
     private var addedCount = 0
+    /// Tasks `cancelNonEssential` removed. A request answered 401 waits here,
+    /// already completed, while its token refresh runs; once retired by an
+    /// account switch it must not be resent when the refresh lands.
+    private let retired = NSHashTable<URLSessionTask>.weakObjects()
     private let lock = NSLock()
 
     public func add(_ task: URLSessionTask) {
@@ -81,9 +85,16 @@ public final class ActiveTasksStore {
             guard let url = task.originalRequest?.url else { return true }
             return !Self.isAudiobookRelated(url: url)
         }
-        toCancel.forEach { $0.cancel() }
+        toCancel.forEach { $0.cancel(); retired.add($0) }
         tasks.removeAll { toCancel.contains($0) }
         return toCancel.count
+    }
+
+    /// Whether `cancelNonEssential` retired this task, e.g. on an account switch.
+    // PUBLIC_INTENT: read by TPPNetworkExecutor in the Palace app target before resending a request after a token refresh.
+    public func wasRetired(_ task: URLSessionTask) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return retired.contains(task)
     }
 
     private static func isAudiobookRelated(url: URL) -> Bool {

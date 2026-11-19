@@ -1054,6 +1054,14 @@ extension TPPNetworkExecutor {
 
                         for queued in queuedTasks {
                             let oldTask = queued.task
+                            // An account switch retired this request while the
+                            // refresh ran; its caller hears a cancellation, as
+                            // for a request cancelled in flight.
+                            if self.transport.activeTasksStore.wasRetired(oldTask) {
+                                self.failQueuedRetry(oldTask, error: NSError(domain: NSURLErrorDomain,
+                                                                             code: NSURLErrorCancelled))
+                                continue
+                            }
                             guard let originalRequest = oldTask.originalRequest,
                                   originalRequest.url != nil else {
                                 if self.sentOnOwnSession(oldTask) {
