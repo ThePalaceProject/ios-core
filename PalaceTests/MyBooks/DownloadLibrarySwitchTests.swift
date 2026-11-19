@@ -65,7 +65,7 @@ final class DownloadLibrarySwitchTests: PalaceWiringTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [InertNoOpURLProtocol.self]
         let center = MyBooksDownloadCenter(
-            userAccount: TPPUserAccountMock(libraryUUID: completion),
+            userAccount: signedInAccount(completion),
             bookRegistry: registry,
             accountScope: scope,
             stateManager: stateManager,
@@ -197,9 +197,59 @@ final class DownloadLibrarySwitchTests: PalaceWiringTestCase {
         XCTAssertFalse(isFiled(book, under: libraryB, by: center))
         XCTAssertEqual(registry.state(for: book.identifier), .downloadSuccessful)
     }
+
+    /// Signing out of A after switching to B resets A: A's transfer is cancelled
+    /// and its saved record dropped, so a completion that still arrives files
+    /// nothing under A for whoever signs into A next.
+    func testCompletionAfterSigningOutOfTheStartingLibrary_filesNothingUnderIt() async throws {
+        let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+        let task = CancelCountingTask(taskIdentifier: 7_020_005, contentType: DistributorType.EpubZip.rawValue)
+        let center = makeCenter(currentAt: libraryB)
+        await startUnderA(book, task: task)
+        await switchTo(libraryB)
+
+        center.reset(account: libraryA)
+        try await complete(task, on: center)
+
+        XCTAssertEqual(task.cancelCount, 1, "the signed-out library's transfer is cancelled")
+        XCTAssertFalse(stateManager.persistedRecords().contains { $0.bookID == book.identifier })
+        XCTAssertFalse(isFiled(book, under: libraryA, by: center))
+        XCTAssertFalse(isFiled(book, under: libraryB, by: center))
+    }
+}
+
+/// A patron account with credentials, as a signed-in library has.
+private func signedInAccount(_ libraryUUID: String) -> TPPUserAccountMock {
+    let account = TPPUserAccountMock(libraryUUID: libraryUUID)
+    account.credentials = .token(authToken: "patron-token-\(libraryUUID)")
+    return account
+}
+
+/// Counts `cancel(byProducingResumeData:)`, which is how a reset cancels.
+private final class CancelCountingTask: MockURLSessionDownloadTask, @unchecked Sendable {
+    private(set) var cancelCount = 0
+
+    init(taskIdentifier: Int, contentType: String) {
+        let url = URL(string: "https://library-a.palace-test.invalid/content/\(taskIdentifier)")!
+        super.init(
+            taskIdentifier: taskIdentifier,
+            request: URLRequest(url: url),
+            response: HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                      headerFields: ["Content-Type": contentType]))
+    }
+
+    override func cancel(byProducingResumeData completionHandler: @escaping (Data?) -> Void) {
+        cancelCount += 1
+        completionHandler(nil)
+    }
 }
 
 // MARK: - Test doubles
+
+private struct CurrentLibraryScope: DownloadAccountScopeProviding {
+    let currentAccountID: String?
+    var currentAccountAuthSurfaceHosts: Set<String> { [] }
+}
 
 /// The selected library, read by both the registry and the download center.
 private final class SwitchableLibraryScope: AccountScopeProviding, DownloadAccountScopeProviding, @unchecked Sendable {
@@ -277,6 +327,7 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
         let starting = dir.appendingPathComponent("starting.epub")
         delegate.fileUrls[book.identifier] = current
         delegate.fileUrlsByAccount["lib-a/\(book.identifier)"] = starting
+        delegate.accountsForCapturedId["lib-a"] = signedInAccount("lib-a")
         return (current, starting)
     }
 
@@ -351,6 +402,110 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
         XCTAssertEqual(outcome, .stored)
         XCTAssertTrue(FileManager.default.fileExists(atPath: urls.current.path))
         XCTAssertEqual(registry.state(for: book.identifier), .downloadSuccessful)
+    }
+
+    /// A library the patron signed out of gets nothing back: the download is
+    /// discarded like one for a returned book, and neither library is written.
+    func testMoveFile_afterASwitch_intoASignedOutLibrary_discardsTheDownload() throws {
+        let urls = stageDestinations()
+        delegate.accountsForCapturedId["lib-a"] = TPPUserAccountMock(libraryUUID: "lib-a")
+        registry.addBook(book, state: .downloadNeeded)
+        record(account: "lib-a")
+        let source = try downloadedFile()
+
+        let moved = handler.moveFile(at: source, toDestinationForBook: book,
+                                     forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertTrue(moved, "a deliberate discard is not a failure")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.starting.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.current.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertEqual(registry.state(for: book.identifier), .downloadNeeded)
+    }
+
+    func testStoreBook_afterASwitch_intoASignedOutLibrary_discardsTheDownload() throws {
+        let urls = stageDestinations()
+        delegate.accountsForCapturedId["lib-a"] = TPPUserAccountMock(libraryUUID: "lib-a")
+        registry.addBook(book, state: .downloadNeeded)
+        record(account: "lib-a")
+
+        let outcome = handler.storeBook(book, withFileAtURL: try downloadedFile(),
+                                        forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertEqual(outcome, .discardedNotHeld)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.starting.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.current.path))
+    }
+
+    /// An empty file under the starting library would read as downloaded when
+    /// that library's shelf next loads, so it is not left there.
+    func testMoveFile_afterASwitch_emptyDownload_leavesNothingUnderTheStartingLibrary() throws {
+        let urls = stageDestinations()
+        registry.addBook(book, state: .downloadNeeded)
+        record(account: "lib-a")
+        let empty = dir.appendingPathComponent("empty-\(UUID().uuidString)")
+        try Data().write(to: empty)
+
+        let moved = handler.moveFile(at: empty, toDestinationForBook: book,
+                                     forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertFalse(moved)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.starting.path))
+    }
+
+    func testStoreBook_afterASwitch_emptyDownload_leavesNothingUnderTheStartingLibrary() throws {
+        let urls = stageDestinations()
+        registry.addBook(book, state: .downloadNeeded)
+        record(account: "lib-a")
+        let empty = dir.appendingPathComponent("empty-\(UUID().uuidString)")
+        try Data().write(to: empty)
+
+        let outcome = handler.storeBook(book, withFileAtURL: empty,
+                                        forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.starting.path))
+    }
+
+    /// The task's own starting library wins over the per-book record, which a
+    /// later write can have restamped with the current library.
+    func testMoveFile_usesTheTasksStartingLibraryOverTheRecord() throws {
+        let urls = stageDestinations()
+        registry.addBook(book, state: .downloadNeeded)
+        record(account: "lib-b")
+        let task = MockURLSessionDownloadTask(taskIdentifier: 1)
+        TaskProvenance.setAccount("lib-a", on: task)
+
+        let moved = handler.moveFile(at: try downloadedFile(), toDestinationForBook: book, forDownloadTask: task)
+
+        XCTAssertTrue(moved)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: urls.starting.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.current.path))
+    }
+
+    /// A transient-error retry after the switch re-issues the transfer under the
+    /// library it started in, on the record and on the new task.
+    func testTransferRetryAfterASwitch_keepsTheStartingLibrary() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [InertNoOpURLProtocol.self]
+        let center = MyBooksDownloadCenter(
+            bookRegistry: TPPBookRegistryMock(),
+            accountScope: CurrentLibraryScope(currentAccountID: "lib-b"),
+            stateManager: stateManager,
+            reachability: MockReachability(initiallyConnected: true),
+            urlSession: URLSession(configuration: config))
+        let task = MockURLSessionDownloadTask(
+            taskIdentifier: 1,
+            request: URLRequest(url: URL(string: "https://library-a.palace-test.invalid/\(book.identifier)")!))
+        await stateManager.taskIdentifierToBook.set(task.taskIdentifier, value: book)
+        record(account: "lib-a")
+
+        let retried = await center.maybeRetryTransientTransfer(task: task, error: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut))
+
+        XCTAssertTrue(retried)
+        let saved = stateManager.persistedRecords().first { $0.bookID == book.identifier }
+        XCTAssertEqual(saved?.account, "lib-a")
+        XCTAssertNotEqual(saved?.taskIdentifier, task.taskIdentifier, "the record is the re-issued task's")
     }
 
     // MARK: - The .lcpa fetch account
