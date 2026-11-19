@@ -214,6 +214,23 @@ final class DownloadCancelCleanupTests: XCTestCase {
         XCTAssertEqual(dispatches, [Dispatch(bookID: book.identifier, state: .downloadNeeded)])
     }
 
+    /// A book the registry holds as `.unregistered` (an evicted expired loan,
+    /// for example) that is queued at the cap resumes as `.unregistered`, the
+    /// borrow route, instead of staying at `.downloading` with no task.
+    func testHeldUnregisteredBookQueued_resumesThroughTheBorrowRoute() async {
+        let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+        registry.addBook(book, state: .unregistered)
+        unregisteredRoute = .unregistered
+        await holdTheSlot()
+        await coordinator.startDownloadAsync(for: book)
+        XCTAssertEqual(registry.state(for: book.identifier), .downloading, "precondition: parked on the queue")
+        XCTAssertTrue(dispatches.isEmpty, "precondition: not started while the slot is held")
+
+        await freeTheSlot()
+
+        XCTAssertEqual(dispatches, [Dispatch(bookID: book.identifier, state: .unregistered)])
+    }
+
     /// A start request for a book that is `.downloading` with no download info
     /// and is not queued is skipped as a duplicate, even after an earlier
     /// queue cycle for the same book.
