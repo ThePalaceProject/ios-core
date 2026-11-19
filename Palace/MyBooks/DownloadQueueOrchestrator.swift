@@ -105,10 +105,12 @@ final class DownloadQueueOrchestrator: @unchecked Sendable {
 
     /// No resume state for a book the registry does not hold: the
     /// `.downloading` write does not apply to it, so it still reads as
-    /// unregistered and starts like a new request. `.downloading` itself is
-    /// the queue's own state and is never resumed from.
+    /// unregistered and starts like a new request. A held `.unregistered`
+    /// book (an evicted expired loan, for example) does get one, so it resumes
+    /// through the borrow route. `.downloading` itself is the queue's own
+    /// state and is never resumed from.
     private func recordableResumeState(for book: TPPBook, _ state: TPPBookState?) -> TPPBookState? {
-        guard let state, state != .downloading, state != .unregistered,
+        guard let state, state != .downloading,
               bookRegistry.book(forIdentifier: book.identifier) != nil else { return nil }
         return state
     }
