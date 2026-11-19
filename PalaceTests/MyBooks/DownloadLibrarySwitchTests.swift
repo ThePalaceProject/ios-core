@@ -12,6 +12,7 @@ import XCTest
 import Combine
 import PalaceBookModel
 import PalaceDownloads
+import PalaceCatalog
 @testable import Palace
 @_spi(Testing) @testable import PalaceBookRegistry
 
@@ -246,6 +247,14 @@ private final class CancelCountingTask: MockURLSessionDownloadTask, @unchecked S
 
 // MARK: - Test doubles
 
+/// Never answers, so a re-issued task stays live and can be read back.
+private final class SilentURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
+}
+
 private struct CurrentLibraryScope: DownloadAccountScopeProviding {
     let currentAccountID: String?
     var currentAccountAuthSurfaceHosts: Set<String> { [] }
@@ -423,6 +432,32 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
         XCTAssertEqual(registry.state(for: book.identifier), .downloadNeeded)
     }
 
+    /// A library that needs no sign-in has no credentials to lose, so a
+    /// download started there is still filed under it.
+    func testMoveFile_afterASwitch_intoALibraryWithoutSignIn_filesUnderIt() throws {
+        let urls = stageDestinations()
+        let anonymousLibrary = TPPUserAccountMock(libraryUUID: "lib-a")
+        anonymousLibrary.authDefinition = try anonymousAuthentication()
+        delegate.accountsForCapturedId["lib-a"] = anonymousLibrary
+        registry.addBook(book, state: .downloadNeeded)
+        record(account: "lib-a")
+
+        let moved = handler.moveFile(at: try downloadedFile(), toDestinationForBook: book,
+                                     forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertTrue(moved)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: urls.starting.path))
+    }
+
+    private func anonymousAuthentication() throws -> AccountDetails.Authentication {
+        let json = """
+        {"id": "https://cm.example.com/OPEN/authentication_document", "title": "Open Library",
+         "authentication": [{"type": "\(AccountDetails.AuthType.anonymous.rawValue)", "description": "Open"}]}
+        """
+        let doc = try OPDS2AuthenticationDocument.fromData(try XCTUnwrap(json.data(using: .utf8)))
+        return AccountDetails.Authentication(auth: try XCTUnwrap(doc.authentication?.first))
+    }
+
     func testStoreBook_afterASwitch_intoASignedOutLibrary_discardsTheDownload() throws {
         let urls = stageDestinations()
         delegate.accountsForCapturedId["lib-a"] = TPPUserAccountMock(libraryUUID: "lib-a")
@@ -487,13 +522,14 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
     /// library it started in, on the record and on the new task.
     func testTransferRetryAfterASwitch_keepsTheStartingLibrary() async {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [InertNoOpURLProtocol.self]
+        config.protocolClasses = [SilentURLProtocol.self]
+        let session = URLSession(configuration: config)
         let center = MyBooksDownloadCenter(
             bookRegistry: TPPBookRegistryMock(),
             accountScope: CurrentLibraryScope(currentAccountID: "lib-b"),
             stateManager: stateManager,
             reachability: MockReachability(initiallyConnected: true),
-            urlSession: URLSession(configuration: config))
+            urlSession: session)
         let task = MockURLSessionDownloadTask(
             taskIdentifier: 7_030_001,
             request: URLRequest(url: URL(string: "https://library-a.palace-test.invalid/\(book.identifier)")!))
@@ -505,6 +541,9 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
         XCTAssertTrue(retried)
         let saved = stateManager.persistedRecords().first { $0.bookID == book.identifier }
         XCTAssertEqual(saved?.account, "lib-a")
+        let reissued = await session.allTasks.first { $0.taskIdentifier == saved?.taskIdentifier }
+        XCTAssertEqual(reissued.flatMap { TaskProvenance.account(of: $0) }, "lib-a",
+                       "the re-issued task carries the starting library too")
     }
 
     // MARK: - The .lcpa fetch account
