@@ -65,12 +65,14 @@ final class DownloadQueueOrchestrator: @unchecked Sendable {
     /// label immediately — without this the borrow button looks
     /// unresponsive once the active-cap is hit.
     func enqueuePending(_ book: TPPBook) {
+        // Read before the write below: the dequeued start resumes from it.
+        let displacedState = bookRegistry.state(for: book.identifier)
         // CRITICAL UI FIX: Update book state so button shows "Downloading" feedback
         // Otherwise button appears unresponsive when hitting queue limit
         bookRegistry.setState(.downloading, for: book.identifier)
 
         Task { [weak self] in
-            await self?.enqueuePendingAsync(book)
+            await self?.enqueuePendingAsync(book, displacedState: displacedState)
         }
     }
 
@@ -82,8 +84,8 @@ final class DownloadQueueOrchestrator: @unchecked Sendable {
     /// the `schedulePendingStartsIfPossible()` → `schedulePendingStartsAsync()`
     /// split. The synchronous `.downloading` state broadcast stays in
     /// `enqueuePending` (it runs before the Task hop, same as before).
-    func enqueuePendingAsync(_ book: TPPBook) async {
-        await self.downloadCoordinator.enqueuePending(book)
+    func enqueuePendingAsync(_ book: TPPBook, displacedState: TPPBookState? = nil) async {
+        await self.downloadCoordinator.enqueuePending(book, displacedState: displacedState)
         let queueSize = await self.downloadCoordinator.queueCount
         Log.debug(#file, "📋 Enqueued '\(book.title)' for download, queue size: \(queueSize)")
     }

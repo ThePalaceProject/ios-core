@@ -266,8 +266,17 @@ final class DownloadStartCoordinator: @unchecked Sendable {
         case .unregistered:
             state = processUnregistered(book, location, loginRequired)
         case .downloading:
-            Log.debug(#file, "Book '\(book.title)' is already downloading (state check), skipping")
-            return
+            // Queueing sets `.downloading` before the book has a task. A book
+            // the queue has just released resumes from the state it had then.
+            guard let displacedState = await stateManager.downloadCoordinator
+                .takeDisplacedStateIfDequeued(for: book.identifier) else {
+                Log.debug(#file, "Book '\(book.title)' is already downloading (state check), skipping")
+                return
+            }
+            Log.info(#file, "Starting queued download for '\(book.title)' (queued from \(displacedState.stringValue()))")
+            state = displacedState == .unregistered
+                ? processUnregistered(book, location, loginRequired)
+                : displacedState
         case .downloadFailed, .downloadNeeded, .holding, .SAMLStarted:
             break
         case .downloadSuccessful, .used, .unsupported, .returning:

@@ -25,8 +25,10 @@ protocol DownloadQueueCoordinating: Actor {
   func registerStart(identifier: String)
   func registerCompletion(identifier: String)
 
-  func enqueuePending(_ book: TPPBook)
+  func enqueuePending(_ book: TPPBook, displacedState: TPPBookState?)
   func dequeuePending(capacity: Int) -> [TPPBook]
+  func removePending(identifier: String) -> Bool
+  func takeDisplacedStateIfDequeued(for identifier: String) -> TPPBookState?
 
   func cacheDownloadInfo(_ info: MyBooksDownloadInfo, for identifier: String)
   func getCachedDownloadInfo(for identifier: String) -> MyBooksDownloadInfo?
@@ -54,6 +56,10 @@ actor DownloadCoordinator: DownloadQueueCoordinating {
   private var startTimes: [String: Date] = [:]
   private let minimumStartDelay: TimeInterval = 0.3
   private var pendingQueue: [TPPBook] = []
+  /// The registry state each queued book had before queueing set it to
+  /// `.downloading`. A dequeued book resumes from it, so it is not mistaken
+  /// for a download already in flight.
+  private var pendingDisplacedStates: [String: TPPBookState] = [:]
   private var downloadInfoCache: [String: MyBooksDownloadInfo] = [:]
   private var redirectAttempts: [Int: Int] = [:]
 
@@ -91,9 +97,14 @@ actor DownloadCoordinator: DownloadQueueCoordinating {
     startTimes.removeValue(forKey: identifier)
   }
 
-  func enqueuePending(_ book: TPPBook) {
+  func enqueuePending(_ book: TPPBook, displacedState: TPPBookState? = nil) {
     if !pendingQueue.contains(where: { $0.identifier == book.identifier }) {
       pendingQueue.append(book)
+    }
+    // The first enqueue saw the state before the queue overwrote it; a
+    // repeat enqueue only sees `.downloading`.
+    if let displacedState, pendingDisplacedStates[book.identifier] == nil {
+      pendingDisplacedStates[book.identifier] = displacedState
     }
   }
 
@@ -103,6 +114,23 @@ actor DownloadCoordinator: DownloadQueueCoordinating {
     let toStart = Array(pendingQueue.prefix(capacity))
     pendingQueue.removeFirst(min(capacity, pendingQueue.count))
     return toStart
+  }
+
+  /// Drops a queued book, e.g. on cancel. Returns whether it was queued.
+  @discardableResult
+  func removePending(identifier: String) -> Bool {
+    pendingDisplacedStates.removeValue(forKey: identifier)
+    let before = pendingQueue.count
+    pendingQueue.removeAll { $0.identifier == identifier }
+    return pendingQueue.count != before
+  }
+
+  /// The state a dequeued book had before it was queued, consumed once. Nil
+  /// while the book is still queued, so a repeat start request for a queued
+  /// book is still treated as a duplicate.
+  func takeDisplacedStateIfDequeued(for identifier: String) -> TPPBookState? {
+    guard !pendingQueue.contains(where: { $0.identifier == identifier }) else { return nil }
+    return pendingDisplacedStates.removeValue(forKey: identifier)
   }
 
   func cacheDownloadInfo(_ info: MyBooksDownloadInfo, for identifier: String) {
@@ -133,6 +161,7 @@ actor DownloadCoordinator: DownloadQueueCoordinating {
     activeDownloadIdentifiers.removeAll()
     startTimes.removeAll()
     pendingQueue.removeAll()
+    pendingDisplacedStates.removeAll()
     downloadInfoCache.removeAll()
     redirectAttempts.removeAll()
   }
