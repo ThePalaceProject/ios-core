@@ -10,7 +10,8 @@
 
 import Foundation
 
-/// Enqueues a request into the offline retry queue.
+/// Enqueues a request into the offline retry queue. Its replay never refreshes
+/// a token or marks credentials stale; a 401 drops it.
 public protocol OfflineRequestEnqueuing: Sendable {
     func enqueueOfflineRequest(
         libraryID: String,

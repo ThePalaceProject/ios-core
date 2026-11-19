@@ -162,8 +162,11 @@ extension LoanRenewalService {
             poster: poster ?? NetworkExecutorRenewalPoster(executor: executor, accountId: accountId),
             classifier: classifier,
             bookRegistry: bookRegistry,
-            markCredentialsStale: markCredentialsStale ?? {
-                AppContainer.production().accountsManager.currentUserAccount.markCredentialsStale()
+            markCredentialsStale: markCredentialsStale ?? { [executor] in
+                // The loan's library, which the renew authenticated as.
+                let accounts = executor.accountsManager
+                let account = accountId.map { accounts.userAccount(for: $0) } ?? accounts.currentUserAccount
+                account.markCredentialsStale()
             })
     }
 }

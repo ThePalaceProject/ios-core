@@ -21,8 +21,6 @@ struct AppContainer: @unchecked Sendable {
 
     let bookRegistry: TPPBookRegistryProvider
     let networkExecutor: TPPNetworkExecutor
-    /// The identity the executor stamps on every request it sends.
-    var clientIdentity: ClientIdentity { networkExecutor.clientIdentity }
     let networkQueue: NetworkQueue
     let reachability: Reachability
     let accountsManager: AccountsManager

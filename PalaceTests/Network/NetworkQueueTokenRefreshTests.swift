@@ -96,6 +96,58 @@ final class NetworkQueueTokenRefreshTests: XCTestCase {
         XCTAssertEqual(server.authorizations(for: "b.example.org").last, "Bearer new")
     }
 
+    // MARK: - Analytics rows
+
+    /// An analytics event must never change credential state: a 401 on its
+    /// replay drops the row without a token refresh, which could mark the
+    /// credentials stale.
+    func testDrain_AnalyticsRowOn401_DropsTheRowWithoutRefreshing() {
+        let tokens = TokenBox(["lib-A": "old"])
+        let server = StubServer(acceptedToken: "new")
+        let refresher = SpyRefresher(tokens: tokens, outcome: .failure)
+        let (queue, _) = makeQueue(tokens: tokens, refresher: refresher)
+
+        queue.enqueueOfflineRequest(libraryID: "lib-A", updateID: nil,
+                                    url: URL(string: "https://a.example.org/works/book-1/analytics/open_book")!,
+                                    method: .GET, parameters: nil, headers: ["Accept": "*/*"])
+        queue.serialQueue.sync {}
+
+        queue.retryQueue()
+        expectEventually("the analytics row to be dropped") { queue.persistedRowsForTesting().isEmpty }
+        awaitDrainFinished(queue)
+
+        XCTAssertEqual(refresher.libraries, [], "An analytics replay must not refresh the token")
+        XCTAssertEqual(server.requestCount, 1, "Sent once, refused, not resent")
+        XCTAssertEqual(server.queueMarkers(for: "a.example.org"), [nil],
+                       "The queue's own row marker is not sent to the server")
+    }
+
+    /// The control: an ordinary row in the same drain still refreshes and is resent.
+    func testDrain_AnalyticsAndOrdinaryRowsOn401_OnlyTheOrdinaryRowRefreshes() {
+        let tokens = TokenBox(["lib-A": "old"])
+        let server = StubServer(acceptedToken: "new")
+        let refresher = SpyRefresher(tokens: tokens, outcome: .success(newToken: "new"), holdsCompletion: true)
+        let (queue, _) = makeQueue(tokens: tokens, refresher: refresher)
+
+        queue.enqueueOfflineRequest(libraryID: "lib-A", updateID: nil,
+                                    url: URL(string: "https://a.example.org/works/book-1/analytics/open_book")!,
+                                    method: .GET, parameters: nil, headers: nil)
+        queue.addRequest("lib-A", "book-2", URL(string: "https://a.example.org/annotations/")!,
+                         .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+
+        queue.retryQueue()
+        expectEventually("both rows to be refused") { server.requestCount == 2 }
+        queue.serialQueue.sync {}
+        refresher.release()
+        expectEventually("every row to be settled") { queue.persistedRowsForTesting().isEmpty }
+        awaitDrainFinished(queue)
+
+        XCTAssertEqual(refresher.libraries, ["lib-A"], "The ordinary row's 401 refreshes once")
+        XCTAssertEqual(server.requestCount, 3, "The ordinary row is resent; the analytics row is not")
+        XCTAssertEqual(server.authorizations(for: "a.example.org").last, "Bearer new")
+    }
+
     // MARK: - Refresh does not fix it
 
     /// A failed refresh keeps the row for a later drain without resending it
@@ -1028,13 +1080,14 @@ private final class TokenBox: @unchecked Sendable {
 /// Accepts only `Bearer <acceptedToken>`; everything else gets `rejectionStatus`.
 private final class StubServer: @unchecked Sendable {
     private let lock = NSLock()
-    private var seen: [(host: String, authorization: String?, body: Data?)] = []
+    private var seen: [(host: String, authorization: String?, body: Data?, marker: String?)] = []
 
     init(acceptedToken: String, rejectionStatus: Int = 401) {
         HTTPStubURLProtocol.register { @Sendable [self] request in
             guard let host = request.url?.host else { return nil }
             let authorization = request.value(forHTTPHeaderField: "Authorization")
-            lock.withLock { seen.append((host, authorization, request.bodyData)) }
+            let marker = request.value(forHTTPHeaderField: NetworkQueue.skipsAuthRecoveryHeader)
+            lock.withLock { seen.append((host, authorization, request.bodyData, marker)) }
             let status = authorization == "Bearer \(acceptedToken)" ? 200 : rejectionStatus
             return .init(statusCode: status, headers: nil, body: Data())
         }
@@ -1046,6 +1099,9 @@ private final class StubServer: @unchecked Sendable {
     }
     func bodies(for host: String) -> [Data?] {
         lock.withLock { seen.filter { $0.host == host }.map(\.body) }
+    }
+    func queueMarkers(for host: String) -> [String?] {
+        lock.withLock { seen.filter { $0.host == host }.map(\.marker) }
     }
 }
 

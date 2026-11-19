@@ -425,9 +425,9 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
                     willCacheResponse proposedResponse: CachedURLResponse,
                     completionHandler: @escaping (CachedURLResponse?) -> Void) {
 
-        // A one-off request sent without auth recovery (analytics) is never
-        // read back, so its response is not stored.
-        if TaskProvenance.skipsAuthRecovery(dataTask) {
+        // A one-off request whose response is never read back (analytics) is
+        // not stored.
+        if TaskProvenance.skipsResponseCaching(dataTask) {
             completionHandler(nil)
             return
         }

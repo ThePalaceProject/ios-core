@@ -317,6 +317,24 @@ compare_against_baseline() {
 }
 
 # The verdict itself, separated from the machinery that produces the output.
+# EgressAuditGateCase appends itself to every PalaceTests bundle run
+# (PalaceTests/Egress/EgressAuditGate.swift), so an -only-testing run executes
+# it even when the selectors match nothing. Same class as
+# scripts/ci-test-shards.py PER_RUN_CLASSES.
+PER_RUN_CLASS="EgressAuditGateCase"
+
+# Tests executed in an -only-testing run, not counting PER_RUN_CLASS: the
+# summed 'All tests' / 'Selected tests' rollups minus the gate's completed cases.
+executed_excluding_per_run() {
+  local out="$1" rollup per_run
+  rollup=$(echo "$out" | grep -A1 "Test Suite '\(All tests\|Selected tests\)' \(passed\|failed\)" \
+    | grep -o 'Executed [0-9]* tests\?' | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
+  per_run=$(echo "$out" | grep -cE "^Test Case '-\[([A-Za-z0-9_]+\.)?${PER_RUN_CLASS} [^]]*\]' (passed|failed)" || true)
+  local n=$(( ${rollup:-0} - ${per_run:-0} ))
+  [ "$n" -lt 0 ] && n=0
+  echo "$n"
+}
+
 # Pure: takes the base run's text and the class names, echoes one verdict.
 # Kept apart so it can be tested without git, a simulator, or a 15-minute build
 # — the orchestration above is what needs a real tree, the decision is not.
@@ -331,7 +349,11 @@ isolation_split() {
   local out="$1" classes="$2"
   local flakes="" real="" cls
   for cls in $classes; do
-    if echo "$out" | grep -qE "Test Suite '$cls' passed"; then
+    # The egress gate checks the whole run's requests; alone it sees none of
+    # them, so its passing alone is not evidence of a flake.
+    if [ "$cls" = "${PER_RUN_CLASS:-EgressAuditGateCase}" ]; then
+      real="$real $cls"
+    elif echo "$out" | grep -qE "Test Suite '$cls' passed"; then
       flakes="$flakes $cls"
     else
       real="$real $cls"
@@ -1589,7 +1611,7 @@ else
     # Same rollup parsing as the main unit-tests step — one Executed line per
     # bundle rollup, count failures from the trailing "N failure(s)" token.
     SMOKE_ROLLUP=$(echo "$SMOKE_OUTPUT" | grep -A1 "Test Suite '\(All tests\|Selected tests\)' \(passed\|failed\)")
-    SMOKE_PASS=$(echo "$SMOKE_ROLLUP" | grep -o 'Executed [0-9]* tests\?' | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
+    SMOKE_PASS=$(executed_excluding_per_run "$SMOKE_OUTPUT")
     SMOKE_FAIL=$(echo "$SMOKE_ROLLUP" | grep -oE '[0-9]+ failures? \(' | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
     if [ "${SMOKE_FAIL:-0}" -eq 0 ] && [ "${SMOKE_PASS:-0}" -gt 0 ]; then
       record "audiobook_smoke" "pass" "${SMOKE_PASS} smoke case(s), 0 failures"

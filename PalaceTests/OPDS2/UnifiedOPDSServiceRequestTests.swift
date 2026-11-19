@@ -26,7 +26,7 @@ final class UnifiedOPDSServiceRequestTests: XCTestCase {
         account.markLoggedIn()
         library.userAccountResolver = { _ in account }
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [HTTPStubURLProtocol.self]
+        config.protocolClasses = [TaskFlagsRecordingURLProtocol.self, HTTPStubURLProtocol.self]
         executor = TPPNetworkExecutor(cachingStrategy: .ephemeral,
                                       sessionConfiguration: config,
                                       accountsManager: library,
@@ -77,6 +77,20 @@ final class UnifiedOPDSServiceRequestTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/opds+json")
         XCTAssertTrue(EgressPolicy.violations(for: request, hostRole: .libraryService, authenticated: false).isEmpty,
                       "User-Agent: \(request.value(forHTTPHeaderField: "User-Agent") ?? "<none>")")
+    }
+
+    /// The preload skips 401 recovery but keeps the response cache.
+    func testFetchFeed_WithoutToken_SkipsAuthRecoveryButNotCaching() async throws {
+        let runID = UUID().uuidString
+        let url = URL(string: "https://cm.example.com/\(runID)/groups")!
+        _ = stubFeed(url)
+        defer { TaskFlagsRecordingURLProtocol.forget(runID: runID) }
+
+        _ = try await makeService().fetchFeed(from: url, preferOPDS2: true, useToken: false, forceRefresh: true)
+
+        let flags = try XCTUnwrap(TaskFlagsRecordingURLProtocol.flags(for: url))
+        XCTAssertTrue(flags.skipsAuthRecovery)
+        XCTAssertFalse(flags.skipsResponseCaching)
     }
 
     /// An authenticated fetch carries the library's bearer from the executor.

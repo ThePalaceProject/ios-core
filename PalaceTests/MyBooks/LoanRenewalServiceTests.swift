@@ -368,7 +368,7 @@ final class LoanRenewalServiceTests: XCTestCase {
                                         otherLibrary: TPPUserAccountMock? = nil,
                                         status: Int,
                                         body: Data = Data(),
-                                        staleSpy: StaleSpy) async throws
+                                        staleSpy: StaleSpy?) async throws
         -> (outcome: LoanRenewalService.RenewOutcome, sent: TaskRecordingURLProtocol.Sent?) {
         let (executor, library) = makeExecutor(account: account, otherLibrary: otherLibrary)
         let host = try libraryHost(of: library)
@@ -377,11 +377,15 @@ final class LoanRenewalServiceTests: XCTestCase {
         TaskRecordingURLProtocol.respond(to: url, with: .init(
             status: status, headers: ["Content-Type": "application/api-problem+json"], body: body))
         defer { TaskRecordingURLProtocol.reset() }
+        var markStale: (@Sendable () -> Void)?
+        if let staleSpy {
+            markStale = { staleSpy.mark() }
+        }
         let service = LoanRenewalService.production(executor: executor,
                                                     bookRegistry: TPPBookRegistryMock(),
                                                     accountId: accountId,
                                                     hostsProvider: { [host] },
-                                                    markCredentialsStale: { staleSpy.mark() })
+                                                    markCredentialsStale: markStale)
 
         let outcome = await service.renew(book: book)
 
@@ -401,6 +405,24 @@ final class LoanRenewalServiceTests: XCTestCase {
         XCTAssertEqual(outcome, .success)
         XCTAssertEqual(sent?.accountId, "named-library")
         XCTAssertEqual(sent?.request.value(forHTTPHeaderField: "Authorization"), "Bearer named-token")
+    }
+
+    /// The default stale mark goes to the library the loan belongs to, not the
+    /// selected one, which the renew never authenticated as. A 403 auth problem,
+    /// because the responder marks a 401's own library stale itself.
+    func testProductionRenew_NamedLibraryAuthProblem_MarksThatLibraryStaleNotTheSelectedOne() async throws {
+        let selected = try Self.basicAccount()
+        let named = try Self.basicAccount(barcode: "67890")
+        let body = Self.problem(type: "http://palaceproject.io/terms/problem/auth/recoverable/token/expired",
+                                status: 403)
+
+        let (outcome, _) = try await renewThroughProduction(account: selected, accountId: "named-library",
+                                                            otherLibrary: named, status: 403, body: body,
+                                                            staleSpy: nil)
+
+        XCTAssertEqual(outcome, .reauthRequired)
+        XCTAssertEqual(named.authState, .credentialsStale)
+        XCTAssertEqual(selected.authState, .loggedIn, "The selected library's patron stays signed in")
     }
 
     /// A 401 from the library's host asks for sign-in again and marks the

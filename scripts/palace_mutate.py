@@ -469,15 +469,57 @@ def revert_file(file_path: str, original_content: str) -> None:
         f.write(original_content)
 
 
+# Test classes that run in every PalaceTests bundle run whatever `--tests`
+# selects (EgressAuditGateCase appends itself; PalaceTests/Egress/EgressAuditGate.swift).
+# They neither count as executed tests nor kill a mutant; the same set as
+# scripts/ci-test-shards.py PER_RUN_CLASSES.
+PER_RUN_CLASSES = frozenset({"EgressAuditGateCase"})
+
+_CASE_LINE = re.compile(
+    r"^Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' (passed|failed|skipped)", re.MULTILINE)
+
+
+def _case_results(output: str) -> list[tuple[str, str, str]]:
+    """(class, method, result) for each completed per-case line."""
+    return [m.groups() for m in _CASE_LINE.finditer(output)]
+
+
+def executed_test_count(output: str) -> int:
+    """Tests executed, not counting PER_RUN_CLASSES.
+
+    Per-case lines are counted when the output has them. Otherwise the largest
+    `Executed N tests` rollup (the run's total) is used, minus nothing: without
+    per-case lines a per-run case cannot be seen.
+    """
+    cases = _case_results(output)
+    if cases:
+        return sum(1 for cls, _, _ in cases if cls not in PER_RUN_CLASSES)
+    totals = [int(n) for n in re.findall(r"Executed (\d+) test", output)]
+    return max(totals, default=0)
+
+
 def any_tests_ran(output: str) -> bool:
     """
-    True if xcodebuild's output contains at least one `Executed N tests` line
-    with N >= 1. A misconfigured `--tests` arg (e.g. a directory instead of an
-    XCTestCase class name) silently matches no class and produces only zero-
-    count summaries, while still printing `** TEST SUCCEEDED **`. Without this
-    check the caller would grade every mutant as SURVIVED.
+    True if at least one test outside PER_RUN_CLASSES executed. A misconfigured
+    `--tests` arg (e.g. a directory instead of an XCTestCase class name)
+    silently matches no class and produces only zero-count summaries (or only
+    the per-run gate case), while still printing `** TEST SUCCEEDED **`.
+    Without this check the caller would grade every mutant as SURVIVED.
     """
-    return bool(re.search(r"Executed [1-9]\d* test", output))
+    return executed_test_count(output) > 0
+
+
+def named_failures(output: str) -> list[str]:
+    """`Class.method` of each failed case outside PER_RUN_CLASSES."""
+    return [f"{cls}.{method}" for cls, method, result in _case_results(output)
+            if result == "failed" and cls not in PER_RUN_CLASSES]
+
+
+def only_per_run_classes_failed(output: str) -> bool:
+    """True when failed cases exist and every one is in PER_RUN_CLASSES: the
+    selected tests all passed, so the mutant was not killed by a named test."""
+    failed = [cls for cls, _, result in _case_results(output) if result == "failed"]
+    return bool(failed) and all(cls in PER_RUN_CLASSES for cls in failed)
 
 
 def classify_test_outcome(*, timed_out: bool, tests_ran: bool, succeeded: bool) -> str:
@@ -607,6 +649,12 @@ def run_targeted_tests(test_class_paths: list[str], timeout: int = _DEFAULT_TARG
         # No tests executed = build failure / misconfiguration, not a caught mutant.
         return (False, "errored", diagnostic)
     passed = result.returncode == 0 and "** TEST SUCCEEDED **" in output
+    if not passed and only_per_run_classes_failed(output):
+        # The selected tests all passed; only the per-run gate failed, so no
+        # named test killed this mutant.
+        passed = True
+        last = (f"NOTE: only {', '.join(sorted(PER_RUN_CLASSES))} failed; "
+                f"no named test failed.\n{last}")
     outcome = classify_test_outcome(timed_out=False, tests_ran=True, succeeded=passed)
     return (passed, outcome, last)
 

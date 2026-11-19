@@ -33,6 +33,7 @@ final class TPPNetworkResponderAuthRecoveryOptOutTests: XCTestCase {
     override func tearDown() async throws {
         EgressRecorder.uninstall()
         OptOutStubURLProtocol.forget(runID: runID)
+        TaskFlagsRecordingURLProtocol.forget(runID: runID)
         libraryAccounts = nil
         try await super.tearDown()
     }
@@ -181,17 +182,62 @@ final class TPPNetworkResponderAuthRecoveryOptOutTests: XCTestCase {
 
     /// The event's response is not stored, even with the fallback caching that
     /// stores 2xx responses without cache headers.
-    func testWillCacheResponse_flaggedTask_storesNothing() throws {
+    func testWillCacheResponse_noCachingTask_storesNothing() throws {
         let (responder, flagged, ordinary, proposed) = try cacheFixture()
-        TaskProvenance.disableAuthRecovery(on: flagged)
+        TaskProvenance.disableResponseCaching(on: flagged)
 
         var stored: CachedURLResponse?? = .none
         responder.urlSession(URLSession.shared, dataTask: flagged, willCacheResponse: proposed) { stored = .some($0) }
-        XCTAssertEqual(stored.map { $0 == nil }, true, "a flagged task's response is not cached")
+        XCTAssertEqual(stored.map { $0 == nil }, true, "a no-caching task's response is not cached")
 
         var control: CachedURLResponse?? = .none
         responder.urlSession(URLSession.shared, dataTask: ordinary, willCacheResponse: proposed) { control = .some($0) }
         XCTAssertEqual(control.map { $0 != nil }, true, "control: an ordinary response is cached")
+    }
+
+    /// Skipping auth recovery alone (the catalog preload, bearer refresh) keeps
+    /// the response cache.
+    func testWillCacheResponse_noAuthRecoveryOnly_isStillCached() throws {
+        let (responder, flagged, _, proposed) = try cacheFixture()
+        TaskProvenance.disableAuthRecovery(on: flagged)
+
+        var stored: CachedURLResponse?? = .none
+        responder.urlSession(URLSession.shared, dataTask: flagged, willCacheResponse: proposed) { stored = .some($0) }
+
+        XCTAssertEqual(stored.map { $0 != nil }, true)
+    }
+
+    /// The analytics send sets both flags on the task it dispatches.
+    func testAnalyticsSend_taskSkipsAuthRecoveryAndResponseCaching() async throws {
+        _ = try tokenUser(expiresIn: 3600)
+        EgressRecorder.respond(to: eventURL(), with: .init(status: 200))
+        // Ahead of the recorder, which answers every request it sees.
+        URLSessionConfiguration.injectedProtocolClasses.insert(TaskFlagsRecordingURLProtocol.self, at: 0)
+        let executor = makeExecutor()
+        let request = executor.authorizedRequest(for: eventURL(), accountId: Self.tokenLibraryID)
+
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            executor.send(request, accountId: Self.tokenLibraryID) { _, _ in done.resume() }
+        }
+
+        let flags = try XCTUnwrap(TaskFlagsRecordingURLProtocol.flags(for: eventURL()))
+        XCTAssertTrue(flags.skipsAuthRecovery)
+        XCTAssertTrue(flags.skipsResponseCaching)
+    }
+
+    /// The bearer-token refresh skips auth recovery but keeps caching.
+    func testBearerTokenRefresh_taskSkipsAuthRecoveryOnly() async throws {
+        _ = try tokenUser(expiresIn: 3600)
+        EgressRecorder.respond(to: eventURL(), with: .init(status: 401))
+        URLSessionConfiguration.injectedProtocolClasses.insert(TaskFlagsRecordingURLProtocol.self, at: 0)
+        let executor = makeExecutor()
+
+        _ = await MyBooksSimplifiedBearerToken.refreshToken(from: eventURL(), executor: executor,
+                                                            accountId: Self.tokenLibraryID)
+
+        let flags = try XCTUnwrap(TaskFlagsRecordingURLProtocol.flags(for: eventURL()))
+        XCTAssertTrue(flags.skipsAuthRecovery)
+        XCTAssertFalse(flags.skipsResponseCaching)
     }
 
     private func cacheFixture() throws -> (TPPNetworkResponder, URLSessionDataTask, URLSessionDataTask, CachedURLResponse) {
@@ -290,4 +336,32 @@ private final class OptOutStubURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+/// Records the provenance flags of each task the session starts, then declines
+/// it so the next protocol class answers. Keyed by URL path.
+final class TaskFlagsRecordingURLProtocol: URLProtocol {
+    struct Flags {
+        let skipsAuthRecovery: Bool
+        let skipsResponseCaching: Bool
+    }
+
+    private static let seen = LockIsolated<[String: Flags]>([:])
+
+    static func flags(for url: URL) -> Flags? { seen.value[url.path] }
+
+    static func forget(runID: String) {
+        seen.withValue { $0 = $0.filter { !$0.key.contains(runID) } }
+    }
+
+    override static func canInit(with task: URLSessionTask) -> Bool {
+        if let path = (task.currentRequest ?? task.originalRequest)?.url?.path {
+            let flags = Flags(skipsAuthRecovery: TaskProvenance.skipsAuthRecovery(task),
+                              skipsResponseCaching: TaskProvenance.skipsResponseCaching(task))
+            seen.withValue { $0[path] = flags }
+        }
+        return false
+    }
+
+    override static func canInit(with request: URLRequest) -> Bool { false }
 }

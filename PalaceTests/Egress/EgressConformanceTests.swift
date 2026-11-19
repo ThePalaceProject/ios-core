@@ -4,9 +4,8 @@
 //
 //  Drives outbound operations through their production entry points, checks
 //  what reached the wire against `EgressPolicy`, and snapshots method, host
-//  role and header names (values are not recorded). A rule today's code breaks
-//  is wrapped in a strict `XCTExpectFailure`, so fixing it fails the test until
-//  the expectation is removed.
+//  role and header names (values are not recorded). Every operation must meet
+//  every rule.
 //
 
 import XCTest
@@ -67,7 +66,7 @@ final class EgressConformanceTests: XCTestCase {
         analytics.postEvent("open_book", for: book, libraryAccountID: libraryAccount.tppAccountUUID)
 
         let sent = try await EgressRecorder.waitForRequest(to: url("analytics/book-1/open_book"))
-        assertConforms(sent, operation: "open_book", authenticated: true, known: [:])
+        assertConforms(sent, operation: "open_book", authenticated: true)
         withExtendedLifetime(executor) {}
     }
 
@@ -80,7 +79,7 @@ final class EgressConformanceTests: XCTestCase {
         _ = try? await service.fetchBook(from: acquisition, resetCache: true, useToken: true)
 
         let sent = try await EgressRecorder.waitForRequest(to: acquisition)
-        assertConforms(sent, operation: "borrow", authenticated: true, known: [:])
+        assertConforms(sent, operation: "borrow", authenticated: true)
     }
 
     /// The loans sync fetch.
@@ -91,7 +90,7 @@ final class EgressConformanceTests: XCTestCase {
         _ = try? await service.fetchFeed(from: url("loans"), resetCache: true)
 
         let sent = try await EgressRecorder.waitForRequest(to: url("loans"))
-        assertConforms(sent, operation: "loans", authenticated: true, known: [:])
+        assertConforms(sent, operation: "loans", authenticated: true)
     }
 
     /// The executor call borrow and loans share, with a signed-in account.
@@ -106,7 +105,7 @@ final class EgressConformanceTests: XCTestCase {
         }
 
         let sent = try await EgressRecorder.waitForRequest(to: url("feed"))
-        assertConforms(sent, operation: "authenticated_feed_get", authenticated: true, known: [:])
+        assertConforms(sent, operation: "authenticated_feed_get", authenticated: true)
     }
 
     func testTokenRefresh() async throws {
@@ -120,7 +119,7 @@ final class EgressConformanceTests: XCTestCase {
         }
 
         let sent = try await EgressRecorder.waitForRequest(to: tokenURL)
-        assertConforms(sent, operation: "token_refresh", authenticated: true, known: [:])
+        assertConforms(sent, operation: "token_refresh", authenticated: true)
     }
 
     func testRenew() async throws {
@@ -134,7 +133,7 @@ final class EgressConformanceTests: XCTestCase {
         _ = await service.renew(book: book)
 
         let sent = try await EgressRecorder.waitForRequest(to: url("renew"))
-        assertConforms(sent, operation: "renew", authenticated: true, known: [:])
+        assertConforms(sent, operation: "renew", authenticated: true)
     }
 
     /// Renew for a library that signs in with barcode and PIN only. The CM
@@ -161,7 +160,7 @@ final class EgressConformanceTests: XCTestCase {
         let sent = try await EgressRecorder.waitForRequest(to: url("renew-basic"))
         let answer = EgressRecorder.challengeAnswer(for: url("renew-basic"))
         XCTAssertEqual(outcome, LoanRenewalService.RenewOutcome.success, "renew outcome; challenge answer: \(String(describing: answer))")
-        assertConforms(sent, operation: "renew_basic_auth", authenticated: true, known: [:], challengeAnswer: answer)
+        assertConforms(sent, operation: "renew_basic_auth", authenticated: true, challengeAnswer: answer)
         withExtendedLifetime(basicAccount) {}
     }
 
@@ -174,7 +173,7 @@ final class EgressConformanceTests: XCTestCase {
         _ = await registry.coverImage(for: book)
 
         let sent = try await EgressRecorder.waitForRequest(to: cover)
-        assertConforms(sent, operation: "cover_image", authenticated: false, known: [:])
+        assertConforms(sent, operation: "cover_image", authenticated: false)
     }
 
     /// A library link that redirects to a CDN, as content and cover links do.
@@ -192,7 +191,7 @@ final class EgressConformanceTests: XCTestCase {
         }
 
         let sent = try await EgressRecorder.waitForRequest(to: content)
-        assertConforms(sent, operation: "redirect_to_cdn", authenticated: true, known: [:])
+        assertConforms(sent, operation: "redirect_to_cdn", authenticated: true)
     }
 
     /// A redirect that stays on the library's host keeps the bearer.
@@ -210,7 +209,7 @@ final class EgressConformanceTests: XCTestCase {
 
         let sent = try await EgressRecorder.waitForRequest(to: moved)
         XCTAssertEqual(sent.header("Authorization"), "Bearer egress-token")
-        assertConforms(sent, operation: "redirect_same_host", authenticated: true, known: [:])
+        assertConforms(sent, operation: "redirect_same_host", authenticated: true)
     }
 
     /// `request(for:)` on a background queue, as token-refresh retries and
@@ -227,7 +226,7 @@ final class EgressConformanceTests: XCTestCase {
         }
 
         let sent = try await EgressRecorder.waitForRequest(to: url("off-main"))
-        assertConforms(sent, operation: "off_main_request", authenticated: true, known: [:])
+        assertConforms(sent, operation: "off_main_request", authenticated: true)
     }
 
     /// Control for the case above: the same call on the main thread conforms.
@@ -240,17 +239,15 @@ final class EgressConformanceTests: XCTestCase {
         }
 
         let sent = try await EgressRecorder.waitForRequest(to: url("on-main"))
-        assertConforms(sent, operation: "on_main_request", authenticated: true, known: [:])
+        assertConforms(sent, operation: "on_main_request", authenticated: true)
     }
 
     // MARK: - Checking
 
-    /// Asserts every rule separately, so each known violation has its own
-    /// strict expectation and fixing one does not hide the others.
+    /// Asserts every rule separately, so one violation does not hide the others.
     private func assertConforms(_ sent: EgressRecorder.Recorded,
                                 operation: String,
                                 authenticated: Bool,
-                                known: [EgressViolation: String],
                                 challengeAnswer: EgressRecorder.ChallengeAnswer? = nil,
                                 file: StaticString = #filePath,
                                 line: UInt = #line) {
@@ -258,16 +255,9 @@ final class EgressConformanceTests: XCTestCase {
                                                  classifier: classifier,
                                                  authenticated: authenticated)
         for rule in EgressViolation.allCases {
-            let assertion = {
-                XCTAssertFalse(violations.contains(rule),
-                               "\(operation) breaks \(rule.rawValue); User-Agent: \(sent.header("User-Agent") ?? "<none>")",
-                               file: file, line: line)
-            }
-            if let reason = known[rule] {
-                XCTExpectFailure(reason, strict: true, failingBlock: assertion)
-            } else {
-                assertion()
-            }
+            XCTAssertFalse(violations.contains(rule),
+                           "\(operation) breaks \(rule.rawValue); User-Agent: \(sent.header("User-Agent") ?? "<none>")",
+                           file: file, line: line)
         }
 
         let log = CallLog()

@@ -217,14 +217,30 @@ classify_run() {
   # FACT 1 — did anything execute? OBSERVED, never inferred from which message
   # happened to appear. Two independent signals, because the per-case lines can
   # be suppressed by output formatting while the rollup survives.
-  local executed_cases started_cases rollup_nonzero ran
-  executed_cases=$(grep -cE "^Test Case '.*' (passed|failed)" "$log" 2>/dev/null || true)
+  #
+  # EgressAuditGateCase appends itself to every PalaceTests bundle run
+  # (PalaceTests/Egress/EgressAuditGate.swift), so it runs even when the
+  # selectors matched nothing. Its case and its share of the rollup are not
+  # counted, as in scripts/ci-test-shards.py PER_RUN_CLASSES.
+  local per_run_re="EgressAuditGateCase"
+  local executed_cases started_cases rollup_max per_run_done rollup_nonzero=0 ran
+  executed_cases=$(grep -E "^Test Case '.*' (passed|failed)" "$log" 2>/dev/null \
+    | grep -cvE "[.[]${per_run_re} " || true)
   # A case that STARTED executed, even if it never completed -- which is exactly
   # the shape of a crash or hang mid-test. Counting only completions classified
   # those as "never ran", which is false and, worse, dropped the "a hang can
   # itself be the pollution symptom" lead that the ran: sibling carries.
-  started_cases=$(grep -cE "^Test Case '.*' started\." "$log" 2>/dev/null || true)
-  rollup_nonzero=$(grep -cE "Executed [1-9][0-9]* test" "$log" 2>/dev/null || true)
+  started_cases=$(grep -E "^Test Case '.*' started\." "$log" 2>/dev/null \
+    | grep -cvE "[.[]${per_run_re} " || true)
+  # The largest rollup is the run's total; the per-run case's completions are
+  # subtracted from it.
+  rollup_max=$(grep -oE "Executed [0-9]+ test" "$log" 2>/dev/null \
+    | grep -oE "[0-9]+" | sort -n | tail -1 || true)
+  per_run_done=$(grep -cE "^Test Case '-\[([A-Za-z0-9_]+\.)?${per_run_re} [^]]*\]' (passed|failed)" \
+    "$log" 2>/dev/null || true)
+  if [ $(( ${rollup_max:-0} - ${per_run_done:-0} )) -gt 0 ]; then
+    rollup_nonzero=1
+  fi
   if [ "${executed_cases:-0}" -gt 0 ] || [ "${started_cases:-0}" -gt 0 ] \
      || [ "${rollup_nonzero:-0}" -gt 0 ]; then
     ran="ran"

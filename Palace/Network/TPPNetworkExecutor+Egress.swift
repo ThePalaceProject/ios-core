@@ -48,8 +48,9 @@ extension TPPNetworkExecutor: CirculationRequestSending {
               accountId: String?,
               completion: @escaping @Sendable (_ statusCode: Int?, _ error: Error?) -> Void) {
         // Sent once with no auth recovery, and its outcome does not change
-        // credential state: no refresh, stale mark, stale reset or sign-in prompt.
-        executeWithoutAuthRecovery(request, accountId: accountId) { result in
+        // credential state: no refresh, stale mark, stale reset or sign-in
+        // prompt. Each event is separate, so its response is not cached.
+        executeWithoutAuthRecovery(request, accountId: accountId, storesResponse: false) { result in
             switch result {
             case let .success(_, response):
                 completion((response as? HTTPURLResponse)?.statusCode, nil)

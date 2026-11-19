@@ -210,6 +210,10 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// case-insensitively because HTTP header names are.
     /// `User-Agent` is dropped too: each send stamps the identity of the build
     /// sending it, and a saved one would name the build that queued the row.
+    /// Stored with a row that must never recover authorization on replay (an
+    /// analytics event). The queue reads it and never sends it.
+    static let skipsAuthRecoveryHeader = "X-Palace-Queue-Skips-Auth-Recovery"
+
     static func headersSafeToPersist(_ headers: [String: String]) -> [String: String] {
         headers.filter {
             $0.key.caseInsensitiveCompare("Authorization") != .orderedSame
@@ -582,7 +586,16 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
             retryRequestCount -= 1
             return
         }
-        send(db, requestRow: requestRow, urlRequest, mayRefreshToken: true)
+        let recoversAuth = !skipsAuthRecovery(requestRow)
+        send(db, requestRow: requestRow, urlRequest, mayRefreshToken: recoversAuth, dropsOn401: !recoversAuth)
+    }
+
+    private func skipsAuthRecovery(_ requestRow: Row) -> Bool {
+        guard let headerData = requestRow[sqlHeader],
+              let headers = (try? NSKeyedUnarchiver.unarchivedObject(
+                ofClasses: [NSDictionary.self, NSString.self], from: headerData
+              )) as? [String: String] else { return false }
+        return headers[Self.skipsAuthRecoveryHeader] != nil
     }
 
     /// Rebuilds the request for a row, attaching the credential current NOW
@@ -601,7 +614,8 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
               ofClasses: [NSDictionary.self, NSString.self], from: headerData
            )) as? [String: String] {
             // Rows written before the User-Agent was stripped still hold one.
-            for (headerKey, headerValue) in headers where !Self.isUserAgent(headerKey) {
+            for (headerKey, headerValue) in headers
+            where !Self.isUserAgent(headerKey) && headerKey != Self.skipsAuthRecoveryHeader {
                 urlRequest.setValue(headerValue, forHTTPHeaderField: headerKey)
             }
         }
@@ -624,13 +638,19 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// Completion-handler tasks never reach the session delegate's
     /// `didCompleteWithError`, so the responder's 401 refresh does not run for
     /// them; a 401 is handled here instead.
-    private func send(_ db: Connection, requestRow: Row, _ urlRequest: URLRequest, mayRefreshToken: Bool) {
+    private func send(_ db: Connection, requestRow: Row, _ urlRequest: URLRequest,
+                      mayRefreshToken: Bool, dropsOn401: Bool = false) {
         let libraryID = requestRow[sqlLibraryID]
         let task = transport.urlSession.dataTask(with: urlRequest) { (_, response, _) in
             self.serialQueue.async {
                 let code = (response as? HTTPURLResponse)?.statusCode ?? -1
                 if (200...299).contains(code) {
                     Log.info(#file, "Queued Request Upload: Success (\(code))")
+                    self.deleteRowIfUnchanged(db, sent: requestRow)
+                } else if code == 401, dropsOn401 {
+                    // Refreshing could mark the credentials stale, which an
+                    // analytics event must never do; the event is dropped.
+                    Log.info(#file, "Queued request without auth recovery got 401; dropping it")
                     self.deleteRowIfUnchanged(db, sent: requestRow)
                 } else if code == 401, mayRefreshToken, self.tokenRefresher != nil,
                           self.canRefreshToken(libraryID) {
@@ -882,6 +902,10 @@ extension NetworkQueue: OfflineRequestEnqueuing {
         let mappedMethod = HTTPMethodType(rawValue: method.rawValue)
         assert(mappedMethod != nil,
                "OfflineRequestEnqueuing: HTTPMethod.\(method.rawValue) has no HTTPMethodType mapping — would silently degrade to .GET")
-        addRequest(libraryID, updateID, url, mappedMethod ?? .GET, parameters, headers)
+        // Rows from this seam (circulation analytics) never recover
+        // authorization on replay; see `skipsAuthRecoveryHeader`.
+        var marked = headers ?? [:]
+        marked[NetworkQueue.skipsAuthRecoveryHeader] = "1"
+        addRequest(libraryID, updateID, url, mappedMethod ?? .GET, parameters, marked)
     }
 }

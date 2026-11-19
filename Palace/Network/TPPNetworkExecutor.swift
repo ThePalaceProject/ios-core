@@ -71,6 +71,19 @@ enum TaskProvenance {
         value(forKey: noAuthRecoveryKey, of: task) != nil
     }
 
+    /// Present when the response is never read back, so it is not stored in
+    /// the URL cache. Separate from `noAuthRecoveryKey`: the catalog preload
+    /// skips auth recovery but its response is worth caching.
+    private static let noCacheKey = "nocache"
+
+    static func disableResponseCaching(on task: URLSessionTask) {
+        set("1", forKey: noCacheKey, on: task)
+    }
+
+    static func skipsResponseCaching(_ task: URLSessionTask) -> Bool {
+        value(forKey: noCacheKey, of: task) != nil
+    }
+
     static func setAccount(_ accountId: String?, on task: URLSessionTask) {
         guard let accountId, !accountId.isEmpty else { return }
         var fields = parse(task.taskDescription)
@@ -665,24 +678,31 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
     /// Sends `req` once for library `accountId` (nil: the selected one) with
     /// no proactive refresh, and a 401 completes as a failure without any
     /// credential recovery. For background requests nobody waits on, where a
-    /// sign-in prompt or a stale mark would be out of place.
+    /// sign-in prompt or a stale mark would be out of place. `storesResponse:
+    /// false` also keeps the response out of the URL cache.
     @discardableResult
     func executeWithoutAuthRecovery(_ req: URLRequest,
                                     accountId: String?,
+                                    storesResponse: Bool = true,
                                     completion: @escaping (_: NYPLResult<Data>) -> Void) -> URLSessionDataTask {
         performDataTask(with: req,
                         accountId: accountId ?? accountsManager.currentAccountId,
                         recoversAuth: false,
+                        storesResponse: storesResponse,
                         completion: completion)
     }
 
     private func performDataTask(with request: URLRequest,
                                  accountId: String?,
                                  recoversAuth: Bool = true,
+                                 storesResponse: Bool = true,
                                  completion: @escaping (_: NYPLResult<Data>) -> Void) -> URLSessionDataTask {
         let task = makeSessionDataTask(with: request)
         if !recoversAuth {
             TaskProvenance.disableAuthRecovery(on: task)
+        }
+        if !storesResponse {
+            TaskProvenance.disableResponseCaching(on: task)
         }
         // Stamp the account this task is being DISPATCHED for. Unlike
         // `currentAccountId` read later, this cannot drift under a library
