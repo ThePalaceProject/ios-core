@@ -103,7 +103,8 @@ final class DownloadLibrarySwitchTests: PalaceWiringTestCase {
             taskIdentifier: task.taskIdentifier,
             downloadURL: URL(string: "https://library-a.palace-test.invalid/\(book.identifier)")!,
             account: libraryA,
-            expectedBytes: nil)
+            expectedBytes: nil,
+            stampingAccountOn: task)
     }
 
     private func complete(_ task: URLSessionDownloadTask, on center: MyBooksDownloadCenter) async throws {
@@ -439,6 +440,7 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
         let anonymousLibrary = TPPUserAccountMock(libraryUUID: "lib-a")
         anonymousLibrary.authDefinition = try anonymousAuthentication()
         delegate.accountsForCapturedId["lib-a"] = anonymousLibrary
+        delegate.librariesNeedingSignIn["lib-a"] = false
         registry.addBook(book, state: .downloadNeeded)
         record(account: "lib-a")
 
@@ -447,6 +449,45 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
 
         XCTAssertTrue(moved)
         XCTAssertTrue(FileManager.default.fileExists(atPath: urls.starting.path))
+    }
+
+    /// The library-level answer decides, not the patron's first or stored auth
+    /// method: a library that offers anonymous access first and a sign-in
+    /// method later still needs a patron, so a signed-out download is discarded.
+    func testMoveFile_afterASwitch_libraryWithASignInMethodAfterAnAnonymousOne_signedOut_discards() throws {
+        let urls = stageDestinations()
+        let signedOut = TPPUserAccountMock(libraryUUID: "lib-a")
+        signedOut.authDefinition = try anonymousAuthentication()
+        delegate.accountsForCapturedId["lib-a"] = signedOut
+        delegate.librariesNeedingSignIn["lib-a"] = true
+        registry.addBook(book, state: .downloadNeeded)
+        record(account: "lib-a")
+
+        let moved = handler.moveFile(at: try downloadedFile(), toDestinationForBook: book,
+                                     forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertTrue(moved, "a deliberate discard is not a failure")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: urls.starting.path))
+    }
+
+    /// Resetting library A leaves alone a task that library B started for the
+    /// same book id, even while the saved record still names A.
+    func testResetOfAnotherLibrary_doesNotCancelTheCurrentLibrarysTaskForTheSameBook() async {
+        let center = MyBooksDownloadCenter(
+            bookRegistry: TPPBookRegistryMock(), stateManager: stateManager,
+            reachability: MockReachability(initiallyConnected: true),
+            urlSession: URLSession(configuration: .ephemeral))
+        let task = CancelCountingTask(taskIdentifier: 7_030_002, contentType: DistributorType.EpubZip.rawValue)
+        TaskProvenance.setAccount("lib-b", on: task)
+        await stateManager.bookIdentifierToDownloadInfo.set(
+            book.identifier,
+            value: MyBooksDownloadInfo(downloadProgress: 0.2, downloadTask: task, rightsManagement: .none))
+        record(account: "lib-a")
+
+        center.reset(account: "lib-a")
+
+        XCTAssertEqual(task.cancelCount, 0, "B's download is not A's to cancel")
+        XCTAssertNotNil(stateManager.bookIdentifierToDownloadInfo.syncGet(book.identifier))
     }
 
     private func anonymousAuthentication() throws -> AccountDetails.Authentication {
@@ -541,7 +582,13 @@ final class DownloadLibrarySwitchFilingTests: XCTestCase {
         XCTAssertTrue(retried)
         let saved = stateManager.persistedRecords().first { $0.bookID == book.identifier }
         XCTAssertEqual(saved?.account, "lib-a")
-        let reissued = await session.allTasks.first { $0.taskIdentifier == saved?.taskIdentifier }
+        // The re-issued task is registered, and resumed, in a later Task; read
+        // it from the lookup map once it is there rather than from the session.
+        await awaitConditionAsync { [stateManager, book] in
+            stateManager.bookIdentifierToDownloadInfo.syncGet(book.identifier) != nil
+        }
+        let reissued = stateManager.bookIdentifierToDownloadInfo.syncGet(book.identifier)?.downloadTask
+        XCTAssertEqual(reissued?.taskIdentifier, saved?.taskIdentifier)
         XCTAssertEqual(reissued.flatMap { TaskProvenance.account(of: $0) }, "lib-a",
                        "the re-issued task carries the starting library too")
     }
