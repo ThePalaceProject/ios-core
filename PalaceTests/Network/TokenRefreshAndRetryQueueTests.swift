@@ -1114,6 +1114,19 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         XCTAssertEqual(executor.heldTaskCount, 0, "the account switch leaves nothing held")
     }
 
+    /// An audiobook request waiting on the same refresh is not retired by the
+    /// switch, which leaves audiobook work running, so it is still sent.
+    func testRefreshStillPending_WhenAccountSwitches_AudiobookRequestIsStillReplayed() async throws {
+        let audiobookURL = apiURL.appendingPathComponent("audiobook/position")
+
+        let run = try await runPendingRefreshPost(to: audiobookURL, switchesWhileRefreshing: true)
+
+        XCTAssertEqual(run.apiPosts, 2, "the audiobook request survives the switch and is replayed once")
+        guard case .success? = run.log.all.first else {
+            return XCTFail("the audiobook replay must succeed, got \(String(describing: run.log.all.first))")
+        }
+    }
+
     /// Control for the case above: with no switch, the refresh replays the POST
     /// once with its body and content type and A's fresh token.
     func testRefreshPending_WithoutSwitch_ReplaysThePostOnceWithFreshToken() async throws {
@@ -1144,8 +1157,10 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
     /// runs the account-switch cancellation while the refresh is still pending,
     /// then releases the token response and waits for the caller.
     private func runPendingRefreshPost(
+        to url: URL? = nil,
         switchesWhileRefreshing: Bool
     ) async throws -> (apiPosts: Int, replay: Replay?, log: CompletionLog) {
+        let apiURL: URL = url ?? self.apiURL
         let apiPosts = LockIsolated(0)
         let replay = LockIsolated<Replay?>(nil)
         let tokenRequested = DispatchSemaphore(value: 0)
