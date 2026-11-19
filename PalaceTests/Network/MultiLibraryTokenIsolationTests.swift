@@ -67,6 +67,8 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
 
     private var executor: TPPNetworkExecutor!
     private var libraryProvider: TwoLibraryAccountsProviderMock!
+    /// Sign-in requests the executor made after a refused token refresh.
+    private let signInPresentations = LockIsolated(0)
 
     private let tokenURL_A = URL(string: "https://token.libraryA.example.com/oauth/token")!
     private let tokenURL_B = URL(string: "https://token.libraryB.example.com/oauth/token")!
@@ -630,6 +632,9 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
         let observedError = observed.value
 
         XCTAssertNotNil(observedError)
+        await drainMainQueueAsync()
+        XCTAssertEqual(signInPresentations.value, 1,
+                       "the refused refresh for the selected library asks for sign-in once, through the test's presenter")
         XCTAssertNil(observedError?.problemDocument,
                      "401 with non-problem-doc body must NOT carry a fabricated problemDocument — kills mutation that wraps every 401 in an empty problem doc")
     }
