@@ -97,6 +97,7 @@ extension BookOpenDependencies {
     static func testDouble(readers: BookReaderOpening = BookReaderOpeningSpy(),
                            audiobookSession: AudiobookSessionManaging = SpyShimSession(),
                            navigationHub: NavigationCoordinatorHub = NavigationCoordinatorHub(tabRouterHub: nil)) -> BookOpenDependencies {
+        // MISSING-001-OK: a fixture factory, not a test; the `test` prefix names the double.
         BookOpenDependencies(readers: readers,
                              audiobookSession: { audiobookSession },
                              navigationHub: navigationHub)
@@ -110,6 +111,7 @@ extension BookDetailDependencies {
                            bookCompletion: BookCompletionNoting = BookCompletionSpy(),
                            signInNetwork: SignInAppNetworking = SignInAppNetworkSpy(),
                            circulationAnalytics: CirculationAnalyticsSending = CirculationAnalyticsSpy()) -> BookDetailDependencies {
+        // MISSING-001-OK: a fixture factory, not a test; the `test` prefix names the double.
         BookDetailDependencies(bookOpen: bookOpen,
                                signInPresenter: signInPresenter,
                                bookCompletion: bookCompletion,

@@ -215,7 +215,7 @@ final class CirculationAnalyticsTests: XCTestCase {
     // MARK: - Not blocking the open
 
     /// `postEvent` returns while the server is still holding the request.
-    func testPostEvent_returnsBeforeTheServerAnswers() async throws {
+    func testPostEvent_returnsBeforeTheServerAnswers() async {
         let target = eventURL()
         let gate = DispatchSemaphore(value: 0)
         AnalyticsStubURLProtocol.answer(target, with: .gated(gate))
@@ -230,8 +230,8 @@ final class CirculationAnalyticsTests: XCTestCase {
 
         XCTAssertLessThan(elapsed, 0.5, "postEvent returned without waiting on the request")
         XCTAssertEqual(completedWhenReturned, 0)
-        let reached = try await AnalyticsStubURLProtocol.waitForRequest(to: target)
-        XCTAssertTrue(reached, "precondition: the request reached the server")
+        // Precondition: the request reached the server, which now holds it.
+        await awaitConditionAsync(timeout: 5) { !AnalyticsStubURLProtocol.requests(to: target).isEmpty }
         XCTAssertEqual(network.completedCount, 0, "the server is holding the request")
 
         gate.signal()
@@ -389,15 +389,6 @@ private final class AnalyticsStubURLProtocol: URLProtocol {
 
     static func requests(to url: URL) -> [URLRequest] {
         state.value.requests.filter { $0.url?.path == url.path }
-    }
-
-    static func waitForRequest(to url: URL, timeout: TimeInterval = 5) async throws -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if !requests(to: url).isEmpty { return true }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return false
     }
 
     static func forget(runID: String) {
