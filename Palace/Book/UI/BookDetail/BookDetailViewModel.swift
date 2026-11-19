@@ -124,7 +124,7 @@ final class BookDetailViewModel: ObservableObject {
 
     let registry: TPPBookRegistryProvider
     let downloadCenter: MyBooksDownloadCenter
-    private let accountsManager: AccountsManager
+    let accountsManager: AccountsManager
     private let settings: TPPSettings
     private let opdsFeedService: OPDSFeedService
     private let samplePreviewManager: SamplePreviewManager
@@ -869,13 +869,6 @@ final class BookDetailViewModel: ObservableObject {
                 self.openBook(book, completion: completion, onLoadingShellPresented: onLoadingShellPresented)
             }
         }
-    }
-
-    /// The registry and this screen hold the selected library's books, so the
-    /// selected library, read when the patron opens the book, owns it.
-    func postOpenBookEvent(_ book: TPPBook) {
-        dependencies.circulationAnalytics.postEvent("open_book", for: book,
-                                                    libraryAccountID: accountsManager.currentAccount?.uuid)
     }
 
     // MARK: - Audiobook Opening

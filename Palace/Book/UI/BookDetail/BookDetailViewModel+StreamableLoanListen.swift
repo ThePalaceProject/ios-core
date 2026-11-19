@@ -12,6 +12,13 @@ import PalaceLogging
 
 extension BookDetailViewModel {
 
+    /// The registry and this screen hold the selected library's books, so the
+    /// selected library, read when the patron opens the book, owns it.
+    func postOpenBookEvent(_ book: TPPBook) {
+        dependencies.circulationAnalytics.postEvent("open_book", for: book,
+                                                    libraryAccountID: accountsManager.currentAccount?.uuid)
+    }
+
     func openForReading(_ button: BookButtonType) {
         // PP-4633: dismiss the half-sheet so it does not linger over the
         // reader/player (on iPad it is a floating form-sheet). Dismiss only

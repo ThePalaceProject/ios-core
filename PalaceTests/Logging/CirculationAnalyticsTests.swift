@@ -59,7 +59,7 @@ final class CirculationAnalyticsTests: XCTestCase {
 
         analytics.postEvent("open_book", for: Self.book(analyticsURL: analyticsURL()),
                             libraryAccountID: Self.otherLibraryID)
-        await fulfillment(of: [network.done], timeout: 5)
+        await analytics._awaitPendingSendsForTesting()
 
         let sent = try XCTUnwrap(AnalyticsStubURLProtocol.requests(to: target).first)
         XCTAssertEqual(sent.httpMethod, "GET")
@@ -73,28 +73,42 @@ final class CirculationAnalyticsTests: XCTestCase {
 
     /// Building the request reads the credential store, so it runs off the
     /// main thread that is opening the book.
-    func testPostEvent_buildsTheRequestOffTheMainThread() async throws {
+    func testPostEvent_buildsTheRequestOffTheMainThread() async {
         let network = RecordingNetwork()
         let analytics = TPPCirculationAnalytics(network: network, offlineQueue: queue)
 
         analytics.postEvent("open_book", for: Self.book(analyticsURL: analyticsURL()),
                             libraryAccountID: Self.otherLibraryID)
-        try await waitUntil { network.sentCount == 1 }
+        await analytics._awaitPendingSendsForTesting()
 
         XCTAssertEqual(network.builtOnMain, [false])
         XCTAssertEqual(network.sentCount, 1)
     }
 
+    /// A network layer that delivers a completion twice must not resume the
+    /// send's continuation twice, which would trap the app.
+    func testPostEvent_whenCompletionArrivesTwice_finishesOnce() async {
+        let network = RecordingNetwork(completionsPerSend: 2)
+        let analytics = TPPCirculationAnalytics(network: network, offlineQueue: queue)
+
+        analytics.postEvent("open_book", for: Self.book(analyticsURL: analyticsURL()),
+                            libraryAccountID: Self.otherLibraryID)
+        await analytics._awaitPendingSendsForTesting()
+
+        XCTAssertEqual(network.sentCount, 1)
+        XCTAssertTrue(queue.entries.isEmpty)
+    }
+
     // MARK: - Nothing to send
 
     /// A book without an analytics link produces no request and no queue entry.
-    func testPostEvent_withoutAnalyticsURL_sendsNothing() async throws {
+    func testPostEvent_withoutAnalyticsURL_sendsNothing() async {
         let network = RecordingNetwork()
         let analytics = TPPCirculationAnalytics(network: network, offlineQueue: queue)
 
         analytics.postEvent("open_book", for: TPPBookMocker.mockBook(distributorType: .EpubZip),
                             libraryAccountID: Self.otherLibraryID)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        await analytics._awaitPendingSendsForTesting()
 
         XCTAssertEqual(network.builtOnMain.count, 0)
         XCTAssertEqual(network.sentCount, 0)
@@ -103,13 +117,13 @@ final class CirculationAnalyticsTests: XCTestCase {
 
     /// With no library there are no credentials to send and no library to
     /// queue under, so the event is dropped rather than sent as someone else.
-    func testPostEvent_withoutLibrary_sendsNothing() async throws {
+    func testPostEvent_withoutLibrary_sendsNothing() async {
         let network = RecordingNetwork()
         let analytics = TPPCirculationAnalytics(network: network, offlineQueue: queue)
 
         analytics.postEvent("open_book", for: Self.book(analyticsURL: analyticsURL()),
                             libraryAccountID: nil)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        await analytics._awaitPendingSendsForTesting()
 
         XCTAssertEqual(network.builtOnMain.count, 0)
         XCTAssertEqual(network.sentCount, 0)
@@ -127,7 +141,7 @@ final class CirculationAnalyticsTests: XCTestCase {
 
         analytics.postEvent("open_book", for: Self.book(analyticsURL: analyticsURL()),
                             libraryAccountID: Self.otherLibraryID)
-        await fulfillment(of: [network.done], timeout: 5)
+        await analytics._awaitPendingSendsForTesting()
 
         XCTAssertEqual(queue.entries.count, 1)
         let entry = queue.entries.first
@@ -147,7 +161,7 @@ final class CirculationAnalyticsTests: XCTestCase {
 
         analytics.postEvent("open_book", for: Self.book(analyticsURL: analyticsURL()),
                             libraryAccountID: Self.otherLibraryID)
-        await fulfillment(of: [network.done], timeout: 5)
+        await analytics._awaitPendingSendsForTesting()
 
         XCTAssertEqual(network.completedCount, 1)
         XCTAssertTrue(queue.entries.isEmpty)
@@ -163,7 +177,7 @@ final class CirculationAnalyticsTests: XCTestCase {
 
             analytics.postEvent("open_book", for: Self.book(analyticsURL: analyticsURL(suffix: "\(status)")),
                                 libraryAccountID: Self.otherLibraryID)
-            await fulfillment(of: [network.done], timeout: 5)
+            await analytics._awaitPendingSendsForTesting()
 
             XCTAssertEqual(network.lastStatus, status, "precondition: the server answered \(status)")
             XCTAssertEqual(AnalyticsStubURLProtocol.requests(to: target).count, 1, "\(status) is not retried")
@@ -221,7 +235,7 @@ final class CirculationAnalyticsTests: XCTestCase {
         XCTAssertEqual(network.completedCount, 0, "the server is holding the request")
 
         gate.signal()
-        await fulfillment(of: [network.done], timeout: 5)
+        await analytics._awaitPendingSendsForTesting()
         XCTAssertEqual(network.lastStatus, 200)
     }
 
@@ -243,14 +257,6 @@ final class CirculationAnalyticsTests: XCTestCase {
 
     private func eventURL(suffix: String = "") -> URL {
         analyticsURL(suffix: suffix).appendingPathComponent("open_book")
-    }
-
-    private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() && Date() < deadline {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        XCTAssertTrue(condition(), "condition not met within \(timeout)s")
     }
 
     private static func signedInAccount(token: String) -> TPPUserAccountMock {
@@ -281,11 +287,10 @@ final class CirculationAnalyticsTests: XCTestCase {
 
 // MARK: - Doubles
 
-/// Forwards to the executor, records the library each send names, and
-/// fulfills `done` after the analytics completion has run.
+/// Forwards to the executor and records the library each send names and the
+/// outcome it delivered to the analytics completion.
 final class CompletionObservingNetwork: CirculationRequestSending, @unchecked Sendable {
     let base: CirculationRequestSending
-    let done = XCTestExpectation(description: "analytics completion ran")
     private let state = LockIsolated((status: Int?.none, completions: 0, accountIDs: [String?]()))
     var lastStatus: Int? { state.value.status }
     var completedCount: Int { state.value.completions }
@@ -302,19 +307,27 @@ final class CompletionObservingNetwork: CirculationRequestSending, @unchecked Se
     func send(_ request: URLRequest, accountId: String?,
               completion: @escaping @Sendable (Int?, Error?) -> Void) {
         state.withValue { $0.accountIDs.append(accountId) }
-        base.send(request, accountId: accountId) { [state, done] code, error in
-            state.withValue { $0.status = code }
+        // Recorded before the completion runs: the analytics join returns as
+        // soon as the completion does.
+        base.send(request, accountId: accountId) { [state] code, error in
+            state.withValue {
+                $0.status = code
+                $0.completions += 1
+            }
             completion(code, error)
-            state.withValue { $0.completions += 1 }
-            done.fulfill()
         }
     }
 }
 
 private final class RecordingNetwork: CirculationRequestSending, @unchecked Sendable {
     private let state = LockIsolated((builtOnMain: [Bool](), sent: 0))
+    private let completionsPerSend: Int
     var builtOnMain: [Bool] { state.value.builtOnMain }
     var sentCount: Int { state.value.sent }
+
+    init(completionsPerSend: Int = 1) {
+        self.completionsPerSend = completionsPerSend
+    }
 
     func authorizedRequest(for url: URL, accountId: String?) -> URLRequest {
         let onMain = Thread.isMainThread
@@ -325,6 +338,7 @@ private final class RecordingNetwork: CirculationRequestSending, @unchecked Send
     func send(_ request: URLRequest, accountId: String?,
               completion: @escaping @Sendable (Int?, Error?) -> Void) {
         state.withValue { $0.sent += 1 }
+        for _ in 0..<completionsPerSend { completion(200, nil) }
     }
 }
 

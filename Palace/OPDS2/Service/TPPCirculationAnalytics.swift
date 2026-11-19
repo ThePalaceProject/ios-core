@@ -1,4 +1,5 @@
 import Foundation
+import os
 import PalaceLogging
 import PalaceNetwork
 import PalaceBookModel
@@ -36,6 +37,12 @@ final class TPPCirculationAnalytics: CirculationAnalyticsSending, Sendable {
     private let network: CirculationRequestSending
     private let offlineQueue: OfflineRequestEnqueuing
 
+    private static let isRunningUnderXCTest =
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    /// Send tasks, retained only under XCTest so a test can join a send
+    /// instead of waiting on a wall-clock deadline. Empty in the app.
+    private let sendTasksForTesting = OSAllocatedUnfairLock<[Task<Void, Never>]>(initialState: [])
+
     init(network: CirculationRequestSending, offlineQueue: OfflineRequestEnqueuing) {
         self.network = network
         self.offlineQueue = offlineQueue
@@ -48,12 +55,25 @@ final class TPPCirculationAnalytics: CirculationAnalyticsSending, Sendable {
               let url = book.analyticsURL?.appendingPathComponent(event) else { return }
         // Building the request reads the credential store; keep it off the
         // thread that is opening the book.
-        Task.detached(priority: .utility) { [self] in
-            send(event, url: url, libraryAccountID: libraryAccountID)
+        let task = Task.detached(priority: .utility) { [self] in
+            await send(event, url: url, libraryAccountID: libraryAccountID)
+        }
+        if Self.isRunningUnderXCTest {
+            sendTasksForTesting.withLock { $0.append(task) }
         }
     }
 
-    private func send(_ event: String, url: URL, libraryAccountID: String) {
+    /// Test-only join: returns once every event posted so far has been sent
+    /// and its outcome handled (including any offline enqueue).
+    func _awaitPendingSendsForTesting() async {
+        while let next = sendTasksForTesting.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) {
+            await next.value
+        }
+    }
+
+    /// Ends when the send's completion has run, so the task spans the whole
+    /// send. The completion is guarded so a repeated call cannot resume twice.
+    private func send(_ event: String, url: URL, libraryAccountID: String) async {
         var request = network.authorizedRequest(for: url, accountId: libraryAccountID)
         request.httpMethod = "GET"
         request.timeoutInterval = Self.requestTimeout
@@ -62,20 +82,37 @@ final class TPPCirculationAnalytics: CirculationAnalyticsSending, Sendable {
 
         let network = self.network
         let offlineQueue = self.offlineQueue
-        network.send(request, accountId: libraryAccountID) { statusCode, error in
-            if error == nil {
-                Log.info(#file, "Analytics Upload: Success for event \(event)")
-                return
+        let resumed = OSAllocatedUnfairLock(initialState: false)
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            network.send(request, accountId: libraryAccountID) { statusCode, error in
+                Self.handleOutcome(event, url: url, libraryAccountID: libraryAccountID,
+                                   statusCode: statusCode, error: error,
+                                   network: network, offlineQueue: offlineQueue)
+                let first = resumed.withLock { wasResumed in
+                    defer { wasResumed = true }
+                    return !wasResumed
+                }
+                if first { done.resume() }
             }
-            guard Self.shouldQueueForRetry(statusCode: statusCode, error: error) else {
-                Log.debug(#file, "Analytics event \(event) not delivered (status \(statusCode.map(String.init) ?? "none"))")
-                return
-            }
-            Self.addToOfflineAnalyticsQueue(event, url,
-                                            libraryAccountID: libraryAccountID,
-                                            requestProvider: network,
-                                            offlineQueue: offlineQueue)
         }
+    }
+
+    private static func handleOutcome(_ event: String, url: URL, libraryAccountID: String,
+                                      statusCode: Int?, error: Error?,
+                                      network: CirculationRequestSending,
+                                      offlineQueue: OfflineRequestEnqueuing) {
+        if error == nil {
+            Log.info(#file, "Analytics Upload: Success for event \(event)")
+            return
+        }
+        guard shouldQueueForRetry(statusCode: statusCode, error: error) else {
+            Log.debug(#file, "Analytics event \(event) not delivered (status \(statusCode.map(String.init) ?? "none"))")
+            return
+        }
+        addToOfflineAnalyticsQueue(event, url,
+                                   libraryAccountID: libraryAccountID,
+                                   requestProvider: network,
+                                   offlineQueue: offlineQueue)
     }
 
     /// Whether a failed event is queued for retry: only when no response

@@ -48,10 +48,10 @@ final class TPPNetworkResponderAuthRecoveryOptOutTests: XCTestCase {
         let network = CompletionObservingNetwork(base: executor)
         let queue = RecordingOfflineQueue()
 
-        TPPCirculationAnalytics(network: network, offlineQueue: queue)
-            .postEvent("open_book", for: CirculationAnalyticsTests.book(analyticsURL: analyticsURL()),
-                       libraryAccountID: Self.tokenLibraryID)
-        await fulfillment(of: [network.done], timeout: 5)
+        let analytics = TPPCirculationAnalytics(network: network, offlineQueue: queue)
+        analytics.postEvent("open_book", for: CirculationAnalyticsTests.book(analyticsURL: analyticsURL()),
+                            libraryAccountID: Self.tokenLibraryID)
+        await analytics._awaitPendingSendsForTesting()
 
         XCTAssertEqual(network.lastStatus, 401)
         XCTAssertEqual(requests(to: eventURL()), 1, "no retry")
@@ -86,10 +86,10 @@ final class TPPNetworkResponderAuthRecoveryOptOutTests: XCTestCase {
         let executor = makeExecutor()
         let network = CompletionObservingNetwork(base: executor)
 
-        TPPCirculationAnalytics(network: network, offlineQueue: RecordingOfflineQueue())
-            .postEvent("open_book", for: CirculationAnalyticsTests.book(analyticsURL: analyticsURL()),
-                       libraryAccountID: Self.tokenLibraryID)
-        await fulfillment(of: [network.done], timeout: 5)
+        let analytics = TPPCirculationAnalytics(network: network, offlineQueue: RecordingOfflineQueue())
+        analytics.postEvent("open_book", for: CirculationAnalyticsTests.book(analyticsURL: analyticsURL()),
+                            libraryAccountID: Self.tokenLibraryID)
+        await analytics._awaitPendingSendsForTesting()
 
         XCTAssertEqual(network.lastStatus, 200)
         XCTAssertEqual(EgressRecorder.recorded.compactMap { $0.url?.path }
@@ -111,10 +111,10 @@ final class TPPNetworkResponderAuthRecoveryOptOutTests: XCTestCase {
         OptOutStubURLProtocol.answer(base.appendingPathComponent("open_book"), status: 401)
         let network = CompletionObservingNetwork(base: executor)
 
-        TPPCirculationAnalytics(network: network, offlineQueue: RecordingOfflineQueue())
-            .postEvent("open_book", for: CirculationAnalyticsTests.book(analyticsURL: base),
-                       libraryAccountID: libraryAccounts.tppAccountUUID)
-        await fulfillment(of: [network.done], timeout: 5)
+        let analytics = TPPCirculationAnalytics(network: network, offlineQueue: RecordingOfflineQueue())
+        analytics.postEvent("open_book", for: CirculationAnalyticsTests.book(analyticsURL: base),
+                            libraryAccountID: libraryAccounts.tppAccountUUID)
+        await analytics._awaitPendingSendsForTesting()
 
         XCTAssertEqual(network.lastStatus, 401)
         XCTAssertEqual(reauths.value, 0)
@@ -151,10 +151,10 @@ final class TPPNetworkResponderAuthRecoveryOptOutTests: XCTestCase {
         let executor = makeExecutor()
         let network = CompletionObservingNetwork(base: executor)
 
-        TPPCirculationAnalytics(network: network, offlineQueue: RecordingOfflineQueue())
-            .postEvent("open_book", for: CirculationAnalyticsTests.book(analyticsURL: analyticsURL()),
-                       libraryAccountID: Self.tokenLibraryID)
-        await fulfillment(of: [network.done], timeout: 5)
+        let analytics = TPPCirculationAnalytics(network: network, offlineQueue: RecordingOfflineQueue())
+        analytics.postEvent("open_book", for: CirculationAnalyticsTests.book(analyticsURL: analyticsURL()),
+                            libraryAccountID: Self.tokenLibraryID)
+        await analytics._awaitPendingSendsForTesting()
 
         XCTAssertEqual(network.lastStatus, 200)
         XCTAssertEqual(user.authState, .credentialsStale)
