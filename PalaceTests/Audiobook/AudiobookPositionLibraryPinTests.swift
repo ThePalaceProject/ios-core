@@ -11,6 +11,7 @@ import XCTest
 @testable import Palace
 @testable import PalaceAudiobookToolkit
 import PalaceBookModel
+import PalaceReadingPosition
 @_spi(Testing) @testable import PalaceBookRegistry
 
 /// The selected library's id only; no library has account details, so the
@@ -31,6 +32,11 @@ private final class SelectedLibrary: NSObject, TPPLibraryAccountsProvider, @unch
     func reportSignInProgress(_ progress: SignInProgress) {}
     func userAccount(for libraryUUID: String) -> TPPUserAccount { patron }
     var currentUserAccount: TPPUserAccount { patron }
+}
+
+/// The server id a save's completion received; written on the main actor.
+private final class ServerIDBox: @unchecked Sendable {
+    var value: String?
 }
 
 @MainActor
@@ -83,6 +89,13 @@ final class AudiobookPositionLibraryPinTests: XCTestCase {
                                        accountsManager: libraries, debounceInterval: nil)
     }
 
+    /// The session as `openSession` builds it, with a writer the test controls.
+    private func openSession(writer: PositionWriter) -> AudiobookBookmarkBusinessLogic {
+        AudiobookBookmarkBusinessLogic(book: book, registry: registry, annotationsManager: TPPAnnotationMock(),
+                                       positionWriter: writer, debounceInterval: nil,
+                                       accountId: libraries.currentAccountId)
+    }
+
     private func position(seconds: Double) -> TrackPosition {
         TrackPosition(track: tracks.tracks[1], timestamp: seconds, tracks: tracks)
     }
@@ -109,6 +122,58 @@ final class AudiobookPositionLibraryPinTests: XCTestCase {
         return try offsetMilliseconds(in: TPPBookLocation(locationString: string, renderer: "test"))
     }
 
+    private func persistedBookmarkInLibraryA() throws -> AudioBookmark {
+        let string = try XCTUnwrap(fixture.persistedLocations(accountA)?[bookID])
+        let dict = try XCTUnwrap(TPPBookLocation(locationString: string, renderer: "test")?.locationStringDictionary())
+        return try XCTUnwrap(AudioBookmark.create(locatorData: dict))
+    }
+
+    /// Restamps library A's saved position an hour ahead, so it is newer than
+    /// any answer to a save made during the test whatever second each one
+    /// lands in.
+    private func stampLibraryAPositionAnHourAhead() async throws {
+        let bookmark = try persistedBookmarkInLibraryA()
+        let ahead = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
+        bookmark.lastSavedTimeStamp = ahead
+        registry.setLocation(bookmark.toTPPBookLocation(), forIdentifier: bookID, account: accountA)
+        await registry._awaitPendingPersistenceForTesting()
+        XCTAssertEqual(try persistedBookmarkInLibraryA().lastSavedTimeStamp, ahead,
+                       "premise: library A's position carries the later stamp")
+    }
+
+    /// Saves `earlier` and holds the server's answer; closes the player as a
+    /// close does, after `switchToB` if set; then releases the late answer.
+    /// Returns the server id the earlier save's completion received.
+    private func closeWhileAnEarlierAnswerIsHeld(
+        writer: HeldFirstAnswerWriter, earlier: TrackPosition, final: TrackPosition, switchToB: Bool
+    ) async throws -> String? {
+        let session = openSession(writer: writer)
+        let answered = expectation(description: "the earlier save's answer was handled")
+        let serverID = ServerIDBox()
+        session.saveListeningPosition(at: earlier) { id in
+            serverID.value = id
+            answered.fulfill()
+        }
+        await writer.untilFirstSent()
+        if switchToB { await select(accountB) }
+
+        let flush = await AudiobookSessionManager.settleRemotePosition(logic: session, persistFinalPosition: true) {
+            session.saveListeningPosition(at: final, completion: nil)
+        }
+        await flush?.value
+        await registry._awaitPendingPersistenceForTesting()
+        let eventsAtClose = await writer.events
+        XCTAssertEqual(eventsAtClose, ["send:first", "save", "flush:\(bookID)"],
+                       "the close saves the final position, then flushes, before the earlier answer arrives")
+        XCTAssertEqual(try persistedOffsetInLibraryA(), 95_000, "the close saved the final position in library A")
+        try await stampLibraryAPositionAnHourAhead()
+
+        await writer.releaseFirstAnswer()
+        await fulfillment(of: [answered], timeout: 10)
+        await registry._awaitPendingPersistenceForTesting()
+        return serverID.value
+    }
+
     // MARK: - Tests
 
     func testSaveListeningPosition_OpenedInLibraryAThenSwitchedToB_IsReadBackInLibraryA() async throws {
@@ -133,6 +198,42 @@ final class AudiobookPositionLibraryPinTests: XCTestCase {
         session.saveListeningPositionSync(at: position(seconds: 73))
 
         XCTAssertEqual(try persistedOffsetInLibraryA(), 73_000)
+    }
+
+    /// Opened in library A, an earlier save still waits for the server, and the
+    /// patron selects library B while it plays. The close saves the final
+    /// position in A and flushes it. The earlier save's answer then arrives:
+    /// library A keeps the final position, and B gets nothing of the book.
+    func testLateAnswerToAnEarlierSave_afterSwitchToBThenClose_keepsTheFinalPositionInLibraryA() async throws {
+        let writer = HeldFirstAnswerWriter(firstAnswer: "earlier-annotation")
+
+        let serverID = try await closeWhileAnEarlierAnswerIsHeld(
+            writer: writer, earlier: position(seconds: 20), final: position(seconds: 95), switchToB: true)
+
+        XCTAssertEqual(serverID, "earlier-annotation", "premise: the earlier answer reached its conflict check")
+        let events = await writer.events
+        XCTAssertEqual(events, ["send:first", "save", "flush:\(bookID)", "answer:first"], "a close does not cancel")
+        XCTAssertEqual(try persistedOffsetInLibraryA(), 95_000, "the earlier answer must not roll A back on disk")
+        XCTAssertNotEqual(try persistedBookmarkInLibraryA().annotationId, "earlier-annotation")
+        XCTAssertNil(registry.location(forIdentifier: bookID), "library B's shelf gets no book of A")
+        XCTAssertNil(fixture.persistedLocations(accountB)?[bookID], "library B's file gets no book of A")
+        await select(accountA)
+        XCTAssertEqual(try offsetMilliseconds(in: registry.location(forIdentifier: bookID)), 95_000,
+                       "reopening in library A, offline, starts from the final position")
+    }
+
+    /// Control: the same schedule without a library switch. The later stamp
+    /// makes A's position the newer one, so the earlier answer is not committed.
+    func testLateAnswerToAnEarlierSave_libraryAStillSelected_keepsTheFinalPosition() async throws {
+        let writer = HeldFirstAnswerWriter(firstAnswer: "earlier-annotation")
+
+        let serverID = try await closeWhileAnEarlierAnswerIsHeld(
+            writer: writer, earlier: position(seconds: 20), final: position(seconds: 95), switchToB: false)
+
+        XCTAssertEqual(serverID, "earlier-annotation", "premise: the earlier answer reached its conflict check")
+        XCTAssertEqual(try offsetMilliseconds(in: registry.location(forIdentifier: bookID)), 95_000,
+                       "the earlier answer must not roll A back in memory")
+        XCTAssertEqual(try persistedOffsetInLibraryA(), 95_000, "the earlier answer must not roll A back on disk")
     }
 
     func testSaveListeningPosition_LibraryAStillSelected_IsStoredInLibraryA() async throws {
