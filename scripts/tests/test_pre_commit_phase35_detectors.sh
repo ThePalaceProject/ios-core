@@ -438,9 +438,60 @@ if [ "$SSC_BYPASS_EXIT" -ne 0 ]; then
   exit 1
 fi
 
-echo "PASS: 11 assertions — hook blocks violations, identifies detector, honors both"
+# --- Assert 12: NO_RAW_URLSESSION blocks a new URLSession.shared, and clears on the fix ---
+# (PP-5639) The gate scans the whole tree; the fixture repo holds none of the
+# allowlisted sites, so this also proves stale allowlist entries do not block
+# the hook (it runs the gate with the default --stale warn).
+cat > Palace/RawSession.swift <<'EOF'
+import Foundation
+enum RawSession {
+    static func ping(_ url: URL) {
+        URLSession.shared.dataTask(with: url).resume()
+    }
+}
+EOF
+git add Palace/RawSession.swift
+set +e
+RAW_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+RAW_EXIT=$?
+set -e
+if [ "$RAW_EXIT" -eq 0 ] || ! echo "$RAW_OUT" | grep -q "NO_RAW_URLSESSION" \
+   || ! echo "$RAW_OUT" | grep -q "Palace/RawSession.swift:4"; then
+  echo "FAIL: a new URLSession.shared did not block (exit $RAW_EXIT)"
+  echo "$RAW_OUT" | sed 's/^/    /'
+  exit 1
+fi
+set +e
+RAW_BYPASS_OUT=$(echo "$JSON_INPUT" | SKIP_PHASE35_NO_RAW_URLSESSION=1 bash "$HOOK" 2>&1)
+set -e
+if echo "$RAW_BYPASS_OUT" | grep -q "NO_RAW_URLSESSION.*BLOCK"; then
+  echo "FAIL: SKIP_PHASE35_NO_RAW_URLSESSION=1 did not skip the detector"
+  echo "$RAW_BYPASS_OUT" | sed 's/^/    /'
+  exit 1
+fi
+# Clean path: the same call written as a comment and a string literal must not block.
+cat > Palace/RawSession.swift <<'EOF'
+import Foundation
+enum RawSession {
+    // Do not call URLSession.shared here; use the network layer.
+    static let note = "URLSession.shared"
+}
+EOF
+git add Palace/RawSession.swift
+set +e
+RAW_CLEAN_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+set -e
+if echo "$RAW_CLEAN_OUT" | grep -q "NO_RAW_URLSESSION"; then
+  echo "FAIL: NO_RAW_URLSESSION blocked a comment and a string literal"
+  echo "$RAW_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git rm -q --cached Palace/RawSession.swift
+rm -f Palace/RawSession.swift
+
+echo "PASS: 12 assertions — hook blocks violations, identifies detector, honors both"
 echo "      bypass envvars, passes a clean diff (no detector spuriously blocks),"
 echo "      and the unsynchronized-sendable-mock, auth-challenge-async-form,"
-echo "      opaque-blob-egress, formatter-in-function and swift-sources-compiled"
+echo "      opaque-blob-egress, formatter-in-function, no-raw-urlsession and swift-sources-compiled"
 echo "      detectors each fire on a violation and clean-pass on the fix."
 exit 0

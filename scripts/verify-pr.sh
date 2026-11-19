@@ -1226,6 +1226,21 @@ run_phase35_detector "opaque_blob_egress" "check-opaque-blob-egress.py" "block" 
   "No opaque payload reaches an external sink"
 run_phase35_detector "formatter_in_function" "check-formatter-in-function.py" "block" \
   "No DateFormatter/ISO8601DateFormatter built inside a function body" "diff"
+if [ -f scripts/check-no-raw-urlsession.py ]; then
+  # Unlike the other scan detectors this one also fails on stale allowlist entries.
+  if [ "$MUTATION_ONLY" = "true" ]; then
+    record "no_raw_urlsession" "skip" "not run (--mutation-only)"
+  else
+    NRU_OUT=$(python3 scripts/check-no-raw-urlsession.py --stale fail --quiet 2>&1)
+    if [ "$?" -eq 0 ]; then
+      record "no_raw_urlsession" "pass" "No URLSession built or shared outside the network layer, allowlist current"
+    else
+      record "no_raw_urlsession" "fail" "$(echo "$NRU_OUT" | head -3 | tr '\n' ' ')"
+    fi
+  fi
+else
+  record "no_raw_urlsession" "skip" "scripts/check-no-raw-urlsession.py not found"
+fi
 
 # Exit 0 from the enforcer can still carry rows below their recorded floor: an
 # app row within APP_FLOOR_TOLERANCE reads WITHIN, and a package row reads
