@@ -1,0 +1,12 @@
+[
+  {
+    "args" : {
+      "basicChallengeAnswer" : "credential",
+      "headerNames" : "",
+      "hostRole" : "libraryService",
+      "method" : "POST",
+      "operation" : "renew_basic_auth"
+    },
+    "method" : "egress"
+  }
+]

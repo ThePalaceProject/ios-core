@@ -1,0 +1,11 @@
+[
+  {
+    "args" : {
+      "headerNames" : "Accept-Language,Authorization,User-Agent",
+      "hostRole" : "thirdParty",
+      "method" : "GET",
+      "operation" : "redirect_to_cdn"
+    },
+    "method" : "egress"
+  }
+]

@@ -1,0 +1,11 @@
+[
+  {
+    "args" : {
+      "headerNames" : "",
+      "hostRole" : "thirdParty",
+      "method" : "GET",
+      "operation" : "cover_image"
+    },
+    "method" : "egress"
+  }
+]

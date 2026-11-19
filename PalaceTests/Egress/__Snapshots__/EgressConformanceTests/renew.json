@@ -1,0 +1,11 @@
+[
+  {
+    "args" : {
+      "headerNames" : "",
+      "hostRole" : "libraryService",
+      "method" : "POST",
+      "operation" : "renew"
+    },
+    "method" : "egress"
+  }
+]

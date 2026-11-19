@@ -14,6 +14,7 @@
 #if DEBUG
 
 import Foundation
+import os
 import PalaceLogging
 
 extension URLSessionConfiguration {
@@ -21,6 +22,21 @@ extension URLSessionConfiguration {
     // Swizzle state is only ever toggled from MockBackendService (main actor),
     // so it lives on the main actor rather than as free-floating global state.
     @MainActor private static var isSwizzled = false
+
+    /// Whether the getter swap is in place, so a caller that installs it can
+    /// tell whether it must also remove it.
+    @MainActor static var mockBackend_isSwizzled: Bool { isSwizzled }
+
+    private static let _injectedProtocolClasses = OSAllocatedUnfairLock<[AnyClass]>(initialState: [])
+
+    /// Classes prepended to every configuration while the swizzle is in place,
+    /// whatever the mock backend's state. Tests use it to observe sessions that
+    /// production code builds for itself, which `URLProtocol.registerClass`
+    /// does not reach.
+    static var injectedProtocolClasses: [AnyClass] {
+        get { _injectedProtocolClasses.withLock { $0 } }
+        set { _injectedProtocolClasses.withLock { $0 = newValue } }
+    }
 
     /// Swizzle the `protocolClasses` getter to prepend MockBackendURLProtocol.
     @MainActor static func mockBackend_swizzleProtocolClasses() {
@@ -68,6 +84,11 @@ extension URLSessionConfiguration {
             if !classes.contains(where: { $0 == MockBackendURLProtocol.self }) {
                 classes.insert(MockBackendURLProtocol.self, at: 0)
             }
+        }
+
+        for injected in URLSessionConfiguration.injectedProtocolClasses.reversed()
+        where !classes.contains(where: { $0 == injected }) {
+            classes.insert(injected, at: 0)
         }
 
         return classes

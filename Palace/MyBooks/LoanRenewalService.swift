@@ -143,12 +143,14 @@ extension LoanRenewalService {
     /// `AuthErrorClassifier()` defaults its provider to `{ nil }`, which
     /// disables Rule 4b and reopens the cross-host logout (PR #1018).
     ///
-    /// `poster` and `hostsProvider` are injectable for tests.
+    /// `poster`, `hostsProvider` and `markCredentialsStale` are injectable
+    /// for tests.
     static func production(
         executor: TPPNetworkExecutor,
         bookRegistry: TPPBookRegistryProvider,
         poster: RenewalPosting? = nil,
-        hostsProvider: (@Sendable () -> Set<String>?)? = nil
+        hostsProvider: (@Sendable () -> Set<String>?)? = nil,
+        markCredentialsStale: (@Sendable () -> Void)? = nil
     ) -> LoanRenewalService {
         let hosts: @Sendable () -> Set<String>? = hostsProvider ?? {
             AppContainer.production().accountsManager.currentAccount?.authSurfaceHosts
@@ -158,7 +160,7 @@ extension LoanRenewalService {
             poster: poster ?? NetworkExecutorRenewalPoster(executor: executor),
             classifier: classifier,
             bookRegistry: bookRegistry,
-            markCredentialsStale: {
+            markCredentialsStale: markCredentialsStale ?? {
                 AppContainer.production().accountsManager.currentUserAccount.markCredentialsStale()
             })
     }

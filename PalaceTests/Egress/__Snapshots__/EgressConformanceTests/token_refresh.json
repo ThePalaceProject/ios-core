@@ -1,0 +1,11 @@
+[
+  {
+    "args" : {
+      "headerNames" : "Authorization",
+      "hostRole" : "libraryService",
+      "method" : "POST",
+      "operation" : "token_refresh"
+    },
+    "method" : "egress"
+  }
+]

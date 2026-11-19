@@ -218,6 +218,12 @@ class PalaceTestSetup: NSObject {
             HTTPStubURLProtocol.removeAllHandlers()
         }
 
+        // An egress test that aborts before tearDown would leave the recorder
+        // injected into every session configuration.
+        registry.register("EgressRecorder.resetForTesting") {
+            EgressRecorder.resetForTesting()
+        }
+
         registry.register("URLSession._resetStubbedSession") {
             URLSession._resetStubbedSession()
         }
