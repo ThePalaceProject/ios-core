@@ -79,9 +79,7 @@ final class EgressConformanceTests: XCTestCase {
         _ = try? await service.fetchBook(from: acquisition, resetCache: true, useToken: true)
 
         let sent = try await EgressRecorder.waitForRequest(to: acquisition)
-        check(sent, operation: "borrow", authenticated: true, known: [
-            .userAgentMissingOSVersion: "PP-5639: OPDSFeedService builds the request off the main thread"
-        ])
+        check(sent, operation: "borrow", authenticated: true, known: [:])
     }
 
     /// The loans sync fetch.
@@ -92,9 +90,7 @@ final class EgressConformanceTests: XCTestCase {
         _ = try? await service.fetchFeed(from: url("loans"), resetCache: true)
 
         let sent = try await EgressRecorder.waitForRequest(to: url("loans"))
-        check(sent, operation: "loans", authenticated: true, known: [
-            .userAgentMissingOSVersion: "PP-5639: OPDSFeedService builds the request off the main thread"
-        ])
+        check(sent, operation: "loans", authenticated: true, known: [:])
     }
 
     /// The executor call borrow and loans share, with a signed-in account.
@@ -123,9 +119,7 @@ final class EgressConformanceTests: XCTestCase {
         }
 
         let sent = try await EgressRecorder.waitForRequest(to: tokenURL)
-        check(sent, operation: "token_refresh", authenticated: true, known: [
-            .missingOrMalformedUserAgent: "PP-5639: TokenRequest builds its request without the app User-Agent"
-        ])
+        check(sent, operation: "token_refresh", authenticated: true, known: [:])
     }
 
     func testRenew() async throws {
@@ -140,7 +134,6 @@ final class EgressConformanceTests: XCTestCase {
 
         let sent = try await EgressRecorder.waitForRequest(to: url("renew"))
         check(sent, operation: "renew", authenticated: true, known: [
-            .missingOrMalformedUserAgent: "PP-5639: the renew POST is built from a bare URLRequest",
             .missingAuthorization: "PP-5639: executor.POST does not add the bearer token"
         ])
     }
@@ -169,7 +162,6 @@ final class EgressConformanceTests: XCTestCase {
         let answer = EgressRecorder.challengeAnswer(for: url("renew-basic"))
         XCTAssertEqual(outcome, LoanRenewalService.RenewOutcome.success, "renew outcome after the Basic challenge; answer: \(String(describing: answer))")
         check(sent, operation: "renew_basic_auth", authenticated: true, known: [
-            .missingOrMalformedUserAgent: "PP-5639: the renew POST is built from a bare URLRequest",
             .missingAuthorization: "PP-5639: the first renew POST carries no credentials; the barcode is sent only in answer to the 401 Basic challenge"
         ], challengeAnswer: answer)
         withExtendedLifetime(basicAccount) {}
@@ -223,9 +215,7 @@ final class EgressConformanceTests: XCTestCase {
         }
 
         let sent = try await EgressRecorder.waitForRequest(to: url("off-main"))
-        check(sent, operation: "off_main_request", authenticated: true, known: [
-            .userAgentMissingOSVersion: "PP-5639: cachedUserAgent() drops the OS version off the main thread"
-        ])
+        check(sent, operation: "off_main_request", authenticated: true, known: [:])
     }
 
     /// Control for the case above: the same call on the main thread conforms.

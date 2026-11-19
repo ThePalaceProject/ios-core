@@ -1,7 +1,7 @@
 [
   {
     "args" : {
-      "headerNames" : "Authorization",
+      "headerNames" : "Authorization,User-Agent",
       "hostRole" : "libraryService",
       "method" : "POST",
       "operation" : "token_refresh"

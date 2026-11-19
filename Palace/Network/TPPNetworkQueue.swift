@@ -95,6 +95,8 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// a `task: nil` caller back, so without this bound a lost completion
     /// would hold `retryRequestCount` above zero and stop every later drain.
     private let refreshTimeout: TimeInterval
+    /// Stamped on every replayed row; `live` passes the executor's.
+    private let clientIdentity: ClientIdentity
 
     /// Above the executor's 75s refresh watchdog, so a slow refresh that is
     /// still making progress is not abandoned.
@@ -118,8 +120,10 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
          tokenRefresher: OfflineQueueTokenRefreshing? = nil,
          challengeCredentialsProvider: @escaping @Sendable (String) -> NYPLBasicAuthCredentialsProvider? = { _ in nil },
          canRefreshToken: @escaping @Sendable (String) -> Bool = { _ in true },
-         refreshTimeout: TimeInterval = NetworkQueue.defaultRefreshTimeout) {
+         refreshTimeout: TimeInterval = NetworkQueue.defaultRefreshTimeout,
+         clientIdentity: ClientIdentity = .app) {
         self.path = databaseDirectory
+        self.clientIdentity = clientIdentity
         self.transport = transport
         self.reachability = reachability
         self.errorLogger = errorLogger
@@ -204,8 +208,17 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// "the credential never reaches `simplified.db`" is a security property,
     /// and proving it by reading the code is not proving it. Matched
     /// case-insensitively because HTTP header names are.
+    /// `User-Agent` is dropped too: each send stamps the identity of the build
+    /// sending it, and a saved one would name the build that queued the row.
     static func headersSafeToPersist(_ headers: [String: String]) -> [String: String] {
-        headers.filter { $0.key.caseInsensitiveCompare("Authorization") != .orderedSame }
+        headers.filter {
+            $0.key.caseInsensitiveCompare("Authorization") != .orderedSame
+                && !isUserAgent($0.key)
+        }
+    }
+
+    private static func isUserAgent(_ headerName: String) -> Bool {
+        headerName.caseInsensitiveCompare("User-Agent") == .orderedSame
     }
 
     /// Drops any `Authorization` header left in the store by an older build.
@@ -580,16 +593,18 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = requestRow[sqlMethod]
         urlRequest.httpBody = requestRow[sqlParameters]
-        urlRequest.applyCustomUserAgent()
 
         if let headerData = requestRow[sqlHeader],
            let headers = (try? NSKeyedUnarchiver.unarchivedObject(
               ofClasses: [NSDictionary.self, NSString.self], from: headerData
            )) as? [String: String] {
-            for (headerKey, headerValue) in headers {
+            // Rows written before the User-Agent was stripped still hold one.
+            for (headerKey, headerValue) in headers where !Self.isUserAgent(headerKey) {
                 urlRequest.setValue(headerValue, forHTTPHeaderField: headerKey)
             }
         }
+        // After the saved headers, so nothing from the row replaces it.
+        urlRequest.applyCustomUserAgent(clientIdentity)
 
         // Attach the credential current for THIS ROW'S LIBRARY (PP-4987).
         // Rows carry no `Authorization` by design — see
@@ -834,7 +849,8 @@ extension NetworkQueue {
                     && auth.tokenURL != nil
                     && snapshot.barcode != nil
                     && snapshot.pin != nil
-            }
+            },
+            clientIdentity: executor.clientIdentity
         )
     }
 }

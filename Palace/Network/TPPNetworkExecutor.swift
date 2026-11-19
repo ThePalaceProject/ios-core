@@ -262,6 +262,8 @@ struct RefreshOutcomeBox: @unchecked Sendable {
 /// assertion; `final` would break the test-target build.
 @objc class TPPNetworkExecutor: NSObject, @unchecked Sendable {
     let transport: NetworkTransport
+    /// Stamped on every request this executor sends; see `makeSessionDataTask(with:)`.
+    let clientIdentity: ClientIdentity
     private let tokenCoordinator = TokenRefreshCoordinator()
     /// Marks the tasks this executor's session creates. See `sentOnOwnSession(_:)`.
     let sessionTaskTag = UUID().uuidString
@@ -292,9 +294,11 @@ struct RefreshOutcomeBox: @unchecked Sendable {
         _accountsManager ?? AppContainer.production().accountsManager
     }
 
-    @objc init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
-               cachingStrategy: NYPLCachingStrategy,
-               delegateQueue: OperationQueue? = nil) {
+    init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
+         cachingStrategy: NYPLCachingStrategy,
+         delegateQueue: OperationQueue? = nil,
+         clientIdentity: ClientIdentity = .app) {
+        self.clientIdentity = clientIdentity
         self.responder = TPPNetworkResponder(credentialsProvider: credentialsProvider,
                                              useFallbackCaching: cachingStrategy == .fallback)
         self.transport = NetworkTransport(delegate: self.responder,
@@ -308,10 +312,12 @@ struct RefreshOutcomeBox: @unchecked Sendable {
     }
 
     /// Test-friendly initializer allowing a custom URLSessionConfiguration (e.g., with custom URLProtocol classes)
-    @objc init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
-               cachingStrategy: NYPLCachingStrategy,
-               sessionConfiguration: URLSessionConfiguration,
-               delegateQueue: OperationQueue? = nil) {
+    init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
+         cachingStrategy: NYPLCachingStrategy,
+         sessionConfiguration: URLSessionConfiguration,
+         delegateQueue: OperationQueue? = nil,
+         clientIdentity: ClientIdentity = .app) {
+        self.clientIdentity = clientIdentity
         self.responder = TPPNetworkResponder(credentialsProvider: credentialsProvider,
                                              useFallbackCaching: cachingStrategy == .fallback)
         self.transport = NetworkTransport(delegate: self.responder,
@@ -331,7 +337,9 @@ struct RefreshOutcomeBox: @unchecked Sendable {
     init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
          cachingStrategy: NYPLCachingStrategy,
          accountsManager: TPPLibraryAccountsProvider? = nil,
-         delegateQueue: OperationQueue? = nil) {
+         delegateQueue: OperationQueue? = nil,
+         clientIdentity: ClientIdentity = .app) {
+        self.clientIdentity = clientIdentity
         self.responder = TPPNetworkResponder(credentialsProvider: credentialsProvider,
                                              useFallbackCaching: cachingStrategy == .fallback)
         self.transport = NetworkTransport(delegate: self.responder,
@@ -357,7 +365,9 @@ struct RefreshOutcomeBox: @unchecked Sendable {
          cachingStrategy: NYPLCachingStrategy,
          sessionConfiguration: URLSessionConfiguration,
          accountsManager: TPPLibraryAccountsProvider,
-         delegateQueue: OperationQueue? = nil) {
+         delegateQueue: OperationQueue? = nil,
+         clientIdentity: ClientIdentity = .app) {
+        self.clientIdentity = clientIdentity
         self.responder = TPPNetworkResponder(credentialsProvider: credentialsProvider,
                                              useFallbackCaching: cachingStrategy == .fallback)
         self.transport = NetworkTransport(delegate: self.responder,
@@ -718,7 +728,7 @@ extension TPPNetworkExecutor {
         // first requests use h2; the session upgrades to h3 automatically on
         // subsequent requests if the server confirms working QUIC via Alt-Svc.
         urlRequest.assumesHTTP3Capable = false
-        urlRequest.applyCustomUserAgent()
+        urlRequest.applyCustomUserAgent(clientIdentity)
         // Use per-account instance to prevent TOCTOU races during account switches.
         // Without this, another thread could change libraryUUID between
         // sharedAccount() and the property reads, causing cross-account
@@ -1186,7 +1196,8 @@ extension TPPNetworkExecutor {
         // boundary below; invoked exactly once.
         let completionBox = CompletionBox(completion)
         Task {
-            let tokenRequest = TokenRequest(url: tokenURL, username: username, password: password)
+            let tokenRequest = TokenRequest(url: tokenURL, username: username, password: password,
+                                            userAgent: self.clientIdentity.userAgent)
             let result = await tokenRequest.execute(session: session)
 
             switch result {

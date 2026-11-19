@@ -21,6 +21,8 @@ struct AppContainer: @unchecked Sendable {
 
     let bookRegistry: TPPBookRegistryProvider
     let networkExecutor: TPPNetworkExecutor
+    /// The identity the executor stamps on every request it sends.
+    var clientIdentity: ClientIdentity { networkExecutor.clientIdentity }
     let networkQueue: NetworkQueue
     let reachability: Reachability
     let accountsManager: AccountsManager
@@ -701,16 +703,17 @@ struct AppContainer: @unchecked Sendable {
     /// `testExecutorProtocolClasses` is empty and this is the default
     /// `.fallback` executor; otherwise the test protocol classes are prepended
     /// onto a normal `.fallback` session configuration.
-    private static func makeNetworkExecutor() -> TPPNetworkExecutor {
+    private static func makeNetworkExecutor(clientIdentity: ClientIdentity) -> TPPNetworkExecutor {
         let extra = testExecutorProtocolClasses
         guard !extra.isEmpty else {
-            return TPPNetworkExecutor(cachingStrategy: .fallback)
+            return TPPNetworkExecutor(cachingStrategy: .fallback, clientIdentity: clientIdentity)
         }
         let config = TPPCaching.makeURLSessionConfiguration(
             caching: .fallback,
             requestTimeout: TPPNetworkExecutor.defaultRequestTimeout)
         config.protocolClasses = extra + (config.protocolClasses ?? [])
-        return TPPNetworkExecutor(cachingStrategy: .fallback, sessionConfiguration: config)
+        return TPPNetworkExecutor(cachingStrategy: .fallback, sessionConfiguration: config,
+                                  clientIdentity: clientIdentity)
     }
 
     /// Test seam that production never calls. Rebuilds the cached graph so its
@@ -725,7 +728,7 @@ struct AppContainer: @unchecked Sendable {
     /// Internal so a test can build a graph through the production wiring
     /// without replacing the cached one.
     static func _buildCachedAppContainer() -> AppContainer {
-        let executor = makeNetworkExecutor()
+        let executor = makeNetworkExecutor(clientIdentity: .app)
         let reachability = Reachability()
         // Every collaborator is constructed inline and passed explicitly: a
         // default argument that reads `AppContainer.production()` while this

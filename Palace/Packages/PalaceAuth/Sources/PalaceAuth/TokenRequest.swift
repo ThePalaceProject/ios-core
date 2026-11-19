@@ -36,11 +36,23 @@ import PalaceCatalog
     public let url: URL
     public let username: String
     public let password: String
+    /// Sent as the User-Agent. The app passes its own: this package cannot
+    /// see the app target's identity, and the app's executor sends the token
+    /// POST straight to its session.
+    // PUBLIC_INTENT: readable like the other request fields; the app target sets it.
+    public let userAgent: String?
 
-    @objc public init(url: URL, username: String, password: String) {
+    // PUBLIC_INTENT: existing initializer, kept for callers that send no User-Agent.
+    @objc public convenience init(url: URL, username: String, password: String) {
+        self.init(url: url, username: username, password: password, userAgent: nil)
+    }
+
+    // PUBLIC_INTENT: the app target's executor passes its User-Agent through this init.
+    public init(url: URL, username: String, password: String, userAgent: String?) {
         self.url = url
         self.username = username
         self.password = password
+        self.userAgent = userAgent
     }
 
     // PUBLIC_INTENT: shared error-domain constant so the producer (this type)
@@ -81,15 +93,14 @@ import PalaceCatalog
         // pinless login for libraries like Wolcott Public Library and Bentley
         // Memorial Library (PP-4045).
 
-        // Build the request directly — the main-target `URLRequest(url:applyingCustomUserAgent:)`
-        // initializer is not available in the package. Disable optimistic HTTP/3
-        // (some library servers advertise h3 with a broken QUIC implementation
-        // that wastes ~260ms before falling back to h2); main-target callers
-        // can layer the custom User-Agent in via `applyCustomUserAgent()` on
-        // the resulting request before mutating it.
+        // Disable optimistic HTTP/3: some library servers advertise h3 with a
+        // broken QUIC implementation that wastes ~260ms before falling back to h2.
         var request = URLRequest(url: url)
         request.assumesHTTP3Capable = false
         request.httpMethod = "POST"
+        if let userAgent {
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        }
 
         let loginString = "\(username):\(password)"
         guard let loginData = loginString.data(using: .utf8) else {
