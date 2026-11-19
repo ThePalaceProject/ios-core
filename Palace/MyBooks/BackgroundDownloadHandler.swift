@@ -39,6 +39,9 @@ protocol BackgroundDownloadHandlerDelegate: AnyObject {
     /// The book's file under a named library. Takes the book itself because the
     /// registry only holds the current library's shelf.
     func fileUrl(for book: TPPBook, account: String?) -> URL?
+    /// Whether the library needs a signed-in patron, across all of its auth
+    /// methods; nil while its details are not loaded.
+    func libraryNeedsSignIn(_ accountID: String) -> Bool?
     func fulfillLCPLicense(fileUrl: URL, forBook book: TPPBook, downloadTask: URLSessionDownloadTask)
 }
 
@@ -442,8 +445,10 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
     /// the download back would hand it to whoever signs into that library next.
     static func startingLibraryIsSignedIn(_ accountID: String?, delegate: BackgroundDownloadHandlerDelegate) -> Bool {
         guard let accountID, !accountID.isEmpty else { return false }
-        let account = delegate.userAccount(forCapturedId: accountID)
-        return account.hasCredentials() || account.authDefinition?.needsAuth == false
+        // The library-level answer: a patron's stored or first auth method can
+        // be anonymous while the library also offers a sign-in method.
+        return delegate.userAccount(forCapturedId: accountID).hasCredentials()
+            || delegate.libraryNeedsSignIn(accountID) == false
     }
 
     /// A download that started under another library is filed under that

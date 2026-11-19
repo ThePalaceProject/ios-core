@@ -87,10 +87,14 @@ final class BookContentResetService: @unchecked Sendable {
     /// later would write the book back for whoever signs into that account next.
     private func cancelDownloads(startedUnder account: String) {
         for record in stateManager.persistedRecords() where record.account == account {
-            let info = stateManager.bookIdentifierToDownloadInfo.syncGet(record.bookID)
-            info?.downloadTask.cancel(byProducingResumeData: { _ in })
             stateManager.removePersistedRecord(for: record.bookID)
-            let taskIdentifier = info?.downloadTask.taskIdentifier
+            // The live task for this book id may be another library's: the
+            // record is per book, and a start in the current library replaces
+            // it only once that start is recorded. Cancel only this account's.
+            guard let info = stateManager.bookIdentifierToDownloadInfo.syncGet(record.bookID),
+                  TaskProvenance.account(of: info.downloadTask) == account else { continue }
+            info.downloadTask.cancel(byProducingResumeData: { _ in })
+            let taskIdentifier = info.downloadTask.taskIdentifier
             Task { [stateManager] in
                 await stateManager.cleanupDownload(for: record.bookID, taskIdentifier: taskIdentifier)
             }

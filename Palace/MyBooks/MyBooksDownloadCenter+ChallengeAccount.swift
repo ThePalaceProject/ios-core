@@ -18,6 +18,14 @@ import PalaceBookModel
 
 extension MyBooksDownloadCenter {
 
+    /// Whether `accountID`'s library needs a signed-in patron, over all of its
+    /// auth methods (`AccountDetails.needsAuth`); nil until its details load.
+    func libraryNeedsSignIn(_ accountID: String) -> Bool? {
+        guard let account = accountsManager.account(accountID),
+              case .detailsLoaded(let details) = account.loadState else { return nil }
+        return details.needsAuth
+    }
+
     /// Records a transfer retry's new task under the library the download
     /// started in: the saved record's account carries over to the new record
     /// and is stamped on the new task, rather than whichever library is

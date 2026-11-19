@@ -120,7 +120,8 @@ private final class RedirectCompletionBox: @unchecked Sendable {
 
     private let reauthenticator: Reauthenticator
     let bookRegistry: TPPBookRegistryProvider
-    private let accountsManager: AccountsManager
+    /// Internal, not private, so the extension files can look a library up.
+    let accountsManager: AccountsManager
     // account-scope read seam — see MyBooksDownloadCenter+AccountScope.swift
     private let accountScope: any DownloadAccountScopeProviding
     private let networkExecutor: TPPNetworkExecutor
