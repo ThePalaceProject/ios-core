@@ -34,9 +34,31 @@ private final class SelectedLibrary: NSObject, TPPLibraryAccountsProvider, @unch
     var currentUserAccount: TPPUserAccount { patron }
 }
 
-/// The server id a save's completion received; written on the main actor.
-private final class ServerIDBox: @unchecked Sendable {
-    var value: String?
+/// Fires once with the server id a save's completion received; `value()`
+/// returns it, waiting for the completion if it has not run yet.
+private final class CompletionSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: String??
+    private var waiters: [CheckedContinuation<String?, Never>] = []
+
+    func fire(_ serverID: String?) {
+        let pending = lock.withLock { () -> [CheckedContinuation<String?, Never>] in
+            result = .some(serverID)
+            defer { waiters.removeAll() }
+            return waiters
+        }
+        pending.forEach { $0.resume(returning: serverID) }
+    }
+
+    func value() async -> String? {
+        await withCheckedContinuation { continuation in
+            let ready = lock.withLock { () -> String?? in
+                if result == nil { waiters.append(continuation) }
+                return result
+            }
+            if let ready { continuation.resume(returning: ready) }
+        }
+    }
 }
 
 @MainActor
@@ -148,12 +170,8 @@ final class AudiobookPositionLibraryPinTests: XCTestCase {
         writer: HeldFirstAnswerWriter, earlier: TrackPosition, final: TrackPosition, switchToB: Bool
     ) async throws -> String? {
         let session = openSession(writer: writer)
-        let answered = expectation(description: "the earlier save's answer was handled")
-        let serverID = ServerIDBox()
-        session.saveListeningPosition(at: earlier) { id in
-            serverID.value = id
-            answered.fulfill()
-        }
+        let answered = CompletionSignal()
+        session.saveListeningPosition(at: earlier) { id in answered.fire(id) }
         await writer.untilFirstSent()
         if switchToB { await select(accountB) }
 
@@ -169,9 +187,9 @@ final class AudiobookPositionLibraryPinTests: XCTestCase {
         try await stampLibraryAPositionAnHourAhead()
 
         await writer.releaseFirstAnswer()
-        await fulfillment(of: [answered], timeout: 10)
+        let serverID = await answered.value()
         await registry._awaitPendingPersistenceForTesting()
-        return serverID.value
+        return serverID
     }
 
     // MARK: - Tests
