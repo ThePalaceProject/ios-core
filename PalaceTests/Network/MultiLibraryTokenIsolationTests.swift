@@ -111,6 +111,14 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
             accountsManager: libraryProvider,
             delegateQueue: nil
         )
+        // The production defaults present the real sign-in modal or start the
+        // real re-auth coordinator on the test host's window. A presentation
+        // still mid-transition when the next test runs crashes it inside
+        // UIAlertController. Tests that check dispatch install their own.
+        let signInPresentations = self.signInPresentations
+        signInPresentations.value = 0
+        executor.presentSignInAfterRefusedRefresh = { signInPresentations.withValue { $0 += 1 } }
+        executor.responder.dispatchBrowserReauth = { _ in }
     }
 
     override func tearDown() {
