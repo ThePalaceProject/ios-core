@@ -1122,9 +1122,41 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         let run = try await runPendingRefreshPost(to: audiobookURL, switchesWhileRefreshing: true)
 
         XCTAssertEqual(run.apiPosts, 2, "the audiobook request survives the switch and is replayed once")
+        XCTAssertEqual(run.log.all.count, 1, "the caller must be completed exactly once")
         guard case .success? = run.log.all.first else {
             return XCTFail("the audiobook replay must succeed, got \(String(describing: run.log.all.first))")
         }
+        XCTAssertEqual(executor.heldTaskCount, 0)
+    }
+
+    /// A retry for a request the account switch retired is not registered, in
+    /// the same step that checks it, so no switch can fall in between.
+    func testAddRetry_forARetiredRequest_registersNothing() {
+        let store = executor.transport.activeTasksStore
+        let session = URLSession(configuration: .ephemeral)
+        addTeardownBlock { session.invalidateAndCancel() }
+        let original = session.dataTask(with: URLRequest(url: apiURL))
+        store.add(original)
+        store.cancelNonEssential()
+
+        let added = store.addRetry(session.dataTask(with: URLRequest(url: apiURL)), replacing: original)
+
+        XCTAssertFalse(added)
+        XCTAssertEqual(store.heldTaskCount, 0)
+    }
+
+    func testAddRetry_forALiveRequest_registersTheRetry() {
+        let store = executor.transport.activeTasksStore
+        let session = URLSession(configuration: .ephemeral)
+        addTeardownBlock { session.invalidateAndCancel() }
+        let original = session.dataTask(with: URLRequest(url: apiURL))
+        store.add(original)
+        let retry = session.dataTask(with: URLRequest(url: apiURL))
+
+        let added = store.addRetry(retry, replacing: original)
+
+        XCTAssertTrue(added)
+        XCTAssertEqual(store.heldTaskCount, 2)
     }
 
     /// Control for the case above: with no switch, the refresh replays the POST
