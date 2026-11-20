@@ -230,7 +230,7 @@ cleanup() {
             --tests-json "$OUT/tests.json" --out "$OUT/shard-report.json" || true
         echo "Shard $SHARD: wrote shard-report.json from the results it had when it stopped"
     fi
-    mark report
+    mark report || true
     python3 "$SHARDS_PY" phases --marks "$PHASES" --into "$OUT/shard-report.json" \
         | sed "s/^/Shard $SHARD overhead: /" \
         || echo "::warning title=No phase timestamps::shard $SHARD: shard-report.json has no phase timestamps; see the error above."
