@@ -867,6 +867,22 @@ jobs:
             { echo "complete=false"; echo "reason=${REASON:-the shard reports do not account for every planned class}"; } >> "$GITHUB_OUTPUT"
           fi
 
+      # How much of each shard's wall time was not test bodies: the simulator
+      # warm-up, xcodebuild's start-up before the first test, the serial pass
+      # and the merge, from the phase timestamps ci-run-test-shard.sh writes
+      # into each shard report. A measurement only; it never fails the run.
+      - name: Per-shard fixed overhead
+        if: always()
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          REPORTS=()
+          while IFS= read -r r; do REPORTS+=("$r"); done < <(find shard-reports -name shard-report.json 2>/dev/null | sort)
+          if [ ${#REPORTS[@]} -eq 0 ]; then echo "No shard reports to read."; exit 0; fi
+          OUT=$(python3 scripts/ci-test-shards.py overhead "${REPORTS[@]}")
+          echo "$OUT"
+          { echo "### Per-shard fixed overhead"; echo '```'; echo "$OUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Download build results
         if: needs.build.result == 'failure'
         continue-on-error: true

@@ -6,7 +6,8 @@
 #   scripts/ci-run-test-shard.sh <xctestrun> <plan.json> <shard-index> <out-dir>
 #
 #   Writes <out-dir>/TestResults.xcresult, <out-dir>/tests.json (the xcresult
-#   test tree), <out-dir>/shard-report.json (what verify-union reads) and
+#   test tree), <out-dir>/shard-report.json (what verify-union reads, plus the
+#   phase timestamps and overhead share; see mark below) and
 #   <out-dir>/memory-samples.txt (runner memory every 15 s). After a crashed
 #   pass, and whenever the shard fails, the bundles that were never merged and
 #   the per-pass xcodebuild logs are kept in <out-dir>/partial/ for upload.
@@ -59,7 +60,18 @@ mkdir -p "$OUT"
 rm -rf "$OUT/parallel.xcresult" "$OUT/serial.xcresult" "$OUT/rerun.xcresult" "$OUT/budget-exceeded" \
        "$OUT/relaunch-parallel.xcresult" "$OUT/relaunch-serial.xcresult" \
        "$OUT/TestResults.xcresult" "$OUT/merged.xcresult" "$OUT/memory-samples.txt" \
-       "$OUT"/*-crash-retry.xcresult "$OUT"/*.log "$OUT/partial"
+       "$OUT"/*-crash-retry.xcresult "$OUT"/*.log "$OUT/partial" "$OUT/phases.txt"
+
+# Phase timestamps, one "<name> <epoch seconds>" line each, which the report
+# turns into the shard's overhead share (ci-test-shards.py phases). The test
+# bodies of a shard take minutes; the warm-up, xcodebuild's start-up before the
+# first test, the serial pass and the merge are fixed cost per shard, and these
+# lines are what measures it. Each xcodebuild pass adds its own start, end, and
+# first and last test result line (see stamp_tests).
+PHASES="$OUT/phases.txt"
+now() { perl -MTime::HiRes=time -e 'printf "%.3f\n", time'; }
+mark() { echo "$1 $(now)" >> "$PHASES"; }
+echo "shard_start $SHARD_START" >> "$PHASES"
 
 # The reference profile's device on its runtime (scripts/reference-toolchain.ini),
 # so every shard runs the same simulator and records the same toolchain.
@@ -92,11 +104,13 @@ bounded() {  # $1 = seconds, rest = command. `timeout` is coreutils; macOS has
 # still runs the shard, because xcodebuild boots its own clones either way.
 SIM_WARM_SECONDS="${SIM_WARM_SECONDS:-180}"
 echo "Shard $SHARD: warming simulator $SIMULATOR_ID (up to ${SIM_WARM_SECONDS}s)"
+mark warmup_start
 if bounded "$SIM_WARM_SECONDS" xcrun simctl bootstatus "$SIMULATOR_ID" -b; then
     echo "Shard $SHARD: simulator $SIMULATOR_ID is booted"
 else
     echo "::warning title=Simulator warm-up did not finish::shard $SHARD: 'simctl bootstatus -b' on $SIMULATOR_ID did not report a booted device within ${SIM_WARM_SECONDS}s. Continuing, because xcodebuild boots its own clones; a clone boot timeout later in this log is the thing this was meant to avoid."
 fi
+mark warmup_end
 
 export SIMCTL_CHILD_GITHUB_ACTIONS="${GITHUB_ACTIONS:-true}"
 export SIMCTL_CHILD_CI="${CI:-true}"
@@ -216,6 +230,10 @@ cleanup() {
             --tests-json "$OUT/tests.json" --out "$OUT/shard-report.json" || true
         echo "Shard $SHARD: wrote shard-report.json from the results it had when it stopped"
     fi
+    mark report
+    python3 "$SHARDS_PY" phases --marks "$PHASES" --into "$OUT/shard-report.json" \
+        | sed "s/^/Shard $SHARD overhead: /" \
+        || echo "::warning title=No phase timestamps::shard $SHARD: shard-report.json has no phase timestamps; see the error above."
     # The build-input manifest (scripts/build_manifest.py) ties the report to
     # the commit, pinned inputs, toolchain and runner image it ran on. A pass
     # reached only through a crash retry, relaunch or second chance is recorded
@@ -270,19 +288,47 @@ XCB_INTERRUPTED='** TEST EXECUTE INTERRUPTED **'
 PASS_EXIT=0
 PASS_INTERRUPTED=0
 RECOVERED_BY=""  # each recovery that turned a failure into a pass, for the manifest
+# Passes the output through unchanged and appends "<pass>.first_test <epoch>"
+# when the first test result line goes by and "<pass>.last_test <epoch>" for
+# the last one at the end. The parallel log has no "started" lines, so a result
+# line is the first sign that tests are running. The pattern matches both
+# forms Xcode prints: "Test case 'C.m()' passed on 'Clone 1 ...'" and
+# "Test Case '-[B.C m]' passed (0.001 seconds).".
+stamp_tests() {  # $1 = pass name
+    STAMP_PASS="$1" STAMP_FILE="$PHASES" perl -MTime::HiRes=time -ne '
+        BEGIN { $| = 1 }
+        print;
+        if (/Test [Cc]ase \x27[^\x27]+\x27 (?:passed|failed|skipped)/) {
+            $last = time;
+            if (!defined $first) {
+                $first = $last;
+                if (open(my $f, ">>", $ENV{STAMP_FILE})) {
+                    printf $f "%s.first_test %.3f\n", $ENV{STAMP_PASS}, $first; close $f;
+                }
+            }
+        }
+        END {
+            if (defined $last && open(my $f, ">>", $ENV{STAMP_FILE})) {
+                printf $f "%s.last_test %.3f\n", $ENV{STAMP_PASS}, $last; close $f;
+            }
+        }'
+}
 run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
-    local bundle="$1" log="$2" fired_before=0; shift 2
+    local bundle="$1" log="$2" fired_before=0 name; shift 2
+    name="$(basename "$bundle" .xcresult)"
     if [ -e "$BUDGET_MARK" ]; then fired_before=1; fi
     rm -rf "$bundle"
+    mark "$name.start"
     set +e
     xcodebuild test-without-building \
         -xctestrun "$XCTESTRUN" \
         -destination "id=$SIMULATOR_ID" \
         -resultBundlePath "$bundle" \
         -enableCodeCoverage YES \
-        "$@" 2>&1 | tee "$log"
+        "$@" 2>&1 | stamp_tests "$name" | tee "$log"
     PASS_EXIT=${PIPESTATUS[0]}
     set -e
+    mark "$name.end"
     PASS_INTERRUPTED=0
     if [ "$fired_before" -eq 0 ] && [ -e "$BUDGET_MARK" ]; then PASS_INTERRUPTED=1; fi
     if grep -qF "$XCB_INTERRUPTED" "$log"; then PASS_INTERRUPTED=1; fi
@@ -429,12 +475,14 @@ fi
 if [ ${#PARALLEL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/parallel.xcresult" "$PARALLEL_LOG" "$PARALLEL_INTERRUPTED"; fi
 if [ ${#SERIAL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/serial.xcresult" "$SERIAL_LOG" "$SERIAL_INTERRUPTED"; fi
 
+mark merge_start
 merge_into_results "$OUT/parallel.xcresult" "$OUT/serial.xcresult"
 if [ -d "$OUT/TestResults.xcresult" ]; then
     xcrun xcresulttool get test-results tests --path "$OUT/TestResults.xcresult" > "$OUT/tests.json"
 else
     echo '{"testNodes": []}' > "$OUT/tests.json"
 fi
+mark merge_end
 
 TEST_EXIT=0
 if [ "$PARALLEL_EXIT" -ne 0 ] || [ "$SERIAL_EXIT" -ne 0 ]; then TEST_EXIT=1; fi

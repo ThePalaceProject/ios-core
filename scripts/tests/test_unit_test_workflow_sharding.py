@@ -207,3 +207,11 @@ def test_partial_results_of_a_crashed_shard_are_uploaded():
     assert upload["with"]["path"].rstrip("/").endswith("shard-out/partial")
     assert upload["with"]["if-no-files-found"] == "warn"
     assert upload.get("continue-on-error") is True
+
+
+def test_the_report_job_prints_each_shards_overhead_share():
+    step = _step("report", "Per-shard fixed overhead")
+    assert step.get("if") == "always()"
+    assert step.get("continue-on-error") is True, "a measurement must never redden the run"
+    assert "scripts/ci-test-shards.py overhead" in step["run"]
+    assert "shard-reports" in step["run"]

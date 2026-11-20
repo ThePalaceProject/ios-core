@@ -808,3 +808,101 @@ def test_a_failure_line_in_an_unknown_shape_counts_as_a_failure_on_either_side()
     log = "Test Case 'weird name' failed\n" + MARK + "\nTest case 'other thing' failed\n"
     failures, in_flight = shards.interrupted_pass_failures(_doc(), log)
     assert failures == ["unparsed:other thing", "unparsed:weird name"] and in_flight == []
+
+
+# --------------------------------------------------------------------------
+# Phase timestamps and the per-shard overhead share
+# --------------------------------------------------------------------------
+
+MARKS = """\
+shard_start 1000
+warmup_start 1001
+warmup_end 1098
+parallel.start 1100
+parallel.first_test 1640
+parallel.last_test 2090
+parallel.end 2100
+serial.start 2100
+serial.first_test 2150
+serial.last_test 2160
+serial.end 2214
+merge_start 2214
+merge_end 2230
+report 2240
+"""
+
+
+def test_phases_name_the_six_points_of_a_shard():
+    doc = shards.shard_phases(MARKS.splitlines())
+    p = doc["phases"]
+    assert (p["warmup_start"], p["warmup_end"]) == (1001.0, 1098.0)
+    assert p["xcodebuild_start"] == 1100.0
+    assert (p["first_test"], p["last_test"]) == (1640.0, 2090.0)
+    assert (p["serial_start"], p["serial_end"]) == (2100.0, 2214.0)
+    assert (p["merge_start"], p["merge_end"]) == (2214.0, 2230.0)
+
+
+def test_overhead_is_the_wall_time_outside_first_to_last_test_of_each_pass():
+    o = shards.shard_phases(MARKS.splitlines())["overhead"]
+    assert o["wall_seconds"] == 1240.0
+    assert o["test_seconds"] == 450.0 + 10.0
+    assert o["overhead_seconds"] == 780.0
+    assert o["share"] == round(780 / 1240, 3)
+
+
+def test_a_pass_with_no_test_line_adds_no_test_time():
+    lines = [l for l in MARKS.splitlines() if not l.startswith("serial.")]
+    doc = shards.shard_phases(lines)
+    assert doc["overhead"]["test_seconds"] == 450.0
+    assert doc["phases"]["serial_start"] is None
+
+
+def test_unreadable_mark_lines_are_ignored():
+    doc = shards.shard_phases(["garbage", "parallel.start notanumber", "", *MARKS.splitlines()])
+    assert doc["phases"]["xcodebuild_start"] == 1100.0
+
+
+def test_with_no_report_mark_there_is_no_overhead_share():
+    lines = [l for l in MARKS.splitlines() if not l.startswith("report")]
+    assert shards.shard_phases(lines)["overhead"] is None
+
+
+def test_the_crash_retry_of_the_parallel_pass_stands_in_for_it():
+    lines = MARKS.replace("parallel.", "parallel-crash-retry.").splitlines()
+    lines.append("parallel.start 1099")
+    p = shards.shard_phases(lines)["phases"]
+    assert p["xcodebuild_start"] == 1099.0, "the first xcodebuild start, crashed or not"
+    assert p["first_test"] == 1640.0
+
+
+def test_the_overhead_lines_print_each_shard_and_the_total():
+    doc = shards.shard_phases(MARKS.splitlines())
+    lines = shards.overhead_lines([{"shard": 1, **doc}, {"shard": 0, **doc}, {"shard": 2}])
+    assert lines[0].startswith("shard 0: wall 1240s, tests 460s, overhead 780s (63%)")
+    assert "warm-up 97s" in lines[0] and "xcodebuild start to first test 540s" in lines[0]
+    assert "serial pass 114s" in lines[0] and "merge 16s" in lines[0]
+    assert lines[1].startswith("shard 1:")
+    assert lines[2] == "shard 2: no phase timestamps in its report"
+    assert lines[-1] == "all shards: wall 2480s, tests 920s, overhead 1560s (63%)"
+
+
+def test_the_phases_command_adds_to_an_existing_report(tmp_path):
+    marks = tmp_path / "phases.txt"
+    marks.write_text(MARKS)
+    report = tmp_path / "shard-report.json"
+    report.write_text(json.dumps({"shard": 0, "executed": ["A"]}))
+    r = subprocess.run([sys.executable, str(SCRIPT), "phases", "--marks", str(marks),
+                        "--into", str(report)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    doc = json.loads(report.read_text())
+    assert doc["executed"] == ["A"] and doc["phases"]["first_test"] == 1640.0
+    assert "overhead 780s (63%)" in r.stdout
+
+
+def test_the_overhead_command_reads_report_files(tmp_path):
+    doc = {"shard": 0, **shards.shard_phases(MARKS.splitlines())}
+    (tmp_path / "r.json").write_text(json.dumps(doc))
+    r = subprocess.run([sys.executable, str(SCRIPT), "overhead", str(tmp_path / "r.json")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[0].startswith("shard 0: wall 1240s")

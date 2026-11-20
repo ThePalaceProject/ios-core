@@ -33,6 +33,8 @@ Subcommands:
                  that are absent from its result bundle (a runner failure)
   runner-failures  print the runner failures the result bundle records
   phase-fits     whether a recovery phase still fits before the step's deadline
+  phases         add the shard's phase timestamps and overhead share to its report
+  overhead       print each shard's overhead share from the shard reports
 
 Assignment is longest-processing-time-first over the historical per-class
 seconds, which is deterministic: ties break on the class name and then the
@@ -706,6 +708,117 @@ def phase_fits(now: float, deadline: float, needed: float) -> tuple[bool, int]:
 
 
 # --------------------------------------------------------------------------
+# Phase timestamps: where a shard's time goes besides running tests
+# --------------------------------------------------------------------------
+#
+# ci-run-test-shard.sh appends "<name> <epoch seconds>" lines as it goes: the
+# simulator warm-up, the merge, and for each xcodebuild pass (named after its
+# result bundle) its start, end, and the first and last test result lines it
+# printed. The test bodies of a whole shard take a few minutes; the rest of the
+# step is fixed cost per shard, and these marks are what measures it.
+
+# The pass that stands in for "the parallel pass" or "the serial pass": the
+# pass itself, or its retry after an xcodebuild crash.
+_PASS_NAMES = {"parallel": ("parallel", "parallel-crash-retry"),
+               "serial": ("serial", "serial-crash-retry")}
+
+
+def read_marks(lines) -> dict[str, float]:
+    """-> {name: epoch seconds}; a line that does not parse is skipped."""
+    marks: dict[str, float] = {}
+    for line in lines:
+        name, _, value = line.strip().partition(" ")
+        try:
+            marks[name] = float(value)
+        except ValueError:
+            continue
+    return marks
+
+
+def shard_phases(lines) -> dict:
+    """-> {"phases": the named points (None when absent), "passes": per-pass
+    marks, "overhead": wall vs test seconds, or None without start and report}.
+
+    Test seconds are first to last test result line of each pass, summed; the
+    overhead is the rest of the shard's wall time.
+    """
+    marks = read_marks(lines)
+    passes: dict[str, dict] = {}
+    for key, value in marks.items():
+        name, dot, point = key.rpartition(".")
+        if dot and point in ("start", "end", "first_test", "last_test"):
+            passes.setdefault(name, {})[point] = value
+
+    def first(kind: str, point: str):
+        found = [passes[n][point] for n in _PASS_NAMES[kind] if point in passes.get(n, {})]
+        return min(found) if found else None
+
+    def last(kind: str, point: str):
+        found = [passes[n][point] for n in _PASS_NAMES[kind] if point in passes.get(n, {})]
+        return max(found) if found else None
+
+    starts = [p["start"] for p in passes.values() if "start" in p]
+    first_test = first("parallel", "first_test")
+    last_test = last("parallel", "last_test")
+    if first_test is None:  # a shard with only isolated classes
+        first_test, last_test = first("serial", "first_test"), last("serial", "last_test")
+    phases = {
+        "shard_start": marks.get("shard_start"),
+        "warmup_start": marks.get("warmup_start"),
+        "warmup_end": marks.get("warmup_end"),
+        "xcodebuild_start": min(starts) if starts else None,
+        "first_test": first_test,
+        "last_test": last_test,
+        "serial_start": first("serial", "start"),
+        "serial_end": last("serial", "end"),
+        "merge_start": marks.get("merge_start"),
+        "merge_end": marks.get("merge_end"),
+        "report": marks.get("report"),
+    }
+    overhead = None
+    if phases["shard_start"] is not None and phases["report"] is not None:
+        wall = phases["report"] - phases["shard_start"]
+        tests = sum(p["last_test"] - p["first_test"] for p in passes.values()
+                    if "first_test" in p and "last_test" in p)
+        overhead = {"wall_seconds": round(wall, 3), "test_seconds": round(tests, 3),
+                    "overhead_seconds": round(wall - tests, 3),
+                    "share": round((wall - tests) / wall, 3) if wall > 0 else None}
+    return {"phases": phases, "passes": passes, "overhead": overhead}
+
+
+def _span(phases: dict, start: str, end: str):
+    a, b = phases.get(start), phases.get(end)
+    return None if a is None or b is None else b - a
+
+
+def overhead_lines(reports: list[dict]) -> list[str]:
+    """-> one line per shard (by shard index), then the total."""
+    out = []
+    wall = tests = 0.0
+    for r in sorted(reports, key=lambda r: r.get("shard", 0)):
+        o, p = r.get("overhead"), r.get("phases") or {}
+        if not o:
+            out.append(f"shard {r.get('shard')}: no phase timestamps in its report")
+            continue
+        wall += o["wall_seconds"]
+        tests += o["test_seconds"]
+        parts = []
+        for label, span in (("warm-up", _span(p, "warmup_start", "warmup_end")),
+                            ("xcodebuild start to first test", _span(p, "xcodebuild_start", "first_test")),
+                            ("serial pass", _span(p, "serial_start", "serial_end")),
+                            ("merge", _span(p, "merge_start", "merge_end"))):
+            if span is not None:
+                parts.append(f"{label} {span:.0f}s")
+        share = f" ({o['share']:.0%})" if o["share"] is not None else ""
+        out.append(f"shard {r['shard']}: wall {o['wall_seconds']:.0f}s, tests {o['test_seconds']:.0f}s, "
+                   f"overhead {o['overhead_seconds']:.0f}s{share}; " + ", ".join(parts))
+    if wall > 0:
+        out.append(f"all shards: wall {wall:.0f}s, tests {tests:.0f}s, overhead {wall - tests:.0f}s "
+                   f"({(wall - tests) / wall:.0%})")
+    return out
+
+
+# --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
 
@@ -779,6 +892,13 @@ def main(argv: list[str]) -> int:
     pf.add_argument("--deadline", type=float, required=True, help="epoch seconds")
     pf.add_argument("--needed", type=float, required=True, help="seconds the phase needs")
     pf.add_argument("--now", type=float, help="epoch seconds (default: now)")
+
+    ph = sub.add_parser("phases", help="add the phase timestamps in --marks to a shard report")
+    ph.add_argument("--marks", required=True, help="the '<name> <epoch>' lines the shard wrote")
+    ph.add_argument("--into", required=True, help="shard-report.json")
+
+    oh = sub.add_parser("overhead", help="print each shard's overhead share")
+    oh.add_argument("reports", nargs="*")
 
     t = sub.add_parser("timings")
     t.add_argument("--repo", default="ThePalaceProject/ios-core")
@@ -862,6 +982,17 @@ def main(argv: list[str]) -> int:
             fits, remaining = phase_fits(now, args.deadline, args.needed)
             print(remaining)
             return 0 if fits else 1
+        elif args.cmd == "phases":
+            report = _load(args.into)
+            marks = Path(args.marks).read_text(encoding="utf-8", errors="replace").splitlines() \
+                if os.path.exists(args.marks) else []
+            report.update(shard_phases(marks))
+            Path(args.into).write_text(json.dumps(report, indent=1) + "\n")
+            for line in overhead_lines([report]):
+                print(line)
+        elif args.cmd == "overhead":
+            for line in overhead_lines([_load(p) for p in args.reports]):
+                print(line)
         elif args.cmd == "timings":
             previous = _load(args.out) if os.path.exists(args.out) else {}
             doc = regenerate_timings(args.repo, args.workflow, args.limit, previous)
