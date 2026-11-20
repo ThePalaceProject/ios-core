@@ -764,43 +764,6 @@ extension TPPNetworkExecutor {
 }
 
 extension TPPNetworkExecutor {
-    @objc func request(for url: URL, useTokenIfAvailable: Bool = true) -> URLRequest {
-        return request(for: url, useTokenIfAvailable: useTokenIfAvailable, accountId: nil)
-    }
-
-    func request(for url: URL, useTokenIfAvailable: Bool = true, accountId: String?) -> URLRequest {
-        var urlRequest = URLRequest(url: url,
-                                    cachePolicy: transport.requestCachePolicy)
-        // Don't optimistically try HTTP/3 (QUIC) on first contact with each host.
-        // Some library servers advertise h3 but have broken QUIC — iOS retries
-        // twice (~260ms wasted) before falling back to h2. With this flag off,
-        // first requests use h2; the session upgrades to h3 automatically on
-        // subsequent requests if the server confirms working QUIC via Alt-Svc.
-        urlRequest.assumesHTTP3Capable = false
-        urlRequest.applyCustomUserAgent(clientIdentity)
-        // Use per-account instance to prevent TOCTOU races during account switches.
-        // Without this, another thread could change libraryUUID between
-        // sharedAccount() and the property reads, causing cross-account
-        // credential leaks.
-        let resolvedId = accountId ?? accountsManager.currentAccountId ?? ""
-        let snapshot = accountsManager.userAccount(for: resolvedId).credentialSnapshot()
-
-        // SAML auth uses cookies, not tokens — make sure they are installed in
-        // the shared cookie storage before the request goes out. Removing this
-        // block silently regresses SAML sign-in.
-        if let authDef = snapshot.authDefinition, authDef.isSaml,
-           let cookies = snapshot.cookies, !cookies.isEmpty {
-            let shared = HTTPCookieStorage.shared
-            for cookie in cookies { shared.setCookie(cookie) }
-        }
-
-        if let authToken = snapshot.authToken, useTokenIfAvailable {
-            urlRequest.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
-        }
-        urlRequest.setValue("", forHTTPHeaderField: "Accept-Language")
-        return urlRequest
-    }
-
     /// Bytes the response cache holds in memory now (PP-5509).
     var cacheMemoryUsage: Int {
         transport.cacheMemoryUsage

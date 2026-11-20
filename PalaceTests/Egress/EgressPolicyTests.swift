@@ -153,8 +153,24 @@ final class EgressPolicyTests: XCTestCase {
     func testLibraryServiceHosts_AddsTokenEndpointHostsLowercased() {
         let hosts = EgressHostClassifier.libraryServiceHosts(
             authSurfaceHosts: ["cm.egress.test"],
-            tokenURLs: [URL(string: "https://Token.Egress.Test/token"), nil, URL(string: "file:///x")])
+            endpointURLs: [URL(string: "https://Token.Egress.Test/token"), nil, URL(string: "file:///x")])
         XCTAssertEqual(hosts, ["cm.egress.test", "token.egress.test"])
+    }
+
+    /// Sign-in sends the card to the profile endpoint the library's
+    /// authentication document names, which may sit on its own host.
+    func testLibraryServiceHosts_IncludesTheProfileEndpointHost() throws {
+        let account = Self.account(id: "egress-profile", catalog: "https://cm.egress.test/catalog")
+        let json = """
+        {"id":"egress-profile","title":"Egress Profile","authentication":[],
+         "links":[{"rel":"http://librarysimplified.org/terms/rel/user-profile",
+                   "href":"https://Profile.Egress.Test/patrons/me/"}]}
+        """
+        account.authenticationDocument = try OPDS2AuthenticationDocument.fromData(Data(json.utf8))
+
+        let hosts = EgressHostClassifier.libraryServiceHosts(of: account)
+
+        XCTAssertEqual(hosts, ["cm.egress.test", "profile.egress.test"])
     }
 
     func testProductionClassifier_UsesEveryKnownAccountsHosts() {

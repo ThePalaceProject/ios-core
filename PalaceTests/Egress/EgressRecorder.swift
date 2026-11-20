@@ -186,7 +186,13 @@ final class EgressRecorder: URLProtocol {
         finish(with: canned)
     }
 
-    override func stopLoading() {}
+    /// A cancelled challenge cancels the task without calling the sender, so
+    /// a challenge still pending here was declined.
+    override func stopLoading() {
+        guard let pending else { return }
+        self.pending = nil
+        Self.state.withValue { $0.challengeAnswers.append((pending.path, .noCredential)) }
+    }
 
     /// The challenge in flight; the client must be called back on the thread
     /// that started loading.

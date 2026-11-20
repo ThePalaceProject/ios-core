@@ -187,7 +187,7 @@ final class NetworkExecutorRenewalPoster: RenewalPosting, @unchecked Sendable {
     func post(to url: URL) async -> (data: Data?, response: HTTPURLResponse?) {
         // The first POST carries the library's credentials. The executor's
         // request verbs send a request as they are given it.
-        var request = executor.credentialedRequest(for: url, accountId: accountId)
+        var request = executor.request(for: url, accountId: accountId)
         request.httpMethod = "POST"
         return await withCheckedContinuation { continuation in
             _ = executor.executeRequest(request, enableTokenRefresh: true, accountId: accountId) { result in

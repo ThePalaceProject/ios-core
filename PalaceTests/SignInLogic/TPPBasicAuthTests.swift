@@ -22,7 +22,7 @@ final class TPPBasicAuthTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         credentialsProvider = MockCredentialsProvider()
-        basicAuth = TPPBasicAuth(credentialsProvider: credentialsProvider)
+        basicAuth = TPPBasicAuth(credentialsProvider: credentialsProvider, libraryServiceHosts: ["example.com"])
     }
 
     override func tearDownWithError() throws {
@@ -35,7 +35,7 @@ final class TPPBasicAuthTests: XCTestCase {
 
     func testInit_createsInstance() {
         // Must be distinct from a second instance (not a singleton)
-        let second = TPPBasicAuth(credentialsProvider: credentialsProvider)
+        let second = TPPBasicAuth(credentialsProvider: credentialsProvider, libraryServiceHosts: ["example.com"])
         XCTAssertFalse(basicAuth === second,
                        "Two TPPBasicAuth instances must be distinct objects")
         // Both instances must be able to independently handle challenges (functional check)
@@ -255,6 +255,57 @@ final class TPPBasicAuthTests: XCTestCase {
         XCTAssertEqual(credential?.password, "testpin")
     }
 
+    // MARK: - Host scope
+
+    /// A Basic challenge from a host outside the library's own is cancelled,
+    /// and the card is never read, so a CDN or vendor cannot collect it.
+    func testHandleChallenge_basicAuthFromAnotherHost_cancelsWithoutReadingCredentials() {
+        let recording = ReadCountingCredentials()
+        let auth = TPPBasicAuth(credentialsProvider: recording, libraryServiceHosts: ["library.example.org"])
+
+        let (disposition, credential) = auth.response(to: createChallenge(
+            method: NSURLAuthenticationMethodHTTPBasic, host: "cdn.vendor.test"))
+
+        XCTAssertEqual(disposition, .cancelAuthenticationChallenge)
+        XCTAssertNil(credential)
+        XCTAssertEqual(recording.reads, 0)
+    }
+
+    /// With no library hosts at all, no Basic challenge is answered.
+    func testHandleChallenge_basicAuthWithNoLibraryHosts_cancels() {
+        credentialsProvider.username = "testuser"
+        credentialsProvider.pin = "testpin"
+        let auth = TPPBasicAuth(credentialsProvider: credentialsProvider, libraryServiceHosts: [])
+
+        let (disposition, credential) = auth.response(to: createBasicAuthChallenge())
+
+        XCTAssertEqual(disposition, .cancelAuthenticationChallenge)
+        XCTAssertNil(credential)
+    }
+
+    /// Host names compare without case, as DNS does.
+    func testHandleChallenge_basicAuthFromLibraryHostInOtherCase_usesCredential() {
+        credentialsProvider.username = "testuser"
+        credentialsProvider.pin = "testpin"
+        let auth = TPPBasicAuth(credentialsProvider: credentialsProvider, libraryServiceHosts: ["Library.Example.org"])
+
+        let (disposition, credential) = auth.response(to: createChallenge(
+            method: NSURLAuthenticationMethodHTTPBasic, host: "LIBRARY.example.ORG"))
+
+        XCTAssertEqual(disposition, .useCredential)
+        XCTAssertEqual(credential?.user, "testuser")
+    }
+
+    /// Server trust on a third-party host is still left to the system.
+    func testHandleChallenge_serverTrustFromAnotherHost_defersToTheSystem() {
+        let auth = TPPBasicAuth(credentialsProvider: credentialsProvider, libraryServiceHosts: [])
+
+        let (disposition, _) = auth.response(to: createChallenge(
+            method: NSURLAuthenticationMethodServerTrust, host: "cdn.vendor.test"))
+
+        XCTAssertEqual(disposition, .performDefaultHandling)
+    }
+
     // MARK: - Helper Methods
 
     private func createBasicAuthChallenge(previousFailureCount: Int = 0) -> URLAuthenticationChallenge {
@@ -270,10 +321,11 @@ final class TPPBasicAuthTests: XCTestCase {
 
     private func createChallenge(
         method: String,
+        host: String = "example.com",
         previousFailureCount: Int = 0
     ) -> URLAuthenticationChallenge {
         let protectionSpace = URLProtectionSpace(
-            host: "example.com",
+            host: host,
             port: 443,
             protocol: "https",
             realm: "Test Realm",
@@ -289,6 +341,13 @@ final class TPPBasicAuthTests: XCTestCase {
             sender: MockChallengeSender()
         )
     }
+}
+
+/// Counts reads of the card, to show a refused challenge never touches it.
+private final class ReadCountingCredentials: NSObject, NYPLBasicAuthCredentialsProvider {
+    private(set) var reads = 0
+    var username: String? { reads += 1; return "card" }
+    var pin: String? { reads += 1; return "pin" }
 }
 
 // MockCredentialsProvider extracted to PalaceTests/Mocks/MockCredentialsProvider.swift

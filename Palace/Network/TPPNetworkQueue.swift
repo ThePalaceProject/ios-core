@@ -86,6 +86,10 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// `authorizationHeaderProvider`.
     private let challengeCredentialsProvider: @Sendable (String) -> NYPLBasicAuthCredentialsProvider?
 
+    /// The hosts of a row's library; a Basic challenge from any other host is
+    /// not answered. Empty (the default) answers none.
+    private let challengeHostsProvider: @Sendable (String) -> Set<String>
+
     /// Whether a library's credentials can be exchanged for a new token. A
     /// 401 for a library that cannot is kept without asking the executor.
     private let canRefreshToken: @Sendable (String) -> Bool
@@ -119,6 +123,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
          authorizationHeaderProvider: @escaping @Sendable (String) -> String? = { _ in nil },
          tokenRefresher: OfflineQueueTokenRefreshing? = nil,
          challengeCredentialsProvider: @escaping @Sendable (String) -> NYPLBasicAuthCredentialsProvider? = { _ in nil },
+         challengeHostsProvider: @escaping @Sendable (String) -> Set<String> = { _ in [] },
          canRefreshToken: @escaping @Sendable (String) -> Bool = { _ in true },
          refreshTimeout: TimeInterval = NetworkQueue.defaultRefreshTimeout,
          clientIdentity: ClientIdentity = .app) {
@@ -130,6 +135,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
         self.authorizationHeaderProvider = authorizationHeaderProvider
         self.tokenRefresher = tokenRefresher
         self.challengeCredentialsProvider = challengeCredentialsProvider
+        self.challengeHostsProvider = challengeHostsProvider
         self.canRefreshToken = canRefreshToken
         self.refreshTimeout = refreshTimeout
         super.init()
@@ -311,6 +317,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     func challengeCredentialsForTesting(libraryID: String) -> NYPLBasicAuthCredentialsProvider? {
         challengeCredentialsProvider(libraryID)
     }
+    func challengeHostsForTesting(libraryID: String) -> Set<String> { challengeHostsProvider(libraryID) }
     func canRefreshTokenForTesting(libraryID: String) -> Bool { canRefreshToken(libraryID) }
 
     /// Rows the current drain has sent but not yet settled, including rows
@@ -665,7 +672,9 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
         // Authentication challenges DO reach a completion-handler task's
         // delegate. Without a task delegate the session's responder answers
         // with the selected library's credentials, not this row's.
-        task.delegate = RowChallengeResponder(credentials: challengeCredentialsProvider(libraryID))
+        task.delegate = RowChallengeResponder(credentials: challengeCredentialsProvider(libraryID),
+                                              libraryServiceHosts: challengeHostsProvider(libraryID),
+                                              libraryId: libraryID)
         task.resume()
     }
 
@@ -802,14 +811,18 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
 }
 
 /// Answers an authentication challenge on one queued request with its own
-/// library's credentials. Set as the task's delegate, which URLSession consults
+/// library's credentials, and only from that library's hosts. Set as the task's delegate, which URLSession consults
 /// before the session delegate; the session's responder would answer with the
 /// selected library's credentials.
 final class RowChallengeResponder: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let credentials: NYPLBasicAuthCredentialsProvider
+    private let libraryServiceHosts: Set<String>
+    private let libraryId: String?
 
-    init(credentials: NYPLBasicAuthCredentialsProvider?) {
+    init(credentials: NYPLBasicAuthCredentialsProvider?, libraryServiceHosts: Set<String>, libraryId: String? = nil) {
         self.credentials = credentials ?? NoRowCredentials()
+        self.libraryServiceHosts = libraryServiceHosts
+        self.libraryId = libraryId
     }
 
     func urlSession(
@@ -817,7 +830,9 @@ final class RowChallengeResponder: NSObject, URLSessionTaskDelegate, @unchecked 
         task: URLSessionTask,
         didReceive challenge: URLAuthenticationChallenge
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        TPPBasicAuth(credentialsProvider: credentials).response(to: challenge)
+        BasicChallengeScope.warnIfDeclined(challenge, libraryServiceHosts: libraryServiceHosts, libraryId: libraryId)
+        return TPPBasicAuth(credentialsProvider: credentials, libraryServiceHosts: libraryServiceHosts)
+            .response(to: challenge)
     }
 }
 
@@ -861,6 +876,9 @@ extension NetworkQueue {
             tokenRefresher: executor,
             challengeCredentialsProvider: { libraryID in
                 accounts.value.userAccount(for: libraryID)
+            },
+            challengeHostsProvider: { libraryID in
+                accounts.value.account(libraryID).map(EgressHostClassifier.libraryServiceHosts(of:)) ?? []
             },
             // Same test as the responder's `canRefreshToken`: only token and
             // OAuth libraries with a stored card and PIN can get a new token.

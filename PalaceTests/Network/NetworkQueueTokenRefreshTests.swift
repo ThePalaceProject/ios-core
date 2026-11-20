@@ -483,7 +483,8 @@ final class NetworkQueueTokenRefreshTests: XCTestCase {
     /// Server trust is left to the system and never consults the row's card and PIN.
     func testRowChallengeResponder_ServerTrust_DefaultHandlingWithoutReadingCredentials() async {
         ChallengeLog.resetShared()
-        let responder = RowChallengeResponder(credentials: RecordingCredentials("lib-A-patron"))
+        let responder = RowChallengeResponder(credentials: RecordingCredentials("lib-A-patron"),
+                                              libraryServiceHosts: ["a.example.org"])
         let space = URLProtectionSpace(host: "a.example.org", port: 443, protocol: "https", realm: nil,
                                        authenticationMethod: NSURLAuthenticationMethodServerTrust)
         let challenge = URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil,
@@ -503,7 +504,8 @@ final class NetworkQueueTokenRefreshTests: XCTestCase {
     /// A Basic challenge is answered with the row's library credential.
     func testRowChallengeResponder_Basic_UsesTheRowsCredential() async {
         ChallengeLog.resetShared()
-        let responder = RowChallengeResponder(credentials: RecordingCredentials("lib-A-patron"))
+        let responder = RowChallengeResponder(credentials: RecordingCredentials("lib-A-patron"),
+                                              libraryServiceHosts: ["a.example.org"])
         let space = URLProtectionSpace(host: "a.example.org", port: 443, protocol: "https", realm: "library",
                                        authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
         let challenge = URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil,
@@ -519,7 +521,42 @@ final class NetworkQueueTokenRefreshTests: XCTestCase {
         XCTAssertEqual(credential?.user, "lib-A-patron")
     }
 
+    /// A Basic challenge from a host outside the row's library is cancelled
+    /// without reading the row's card.
+    func testRowChallengeResponder_BasicFromAnotherHost_CancelsWithoutReadingCredentials() async {
+        ChallengeLog.resetShared()
+        let responder = RowChallengeResponder(credentials: RecordingCredentials("lib-A-patron"),
+                                              libraryServiceHosts: ["a.example.org"])
+        let space = URLProtectionSpace(host: "cdn.vendor.test", port: 443, protocol: "https", realm: "cdn",
+                                       authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+        let challenge = URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil,
+                                                   previousFailureCount: 0, failureResponse: nil,
+                                                   error: nil, sender: IgnoringChallengeSender())
+        let task = URLSession.stubbedSession().dataTask(with: URL(string: "https://cdn.vendor.test/")!)
+
+        let (disposition, credential) = await responder.urlSession(URLSession.stubbedSession(),
+                                                                   task: task,
+                                                                   didReceive: challenge)
+
+        XCTAssertEqual(disposition, .cancelAuthenticationChallenge)
+        XCTAssertNil(credential)
+        XCTAssertEqual(ChallengeLog.shared.entries, [], "A third-party host must not read the card")
+    }
+
     // MARK: - Production wiring (`NetworkQueue.live`)
+
+    /// A row's challenge is answered only from its own library's hosts, not
+    /// the selected library's.
+    func testLive_ChallengeHostsComeFromTheRowsLibrary() {
+        let libraries = TwoLibraries()
+        libraries.selected = libraries.uuidB
+        let (queue, _, _) = makeLiveQueue(libraries)
+
+        let hosts = queue.challengeHostsForTesting(libraryID: libraries.uuidA)
+
+        XCTAssertTrue(hosts.contains("a.example.org"))
+        XCTAssertFalse(hosts.contains("b.example.org"))
+    }
 
     /// The selected library is B; a row for A must be answered with A's
     /// credentials. Binding the challenge to `currentUserAccount` is the leak.
@@ -790,7 +827,8 @@ final class NetworkQueueTokenRefreshTests: XCTestCase {
         let queue = NetworkQueue(transport: transport,
                                  reachability: Reachability(),
                                  databaseDirectory: dir,
-                                 challengeCredentialsProvider: rowCredentials)
+                                 challengeCredentialsProvider: rowCredentials,
+                                 challengeHostsProvider: { _ in ["a.example.org"] })
         queue.migrate()
         queue.serialQueue.sync {}
         return (queue, dir)
@@ -917,7 +955,20 @@ private final class TwoLibraries: NSObject, TPPLibraryAccountsProvider, @uncheck
     var tppAccountUUID: String { uuidA }
     var currentAccountId: String? { selected }
     var currentAccount: Account? { nil }
-    func account(_ uuid: String) -> Account? { nil }
+    func account(_ uuid: String) -> Account? {
+        switch uuid {
+        case uuidA: return Self.library(uuid, host: "a.example.org")
+        case uuidB: return Self.library(uuid, host: "b.example.org")
+        default: return nil
+        }
+    }
+    private static func library(_ id: String, host: String) -> Account {
+        let catalog = OPDS2Link(href: "https://\(host)/", rel: "http://opds-spec.org/catalog")
+        return Account(publication: OPDS2Publication(links: [catalog],
+                                                     metadata: OPDS2Publication.Metadata(id: id, title: id),
+                                                     images: nil),
+                       imageCache: MockImageCache())
+    }
     func userAccount(for libraryUUID: String) -> TPPUserAccount {
         switch libraryUUID {
         case uuidA: return accountA

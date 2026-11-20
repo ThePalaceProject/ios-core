@@ -75,6 +75,8 @@ enum EgressAuditAllowlist {
               path: "/loans|/borrow/\(uuid)|/\(uuid)/(retried|groups|borrow|fulfill/book-[a-z0-9]+"
                 + "|works/book-1/analytics/open_book)",
               reason: "PP-5639: executor, borrow, bearer-token and analytics tests against the TPPFake library"),
+        Entry(.authorizationToThirdPartyHost, host: "circulation.librarysimplified.org", path: "/NYNYPL/patrons/me",
+              reason: "PP-5639: sign-in tests send the NYPL fixture's card as Basic to its profile endpoint"),
         Entry(.authorizationToThirdPartyHost, host: "cm.example.com",
               path: "/fulfill/book-[a-z0-9]+|/\(uuid)/(loans|broken)",
               reason: "PP-5639: MyBooksSimplifiedBearerTokenTests and UnifiedOPDSServiceRequestTests' fixture library"),

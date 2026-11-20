@@ -2,8 +2,8 @@
 //  TPPNetworkExecutor+Egress.swift
 //  Palace
 //
-//  Requests the executor builds for callers outside the network layer: the
-//  credentialed renew request and the circulation-analytics seam.
+//  How the executor builds a library's requests (User-Agent, bearer token or
+//  Basic card for that library's own hosts) and the circulation-analytics seam.
 //
 //  Copyright (c) 2026 The Palace Project. All rights reserved.
 //
@@ -12,27 +12,64 @@ import Foundation
 import PalaceNetwork
 
 extension TPPNetworkExecutor {
-    /// `request(for:accountId:)`, plus HTTP Basic credentials for a library
-    /// that signs in with barcode and PIN, so the first send authenticates
-    /// instead of waiting for a 401 challenge. The card goes only to one of
-    /// that library's own hosts; any other host is left to the challenge.
-    func credentialedRequest(for url: URL, accountId: String?) -> URLRequest {
-        var urlRequest = request(for: url, useTokenIfAvailable: true, accountId: accountId)
-        guard urlRequest.value(forHTTPHeaderField: "Authorization") == nil else { return urlRequest }
+    @objc func request(for url: URL, useTokenIfAvailable: Bool = true) -> URLRequest {
+        return request(for: url, useTokenIfAvailable: useTokenIfAvailable, accountId: nil)
+    }
+
+    func request(for url: URL, useTokenIfAvailable: Bool = true, accountId: String?) -> URLRequest {
+        var urlRequest = URLRequest(url: url,
+                                    cachePolicy: transport.requestCachePolicy)
+        // Don't optimistically try HTTP/3 (QUIC) on first contact with each host.
+        // Some library servers advertise h3 but have broken QUIC — iOS retries
+        // twice (~260ms wasted) before falling back to h2. With this flag off,
+        // first requests use h2; the session upgrades to h3 automatically on
+        // subsequent requests if the server confirms working QUIC via Alt-Svc.
+        urlRequest.assumesHTTP3Capable = false
+        urlRequest.applyCustomUserAgent(clientIdentity)
+        // Use per-account instance to prevent TOCTOU races during account switches.
+        // Without this, another thread could change libraryUUID between
+        // sharedAccount() and the property reads, causing cross-account
+        // credential leaks.
         let resolvedId = accountId ?? accountsManager.currentAccountId ?? ""
-        let libraryHosts = accountsManager.account(resolvedId).map(EgressHostClassifier.libraryServiceHosts(of:)) ?? []
-        guard EgressHostClassifier(libraryServiceHosts: { libraryHosts }).role(for: url) == .libraryService else {
-            return urlRequest
-        }
         let snapshot = accountsManager.userAccount(for: resolvedId).credentialSnapshot()
-        guard snapshot.authDefinition?.isBasic == true,
-              let barcode = snapshot.barcode, !barcode.isEmpty,
-              let pin = snapshot.pin,
-              let encoded = "\(barcode):\(pin)".data(using: .utf8)?.base64EncodedString() else {
-            return urlRequest
+
+        // SAML auth uses cookies, not tokens — make sure they are installed in
+        // the shared cookie storage before the request goes out. Removing this
+        // block silently regresses SAML sign-in.
+        if let authDef = snapshot.authDefinition, authDef.isSaml,
+           let cookies = snapshot.cookies, !cookies.isEmpty {
+            let shared = HTTPCookieStorage.shared
+            for cookie in cookies { shared.setCookie(cookie) }
         }
-        urlRequest.setValue("Basic \(encoded)", forHTTPHeaderField: "Authorization")
+
+        if let authToken = snapshot.authToken, useTokenIfAvailable {
+            urlRequest.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        } else if useTokenIfAvailable,
+                  let basic = basicAuthorization(snapshot, for: url, accountId: resolvedId) {
+            urlRequest.setValue(basic, forHTTPHeaderField: "Authorization")
+        }
+        urlRequest.setValue("", forHTTPHeaderField: "Accept-Language")
         return urlRequest
+    }
+
+    /// `Basic` credentials for a barcode-and-PIN library, sent up front
+    /// instead of in answer to a challenge, which is no longer answered for
+    /// other hosts (PP-5639). Only for one of that library's own hosts.
+    private func basicAuthorization(_ snapshot: TPPUserAccount.CredentialSnapshot,
+                                    for url: URL,
+                                    accountId: String) -> String? {
+        // Never in clear text; a PIN-less card goes as `barcode:`, as sign-in sends it.
+        guard snapshot.authDefinition?.isBasic == true, url.scheme?.lowercased() == "https",
+              let barcode = snapshot.barcode, !barcode.isEmpty else {
+            return nil
+        }
+        let pin = snapshot.pin ?? ""
+        let libraryHosts = accountsManager.account(accountId).map(EgressHostClassifier.libraryServiceHosts(of:)) ?? []
+        guard EgressHostClassifier(libraryServiceHosts: { libraryHosts }).role(for: url) == .libraryService,
+              let encoded = "\(barcode):\(pin)".data(using: .utf8)?.base64EncodedString() else {
+            return nil
+        }
+        return "Basic \(encoded)"
     }
 }
 

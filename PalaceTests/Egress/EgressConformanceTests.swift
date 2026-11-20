@@ -164,6 +164,32 @@ final class EgressConformanceTests: XCTestCase {
         withExtendedLifetime(basicAccount) {}
     }
 
+    /// A CDN that answers a barcode-and-PIN library's request with a Basic
+    /// challenge gets no card: the request carries none, and the challenge
+    /// is declined even with a live credentials provider.
+    func testBasicChallengeFromThirdPartyHost() async throws {
+        let basicAccount = TPPUserAccountMock()
+        basicAccount._authDefinition = try Self.basicAuth()
+        basicAccount._credentials = .barcodeAndPin(barcode: "user-12345", pin: "1234")
+        basicAccount.markLoggedIn()
+        libraryAccount.userAccountResolver = { _ in basicAccount }
+        let content = cdnURL("challenged.epub")
+        EgressRecorder.respond(to: content, with: .init(challengesBasicAuth: true))
+        let executor = makeExecutor(credentialsProvider: basicAccount)
+        let accountId = libraryAccount.tppAccountUUID
+
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            executor.executeWithoutAuthRecovery(executor.request(for: content, accountId: accountId),
+                                                accountId: accountId) { _ in done.resume() }
+        }
+
+        let sent = try await EgressRecorder.waitForRequest(to: content)
+        let answer = EgressRecorder.challengeAnswer(for: content)
+        XCTAssertEqual(answer, .noCredential, "a CDN's Basic challenge must not be answered with the card")
+        assertConforms(sent, operation: "basic_challenge_from_cdn", authenticated: false, challengeAnswer: answer)
+        withExtendedLifetime(basicAccount) {}
+    }
+
     /// Cover images come from a CDN on the registry's own session.
     func testCoverImageFetchToThirdPartyHost() async throws {
         let cover = cdnURL("cover.jpg")

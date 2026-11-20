@@ -48,16 +48,18 @@ struct EgressHostClassifier: Sendable {
         return known.contains { $0.lowercased() == host } ? .libraryService : .thirdParty
     }
 
-    /// The hosts one library serves its patron surface and tokens from.
-    /// `authSurfaceHosts` omits the token endpoint, which may live elsewhere.
+    /// The hosts one library serves its patron surface, profile and tokens
+    /// from. `authSurfaceHosts` omits the token and profile endpoints, which
+    /// may live elsewhere; sign-in sends the card to the profile endpoint.
     static func libraryServiceHosts(of account: Account) -> Set<String> {
-        libraryServiceHosts(authSurfaceHosts: account.authSurfaceHosts,
-                            tokenURLs: account.details?.auths.map(\.tokenURL) ?? [])
+        let profileURL = account.details?.userProfileUrl.flatMap(URL.init(string:))
+        return libraryServiceHosts(authSurfaceHosts: account.authSurfaceHosts,
+                                   endpointURLs: (account.details?.auths.map(\.tokenURL) ?? []) + [profileURL])
     }
 
-    static func libraryServiceHosts(authSurfaceHosts: Set<String>, tokenURLs: [URL?]) -> Set<String> {
+    static func libraryServiceHosts(authSurfaceHosts: Set<String>, endpointURLs: [URL?]) -> Set<String> {
         var hosts = Set(authSurfaceHosts.map { $0.lowercased() })
-        for url in tokenURLs {
+        for url in endpointURLs {
             if let host = url?.host?.lowercased(), !host.isEmpty {
                 hosts.insert(host)
             }
