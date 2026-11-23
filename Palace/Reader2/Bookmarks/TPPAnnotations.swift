@@ -49,6 +49,14 @@ enum AnnotationDevice {
 protocol AnnotationsManager {
     var syncIsPossibleAndPermitted: Bool { get }
     func postListeningPosition(forBook bookID: String, selectorValue: String, completion: ((_ response: AnnotationResponse?) -> Void)?)
+    /// Posts a listening position, reporting failures once per episode.
+    /// `isFinal` marks the last position for now (pause, stop, close,
+    /// background, chapter end): if its post fails, the offline queue keeps it.
+    func postListeningPosition(forBook bookID: String,
+                               selectorValue: String,
+                               isFinal: Bool,
+                               failureEpisodes: AnnotationPostFailureEpisodes,
+                               completion: @escaping @Sendable (_ outcome: ReadingPositionPostOutcome) -> Void)
     func postAudiobookBookmark(forBook bookID: String, selectorValue: String) async throws -> AnnotationResponse?
     func getServerBookmarks(forBook book: TPPBook?,
                             atURL annotationURL: URL?,
@@ -56,6 +64,19 @@ protocol AnnotationsManager {
                             completion: @escaping (_ bookmarks: [Bookmark]?) -> Void)
     func deleteBookmark(annotationId: String, completionHandler: @escaping (_ success: Bool) -> Void)
     func deleteAllBookmarks(forBook book: TPPBook, completion: @escaping () -> Void)
+}
+
+extension AnnotationsManager {
+    /// Managers without episode reporting post through the legacy call.
+    func postListeningPosition(forBook bookID: String,
+                               selectorValue: String,
+                               isFinal: Bool,
+                               failureEpisodes: AnnotationPostFailureEpisodes,
+                               completion: @escaping @Sendable (_ outcome: ReadingPositionPostOutcome) -> Void) {
+        postListeningPosition(forBook: bookID, selectorValue: selectorValue) { response in
+            completion(response.map(ReadingPositionPostOutcome.succeeded) ?? .failed(statusCode: nil))
+        }
+    }
 }
 
 @objcMembers final class TPPAnnotationsWrapper: NSObject, AnnotationsManager {
@@ -73,6 +94,19 @@ protocol AnnotationsManager {
 
     func postListeningPosition(forBook bookID: String, selectorValue: String, completion: ((_ response: AnnotationResponse?) -> Void)?) {
         TPPAnnotations.postListeningPosition(forBook: bookID, selectorValue: selectorValue, accountId: accountId, completion: completion)
+    }
+
+    func postListeningPosition(forBook bookID: String,
+                               selectorValue: String,
+                               isFinal: Bool,
+                               failureEpisodes: AnnotationPostFailureEpisodes,
+                               completion: @escaping @Sendable (_ outcome: ReadingPositionPostOutcome) -> Void) {
+        TPPAnnotations.postListeningPosition(forBook: bookID,
+                                             selectorValue: selectorValue,
+                                             accountId: accountId,
+                                             isFinal: isFinal,
+                                             failureEpisodes: failureEpisodes,
+                                             completion: completion)
     }
 
     func postAudiobookBookmark(forBook bookID: String, selectorValue: String) async throws -> AnnotationResponse? {
@@ -111,6 +145,10 @@ protocol AnnotationsManager {
     /// Test-only seam for observing what this type reports to error logging
     /// (PP-4965). Never set from production code.
     nonisolated(unsafe) static var errorLoggerOverride: ErrorLogging?
+
+    /// Test-only seam for the timer that drains the offline queue after a
+    /// final position post failed. Never set from production code.
+    nonisolated(unsafe) static var offlineRetrySchedulerOverride: (@Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void)?
 
     /// Test-only override for the annotations URL. CI runners have no signed-in
     /// library, so `mainFeedURL()` is nil and every annotation request would
@@ -223,6 +261,20 @@ protocol AnnotationsManager {
         postReadingPosition(forBook: bookID, selectorValue: selectorValue, motivation: .readingProgress, accountId: accountId, completion: completion)
     }
 
+    static func postListeningPosition(forBook bookID: String,
+                                      selectorValue: String,
+                                      accountId: String?,
+                                      isFinal: Bool,
+                                      failureEpisodes: AnnotationPostFailureEpisodes,
+                                      completion: @escaping @Sendable (_ outcome: ReadingPositionPostOutcome) -> Void) {
+        postReadingPosition(forBook: bookID,
+                            selectorValue: selectorValue,
+                            motivation: .readingProgress,
+                            accountId: accountId,
+                            reporting: PositionPostReporting(isFinal: isFinal, episodes: failureEpisodes),
+                            completion: completion)
+    }
+
     static func postAudiobookBookmark(forBook bookID: String, selectorValue: String, accountId: String? = nil) async throws -> AnnotationResponse? {
         return try await withCheckedThrowingContinuation { continuation in
             var didResume = false
@@ -248,15 +300,58 @@ protocol AnnotationsManager {
     ///   selected library. It decides the sync check, the URL, the credentials
     ///   and the device ID.
     static func postReadingPosition(forBook bookID: String, selectorValue: String, motivation: TPPBookmarkSpec.Motivation, accountId: String? = nil, completion: ((_ response: AnnotationResponse?) -> Void)? = nil) {
+        postReadingPosition(forBook: bookID, selectorValue: selectorValue, motivation: motivation,
+                            accountId: accountId, reporting: .everyFailure) { outcome in
+            completion?(outcome.response)
+        }
+    }
+
+    /// How a reading-position post reports a failure, and whether it is the
+    /// last position for now.
+    struct PositionPostReporting {
+        /// Pause, stop, close, background or chapter end. A failed final post
+        /// is always reported and goes to the offline queue.
+        let isFinal: Bool
+        /// Reports a periodic failure only when it opens an episode; nil
+        /// reports every failure.
+        let episodes: AnnotationPostFailureEpisodes?
+
+        static let everyFailure = PositionPostReporting(isFinal: false, episodes: nil)
+
+        /// Counts the failure in its episode and says whether to report it.
+        func shouldReportFailure(forBook bookID: String) -> Bool {
+            guard let episodes else { return true }
+            return episodes.recordFailure(forBook: bookID) == 1 || isFinal
+        }
+    }
+
+    /// Seconds after a failed final position post before the offline queue
+    /// is drained again, whether or not connectivity changed.
+    static let finalPositionRetryDelay: TimeInterval = 60
+
+    private static func scheduleOfflineRetry() {
+        let queue = currentOfflineQueue
+        let schedule = offlineRetrySchedulerOverride ?? { delay, work in
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
+        }
+        schedule(finalPositionRetryDelay) { queue.retryQueue() }
+    }
+
+    static func postReadingPosition(forBook bookID: String,
+                                    selectorValue: String,
+                                    motivation: TPPBookmarkSpec.Motivation,
+                                    accountId: String?,
+                                    reporting: PositionPostReporting,
+                                    completion: @escaping (_ outcome: ReadingPositionPostOutcome) -> Void) {
         guard syncIsPossibleAndPermitted(accountId: accountId) else {
             Log.debug(#file, "Account does not support sync or sync is disabled.")
-            completion?(nil)
+            completion(.notSent)
             return
         }
 
         guard let annotationsURL = annotationsURL(forAccountId: accountId) else {
             Log.error(#file, "Annotations URL was nil, so nothing was posted for book=\(bookID), motivation=\(String(describing: motivation))")
-            completion?(nil)
+            completion(.notSent)
             return
         }
 
@@ -286,41 +381,77 @@ protocol AnnotationsManager {
             queueKey = bookID
         }
 
+        let reportFailure: (NSError?, HTTPURLResponse?) -> Void = { underlying, response in
+            var metadata: [String: Any] = [
+                "bookID": bookID,
+                "annotationURL": annotationsURL,
+                "motivation": motivation.rawValue
+            ]
+            if let statusCode = response?.statusCode {
+                metadata["statusCode"] = statusCode
+            }
+            if reporting.episodes != nil {
+                metadata["final"] = reporting.isFinal
+            }
+            // `logNetworkError`, not `logError`: the bare overload hardcodes
+            // `code: .ignore`, which would move this bucket off 902
+            // (`.apiCall`) and lose the server origin. This keeps `.apiCall`,
+            // routes through `fixUpSummary`, and lets 400...599 classify as
+            // `.server`.
+            Self.currentErrorLogger.logNetworkError(underlying,
+                                                    code: .apiCall,
+                                                    summary: "Error posting annotation",
+                                                    request: nil,
+                                                    response: response,
+                                                    metadata: metadata)
+        }
+
         postAnnotation(forBook: bookID, withAnnotationURL: annotationsURL, withParameters: parameters, queueOffline: true, queueKey: queueKey, accountId: accountId) { result in
             switch result {
             case let .succeeded(id, timeStamp):
                 Log.debug(#file, "Successfully saved Reading Position to server: \(selectorValue)")
-                completion?(AnnotationResponse(serverId: id, timeStamp: timeStamp))
+                if let recovery = reporting.episodes?.recordSuccess(forBook: bookID) {
+                    // One record per outage, so the 902 count above stays one per episode.
+                    Self.currentErrorLogger.logError(withCode: .apiCall,
+                                                     summary: "Annotation posting recovered",
+                                                     metadata: [
+                                                        "bookID": bookID,
+                                                        "annotationURL": annotationsURL,
+                                                        "failureCount": recovery.failureCount,
+                                                        "failureDurationSeconds": Int(recovery.duration.rounded())
+                                                     ])
+                }
+                completion(.succeeded(AnnotationResponse(serverId: id, timeStamp: timeStamp)))
 
-            case .queuedForRetry:
+            case let .queuedForRetry(underlying):
                 // NOT an error. The position is already in local storage and the
                 // write is queued for delivery. Reporting this was the bulk of
                 // the "Error posting annotation" volume (PP-4965).
                 Log.debug(#file, "Reading position for \(bookID) queued for retry")
-                completion?(nil)
+                let timedOut = underlying.code == NSURLErrorTimedOut
+                if reporting.isFinal {
+                    // A final post that timed out failed; one queued because the
+                    // device is offline did not. Either way the queue is drained
+                    // again after a delay, without waiting for connectivity to change.
+                    if timedOut, reporting.shouldReportFailure(forBook: bookID) {
+                        reportFailure(underlying, nil)
+                    }
+                    Self.scheduleOfflineRetry()
+                }
+                completion(.queuedForRetry(timedOut: timedOut))
 
             case let .failed(underlying, response):
                 Log.warn(#file, "Annotation POST failed for \(bookID)")
-                var metadata: [String: Any] = [
-                    "bookID": bookID,
-                    "annotationURL": annotationsURL,
-                    "motivation": motivation.rawValue
-                ]
-                if let statusCode = response?.statusCode {
-                    metadata["statusCode"] = statusCode
+                if reporting.shouldReportFailure(forBook: bookID) {
+                    reportFailure(underlying, response)
                 }
-                // `logNetworkError`, not `logError`: the bare overload hardcodes
-                // `code: .ignore`, which would move this bucket off 902
-                // (`.apiCall`) and lose the server origin. This keeps `.apiCall`,
-                // routes through `fixUpSummary`, and lets 400...599 classify as
-                // `.server`.
-                Self.currentErrorLogger.logNetworkError(underlying,
-                                                        code: .apiCall,
-                                                        summary: "Error posting annotation",
-                                                        request: nil,
-                                                        response: response,
-                                                        metadata: metadata)
-                completion?(nil)
+                // A failed periodic post is replaced by the next one. A final
+                // post is the last position for now, so the offline queue keeps it.
+                if reporting.isFinal, underlying != nil || response != nil {
+                    self.addToOfflineQueue(queueKey, annotationsURL, parameters, accountId: accountId)
+                    Self.scheduleOfflineRetry()
+                }
+                completion(.failed(statusCode: response?.statusCode))
             }
         }
     }
@@ -410,7 +541,7 @@ protocol AnnotationsManager {
         /// Transport failed, but the request was handed to the offline queue
         /// and will be retried. Delivery is pending, not lost — do not report
         /// this as an error. Reachable since PP-4987.
-        case queuedForRetry
+        case queuedForRetry(underlying: NSError)
 
         /// The write did not happen and nothing will retry it.
         ///
@@ -470,7 +601,7 @@ protocol AnnotationsManager {
                 if willQueueOffline {
                     Log.debug(#file, "Queued for offline retry")
                     self.addToOfflineQueue(queueKey ?? bookID, url, parameters, accountId: accountId)
-                    completionHandler(.queuedForRetry)
+                    completionHandler(.queuedForRetry(underlying: error))
                     return
                 }
 
@@ -946,13 +1077,16 @@ protocol AnnotationsManager {
 ///
 /// Exists so tests can observe that a write reached the queue.
 /// `NetworkQueue` already has this exact signature.
-protocol AnnotationOfflineQueueing: AnyObject {
+protocol AnnotationOfflineQueueing: AnyObject, Sendable {
     func addRequest(_ libraryID: String,
                     _ updateID: String?,
                     _ requestUrl: URL,
                     _ method: HTTPMethodType,
                     _ parameters: Data?,
                     _ headers: [String: String]?)
+
+    /// Sends every queued write now.
+    func retryQueue()
 }
 
 extension NetworkQueue: AnnotationOfflineQueueing {}

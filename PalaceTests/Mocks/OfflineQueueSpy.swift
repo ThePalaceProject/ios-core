@@ -9,7 +9,7 @@
 import Foundation
 @testable import Palace
 
-final class OfflineQueueSpy: AnnotationOfflineQueueing {
+final class OfflineQueueSpy: AnnotationOfflineQueueing, @unchecked Sendable {
 
     struct Enqueued {
         let libraryID: String

@@ -53,10 +53,15 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    /// Waits after consecutive 5xx or timed-out posts: the first, second and
+    /// third failures, then every later one.
+    static let defaultBackoff: [TimeInterval] = [60, 120, 240, 300]
+
     // MARK: - Dependencies
 
     private let network: PositionNetworkAdapter
     private let throttle: TimeInterval
+    private let backoff: [TimeInterval]
     private let clock: @Sendable () -> Date
     private let scheduleFlush: FlushScheduler
     private let backgroundTasks: PositionBackgroundTasks
@@ -71,29 +76,71 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
     /// Per-book bookkeeping. Keyed by bookID.
     private var state: [String: BookState] = [:]
 
-    /// Deferred-flush posts that are running, keyed by a token. Each Task
-    /// removes its own entry when it ends.
+    /// Writer-owned posts (deferred and final) that are running, keyed by a
+    /// token. Each Task removes its own entry when it ends.
     private var ownedFlushes: [UInt64: OwnedFlush] = [:]
 
-    /// Source of flush and task tokens.
+    /// `flush(for:)` calls waiting for the book's final post, keyed by bookID.
+    private var flushWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+
+    /// Source of flush, task and record tokens.
     private var lastID: UInt64 = 0
 
     private struct BookState {
-        /// Wall-clock time of the most recent in-flight or completed POST.
-        /// New snapshots within `throttle` of this time are queued, not
-        /// posted immediately.
-        var lastPostAttempt: Date
-        /// The snapshot waiting for the throttle window to elapse. Older
-        /// queued snapshots are dropped when a newer one arrives.
+        /// Identifies this record. A post that ends after `cancel(for:)`
+        /// dropped the record finds another record, or none, and changes nothing.
+        let epoch: UInt64
+        /// Start time of the most recent post. A periodic post waits for
+        /// `throttle` seconds after it.
+        var lastPostAttempt: Date = .distantPast
+        /// The snapshot waiting for the next post. Older queued snapshots are
+        /// dropped when a newer one arrives.
         var queued: PositionSnapshot?
-        /// The flush timer scheduled for this window. A timer whose ID no
-        /// longer matches belongs to a window that `cancel(for:)` dropped.
+        /// The flush timer scheduled for the queued snapshot. A timer whose ID
+        /// no longer matches belongs to a window that a later post replaced.
         var scheduledFlush: UInt64?
+        /// A post for this book is in flight. The writer starts no second one.
+        var inFlight = false
+        /// The snapshot of the last periodic post, when that post failed and no
+        /// newer snapshot replaced it. Only a final post sends it again.
+        var undelivered: PositionSnapshot?
+        /// 5xx or timed-out posts since the last post that succeeded.
+        var failures = 0
+        /// No periodic post starts before this time.
+        var backoffUntil: Date = .distantPast
+        /// `flush(for:)` asked for a final post while another post was in flight.
+        var finalRequested = false
+
+        init(epoch: UInt64) {
+            self.epoch = epoch
+        }
+
+        /// The earliest time the next periodic post may start.
+        func nextPeriodicPost(throttle: TimeInterval) -> Date {
+            max(lastPostAttempt.addingTimeInterval(throttle), backoffUntil)
+        }
     }
 
     private struct OwnedFlush {
         let bookID: String
         let task: Task<Void, Never>
+    }
+
+    /// One post, as the bookkeeping that runs when it ends needs it.
+    private struct PostTicket: Sendable {
+        let bookID: String
+        let epoch: UInt64
+        let snapshot: PositionSnapshot
+        let final: Bool
+        let window: Window
+    }
+
+    /// How a post ended.
+    private enum PostEnd: Sendable {
+        case succeeded
+        /// Cancelled before the adapter was called.
+        case notStarted
+        case failed(Error)
     }
 
     // MARK: - Init
@@ -106,6 +153,7 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
         self.init(
             network: network,
             throttle: throttle,
+            backoff: RemotePositionWriter.defaultBackoff,
             clock: clock,
             scheduleFlush: RemotePositionWriter.afterDelay,
             backgroundTasks: .application
@@ -116,12 +164,14 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
     init(
         network: PositionNetworkAdapter,
         throttle: TimeInterval,
+        backoff: [TimeInterval] = RemotePositionWriter.defaultBackoff,
         clock: @escaping @Sendable () -> Date,
         scheduleFlush: @escaping FlushScheduler,
         backgroundTasks: PositionBackgroundTasks
     ) {
         self.network = network
         self.throttle = throttle
+        self.backoff = backoff
         self.clock = clock
         self.scheduleFlush = scheduleFlush
         self.backgroundTasks = backgroundTasks
@@ -130,17 +180,20 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
     // MARK: - PositionWriter
 
     public func save(_ snapshot: PositionSnapshot) async throws -> ServerPositionID? {
-        switch await onQueue({ self.decideOnQueue(for: snapshot) }) {
-        case .postNow(let snapshot, let window):
-            do {
-                return try await performPost(snapshot)
-            } catch is InFlightPost.NotStarted {
-                // Nothing reached the adapter, so the next save may post at once.
-                await onQueue { self.releaseWindow(window, for: snapshot.bookID) }
-                throw PositionWriterError.cancelled
-            }
-        case .queueAndDefer:
+        guard let ticket = await onQueue({ self.decideOnQueue(for: snapshot) }) else {
             return nil
+        }
+        do {
+            let id = try await performPost(ticket.snapshot, final: false)
+            await onQueue { self.finishPost(ticket, .succeeded) }
+            return id
+        } catch is InFlightPost.NotStarted {
+            // Nothing reached the adapter, so the next save may post at once.
+            await onQueue { self.finishPost(ticket, .notStarted) }
+            throw PositionWriterError.cancelled
+        } catch {
+            await onQueue { self.finishPost(ticket, .failed(error)) }
+            throw error
         }
     }
 
@@ -149,88 +202,154 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
     }
 
     public func cancel(for bookID: String) async {
-        let running = await onQueue { () -> [Task<Void, Never>] in
+        let (running, waiters) = await onQueue { () -> ([Task<Void, Never>], [CheckedContinuation<Void, Never>]) in
             self.state.removeValue(forKey: bookID)
             let tasks = self.ownedFlushes.values.filter { $0.bookID == bookID }.map(\.task)
             tasks.forEach { $0.cancel() }
-            return tasks
+            return (tasks, self.flushWaiters.removeValue(forKey: bookID) ?? [])
         }
         for task in running {
             await task.value
         }
+        waiters.forEach { $0.resume() }
     }
 
     // PUBLIC_INTENT: witness for the public `PositionWriter.flush(for:)` requirement; the app calls it across the package boundary.
     public func flush(for bookID: String) async {
-        let running = await onQueue { () -> [Task<Void, Never>] in
-            if var bookState = self.state[bookID], let queued = bookState.queued {
-                // Clearing `scheduledFlush` makes the window's timer a no-op,
-                // and the new stamp makes later saves queue behind this post.
-                bookState.queued = nil
-                bookState.scheduledFlush = nil
-                bookState.lastPostAttempt = self.clock()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async {
+                guard var bookState = self.state[bookID] else {
+                    continuation.resume()
+                    return
+                }
+                if bookState.inFlight {
+                    // The post in flight ends in `finishPost`, which starts the
+                    // final post then.
+                    bookState.finalRequested = true
+                    self.state[bookID] = bookState
+                    self.flushWaiters[bookID, default: []].append(continuation)
+                    return
+                }
+                guard let ticket = self.beginFinalPost(&bookState, bookID: bookID) else {
+                    self.state[bookID] = bookState
+                    continuation.resume()
+                    return
+                }
                 self.state[bookID] = bookState
-                self.startOwnedFlush(of: queued)
+                self.flushWaiters[bookID, default: []].append(continuation)
+                self.startOwnedPost(ticket)
             }
-            return self.ownedFlushes.values.filter { $0.bookID == bookID }.map(\.task)
-        }
-        for task in running {
-            await task.value
         }
     }
 
     // MARK: - Decision (serial-queue isolated)
 
-    private enum SaveDecision: Sendable {
-        case postNow(PositionSnapshot, Window)
-        case queueAndDefer
-    }
-
-    /// The throttle stamp a post-now save took, and the stamp it replaced.
+    /// The throttle stamp a post took, and the stamp it replaced.
     private struct Window: Sendable {
         let opened: Date
         let previous: Date
     }
 
-    /// Restores the previous stamp unless a later post has taken the window.
-    /// Called from `queue`.
-    private func releaseWindow(_ window: Window, for bookID: String) {
-        guard var bookState = state[bookID], bookState.lastPostAttempt == window.opened else { return }
-        bookState.lastPostAttempt = window.previous
-        state[bookID] = bookState
-    }
-
-    /// Called from `queue`. Mutates `state`.
-    private func decideOnQueue(for snapshot: PositionSnapshot) -> SaveDecision {
+    /// Called from `queue`. Returns the post to start now, or nil when the
+    /// snapshot was queued.
+    private func decideOnQueue(for snapshot: PositionSnapshot) -> PostTicket? {
         let now = clock()
-        var bookState = state[snapshot.bookID] ?? BookState(
-            lastPostAttempt: .distantPast,
-            queued: nil,
-            scheduledFlush: nil
-        )
+        let bookID = snapshot.bookID
+        var bookState = state[bookID] ?? BookState(epoch: makeID())
+        // A newer position replaces one whose post failed.
+        bookState.undelivered = nil
 
-        let elapsed = now.timeIntervalSince(bookState.lastPostAttempt)
-        if elapsed >= throttle {
-            // Window open — post now. Reserve the slot by stamping
-            // `lastPostAttempt` so concurrent calls queue.
-            let window = Window(opened: now, previous: bookState.lastPostAttempt)
-            bookState.lastPostAttempt = now
+        if !bookState.inFlight, now >= bookState.nextPeriodicPost(throttle: throttle) {
             // Posting now supersedes any queued snapshot.
             bookState.queued = nil
-            state[snapshot.bookID] = bookState
-            return .postNow(snapshot, window)
+            let ticket = beginPost(of: snapshot, final: false, bookID: bookID, bookState: &bookState, now: now)
+            state[bookID] = bookState
+            return ticket
         }
 
-        // Inside window — queue the latest snapshot, scheduling a deferred
-        // flush if one isn't already scheduled.
         bookState.queued = snapshot
-        if bookState.scheduledFlush == nil {
-            let flushID = makeID()
-            bookState.scheduledFlush = flushID
-            scheduleDeferredFlush(for: snapshot.bookID, flushID: flushID, after: max(throttle - elapsed, 0))
+        if !bookState.inFlight {
+            scheduleFlushIfNeeded(&bookState, bookID: bookID, now: now)
         }
-        state[snapshot.bookID] = bookState
-        return .queueAndDefer
+        state[bookID] = bookState
+        return nil
+    }
+
+    /// Stamps the window and marks the book in flight. A timer scheduled for
+    /// the previous window no longer matches and posts nothing. Called from `queue`.
+    private func beginPost(of snapshot: PositionSnapshot, final: Bool, bookID: String,
+                           bookState: inout BookState, now: Date) -> PostTicket {
+        let window = Window(opened: now, previous: bookState.lastPostAttempt)
+        bookState.lastPostAttempt = now
+        bookState.inFlight = true
+        bookState.scheduledFlush = nil
+        return PostTicket(bookID: bookID, epoch: bookState.epoch, snapshot: snapshot, final: final, window: window)
+    }
+
+    /// Takes the newest snapshot the server does not have yet, queued or
+    /// failed, and starts its final post. It skips the window and the backoff.
+    /// Called from `queue`.
+    private func beginFinalPost(_ bookState: inout BookState, bookID: String) -> PostTicket? {
+        bookState.finalRequested = false
+        guard let snapshot = bookState.queued ?? bookState.undelivered else { return nil }
+        bookState.queued = nil
+        bookState.undelivered = nil
+        return beginPost(of: snapshot, final: true, bookID: bookID, bookState: &bookState, now: clock())
+    }
+
+    /// Records how a post ended, then starts a requested final post or
+    /// schedules the queued snapshot. Called from `queue`.
+    private func finishPost(_ ticket: PostTicket, _ end: PostEnd) {
+        guard var bookState = state[ticket.bookID], bookState.epoch == ticket.epoch else { return }
+        bookState.inFlight = false
+        switch end {
+        case .succeeded:
+            bookState.failures = 0
+            bookState.backoffUntil = .distantPast
+        case .notStarted:
+            // Restore the previous stamp unless a later post has taken the window.
+            if bookState.lastPostAttempt == ticket.window.opened {
+                bookState.lastPostAttempt = ticket.window.previous
+            }
+        case .failed(let error):
+            if Self.isServerOutage(error) {
+                bookState.failures += 1
+                bookState.backoffUntil = clock().addingTimeInterval(backoffDelay(afterFailures: bookState.failures))
+            }
+            // A final post that failed is the adapter's to retry.
+            if !ticket.final, bookState.queued == nil {
+                bookState.undelivered = ticket.snapshot
+            }
+        }
+
+        let next = bookState.finalRequested ? beginFinalPost(&bookState, bookID: ticket.bookID) : nil
+        if next == nil {
+            scheduleFlushIfNeeded(&bookState, bookID: ticket.bookID, now: clock())
+        }
+        state[ticket.bookID] = bookState
+        if let next {
+            startOwnedPost(next)
+        } else {
+            flushWaiters.removeValue(forKey: ticket.bookID)?.forEach { $0.resume() }
+        }
+    }
+
+    /// A 5xx or a timeout: the server is struggling, so periodic posts back off.
+    static func isServerOutage(_ error: Error) -> Bool {
+        switch error as? PositionWriterError {
+        case .timedOut:
+            return true
+        case .serverError(let statusCode, _):
+            return (500...599).contains(statusCode)
+        default:
+            return false
+        }
+    }
+
+    /// The wait after the `failures`-th consecutive outage; the last entry repeats.
+    private func backoffDelay(afterFailures failures: Int) -> TimeInterval {
+        guard let last = backoff.last else { return 0 }
+        return failures <= backoff.count ? backoff[failures - 1] : last
     }
 
     /// Called from `queue`.
@@ -239,8 +358,13 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
         return lastID
     }
 
-    /// Schedules a deferred flush. Called from `queue`.
-    private func scheduleDeferredFlush(for bookID: String, flushID: UInt64, after delay: TimeInterval) {
+    /// Schedules a timer for the queued snapshot unless one is scheduled.
+    /// Called from `queue`.
+    private func scheduleFlushIfNeeded(_ bookState: inout BookState, bookID: String, now: Date) {
+        guard bookState.queued != nil, bookState.scheduledFlush == nil else { return }
+        let flushID = makeID()
+        bookState.scheduledFlush = flushID
+        let delay = max(bookState.nextPeriodicPost(throttle: throttle).timeIntervalSince(now), 0)
         scheduleFlush(delay) { [weak self] in
             guard let self else { return }
             self.queue.async { self.flushOnQueue(bookID: bookID, flushID: flushID) }
@@ -255,30 +379,38 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
             state[bookID] = bookState
             return
         }
-        // Stamp the slot before launching the POST so any concurrent
-        // saves queue against the new window.
-        bookState.lastPostAttempt = clock()
         bookState.queued = nil
+        let ticket = beginPost(of: queued, final: false, bookID: bookID, bookState: &bookState, now: clock())
         state[bookID] = bookState
-        startOwnedFlush(of: queued)
+        startOwnedPost(ticket)
     }
 
-    /// Starts the flush post and records its Task. Called from `queue`.
+    /// Starts a writer-owned post and records its Task. Called from `queue`.
     ///
     /// The Task removes its entry with a block on `queue`, and this block
     /// inserts the entry before it returns, so the removal always finds it.
-    private func startOwnedFlush(of snapshot: PositionSnapshot) {
+    private func startOwnedPost(_ ticket: PostTicket) {
         let token = makeID()
-        let bookID = snapshot.bookID
+        let bookID = ticket.bookID
         let task = Task {
+            let end: PostEnd
             do {
-                _ = try await self.performPost(snapshot)
-            } catch PositionWriterError.cancelled, is InFlightPost.NotStarted {
+                _ = try await self.performPost(ticket.snapshot, final: ticket.final)
+                end = .succeeded
+            } catch is InFlightPost.NotStarted {
                 Log.info("PalaceReadingPosition", "Deferred flush for \(bookID) was cancelled")
+                end = .notStarted
+            } catch PositionWriterError.cancelled {
+                Log.info("PalaceReadingPosition", "Deferred flush for \(bookID) was cancelled")
+                end = .failed(PositionWriterError.cancelled)
             } catch {
                 Log.error("PalaceReadingPosition", "Deferred flush for \(bookID) failed: \(error)")
+                end = .failed(error)
             }
-            self.queue.async { self.ownedFlushes[token] = nil }
+            self.queue.async {
+                self.ownedFlushes[token] = nil
+                self.finishPost(ticket, end)
+            }
         }
         ownedFlushes[token] = OwnedFlush(bookID: bookID, task: task)
     }
@@ -291,12 +423,12 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
 
     // MARK: - Network
 
-    private func performPost(_ snapshot: PositionSnapshot) async throws -> ServerPositionID {
+    private func performPost(_ snapshot: PositionSnapshot, final: Bool) async throws -> ServerPositionID {
         let post = InFlightPost(backgroundTasks: backgroundTasks)
         post.beginBackgroundTask()
         defer { post.endBackgroundTask() }
         let network = self.network
-        return try await post.run { try await network.post(snapshot) }
+        return try await post.run { try await network.post(snapshot, final: final) }
     }
 
     // MARK: - Test seams

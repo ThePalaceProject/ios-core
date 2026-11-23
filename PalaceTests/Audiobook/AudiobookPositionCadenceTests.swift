@@ -2,20 +2,12 @@
 //  AudiobookPositionCadenceTests.swift
 //  PalaceTests
 //
-//  When the listening position goes to the server. Playing, paused and
-//  backgrounded sessions differ only in which event arrives:
-//
-//    event          | what the server post does
-//    tick (15 s)    | periodic: at most one per 60 s, none while one is in flight
-//    pause          | final: `.playbackStopped` flushes now
-//    chapter end    | final: `.playbackCompleted` flushes now
-//    background     | final: save the live position, then flush now
-//    close          | final: `settleRemotePosition` (AudiobookBookmarkBusinessLogicPositionWriteTests)
-//    5xx / timeout  | periodic posts back off 60/120/240/300 s (RemotePositionWriterCadenceTests)
-//
-//  Not driven here: `handleManagerState` and the background observer
-//  themselves (reaching them needs the auth-gated open flow); they call the
-//  static decisions pinned below.
+//  When the listening position goes to the server. Ticks post at most once
+//  per 60 s; pause, chapter end, background and close post at once (final).
+//  The writer's backoff and in-flight rules are in the package's
+//  RemotePositionWriterCadenceTests. `handleManagerState` and the background
+//  observer are not driven here (they need the auth-gated open flow); they
+//  call the static decisions pinned below.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
