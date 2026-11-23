@@ -200,22 +200,15 @@ final class SignInModalDismisser {
     /// ends; one extra quiet turn keeps the close behind that start.
     static let requiredQuietChecks = 2
 
-    private var isWaiting = false
-    private var didDismiss = false
-
-    /// A second request (for example Cancel while an auto-close waits) joins
-    /// the one already waiting, so the sheet is closed once.
+    /// A second request (for example Cancel while an auto-close waits) finds
+    /// the first one's dismissal in flight, then no presenter, so the sheet is
+    /// closed once.
     func dismissWhenSettled() {
-        guard !isWaiting, !didDismiss else { return }
-        isWaiting = true
         check(remaining: Self.maxChecks, quietChecks: 0)
     }
 
     private func check(remaining: Int, quietChecks: Int) {
-        guard let controller else {
-            isWaiting = false
-            return
-        }
+        guard let controller else { return }
         if remaining > 0, let busy = Self.firstInFlight(from: controller) {
             let resume = SignInModalSettleResume { [weak self] in
                 self?.check(remaining: remaining - 1, quietChecks: 0)
@@ -240,8 +233,6 @@ final class SignInModalDismisser {
             }
             return
         }
-        isWaiting = false
-        didDismiss = true
         // Dismissing from the presenter closes the sheet and anything it
         // presented; `controller.dismiss` would close only its alert.
         controller.presentingViewController?.dismiss(animated: true)
