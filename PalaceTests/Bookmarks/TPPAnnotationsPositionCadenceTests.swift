@@ -1,0 +1,282 @@
+//
+//  TPPAnnotationsPositionCadenceTests.swift
+//  PalaceTests
+//
+//  The listening-position post as the audiobook writer sends it: "Error
+//  posting annotation" (902) once per failure episode, one recovery record,
+//  and a failed final post kept in the offline queue and retried after a
+//  delay even when connectivity does not change.
+//
+//  Copyright © 2026 The Palace Project. All rights reserved.
+//
+
+import XCTest
+@testable import Palace
+
+/// Executor whose POST answers inline with a scripted response, one per call.
+private final class ScriptedPOSTExecutor: TPPNetworkExecutor, @unchecked Sendable {
+    var responses: [(Data?, URLResponse?, Error?)] = []
+    private(set) var postCount = 0
+
+    convenience init() {
+        self.init(credentialsProvider: nil, cachingStrategy: .ephemeral)
+    }
+
+    override func request(for url: URL, useTokenIfAvailable: Bool = true) -> URLRequest {
+        URLRequest(url: url)
+    }
+
+    override func POST(_ request: URLRequest,
+                       useTokenIfAvailable: Bool,
+                       completion: ((Data?, URLResponse?, Error?) -> Void)?) -> URLSessionDataTask? {
+        postCount += 1
+        let response = responses.isEmpty ? (nil, nil, nil) : responses.removeFirst()
+        completion?(response.0, response.1, response.2)
+        return nil
+    }
+}
+
+/// Records scheduled offline retries; the test runs them.
+private final class ManualRetryScheduler: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [(delay: TimeInterval, work: @Sendable () -> Void)] = []
+    var delays: [TimeInterval] { lock.withLock { items.map(\.delay) } }
+
+    var schedule: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void {
+        { [self] delay, work in lock.withLock { items.append((delay, work)) } }
+    }
+
+    func fireAll() {
+        let work = lock.withLock { () -> [@Sendable () -> Void] in
+            defer { items = [] }
+            return items.map(\.work)
+        }
+        work.forEach { $0() }
+    }
+}
+
+private final class EpisodeClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date(timeIntervalSince1970: 10_000)
+    var now: @Sendable () -> Date { { [self] in lock.withLock { current } } }
+    func advance(by seconds: TimeInterval) { lock.withLock { current += seconds } }
+}
+
+private final class OutcomeBox: @unchecked Sendable {
+    var value: ReadingPositionPostOutcome?
+}
+
+@MainActor
+final class TPPAnnotationsPositionCadenceTests: XCTestCase {
+
+    private let url = URL(string: "https://test.library.org/annotations/")!
+    private let bookID = "urn:uuid:cadence-book"
+    private var executor: ScriptedPOSTExecutor!
+    private var logger: ErrorLoggerSpy!
+    private var queue: OfflineQueueSpy!
+    private var retries: ManualRetryScheduler!
+    private var clock: EpisodeClock!
+    private var episodes: AnnotationPostFailureEpisodes!
+    private var syncPermissionRestore: (() -> Void)?
+
+    override func setUp() {
+        super.setUp()
+        executor = ScriptedPOSTExecutor()
+        logger = ErrorLoggerSpy()
+        queue = OfflineQueueSpy()
+        retries = ManualRetryScheduler()
+        clock = EpisodeClock()
+        episodes = AnnotationPostFailureEpisodes(clock: clock.now)
+        TPPAnnotations.executorOverride = executor
+        TPPAnnotations.errorLoggerOverride = logger
+        TPPAnnotations.offlineQueueOverride = queue
+        TPPAnnotations.offlineRetrySchedulerOverride = retries.schedule
+        TPPAnnotations.annotationsURLOverride = url
+
+        // Open the sync gate; without it every post returns before the network.
+        let provider = TPPLibraryAccountMock()
+        let patron = TPPUserAccountMock()
+        patron._credentials = .token(authToken: "tok", barcode: "12345", pin: "1234",
+                                     expirationDate: Date().addingTimeInterval(3600))
+        provider.userAccountResolver = { _ in patron }
+        if let details = provider.currentAccount?.details {
+            let previous = details.syncPermissionGranted
+            syncPermissionRestore = { details.syncPermissionGranted = previous }
+        }
+        provider.currentAccount?.details?.syncPermissionGranted = true
+        TPPAnnotations.accountsManagerOverride = provider
+    }
+
+    override func tearDown() {
+        TPPAnnotations.executorOverride = nil
+        TPPAnnotations.errorLoggerOverride = nil
+        TPPAnnotations.offlineQueueOverride = nil
+        TPPAnnotations.offlineRetrySchedulerOverride = nil
+        TPPAnnotations.annotationsURLOverride = nil
+        TPPAnnotations.accountsManagerOverride = nil
+        syncPermissionRestore?()
+        syncPermissionRestore = nil
+        executor = nil
+        logger = nil
+        queue = nil
+        retries = nil
+        episodes = nil
+        clock = nil
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    private func response(_ code: Int) -> HTTPURLResponse {
+        HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: nil)!
+    }
+
+    /// The triple the real stack delivers for a non-2xx answer.
+    private func refusal(_ code: Int) -> (Data?, URLResponse?, Error?) {
+        (nil, response(code), NSError(domain: "Api call with failure HTTP status",
+                                      code: TPPErrorCode.responseFail.rawValue))
+    }
+
+    private func success(_ id: String = "srv-1") -> (Data?, URLResponse?, Error?) {
+        (Data(#"{"id":"\#(id)"}"#.utf8), response(200), nil)
+    }
+
+    private func transport(_ code: Int) -> (Data?, URLResponse?, Error?) {
+        (nil, nil, NSError(domain: NSURLErrorDomain, code: code))
+    }
+
+    @discardableResult
+    private func post(_ answer: (Data?, URLResponse?, Error?), final: Bool = false,
+                      book: String? = nil) -> ReadingPositionPostOutcome? {
+        executor.responses.append(answer)
+        let box = OutcomeBox()
+        TPPAnnotations.postListeningPosition(forBook: book ?? bookID, selectorValue: #"{"k":"v"}"#,
+                                             accountId: nil, isFinal: final,
+                                             failureEpisodes: episodes) { box.value = $0 }
+        return box.value
+    }
+
+    private var postingErrors: Int {
+        logger.loggedSummaries.filter { $0 == "Error posting annotation" }.count
+    }
+
+    // MARK: - Episodes
+
+    /// An outage of three periodic 504s reports 902 once.
+    func testPeriodicPosts_ThreeServerErrors_ReportOnce() {
+        post(refusal(504))
+        post(refusal(504))
+        post(refusal(504))
+
+        XCTAssertEqual(executor.postCount, 3, "guard against a closed sync gate")
+        XCTAssertEqual(postingErrors, 1)
+        XCTAssertEqual(logger.loggedCodes.first, .apiCall)
+    }
+
+    /// The first success after an outage reports one recovery with the failure count and duration.
+    func testPeriodicPosts_SuccessAfterFailures_ReportsOneRecovery() throws {
+        post(refusal(504))
+        clock.advance(by: 60)
+        post(refusal(503))
+        clock.advance(by: 120)
+        let outcome = post(success())
+
+        XCTAssertEqual(logger.loggedSummaries, ["Error posting annotation", "Annotation posting recovered"])
+        let metadata = try XCTUnwrap(logger.loggedMetadata.last)
+        XCTAssertEqual(metadata["failureCount"] as? Int, 2)
+        XCTAssertEqual(metadata["failureDurationSeconds"] as? Int, 180)
+        XCTAssertEqual(outcome?.response?.serverId, "srv-1")
+    }
+
+    /// A success with no open episode reports nothing.
+    func testPeriodicPost_SuccessWithoutOutage_ReportsNothing() {
+        post(success())
+        post(success())
+
+        XCTAssertEqual(logger.loggedSummaries, [])
+    }
+
+    /// After a recovery, the next failure opens a new episode and reports again.
+    func testPeriodicPosts_FailureAfterRecovery_ReportsAgain() {
+        post(refusal(504))
+        post(success())
+        post(refusal(504))
+
+        XCTAssertEqual(postingErrors, 2)
+    }
+
+    /// Two books have separate episodes.
+    func testPeriodicPosts_TwoBooks_EachReportsItsFirstFailure() {
+        post(refusal(504))
+        post(refusal(504), book: "urn:uuid:other-book")
+        post(refusal(504))
+
+        XCTAssertEqual(postingErrors, 2)
+    }
+
+    /// A periodic 504 is not queued: the next snapshot replaces it.
+    func testPeriodicPost_ServerError_IsNotQueued() {
+        let outcome = post(refusal(504))
+
+        XCTAssertEqual(queue.count, 0)
+        XCTAssertEqual(retries.delays, [])
+        guard case .failed(let status) = outcome else { return XCTFail("expected .failed, got \(String(describing: outcome))") }
+        XCTAssertEqual(status, 504)
+    }
+
+    /// A periodic timeout goes to the offline queue as before, reports nothing, and schedules no extra drain.
+    func testPeriodicPost_Timeout_QueuesSilentlyWithoutExtraRetry() {
+        let outcome = post(transport(NSURLErrorTimedOut))
+
+        XCTAssertEqual(queue.count, 1)
+        XCTAssertEqual(logger.loggedSummaries, [])
+        XCTAssertEqual(retries.delays, [])
+        guard case .queuedForRetry(let timedOut) = outcome else { return XCTFail("expected .queuedForRetry") }
+        XCTAssertTrue(timedOut)
+    }
+
+    // MARK: - Final posts
+
+    /// A final 504 is reported even inside an open episode, kept in the offline
+    /// queue, and drained once after 60 s without a connectivity change.
+    func testFinalPost_ServerErrorDuringOutage_ReportsQueuesAndRetriesAfterSixtySeconds() {
+        post(refusal(504))
+        post(refusal(504), final: true)
+
+        XCTAssertEqual(postingErrors, 2, "a failed final post always reports")
+        XCTAssertEqual(queue.count, 1)
+        XCTAssertEqual(queue.updateIDs, [bookID], "keyed on the book so a newer position replaces it")
+        XCTAssertEqual(retries.delays, [60])
+        XCTAssertEqual(queue.retryCount, 0)
+
+        retries.fireAll()
+        XCTAssertEqual(queue.retryCount, 1)
+    }
+
+    /// A final timeout is reported and drained once after 60 s.
+    func testFinalPost_Timeout_ReportsAndRetriesAfterSixtySeconds() {
+        post(transport(NSURLErrorTimedOut), final: true)
+
+        XCTAssertEqual(postingErrors, 1)
+        XCTAssertEqual(queue.count, 1)
+        XCTAssertEqual(retries.delays, [60])
+    }
+
+    /// A final post that succeeds queues nothing and schedules nothing.
+    func testFinalPost_Success_QueuesNothing() {
+        post(success(), final: true)
+
+        XCTAssertEqual(queue.count, 0)
+        XCTAssertEqual(retries.delays, [])
+    }
+
+    /// The legacy reading-position post still reports every failure.
+    func testLegacyPost_ReportsEveryFailure() {
+        for _ in 0..<2 {
+            executor.responses.append(refusal(504))
+            TPPAnnotations.postReadingPosition(forBook: bookID, selectorValue: "{}", motivation: .readingProgress)
+        }
+
+        XCTAssertEqual(postingErrors, 2)
+    }
+}

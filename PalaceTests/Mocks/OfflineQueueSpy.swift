@@ -39,6 +39,15 @@ final class OfflineQueueSpy: AnnotationOfflineQueueing {
     /// and data loss for bookmarks.
     var updateIDs: [String?] { lock.withLock { _enqueued.map(\.updateID) } }
 
+    private var _retryCount = 0
+
+    /// How many times the queue was asked to send its writes.
+    var retryCount: Int { lock.withLock { _retryCount } }
+
+    func retryQueue() {
+        lock.withLock { _retryCount += 1 }
+    }
+
     func addRequest(_ libraryID: String,
                     _ updateID: String?,
                     _ requestUrl: URL,
