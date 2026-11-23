@@ -310,6 +310,82 @@ final class RemotePositionWriterCadenceTests: XCTestCase {
         XCTAssertEqual(adapter.postedFinals, [false, true])
     }
 
+    /// Losing the connection is not a server outage: the next post waits only for the window.
+    func testPeriodicPost_NetworkUnavailable_DoesNotBackOff() async throws {
+        let delay = try await firstPostFailsThenSaveQueues(.networkUnavailable)
+
+        XCTAssertEqual(delay, 29)
+    }
+
+    /// A final post that succeeds during the backoff ends it: periodic posts resume at the window.
+    func testFlush_SucceedsDuringBackoff_PeriodicPostsResumeAtTheWindow() async throws {
+        let error = PositionWriterError.serverError(statusCode: 504, body: nil)
+        _ = try await firstPostFailsThenSaveQueues(error)
+        _ = try await timerPostFailsThenSaveQueues(error, posts: 2, next: "q2")
+
+        let flush = startFlush()
+        try await waitPosts(3)
+        adapter.releaseNext()
+        try await bounded("flush") { await flush.value }
+
+        clock.advance(by: 61)
+        let fresh = startSave("fresh")
+        try await waitPosts(4)
+        adapter.releaseNext("fresh-id")
+        let id = try await bounded("fresh save") { try await fresh.value }
+        XCTAssertEqual(id, "fresh-id", "the 120 s backoff ended with the final post's success")
+    }
+
+    /// A second pause after a resend that succeeded sends nothing more.
+    func testFlush_TwiceAfterFailedPeriodicPost_ResendsOnce() async throws {
+        let first = startSave("p0")
+        try await waitPosts(1)
+        try await failSavePost(first, with: .serverError(statusCode: 504, body: nil), after: 30)
+        let flush = startFlush()
+        try await waitPosts(2)
+        adapter.releaseNext()
+        try await bounded("flush") { await flush.value }
+
+        try await bounded("second flush") { [writer] in await writer!.flush(for: "book-A") }
+
+        XCTAssertEqual(adapter.postCount, 2)
+    }
+
+    /// A save during a final post waits for the window; it is not sent as another final post.
+    func testFinalPost_SaveDuringIt_QueuesForTheWindow() async throws {
+        let first = startSave("p0")
+        try await waitPosts(1)
+        let flush = startFlush()
+        await writer.waitForQueue()
+        try await failSavePost(first, with: .serverError(statusCode: 504, body: nil), after: 30)
+        try await waitPosts(2)
+
+        clock.advance(by: 1)
+        _ = try await save("newer")
+        adapter.releaseNext()
+        try await bounded("flush") { await flush.value }
+        try await settle()
+
+        XCTAssertEqual(adapter.postedFinals, [false, true])
+        XCTAssertEqual(scheduler.pendingCount, 1, "the newer position waits on a timer")
+    }
+
+    /// A pause never resends an older failed position after a newer one reached the server.
+    func testFlush_AfterNewerPostSucceeded_DoesNotResendTheOlderFailedPosition() async throws {
+        let first = startSave("p0")
+        try await waitPosts(1)
+        try await failSavePost(first, with: .serverError(statusCode: 504, body: nil), after: 30)
+        clock.advance(by: 61)
+        let newer = startSave("p1")
+        try await waitPosts(2)
+        adapter.releaseNext()
+        _ = try await bounded("newer save") { try await newer.value }
+
+        try await bounded("flush") { [writer] in await writer!.flush(for: "book-A") }
+
+        XCTAssertEqual(adapter.postedPayloads, ["p0", "p1"])
+    }
+
     // MARK: - Two books and cancel
 
     /// One book's outage does not delay another book's posts.

@@ -231,7 +231,6 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
                     return
                 }
                 guard let ticket = self.beginFinalPost(&bookState, bookID: bookID) else {
-                    self.state[bookID] = bookState
                     continuation.resume()
                     return
                 }
@@ -348,8 +347,8 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
 
     /// The wait after the `failures`-th consecutive outage; the last entry repeats.
     private func backoffDelay(afterFailures failures: Int) -> TimeInterval {
-        guard let last = backoff.last else { return 0 }
-        return failures <= backoff.count ? backoff[failures - 1] : last
+        guard !backoff.isEmpty else { return 0 }
+        return backoff[max(1, min(failures, backoff.count)) - 1]
     }
 
     /// Called from `queue`.
