@@ -43,7 +43,8 @@ errored results. Write those by hand and label them as such.
 
 Known noise: `stmt` can delete a call inside a SwiftUI ViewBuilder body, where
 `()` is not a View. That mutant does not compile and is reported errored, never
-killed.
+killed. So can a closure stored as a value without a visible `-> T` (for
+example `let n = { x in compute(x) }`), which the scan treats as Void.
 """
 
 from __future__ import annotations
@@ -405,8 +406,8 @@ _CASE_LABEL_RE = re.compile(r"^(?:case\b|default\b|@unknown\b)")
 # Openers whose single-statement body is the block's value: deleting that
 # statement leaves a closure or getter with no result.
 _VALUE_BLOCK_RE = re.compile(r"->\s*(?!Void\b|\(\))\S|\.(?:map|flatMap|compactMap|filter|first|"
-                             r"contains|sorted|reduce|allSatisfy|min|max)\b|^\s*(?:\w+\s+)*var\s+\w+\s*:")
-_VALUE_OPENER_RE = re.compile(r"^return\b|^(?:let|var)\s+\w+.*=|=\s*\{")
+                             r"contains|sorted|reduce|allSatisfy|min|max)\b|^\s*(?:\w+\s+)*var\s+\w+\s*:[^=]*\{$")
+_VALUE_OPENER_RE = re.compile(r"^return\b|\b(?:withMemoryRebound|autoreleasepool)\b")
 _NEVER_RETURNS_RE = re.compile(r"^(?:fatalError|preconditionFailure|assertionFailure)\(")
 _DEFERRED_LET_RE = re.compile(r"^let\s+(\w+)\s*:\s*[^=]+$")
 _INIT_OPENER_RE = re.compile(r"^(?:@\w+\s+|\w+\s+)*init[?!]?\s*[(<]")
@@ -441,8 +442,8 @@ def _statement_deletions(lines: list[str], code_lines: list[str]) -> list[tuple[
         is_assign = bool(_STMT_ASSIGN_RE.match(code))
         prev_continues = bool(_CONTINUES_RE.search(prev)) and not _CASE_LABEL_RE.match(prev)
         # The only statement of a closure may be its value when the opener is
-        # a value context (`.map {`, `return … {`, `let x = … {`, `= {`,
-        # `-> T in`). A `$0` closure needs its body to use the parameter.
+        # a value context (`.map {`, `return … {`, `-> T in`, a computed `var`).
+        # A `$0` closure needs its body to use the parameter.
         sole = nxt.startswith("}") and (prev.endswith("{") or bool(re.search(r"\bin$", prev)))
         value_closure = sole and (bool(_VALUE_BLOCK_RE.search(prev))
                                   or bool(_VALUE_OPENER_RE.search(prev))
