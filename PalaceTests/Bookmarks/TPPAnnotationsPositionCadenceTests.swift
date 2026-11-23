@@ -62,6 +62,10 @@ private final class EpisodeClock: @unchecked Sendable {
     func advance(by seconds: TimeInterval) { lock.withLock { current += seconds } }
 }
 
+private final class ResponseBox: @unchecked Sendable {
+    var value: AnnotationResponse?
+}
+
 private final class OutcomeBox: @unchecked Sendable {
     var value: ReadingPositionPostOutcome?
 }
@@ -268,6 +272,71 @@ final class TPPAnnotationsPositionCadenceTests: XCTestCase {
 
         XCTAssertEqual(queue.count, 0)
         XCTAssertEqual(retries.delays, [])
+    }
+
+    /// A final post whose transport failed without a response is still kept and retried.
+    func testFinalPost_TransportErrorWithoutResponse_QueuesAndRetries() {
+        post(transport(NSURLErrorCannotDecodeContentData), final: true)
+
+        XCTAssertEqual(queue.count, 1)
+        XCTAssertEqual(retries.delays, [60])
+    }
+
+    /// A final post that never reached the network (no error, no response) is not queued.
+    func testFinalPost_NothingSent_IsNotQueued() {
+        post((nil, nil, nil), final: true)
+
+        XCTAssertEqual(executor.postCount, 1)
+        XCTAssertEqual(queue.count, 0)
+        XCTAssertEqual(retries.delays, [])
+    }
+
+    /// Episode reports say whether the failed post was final.
+    func testEpisodeReports_CarryTheFinalFlag() {
+        post(refusal(504))
+        post(refusal(504), final: true)
+
+        XCTAssertEqual(logger.loggedMetadata.map { $0["final"] as? Bool }, [false, true])
+    }
+
+    /// With sync off nothing is sent and the outcome says so.
+    func testPost_SyncOff_ReportsNotSent() {
+        TPPAnnotations.accountsManagerOverride?.currentAccount?.details?.syncPermissionGranted = false
+
+        let outcome = post(success())
+
+        XCTAssertEqual(executor.postCount, 0)
+        guard case .notSent = outcome else { return XCTFail("expected .notSent, got \(String(describing: outcome))") }
+    }
+
+    /// With no annotations URL nothing is sent and the outcome says so.
+    func testPost_NoAnnotationsURL_ReportsNotSent() {
+        TPPAnnotations.annotationsURLOverride = .some(nil)
+
+        let outcome = post(success())
+
+        XCTAssertEqual(executor.postCount, 0)
+        guard case .notSent = outcome else { return XCTFail("expected .notSent, got \(String(describing: outcome))") }
+    }
+
+    /// The legacy completion still receives the server's response.
+    func testLegacyPost_Success_PassesTheServerResponse() {
+        executor.responses.append(success("srv-9"))
+        let box = ResponseBox()
+        TPPAnnotations.postReadingPosition(forBook: bookID, selectorValue: "{}", motivation: .readingProgress) {
+            box.value = $0
+        }
+
+        XCTAssertEqual(box.value?.serverId, "srv-9")
+    }
+
+    /// A manager with only the legacy post answers the episode-aware call through it.
+    func testLegacyOnlyManager_EpisodeAwarePost_BridgesToTheLegacyPost() {
+        let box = OutcomeBox()
+        TPPAnnotationMock().postListeningPosition(forBook: bookID, selectorValue: "{}", isFinal: false,
+                                                  failureEpisodes: episodes) { box.value = $0 }
+
+        XCTAssertNotNil(box.value?.response?.serverId)
     }
 
     /// The legacy reading-position post still reports every failure.
