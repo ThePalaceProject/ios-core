@@ -118,6 +118,12 @@ final class SignInModalAutoDismissTests: XCTestCase {
         }
     }
 
+    /// Reports a presentation in flight without a transition coordinator.
+    private final class PresentingWithoutCoordinatorSheet: UIViewController {
+        var reportsBeingPresented = false
+        override var isBeingPresented: Bool { reportsBeingPresented || super.isBeingPresented }
+    }
+
     // MARK: - Production sheet
 
     /// With no library account loaded the sheet raises its "connection failed"
@@ -224,5 +230,26 @@ final class SignInModalAutoDismissTests: XCTestCase {
         XCTAssertTrue(spin(until: { root.presentedViewController == nil }, timeout: 5),
                       "the sheet stayed open after the coordinator refused the completion")
         XCTAssertEqual(sheet.stub.animateCalls, 1)
+    }
+
+    /// A presentation in flight without a coordinator holds the close until
+    /// it ends.
+    func testDismisser_WhilePresentationInFlightWithoutCoordinator_WaitsThenCloses() {
+        let root = makeRoot()
+        let sheet = PresentingWithoutCoordinatorSheet()
+        let shown = expectation(description: "sheet shown")
+        root.present(sheet, animated: false) { shown.fulfill() }
+        wait(for: [shown], timeout: 10)  // STARVE-001-OK: UIKit's own non-animated present completion on the main run loop; no background work
+        let dismisser = SignInModalDismisser()
+        dismisser.controller = sheet
+        sheet.reportsBeingPresented = true
+
+        dismisser.dismissWhenSettled()
+        spin(until: { false }, timeout: 0.2)
+        XCTAssertEqual(root.dismissCalls, 0, "closed while a presentation was in flight")
+
+        sheet.reportsBeingPresented = false
+        XCTAssertTrue(spin(until: { root.presentedViewController == nil }, timeout: 5))
+        XCTAssertEqual(root.dismissCalls, 1)
     }
 }
