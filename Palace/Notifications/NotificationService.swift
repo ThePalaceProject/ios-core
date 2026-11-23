@@ -320,6 +320,9 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         case residual
         /// The authentication document will not arrive. Report it.
         case report
+        /// The document fetch failed, which is reported where it happens.
+        /// Counts toward the deferral limit.
+        case deferred
     }
 
     static func disposition(forReadinessFailure error: AccountLoadError) -> ReadinessFailureDisposition {
@@ -338,6 +341,14 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
             return .report
         }
     }
+
+    /// Deferrals for one account in this process after which registration
+    /// is filed as a failure.
+    static let deferralsBeforeFailure = 3
+
+    func recordRegistrationSuccess(accountUUID: String, reason: String) {}
+
+    func recordProfileFetchDeferral(for account: Account, authState: TPPAccountAuthState) {}
 
     static func sharedService() -> NotificationService {
         return shared
@@ -521,7 +532,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
                         ]
                     )
                     return
-                case .report:
+                case .report, .deferred:
                     break
                 }
                 Log.warn(#file, "[FCM_REG] FAIL: account_load_failed — the authentication document will not arrive, so registration cannot proceed. error=\(error)")

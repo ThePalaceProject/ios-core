@@ -299,6 +299,88 @@ final class SignInTokenContractTests: XCTestCase {
         ContractSnapshot.assert(log, named: "tokenExchange_failure")
     }
 
+    // MARK: - Error channel for a refused exchange
+
+    private final class LoginErrorSink: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _problemTypes: [String] = []
+        var problemTypes: [String] { lock.withLock { _problemTypes } }
+        func append(_ type: String) { lock.withLock { _problemTypes.append(type) } }
+    }
+
+    /// Fails the exchange the way TokenRequest does: a 401 carrying the
+    /// server's problem document.
+    private func exchangeRefused(problemType: String, status: Int) async -> (LoginErrorSink, OutcomeEventRecorderSpy) {
+        let sink = LoginErrorSink()
+        let outcomes = OutcomeEventRecorderSpy()
+        businessLogic.loginErrorLogger = { _, _, _, doc, _ in sink.append(doc?.type ?? "none") }
+        businessLogic.outcomeRecorder = outcomes
+        let doc = TPPProblemDocument.fromDictionary([
+            "type": problemType, "title": "Invalid credentials", "status": status,
+            "detail": "A valid library card barcode number and PIN are required."])
+        await exchangeToken(.failure(NSError(domain: TokenRequest.httpErrorDomain, code: status,
+                                             userInfo: ["problemDocument": doc])))
+        return (sink, outcomes)
+    }
+
+    /// A wrong barcode or PIN is the patron's input, not an app failure.
+    func testTokenExchange_RefusedForInvalidCredentials_RecordsOutcomeNotError() async throws {
+        businessLogic.selectedAuthentication = try makeTokenAuthentication()
+
+        let (errors, outcomes) = await exchangeRefused(
+            problemType: "http://palaceproject.io/terms/problem/auth/unrecoverable/credentials/invalid", status: 401)
+
+        XCTAssertTrue(errors.problemTypes.isEmpty)
+        XCTAssertEqual(outcomes.events(named: "signin_rejected").count, 1)
+        XCTAssertEqual(outcomes.events.first?.parameters["problem_type"],
+                       "http://palaceproject.io/terms/problem/auth/unrecoverable/credentials/invalid")
+    }
+
+    func testTokenExchange_RefusedForLegacyInvalidCredentialsType_RecordsOutcomeNotError() async throws {
+        businessLogic.selectedAuthentication = try makeTokenAuthentication()
+
+        let (errors, outcomes) = await exchangeRefused(
+            problemType: TPPProblemDocument.TypeInvalidCredentials, status: 401)
+
+        XCTAssertTrue(errors.problemTypes.isEmpty)
+        XCTAssertEqual(outcomes.events(named: "signin_rejected").count, 1)
+    }
+
+    /// Any other problem document (an expired card, a server fault) still
+    /// reaches the error channel.
+    func testTokenExchange_RefusedForExpiredCredentials_StillLogsError() async throws {
+        businessLogic.selectedAuthentication = try makeTokenAuthentication()
+
+        let (errors, outcomes) = await exchangeRefused(
+            problemType: "http://librarysimplified.org/terms/problem/expired-credentials", status: 403)
+
+        XCTAssertEqual(errors.problemTypes, ["http://librarysimplified.org/terms/problem/expired-credentials"])
+        XCTAssertTrue(outcomes.events.isEmpty)
+    }
+
+    func testTokenExchange_RefusedForRemoteIntegrationFailure_StillLogsError() async throws {
+        businessLogic.selectedAuthentication = try makeTokenAuthentication()
+
+        let (errors, outcomes) = await exchangeRefused(
+            problemType: "http://librarysimplified.org/terms/problem/remote-integration-failed", status: 502)
+
+        XCTAssertEqual(errors.problemTypes.count, 1)
+        XCTAssertTrue(outcomes.events.isEmpty)
+    }
+
+    func testTokenExchange_FailedWithoutProblemDocument_StillLogsError() async throws {
+        businessLogic.selectedAuthentication = try makeTokenAuthentication()
+        let sink = LoginErrorSink()
+        let outcomes = OutcomeEventRecorderSpy()
+        businessLogic.loginErrorLogger = { _, _, _, doc, _ in sink.append(doc?.type ?? "none") }
+        businessLogic.outcomeRecorder = outcomes
+
+        await exchangeToken(.failure(NSError(domain: TokenRequest.httpErrorDomain, code: 401)))
+
+        XCTAssertEqual(sink.problemTypes, ["none"])
+        XCTAssertTrue(outcomes.events.isEmpty)
+    }
+
     /// When the business logic is released before the exchange replies, only
     /// the completion runs: no reducer action, no request.
     func testTokenExchange_BusinessLogicReleasedMidExchange_OnlyCompletes() async throws {
