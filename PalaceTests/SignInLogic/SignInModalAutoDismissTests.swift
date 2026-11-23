@@ -252,4 +252,26 @@ final class SignInModalAutoDismissTests: XCTestCase {
         XCTAssertTrue(spin(until: { root.presentedViewController == nil }, timeout: 5))
         XCTAssertEqual(root.dismissCalls, 1)
     }
+
+    /// A presentation that starts on the turn after a quiet check (as
+    /// SwiftUI's alert does after the sheet's transition) holds the close.
+    func testDismisser_WhenPresentationStartsOnNextTurn_WaitsForIt() {
+        let root = makeRoot()
+        let sheet = PresentingWithoutCoordinatorSheet()
+        let shown = expectation(description: "sheet shown")
+        root.present(sheet, animated: false) { shown.fulfill() }
+        wait(for: [shown], timeout: 10)  // STARVE-001-OK: UIKit's own non-animated present completion on the main run loop; no background work
+        let dismisser = SignInModalDismisser()
+        dismisser.controller = sheet
+        DispatchQueue.main.async { sheet.reportsBeingPresented = true }
+
+        dismisser.dismissWhenSettled()
+        XCTAssertEqual(root.dismissCalls, 0, "closed before a quiet second turn")
+        spin(until: { false }, timeout: 0.2)
+        XCTAssertEqual(root.dismissCalls, 0, "closed while the next-turn presentation was in flight")
+
+        sheet.reportsBeingPresented = false
+        XCTAssertTrue(spin(until: { root.presentedViewController == nil }, timeout: 5))
+        XCTAssertEqual(root.dismissCalls, 1)
+    }
 }
