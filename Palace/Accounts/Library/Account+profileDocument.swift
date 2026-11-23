@@ -24,18 +24,6 @@ enum ProfileDocumentFetch: Equatable {
 
 extension Account {
 
-    func fetchProfileDocument(
-        performRequest: (@Sendable (URLRequest, Bool) async -> NYPLResult<Data>)? = nil,
-        userAccount injectedUserAccount: TPPUserAccount? = nil,
-        enableTokenRefresh: Bool = false,
-        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
-    ) async -> ProfileDocumentFetch {
-        let document = await getProfileDocument(performRequest: performRequest,
-                                                 userAccount: injectedUserAccount,
-                                                 enableTokenRefresh: enableTokenRefresh,
-                                                 cachePolicy: cachePolicy)
-        return document.map { .document($0) } ?? .failedAndReported
-    }
 
     /// Whether stored credentials can authenticate a `/patrons/me/` request
     /// *right now*.
@@ -101,11 +89,28 @@ extension Account {
         enableTokenRefresh: Bool = false,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
     ) async -> UserProfileDocument? {
+        let result = await fetchProfileDocument(performRequest: performRequest,
+                                                userAccount: injectedUserAccount,
+                                                enableTokenRefresh: enableTokenRefresh,
+                                                cachePolicy: cachePolicy)
+        if case .document(let document) = result { return document }
+        return nil
+    }
+
+    /// `getProfileDocument`, keeping why no document came back. Token
+    /// registration uses it to tell a reported failure from a request that
+    /// was never sent.
+    func fetchProfileDocument(
+        performRequest: (@Sendable (URLRequest, Bool) async -> NYPLResult<Data>)? = nil,
+        userAccount injectedUserAccount: TPPUserAccount? = nil,
+        enableTokenRefresh: Bool = false,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+    ) async -> ProfileDocumentFetch {
         guard let profileHref = self.details?.userProfileUrl,
               let profileUrl = URL(string: profileHref)
         else {
             // Can be a normal situation, no active user account
-            return nil
+            return .skippedNoProfileURL
         }
 
         // The user-profile endpoint is authenticated; without credentials it
@@ -119,7 +124,7 @@ extension Account {
             hasCredentials: userAccount.hasCredentials(),
             tokenHasExpired: userAccount.authTokenHasExpired,
             tokenRefreshWillRepair: userAccount.isTokenRefreshRequired()) {
-            return nil
+            return .skippedCredentialsCannotAuthenticate
         }
 
         var request = URLRequest(url: profileUrl)
@@ -137,7 +142,7 @@ extension Account {
         switch await send(request.applyCustomUserAgent(), enableTokenRefresh) {
         case .success(let data, _):
             do {
-                return try UserProfileDocument.fromData(data)
+                return .document(try UserProfileDocument.fromData(data))
             } catch {
                 self.errorReporter.report(error, summary: "Error parsing user profile document")
             }
@@ -154,7 +159,7 @@ extension Account {
                 self.errorReporter.report(error, summary: "Error retrieveing user profile document")
             }
         }
-        return nil
+        return .failedAndReported
     }
 
 }

@@ -631,6 +631,7 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// invalid-credentials problem types qualify; an expired or blocked card
     /// and every server fault stay errors.
     nonisolated static func isInvalidCredentialsRefusal(_ problemDocument: TPPProblemDocument) -> Bool {
+        // Shared with borrow's sign-in-again decision; a type added there moves here too.
         BorrowReducerCore.credentialsProblemTypes.contains(problemDocument.type ?? "")
     }
 
