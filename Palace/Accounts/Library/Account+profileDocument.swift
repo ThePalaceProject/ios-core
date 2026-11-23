@@ -115,8 +115,18 @@ extension Account {
             } catch {
                 self.errorReporter.report(error, summary: "Error parsing user profile document")
             }
-        case .failure(let error, _):
-            self.errorReporter.report(error, summary: "Error retrieveing user profile document")
+        case .failure(let error, let response):
+            // A 401 here means the server no longer accepts the stored
+            // credentials. The network layer marks them stale or hands the
+            // request to the auth coordinator, and the classifier files its own
+            // decision, so the 401 is an outcome rather than an error.
+            if let status = (response as? HTTPURLResponse)?.statusCode, status == 401 {
+                self.outcomeRecorder.record(OutcomeEvent(name: "profile_document_unauthorized", parameters: [
+                    "status": String(status), "library_uuid": self.uuid
+                ]))
+            } else {
+                self.errorReporter.report(error, summary: "Error retrieveing user profile document")
+            }
         }
         return nil
     }
