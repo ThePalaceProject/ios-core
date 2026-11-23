@@ -44,7 +44,9 @@ errored results. Write those by hand and label them as such.
 Known noise: `stmt` can delete a call inside a SwiftUI ViewBuilder body, where
 `()` is not a View. That mutant does not compile and is reported errored, never
 killed. So can a closure stored as a value without a visible `-> T` (for
-example `let n = { x in compute(x) }`), which the scan treats as Void.
+example `let n = { x in compute(x) }`), which the scan treats as Void, and a
+closure whose result a generic call returns (for example
+`let v = try await withTimeout { await load() }`).
 """
 
 from __future__ import annotations
