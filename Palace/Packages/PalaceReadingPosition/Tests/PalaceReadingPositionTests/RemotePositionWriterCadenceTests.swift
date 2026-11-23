@@ -76,6 +76,12 @@ final class RemotePositionWriterCadenceTests: XCTestCase {
         }
     }
 
+    /// Returns once a flush has asked for a final post behind the one in flight.
+    private func waitForFinalRequest(_ bookID: String = "book-A", line: UInt = #line) async throws {
+        let writer = self.writer!
+        try await bounded("the final post being requested", line: line) { await writer.waitForFinalRequest(for: bookID) }
+    }
+
     private func startFlush(_ bookID: String = "book-A") -> Task<Void, Never> {
         let writer = self.writer!
         return Task { await writer.flush(for: bookID) }
@@ -267,7 +273,7 @@ final class RemotePositionWriterCadenceTests: XCTestCase {
         _ = try await save("newer")
 
         let flush = startFlush()
-        await writer.waitForQueue()
+        try await waitForFinalRequest()
         XCTAssertEqual(adapter.postCount, 1, "the final post waits for the post in flight")
 
         adapter.releaseNext()
@@ -286,7 +292,7 @@ final class RemotePositionWriterCadenceTests: XCTestCase {
         try await waitPosts(1)
 
         let flush = startFlush()
-        await writer.waitForQueue()
+        try await waitForFinalRequest()
         adapter.releaseNext()
         _ = try await bounded("the save") { try await only.value }
         try await bounded("flush") { await flush.value }
@@ -300,7 +306,7 @@ final class RemotePositionWriterCadenceTests: XCTestCase {
         try await waitPosts(1)
 
         let flush = startFlush()
-        await writer.waitForQueue()
+        try await waitForFinalRequest()
         try await failSavePost(only, with: .serverError(statusCode: 504, body: nil), after: 30)
         try await waitPosts(2)
         adapter.releaseNext()
@@ -356,7 +362,7 @@ final class RemotePositionWriterCadenceTests: XCTestCase {
         let first = startSave("p0")
         try await waitPosts(1)
         let flush = startFlush()
-        await writer.waitForQueue()
+        try await waitForFinalRequest()
         try await failSavePost(first, with: .serverError(statusCode: 504, body: nil), after: 30)
         try await waitPosts(2)
 
@@ -384,6 +390,88 @@ final class RemotePositionWriterCadenceTests: XCTestCase {
         try await bounded("flush") { [writer] in await writer!.flush(for: "book-A") }
 
         XCTAssertEqual(adapter.postedPayloads, ["p0", "p1"])
+    }
+
+    /// The final post's background task begins before the post in flight ends its own,
+    /// so the app is never left without one between the two posts.
+    func testFinalPost_BeginsItsBackgroundTaskBeforeThePostInFlightEndsIts() async throws {
+        let first = startSave("p0")
+        try await waitPosts(1)
+        let flush = startFlush()
+        try await waitForFinalRequest()
+        try await failSavePost(first, with: .serverError(statusCode: 504, body: nil), after: 30)
+        try await waitPosts(2)
+        adapter.releaseNext()
+        try await bounded("flush") { await flush.value }
+
+        XCTAssertEqual(Array(background.events.prefix(3)), ["begin:1", "begin:2", "end:1"])
+    }
+
+    /// A final post that fails with a 5xx during the backoff extends it like any other outage.
+    func testFinalPost_ServerErrorDuringBackoff_ExtendsTheBackoff() async throws {
+        _ = try await firstPostFailsThenSaveQueues(.serverError(statusCode: 504, body: nil))
+        let flush = startFlush()
+        try await waitPosts(2)
+        clock.advance(by: 30)
+        adapter.failNext(PositionWriterError.serverError(statusCode: 503, body: nil))
+        try await bounded("flush") { await flush.value }
+
+        clock.advance(by: 1)
+        _ = try await save("after")
+
+        XCTAssertEqual(scheduler.delays.last, 119, "the second outage waits 120 s")
+    }
+
+    /// A second pause while the final post is in flight sends nothing more.
+    func testFlush_SecondFlushWhileFinalPostInFlight_PostsNothingMore() async throws {
+        _ = try await firstPostFailsThenSaveQueues(.serverError(statusCode: 504, body: nil))
+        let firstFlush = startFlush()
+        try await waitPosts(2)
+        let secondFlush = startFlush()
+        try await waitForFinalRequest()
+
+        adapter.releaseNext()
+        try await bounded("first flush") { await firstFlush.value }
+        try await bounded("second flush") { await secondFlush.value }
+
+        XCTAssertEqual(adapter.postCount, 2)
+    }
+
+    /// A pause while a timer-started post is in flight resends it as final when that post fails.
+    func testFlush_WhileTimerPostInFlightFails_ResendsItAsFinal() async throws {
+        let first = startSave("p0")
+        try await waitPosts(1)
+        adapter.releaseNext()
+        _ = try await bounded("first save") { try await first.value }
+        clock.advance(by: 10)
+        _ = try await save("timed")
+        clock.advance(by: 50)
+        scheduler.fireAll()
+        try await waitPosts(2)
+
+        let flush = startFlush()
+        try await waitForFinalRequest()
+        adapter.failNext(PositionWriterError.serverError(statusCode: 504, body: nil))
+        try await waitPosts(3)
+        adapter.releaseNext()
+        try await bounded("flush") { await flush.value }
+
+        XCTAssertEqual(adapter.postedPayloads, ["p0", "timed", "timed"])
+        XCTAssertEqual(adapter.postedFinals, [false, false, true])
+    }
+
+    /// The production timer runs the work later, on another queue, not inline.
+    func testAfterDelay_RunsTheWorkAfterReturning() async throws {
+        let ran = expectation(description: "work ran")
+        let order = OrderLog()
+        RemotePositionWriter.afterDelay(0.05) {
+            order.append("work")
+            ran.fulfill()
+        }
+        order.append("returned")
+        await fulfillment(of: [ran], timeout: 5)
+
+        XCTAssertEqual(order.entries, ["returned", "work"])
     }
 
     // MARK: - Two books and cancel
@@ -417,4 +505,12 @@ final class RemotePositionWriterCadenceTests: XCTestCase {
 
         XCTAssertEqual(id, "next-id")
     }
+}
+
+/// Thread-safe ordered log for the timer test.
+private final class OrderLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _entries: [String] = []
+    var entries: [String] { lock.lock(); defer { lock.unlock() }; return _entries }
+    func append(_ entry: String) { lock.lock(); _entries.append(entry); lock.unlock() }
 }

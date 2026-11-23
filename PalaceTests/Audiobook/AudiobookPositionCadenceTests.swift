@@ -183,21 +183,21 @@ final class AudiobookPositionCadenceTests: XCTestCase {
 
     // MARK: - The production writer: 60 s cadence
 
-    /// While playing, a save 30 s after a post waits; one 60 s after posts.
+    /// While playing, a save 59 s after a post waits; one 60 s after posts at once.
     func testProductionWriter_PostsAtMostOncePerSixtySeconds() async throws {
         let annotations = ScriptedAnnotations(outcomes: [])
         let clock = CadenceClock()
         let writer = AudiobookBookmarkBusinessLogic.makeRemotePositionWriter(annotations: annotations, clock: clock.now)
 
         _ = try await writer.save(snapshot("t0"))
-        clock.advance(by: 30)
-        let queued = try await writer.save(snapshot("t30"))
-        await writer.cancel(for: "cadence-book")
-        clock.advance(by: 30)
+        clock.advance(by: 59)
+        let queued = try await writer.save(snapshot("t59"))
+        clock.advance(by: 1)
         let posted = try await writer.save(snapshot("t60"))
+        await writer.cancel(for: "cadence-book")
 
-        XCTAssertNil(queued, "30 s after a post the position waits")
-        XCTAssertEqual(posted, "ok")
+        XCTAssertNil(queued, "59 s after a post the position waits")
+        XCTAssertEqual(posted, "ok", "60 s after a post it goes at once")
         XCTAssertEqual(annotations.calls.count, 2)
     }
 

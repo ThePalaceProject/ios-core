@@ -625,4 +625,70 @@ class NetworkQueueTests: XCTestCase {
         XCTAssertTrue(NetworkQueue.StatusCodes.contains(NSURLErrorNotConnectedToInternet),
                       "StatusCodes must remain valid after double migrate")
     }
+
+    // MARK: - Per-row retry and removal (audiobook final position posts)
+
+    /// Removing a book's row leaves every other row in place.
+    func testRemoveRequest_DropsOnlyThatBooksRow() {
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let url = URL(string: "https://a.example.org/annotations/")!
+        queue.addRequest("lib-A", "book-1", url, .POST, Data("{}".utf8), nil)
+        queue.addRequest("lib-A", "book-2", url, .POST, Data("{}".utf8), nil)
+        queue.addRequest("lib-B", "book-1", url, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+
+        queue.removeRequest("lib-A", "book-1")
+        queue.serialQueue.sync {}
+
+        let keys = queue.persistedRowsForTesting().map { "\($0.libraryID)/\($0.updateID ?? "")" }.sorted()
+        XCTAssertEqual(keys, ["lib-A/book-2", "lib-B/book-1"])
+    }
+
+    /// Retrying one row sends only that row, so other rows do not spend a retry.
+    func testRetryRequest_SendsOnlyThatRow() {
+        let seen = SeenAuthorizations()
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard let host = request.url?.host else { return nil }
+            seen.record(host: host, authorization: nil)
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        queue.addRequest("lib-A", "book-1", URL(string: "https://a.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.addRequest("lib-A", "book-2", URL(string: "https://b.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+
+        queue.retryRequest("lib-A", "book-1")
+        expectEventually("the row to be sent and removed") {
+            queue.serialQueue.sync {}
+            return queue.persistedRowsForTesting().count == 1
+        }
+
+        XCTAssertEqual(seen.hosts, ["a.example.org"])
+        let remaining = queue.persistedRowsForTesting()
+        XCTAssertEqual(remaining.map(\.updateID), ["book-2"])
+        XCTAssertEqual(remaining.first?.retries, 0, "the other row spent no retry")
+    }
+
+    /// A row whose retry failed stays queued until a direct success removes it.
+    func testRemoveRequest_AfterAFailedRetry_RemovesTheRow() {
+        HTTPStubURLProtocol.register { @Sendable _ in
+            .init(statusCode: 504, headers: nil, body: Data("<html>".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        queue.addRequest("lib-A", "book-1", URL(string: "https://a.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+        queue.retryRequest("lib-A", "book-1")
+        expectEventually("the failed retry to be counted") {
+            queue.serialQueue.sync {}
+            return queue.persistedRowsForTesting().first?.retries == 1
+        }
+
+        queue.removeRequest("lib-A", "book-1")
+        queue.serialQueue.sync {}
+
+        XCTAssertEqual(queue.persistedRowsForTesting().count, 0)
+    }
 }

@@ -629,6 +629,9 @@ final class FakeBackgroundTasks: @unchecked Sendable {
     var begunIDs: [Int] { lock.lock(); defer { lock.unlock() }; return _begun }
     var endedIDs: [Int] { lock.lock(); defer { lock.unlock() }; return _ended }
     var endCount: Int { endedIDs.count }
+    /// Begins and ends in the order they happened, as "begin:<id>" and "end:<id>".
+    var events: [String] { lock.lock(); defer { lock.unlock() }; return _events }
+    private var _events: [String] = []
 
     var hooks: PositionBackgroundTasks {
         PositionBackgroundTasks(
@@ -638,6 +641,7 @@ final class FakeBackgroundTasks: @unchecked Sendable {
                     let id = nextID
                     nextID += 1
                     _begun.append(id)
+                    _events.append("begin:\(id)")
                     handlers[id] = onExpiration
                     return (id, _expireDuringBegin)
                 }()
@@ -647,6 +651,7 @@ final class FakeBackgroundTasks: @unchecked Sendable {
             end: { [self] id in
                 lock.lock(); defer { lock.unlock() }
                 _ended.append(id)
+                _events.append("end:\(id)")
             }
         )
     }

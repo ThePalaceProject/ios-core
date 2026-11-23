@@ -384,7 +384,9 @@ final class PositionWriterContractTests: XCTestCase {
         do {
             _ = try await writer.save(Fixture.snapshot(payload: "tick1"))
         } catch {
-            log.record("writer.save.throws", args: ["call": "tick1", "error": "\(error)"])
+            var status = -1
+            if case .serverError(let code, _)? = error as? PositionWriterError { status = code }
+            log.record("writer.save.throws", args: ["call": "tick1", "statusCode": status])
         }
         clock.advance(by: 15)
         let queued = try await writer.save(Fixture.snapshot(payload: "tick2"))

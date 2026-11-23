@@ -103,9 +103,17 @@ final class TPPAnnotationsPositionCadenceTests: XCTestCase {
         patron._credentials = .token(authToken: "tok", barcode: "12345", pin: "1234",
                                      expirationDate: Date().addingTimeInterval(3600))
         provider.userAccountResolver = { _ in patron }
+        // Sync permission lives in the account's dictionary in its defaults;
+        // put the whole entry back, or remove it if it was absent.
         if let details = provider.currentAccount?.details {
-            let previous = details.syncPermissionGranted
-            syncPermissionRestore = { details.syncPermissionGranted = previous }
+            let stored = details.defaults.object(forKey: details.uuid)
+            syncPermissionRestore = {
+                if let stored {
+                    details.defaults.set(stored, forKey: details.uuid)
+                } else {
+                    details.defaults.removeObject(forKey: details.uuid)
+                }
+            }
         }
         provider.currentAccount?.details?.syncPermissionGranted = true
         TPPAnnotations.accountsManagerOverride = provider
@@ -178,18 +186,69 @@ final class TPPAnnotationsPositionCadenceTests: XCTestCase {
     }
 
     /// The first success after an outage reports one recovery with the failure count and duration.
-    func testPeriodicPosts_SuccessAfterFailures_ReportsOneRecovery() throws {
+    func testPeriodicPosts_SuccessAfterFailures_ReportsNoErrorForTheRecovery() {
         post(refusal(504))
         clock.advance(by: 60)
         post(refusal(503))
         clock.advance(by: 120)
         let outcome = post(success())
 
-        XCTAssertEqual(logger.loggedSummaries, ["Error posting annotation", "Annotation posting recovered"])
-        let metadata = try XCTUnwrap(logger.loggedMetadata.last)
-        XCTAssertEqual(metadata["failureCount"] as? Int, 2)
-        XCTAssertEqual(metadata["failureDurationSeconds"] as? Int, 180)
+        XCTAssertEqual(logger.loggedSummaries, ["Error posting annotation"], "a recovery is not an error")
         XCTAssertEqual(outcome?.response?.serverId, "srv-1")
+    }
+
+    /// The episode a success closes carries its failure count and duration.
+    func testEpisodes_SuccessAfterFailures_ReturnsCountAndDuration() {
+        _ = episodes.recordFailure(forBook: bookID)
+        clock.advance(by: 60)
+        _ = episodes.recordFailure(forBook: bookID)
+        clock.advance(by: 120)
+
+        XCTAssertEqual(episodes.recordSuccess(forBook: bookID), .init(failureCount: 2, duration: 180))
+        XCTAssertNil(episodes.recordSuccess(forBook: bookID), "the episode closed")
+    }
+
+    // MARK: - The queued final post never overtakes a newer position
+
+    /// A direct success after a pause whose post was queued drops the book's
+    /// queued row, so a later drain cannot send the older position.
+    func testDirectSuccess_AfterQueuedFinalPost_RemovesTheBooksQueuedRow() throws {
+        post(refusal(504), final: true)
+        let row = try XCTUnwrap(queue.enqueued.first)
+
+        post(success())
+
+        XCTAssertEqual(queue.removed.map(\.updateID), [bookID])
+        XCTAssertEqual(queue.removed.map(\.libraryID), [row.libraryID])
+    }
+
+    /// The row is dropped even after a drain that failed left it in place.
+    func testDirectSuccess_AfterAFailedDrain_StillRemovesTheRow() {
+        post(refusal(504), final: true)
+        retries.fireAll()
+        post(refusal(504))
+
+        post(success())
+
+        XCTAssertEqual(queue.removed.map(\.updateID), [bookID])
+    }
+
+    /// A failed direct post removes nothing.
+    func testDirectFailure_RemovesNothing() {
+        post(refusal(504), final: true)
+        post(refusal(504))
+
+        XCTAssertEqual(queue.removed.count, 0)
+    }
+
+    /// A final post refused with a 4xx is not queued: retrying it cannot succeed.
+    func testFinalPost_ClientError_IsNotQueued() {
+        for status in [400, 401, 403, 404] {
+            post(refusal(status), final: true)
+        }
+
+        XCTAssertEqual(queue.count, 0)
+        XCTAssertEqual(retries.delays, [])
     }
 
     /// A success with no open episode reports nothing.
@@ -251,10 +310,10 @@ final class TPPAnnotationsPositionCadenceTests: XCTestCase {
         XCTAssertEqual(queue.count, 1)
         XCTAssertEqual(queue.updateIDs, [bookID], "keyed on the book so a newer position replaces it")
         XCTAssertEqual(retries.delays, [60])
-        XCTAssertEqual(queue.retryCount, 0)
+        XCTAssertEqual(queue.retried.count, 0)
 
         retries.fireAll()
-        XCTAssertEqual(queue.retryCount, 1)
+        XCTAssertEqual(queue.retried.map(\.updateID), [bookID], "only this book's row is sent again")
     }
 
     /// A final timeout is reported and drained once after 60 s.
