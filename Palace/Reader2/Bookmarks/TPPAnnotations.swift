@@ -329,12 +329,12 @@ extension AnnotationsManager {
     /// is drained again, whether or not connectivity changed.
     static let finalPositionRetryDelay: TimeInterval = 60
 
-    private static func scheduleOfflineRetry() {
+    private static func scheduleOfflineRetry(libraryID: String, queueKey: String) {
         let queue = currentOfflineQueue
         let schedule = offlineRetrySchedulerOverride ?? { delay, work in
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
         }
-        schedule(finalPositionRetryDelay) { queue.retryQueue() }
+        schedule(finalPositionRetryDelay) { queue.retryRequest(libraryID, queueKey) }
     }
 
     static func postReadingPosition(forBook bookID: String,
@@ -410,16 +410,15 @@ extension AnnotationsManager {
             switch result {
             case let .succeeded(id, timeStamp):
                 Log.debug(#file, "Successfully saved Reading Position to server: \(selectorValue)")
-                if let recovery = reporting.episodes?.recordSuccess(forBook: bookID) {
-                    // One record per outage, so the 902 count above stays one per episode.
-                    Self.currentErrorLogger.logError(withCode: .apiCall,
-                                                     summary: "Annotation posting recovered",
-                                                     metadata: [
-                                                        "bookID": bookID,
-                                                        "annotationURL": annotationsURL,
-                                                        "failureCount": recovery.failureCount,
-                                                        "failureDurationSeconds": Int(recovery.duration.rounded())
-                                                     ])
+                if let episodes = reporting.episodes {
+                    // A breadcrumb, not an error: the outage's first failure was
+                    // already reported, so 902 stays one record per episode.
+                    if let recovery = episodes.recordSuccess(forBook: bookID) {
+                        Log.info(#file, "Annotation posting recovered for \(bookID) after \(recovery.failureCount) failure(s) over \(Int(recovery.duration.rounded())) s")
+                    }
+                    // A queued final post for this book is older than the
+                    // position just accepted; a later drain must not send it.
+                    Self.currentOfflineQueue.removeRequest(Self.offlineQueueLibraryID(accountId), queueKey)
                 }
                 completion(.succeeded(AnnotationResponse(serverId: id, timeStamp: timeStamp)))
 
@@ -436,7 +435,7 @@ extension AnnotationsManager {
                     if timedOut, reporting.shouldReportFailure(forBook: bookID) {
                         reportFailure(underlying, nil)
                     }
-                    Self.scheduleOfflineRetry()
+                    Self.scheduleOfflineRetry(libraryID: Self.offlineQueueLibraryID(accountId), queueKey: queueKey)
                 }
                 completion(.queuedForRetry(timedOut: timedOut))
 
@@ -446,10 +445,13 @@ extension AnnotationsManager {
                     reportFailure(underlying, response)
                 }
                 // A failed periodic post is replaced by the next one. A final
-                // post is the last position for now, so the offline queue keeps it.
-                if reporting.isFinal, underlying != nil || response != nil {
+                // post is the last position for now, so the offline queue keeps
+                // it, unless the server refused it with a 4xx, which a retry
+                // cannot fix.
+                let retryable = response.map { !(400...499).contains($0.statusCode) } ?? (underlying != nil)
+                if reporting.isFinal, retryable {
                     self.addToOfflineQueue(queueKey, annotationsURL, parameters, accountId: accountId)
-                    Self.scheduleOfflineRetry()
+                    Self.scheduleOfflineRetry(libraryID: Self.offlineQueueLibraryID(accountId), queueKey: queueKey)
                 }
                 completion(.failed(statusCode: response?.statusCode))
             }
@@ -1065,8 +1067,13 @@ extension AnnotationsManager {
         }
     }
 
+    /// The library a queued row is filed under: the book's, else the selected one.
+    private static func offlineQueueLibraryID(_ accountId: String?) -> String {
+        accountId ?? Self.currentAccountsManager.currentAccount?.uuid ?? ""
+    }
+
     private static func addToOfflineQueue(_ bookID: String?, _ url: URL, _ parameters: [String: Any], accountId: String? = nil) {
-        let libraryID = accountId ?? Self.currentAccountsManager.currentAccount?.uuid ?? ""
+        let libraryID = offlineQueueLibraryID(accountId)
         let parameterData = try? JSONSerialization.data(withJSONObject: parameters, options: [.prettyPrinted])
         let headers = request(for: url, accountId: accountId).allHTTPHeaderFields
         Self.currentOfflineQueue.addRequest(libraryID, bookID, url, .POST, parameterData, headers)
@@ -1085,8 +1092,11 @@ protocol AnnotationOfflineQueueing: AnyObject, Sendable {
                     _ parameters: Data?,
                     _ headers: [String: String]?)
 
-    /// Sends every queued write now.
-    func retryQueue()
+    /// Sends the row for (library, update ID) now, if one is queued.
+    func retryRequest(_ libraryID: String, _ updateID: String)
+
+    /// Drops the row for (library, update ID), if one is queued.
+    func removeRequest(_ libraryID: String, _ updateID: String)
 }
 
 extension NetworkQueue: AnnotationOfflineQueueing {}

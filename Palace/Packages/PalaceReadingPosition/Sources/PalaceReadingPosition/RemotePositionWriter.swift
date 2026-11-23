@@ -83,6 +83,9 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
     /// `flush(for:)` calls waiting for the book's final post, keyed by bookID.
     private var flushWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
 
+    /// Test seam: callers of `waitForFinalRequest(for:)`, keyed by bookID.
+    private var finalRequestWatchers: [String: [CheckedContinuation<Void, Never>]] = [:]
+
     /// Source of flush, task and record tokens.
     private var lastID: UInt64 = 0
 
@@ -183,8 +186,12 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
         guard let ticket = await onQueue({ self.decideOnQueue(for: snapshot) }) else {
             return nil
         }
+        // Ended after `finishPost`, which may begin the final post's own
+        // background task first, so the app is never left without one.
+        let post = beginBackgroundPost()
+        defer { post.endBackgroundTask() }
         do {
-            let id = try await performPost(ticket.snapshot, final: false)
+            let id = try await performPost(ticket.snapshot, final: false, on: post)
             await onQueue { self.finishPost(ticket, .succeeded) }
             return id
         } catch is InFlightPost.NotStarted {
@@ -228,6 +235,7 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
                     bookState.finalRequested = true
                     self.state[bookID] = bookState
                     self.flushWaiters[bookID, default: []].append(continuation)
+                    self.finalRequestWatchers.removeValue(forKey: bookID)?.forEach { $0.resume() }
                     return
                 }
                 guard let ticket = self.beginFinalPost(&bookState, bookID: bookID) else {
@@ -391,10 +399,12 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
     private func startOwnedPost(_ ticket: PostTicket) {
         let token = makeID()
         let bookID = ticket.bookID
+        // Begun here, on `queue`, before the post that ended ends its own.
+        let post = beginBackgroundPost()
         let task = Task {
             let end: PostEnd
             do {
-                _ = try await self.performPost(ticket.snapshot, final: ticket.final)
+                _ = try await self.performPost(ticket.snapshot, final: ticket.final, on: post)
                 end = .succeeded
             } catch is InFlightPost.NotStarted {
                 Log.info("PalaceReadingPosition", "Deferred flush for \(bookID) was cancelled")
@@ -409,6 +419,7 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
             self.queue.async {
                 self.ownedFlushes[token] = nil
                 self.finishPost(ticket, end)
+                post.endBackgroundTask()
             }
         }
         ownedFlushes[token] = OwnedFlush(bookID: bookID, task: task)
@@ -422,10 +433,14 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
 
     // MARK: - Network
 
-    private func performPost(_ snapshot: PositionSnapshot, final: Bool) async throws -> ServerPositionID {
+    /// A post with its background task already begun. The caller ends it.
+    private func beginBackgroundPost() -> InFlightPost {
         let post = InFlightPost(backgroundTasks: backgroundTasks)
         post.beginBackgroundTask()
-        defer { post.endBackgroundTask() }
+        return post
+    }
+
+    private func performPost(_ snapshot: PositionSnapshot, final: Bool, on post: InFlightPost) async throws -> ServerPositionID {
         let network = self.network
         return try await post.run { try await network.post(snapshot, final: final) }
     }
@@ -440,6 +455,19 @@ public final class RemotePositionWriter: PositionWriter, @unchecked Sendable {
     /// Returns after every block already submitted to the writer's queue has run.
     func waitForQueue() async {
         await onQueue {}
+    }
+
+    /// Returns once a `flush(for:)` has asked for a final post behind a post in flight.
+    func waitForFinalRequest(for bookID: String) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async {
+                if self.state[bookID]?.finalRequested == true {
+                    continuation.resume()
+                } else {
+                    self.finalRequestWatchers[bookID, default: []].append(continuation)
+                }
+            }
+        }
     }
 
     /// The deferred-flush Tasks the writer holds now.

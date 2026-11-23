@@ -554,6 +554,50 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Sends only the row queued for (library, update ID), so a retry for one
+    /// book does not spend the other rows' retries. Skipped while a drain runs.
+    func retryRequest(_ libraryID: String, _ updateID: String) {
+        self.serialQueue.async {
+            if self.retryRequestCount > 0 {
+                Log.debug(#file, "Retry requests are still in progress. Cancelling this attempt.")
+                return
+            }
+            guard let db = self.startDatabaseConnection() else {
+                Log.error(#file, "Failed to start database connection for a retry attempt.")
+                return
+            }
+            self.drainRefreshes.removeAll()
+            let rows = self.sqlTable.filter(self.sqlLibraryID == libraryID
+                                            && self.sqlUpdateID == updateID
+                                            && self.sqlRetries <= self.MaxRetriesInQueue)
+            do {
+                let matched = Array(try db.prepare(rows))
+                self.retryRequestCount = matched.count
+                for row in matched {
+                    self.retry(db, requestRow: row)
+                }
+            } catch {
+                Log.error(#file, "SQLite Error: Failure to prepare the row retry")
+            }
+        }
+    }
+
+    /// Drops the row queued for (library, update ID). A newer write for the
+    /// same key reached the server, so sending this one would undo it.
+    func removeRequest(_ libraryID: String, _ updateID: String) {
+        self.serialQueue.async {
+            guard let db = self.startDatabaseConnection() else {
+                Log.error(#file, "Failed to start database connection to remove a queued row.")
+                return
+            }
+            do {
+                try db.run(self.sqlTable.filter(self.sqlLibraryID == libraryID && self.sqlUpdateID == updateID).delete())
+            } catch {
+                Log.error(#file, "SQLite Error: could not remove the queued row")
+            }
+        }
+    }
+
     private func retry(_ db: Connection, requestRow: Row) {
         do {
             let ID = Int(requestRow[sqlID])
