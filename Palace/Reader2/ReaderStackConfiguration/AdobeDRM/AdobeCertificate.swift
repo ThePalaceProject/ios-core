@@ -479,19 +479,35 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
             return nil
         }
         return await boundedLicensor(timeout: profileDocumentTimeout, awaiting: {
-            // `enableTokenRefresh: true`. This fetch is the whole point of the
-            // PP-3649 refresh, and the case it exists for — a session old
-            // enough that the stored licensor died — is also the case where the
-            // bearer token has expired. Sending it as-is earns a 401 and a
-            // fallback to the stale licensor, i.e. no refresh at all.
-            let document = await account.getProfileDocument(enableTokenRefresh: true)
-            guard let drm = document?.drm?.first,
-                  let vendor = drm.vendor, !vendor.isEmpty,
-                  let clientToken = drm.clientToken, !clientToken.isEmpty else {
-                return nil
-            }
-            return drm.licensor
+            await licensor(fromProfileOf: account)
         }).licensor
+    }
+
+    /// The Adobe licensor in `account`'s profile document, or nil when the
+    /// fetch fails or the document carries no usable DRM entry.
+    ///
+    /// - Parameters:
+    ///   - performRequest: request seam for tests; production passes nil.
+    ///   - userAccount: credential seam for tests; production passes nil.
+    static func licensor(
+        fromProfileOf account: Account,
+        performRequest: (@Sendable (URLRequest, Bool) async -> NYPLResult<Data>)? = nil,
+        userAccount: TPPUserAccount? = nil
+    ) async -> [String: Any]? {
+        // `enableTokenRefresh: true`. This fetch is the whole point of the
+        // PP-3649 refresh, and the case it exists for — a session old
+        // enough that the stored licensor died — is also the case where the
+        // bearer token has expired. Sending it as-is earns a 401 and a
+        // fallback to the stale licensor, i.e. no refresh at all.
+        let document = await account.getProfileDocument(performRequest: performRequest,
+                                                        userAccount: userAccount,
+                                                        enableTokenRefresh: true)
+        guard let drm = document?.drm?.first,
+              let vendor = drm.vendor, !vendor.isEmpty,
+              let clientToken = drm.clientToken, !clientToken.isEmpty else {
+            return nil
+        }
+        return drm.licensor
     }
 
     /// How long the borrow path will wait for the profile-document fetch before
