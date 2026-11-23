@@ -216,3 +216,23 @@ def test_stmt_deletes_the_body_of_a_void_parameter_closure(src, expected):
 ])
 def test_stmt_skips_the_value_of_a_value_closure(src):
     assert _ops(src, "stmt") == []
+
+
+@pytest.mark.parametrize("src, expected", [
+    ("func f() {\n    if let url = a,\n       let b = c {\n        setURL(url, forLicense: .privacyPolicy)\n    }\n}\n",
+     ["setURL(url, forLicense: .privacyPolicy)"]),
+    ("func f() {\n    let retry = UIAlertAction(title: t, style: .default) { _ in\n        retryAction()\n    }\n}\n",
+     ["retryAction()"]),
+    ("var show: (UIViewController) -> Void = { alert in\n    safelyPresent(alert)\n}\n",
+     ["safelyPresent(alert)"]),
+])
+def test_stmt_deletes_the_body_of_a_void_closure_bound_to_a_name(src, expected):
+    assert [m.original for m in _ops(src, "stmt")] == expected
+
+
+@pytest.mark.parametrize("src", [
+    "func f() -> [Int] {\n    return xs.map { x in\n        f(x)\n    }\n}\n",
+    "func f() -> Int {\n    autoreleasepool {\n        work()\n    }\n}\n",
+])
+def test_stmt_still_skips_value_closures(src):
+    assert _ops(src, "stmt") == []
