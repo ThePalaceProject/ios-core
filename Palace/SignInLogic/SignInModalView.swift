@@ -14,7 +14,6 @@ struct SignInModalView: View {
     let completion: (() -> Void)?
     private let appContainer: AppContainer
     private let dismisser: SignInModalDismisser
-    @Environment(\.dismiss) private var dismiss
     @StateObject private var accountPublisher: UserAccountPublisher
 
     init(libraryAccountID: String, completion: (() -> Void)?, appContainer: AppContainer,
@@ -82,7 +81,7 @@ struct SignInModalView: View {
             // (e.g. BookDetailViewModel.ensureAuthAndExecute's outer completion) check
             // `hasCredentials()`/`authState` to decide what to do, so the cancel path
             // works the same regardless of when the completion runs.
-            dismiss()
+            dismisser.dismissWhenSettled()
         }
         .accessibilityIdentifier("signInModal.cancel")
         .accessibilityLabel(Strings.Generic.cancel)
@@ -191,21 +190,88 @@ class SignInModalPresenter: NSObject {
 final class SignInModalDismisser {
     weak var controller: UIViewController?
 
+    /// Upper bound on re-checks, so a chain that never settles still closes.
+    static let maxChecks = 50
+    /// Consecutive main-queue turns with nothing in flight before closing.
+    /// SwiftUI starts the alert's presentation after the sheet's transition
+    /// ends; one extra quiet turn keeps the close behind that start.
+    static let requiredQuietChecks = 2
+
+    private var isWaiting = false
+    private var didDismiss = false
+
+    /// A second request (for example Cancel while an auto-close waits) joins
+    /// the one already waiting, so the sheet is closed once.
     func dismissWhenSettled() {
-        guard let controller else { return }
-        var node: UIViewController? = controller
-        while let current = node {
-            if let coordinator = current.transitionCoordinator {
-                coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-                    DispatchQueue.main.async { self?.dismissWhenSettled() }
-                }
-                return
-            }
-            node = current.presentedViewController
+        guard !isWaiting, !didDismiss else { return }
+        isWaiting = true
+        check(remaining: Self.maxChecks, quietChecks: 0)
+    }
+
+    private func check(remaining: Int, quietChecks: Int) {
+        guard let controller else {
+            isWaiting = false
+            return
         }
+        if remaining > 0, let busy = Self.firstInFlight(from: controller) {
+            let resume = SignInModalSettleResume { [weak self] in
+                self?.check(remaining: remaining - 1, quietChecks: 0)
+            }
+            if let coordinator = busy.transitionCoordinator {
+                // `animate` returns false when it does not queue the
+                // completion; re-check on the next turn instead of waiting.
+                let queued = coordinator.animate(alongsideTransition: nil) { _ in
+                    DispatchQueue.main.async { resume.run() }
+                }
+                if !queued {
+                    DispatchQueue.main.async { resume.run() }
+                }
+            } else {
+                DispatchQueue.main.async { resume.run() }
+            }
+            return
+        }
+        if remaining > 0, quietChecks + 1 < Self.requiredQuietChecks {
+            DispatchQueue.main.async { [weak self] in
+                self?.check(remaining: remaining - 1, quietChecks: quietChecks + 1)
+            }
+            return
+        }
+        isWaiting = false
+        didDismiss = true
         // Dismissing from the presenter closes the sheet and anything it
         // presented; `controller.dismiss` would close only its alert.
         controller.presentingViewController?.dismiss(animated: true)
+    }
+
+    /// The first controller in the chain from `controller` with a
+    /// presentation or dismissal in flight.
+    private static func firstInFlight(from controller: UIViewController) -> UIViewController? {
+        var node: UIViewController? = controller
+        while let current = node {
+            if current.transitionCoordinator != nil || current.isBeingPresented || current.isBeingDismissed {
+                return current
+            }
+            node = current.presentedViewController
+        }
+        return nil
+    }
+}
+
+/// Runs a re-check once, whether it is reached from a coordinator completion
+/// or from the fallback when the coordinator did not queue one.
+@MainActor
+private final class SignInModalSettleResume {
+    private var action: (() -> Void)?
+
+    init(_ action: @escaping () -> Void) {
+        self.action = action
+    }
+
+    func run() {
+        let pending = action
+        action = nil
+        pending?()
     }
 }
 
