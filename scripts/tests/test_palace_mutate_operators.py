@@ -196,3 +196,23 @@ def test_guard_span_includes_a_string_literal(tmp_path):
     src = '    guard s == "x" else { return }\n'
     [m] = _ops(src, "guard")
     assert 'guard !(s == "x") else' in _applied(tmp_path, src, m)
+
+
+@pytest.mark.parametrize("src, expected", [
+    ("func f() {\n    items.forEach { item in\n        process(item)\n    }\n}\n", ["process(item)"]),
+    ("func f() {\n    c = p.sink { [weak self] _ in\n        self?.x()\n    }\n}\n", ["self?.x()"]),
+    ("func f() {\n    Task { @MainActor in\n        refresh()\n    }\n}\n", ["refresh()"]),
+])
+def test_stmt_deletes_the_body_of_a_void_parameter_closure(src, expected):
+    assert [m.original for m in _ops(src, "stmt")] == expected
+
+
+@pytest.mark.parametrize("src", [
+    "func f() -> [Int] {\n    return xs.map { x in\n        transform(x)\n    }\n}\n",
+    "func f() {\n    let ys = xs.map { x in\n        f(x)\n    }\n}\n",
+    "func f() {\n    let g = { (x: Int) -> Int in\n        h(x)\n    }\n}\n",
+    "func f() {\n    let g: (Int) -> Int = { x in\n        h(x)\n    }\n}\n",
+    "func f() {\n    p.onValue {\n        self.total = $0\n    }\n}\n",
+])
+def test_stmt_skips_the_value_of_a_value_closure(src):
+    assert _ops(src, "stmt") == []
