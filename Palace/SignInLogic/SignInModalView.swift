@@ -13,13 +13,16 @@ struct SignInModalView: View {
     let libraryAccountID: String
     let completion: (() -> Void)?
     private let appContainer: AppContainer
+    private let dismisser: SignInModalDismisser
     @Environment(\.dismiss) private var dismiss
     @StateObject private var accountPublisher: UserAccountPublisher
 
-    init(libraryAccountID: String, completion: (() -> Void)?, appContainer: AppContainer) {
+    init(libraryAccountID: String, completion: (() -> Void)?, appContainer: AppContainer,
+         dismisser: SignInModalDismisser) {
         self.libraryAccountID = libraryAccountID
         self.completion = completion
         self.appContainer = appContainer
+        self.dismisser = dismisser
         _accountPublisher = StateObject(wrappedValue: appContainer.userAccountPublisher)
     }
 
@@ -60,7 +63,7 @@ struct SignInModalView: View {
                     // Downstream sheet presentation then runs on a clean
                     // presenter chain.
                     if Self.shouldAutoDismiss(authState: authState) {
-                        dismiss()
+                        dismisser.dismissWhenSettled()
                     }
                 }
         }
@@ -139,14 +142,17 @@ class SignInModalPresenter: NSObject {
         // see comment in SignInModalView.body). Pass nil to the view; the
         // outer caller's completion is wired through the hosting controller's
         // onDidFullyDismiss callback so it fires AFTER the UIKit transition.
+        let dismisser = SignInModalDismisser()
         let view = SignInModalView(
             libraryAccountID: libraryAccountID,
             completion: nil,
-            appContainer: appContainer
+            appContainer: appContainer,
+            dismisser: dismisser
         )
 
         let vc = SignInModalDismissalHosting(rootView: view, onDidFullyDismiss: onDidFullyDismiss)
         vc.modalPresentationStyle = .formSheet
+        dismisser.controller = vc
         return vc
     }
 
@@ -172,6 +178,34 @@ class SignInModalPresenter: NSObject {
         }
 
         presentSignInModal(libraryAccountID: libraryID, completion: completion)
+    }
+}
+
+/// Closes the sign-in sheet once no presentation transition is running in
+/// its chain. The sheet raises an alert as it appears (for example when the
+/// library's authentication document is not loaded yet); dismissing the
+/// sheet before that alert's transition has run makes UIKit throw "A view
+/// controller not containing an alert controller was asked for its contained
+/// alert controller" from a deferred CA-commit block (Crashlytics fe741015).
+@MainActor
+final class SignInModalDismisser {
+    weak var controller: UIViewController?
+
+    func dismissWhenSettled() {
+        guard let controller else { return }
+        var node: UIViewController? = controller
+        while let current = node {
+            if let coordinator = current.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                    DispatchQueue.main.async { self?.dismissWhenSettled() }
+                }
+                return
+            }
+            node = current.presentedViewController
+        }
+        // Dismissing from the presenter closes the sheet and anything it
+        // presented; `controller.dismiss` would close only its alert.
+        controller.presentingViewController?.dismiss(animated: true)
     }
 }
 
