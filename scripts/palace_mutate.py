@@ -406,6 +406,7 @@ _CASE_LABEL_RE = re.compile(r"^(?:case\b|default\b|@unknown\b)")
 # statement leaves a closure or getter with no result.
 _VALUE_BLOCK_RE = re.compile(r"->\s*(?!Void\b|\(\))\S|\.(?:map|flatMap|compactMap|filter|first|"
                              r"contains|sorted|reduce|allSatisfy|min|max)\b|^\s*(?:\w+\s+)*var\s+\w+\s*:")
+_VALUE_OPENER_RE = re.compile(r"^return\b|^(?:let|var)\s+\w+.*=|=\s*\{")
 _NEVER_RETURNS_RE = re.compile(r"^(?:fatalError|preconditionFailure|assertionFailure)\(")
 _DEFERRED_LET_RE = re.compile(r"^let\s+(\w+)\s*:\s*[^=]+$")
 _INIT_OPENER_RE = re.compile(r"^(?:@\w+\s+|\w+\s+)*init[?!]?\s*[(<]")
@@ -439,11 +440,13 @@ def _statement_deletions(lines: list[str], code_lines: list[str]) -> list[tuple[
         is_call = bool(call) and not (call.group(1)[0].isupper() and "." not in call.group(1))
         is_assign = bool(_STMT_ASSIGN_RE.match(code))
         prev_continues = bool(_CONTINUES_RE.search(prev)) and not _CASE_LABEL_RE.match(prev)
-        # The only statement of a closure may be its value: `{ x in f(x) }`,
-        # `{ g($0) }`, or a `.map`-style or `-> T` block.
+        # The only statement of a closure may be its value when the opener is
+        # a value context (`.map {`, `return … {`, `let x = … {`, `= {`,
+        # `-> T in`). A `$0` closure needs its body to use the parameter.
         sole = nxt.startswith("}") and (prev.endswith("{") or bool(re.search(r"\bin$", prev)))
-        value_closure = sole and (bool(_VALUE_BLOCK_RE.search(prev)) or (is_call and (
-            bool(re.search(r"\bin$", prev)) or bool(re.search(r"\$\d", code)))))
+        value_closure = sole and (bool(_VALUE_BLOCK_RE.search(prev))
+                                  or bool(_VALUE_OPENER_RE.search(prev))
+                                  or bool(re.search(r"\$\d", code)))
         target = re.match(r"^(\w+)\s*=", code)
         ok = (
             (is_call or is_assign) and balanced and "{" not in code and "}" not in code
