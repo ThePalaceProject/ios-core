@@ -11,6 +11,7 @@
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 
+import AVFoundation
 import Combine
 import Foundation
 import MediaPlayer
@@ -29,6 +30,67 @@ protocol NowPlayingInfoCenterWriting: AnyObject {
 }
 
 extension MPNowPlayingInfoCenter: NowPlayingInfoCenterWriting {}
+
+// MARK: - Dry-stream evidence
+
+/// What the audio player reports at one moment. Read when the coordinator
+/// writes and again when the dry-stream check runs, so the code 403 event can
+/// say whether audio really moved while no write landed.
+struct NowPlayingEngineReading: Equatable, Sendable {
+    /// `Player.isPlaying`: the rate is non-zero (intent, not audible output).
+    let isPlaying: Bool
+    /// `Player.isWaitingForData`: wants to play and has no data.
+    let isWaitingForData: Bool
+    /// Position from the start of the book; nil when the player has none.
+    let bookOffset: TimeInterval?
+
+    init(isPlaying: Bool, isWaitingForData: Bool, bookOffset: TimeInterval?) {
+        self.isPlaying = isPlaying
+        self.isWaitingForData = isWaitingForData
+        self.bookOffset = bookOffset
+    }
+}
+
+/// What the evidence says about a dry stream. Carried on code 403 as
+/// `dryStreamShape`; the cases are checked in table order.
+enum DryStreamShape: String, Equatable {
+    /// No player to ask.
+    case engineUnbound
+    /// An audio-session interruption began and has not ended.
+    case interrupted
+    /// The player is stopped; the coordinator was not told.
+    case engineNotPlaying
+    /// The player wants to play and has no data.
+    case waitingForData
+    /// The player is playing; a position is missing at one end.
+    case playingAdvanceUnknown
+    /// The player is playing and its position moved while no write landed
+    /// (the HelpSpot 17865 shape: the writer went quiet, audio did not).
+    case playingPositionMoved
+    /// The player says it is playing and its position did not move.
+    case playingFrozen
+
+    /// Position movement up to this size is jitter, not playback.
+    static let movementTolerance: TimeInterval = 1.0
+
+    static func classify(
+        engine: NowPlayingEngineReading?,
+        engineAtLastUpdate: NowPlayingEngineReading?,
+        interruptionActive: Bool
+    ) -> DryStreamShape {
+        guard let engine else { return .engineUnbound }
+        if interruptionActive { return .interrupted }
+        if !engine.isPlaying { return .engineNotPlaying }
+        if engine.isWaitingForData { return .waitingForData }
+        guard let advance = advance(from: engineAtLastUpdate, to: engine) else { return .playingAdvanceUnknown }
+        return abs(advance) > movementTolerance ? .playingPositionMoved : .playingFrozen
+    }
+
+    static func advance(from start: NowPlayingEngineReading?, to end: NowPlayingEngineReading?) -> TimeInterval? {
+        guard let startOffset = start?.bookOffset, let endOffset = end?.bookOffset else { return nil }
+        return endOffset - startOffset
+    }
+}
 
 // MARK: - NowPlayingCoordinator
 
@@ -81,12 +143,19 @@ public final class NowPlayingCoordinator {
     /// rate it carried, so background ticks can be checked against the
     /// position MediaPlayer extrapolates on its own.
     private var lastWrite: (at: Date, elapsed: TimeInterval, rate: Double)?
+    /// The player's reading when `lastUpdateTime` was set; the dry-stream
+    /// check measures the player's movement from here.
+    private var engineAtLastUpdate: NowPlayingEngineReading?
+    /// True between an audio-session interruption's `.began` and `.ended`.
+    private(set) var isAudioSessionInterrupted = false
+    /// When the app last entered the background (injected clock).
+    private(set) var lastEnteredBackgroundAt: Date?
     /// Foreground-notification observer token. Held in a nonisolated
     /// `@unchecked Sendable` box so the nonisolated `deinit` can remove it
     /// WITHOUT reading a `@MainActor`-isolated stored property (which
     /// `complete` mode rejects, and `MainActor.assumeIsolated` is banned in
     /// deinit).
-    private let foregroundObserverBox = ObserverTokenBox()
+    private let observerBox = ObserverTokenBox()
 
     /// Injectable seam for `UIApplication.shared.applicationState`. Tests
     /// flip this to drive the background / foreground branches without
@@ -103,9 +172,17 @@ public final class NowPlayingCoordinator {
     /// against wall time. Defaults to `Date()`.
     private let now: () -> Date
 
+    /// Reads the bound player; nil when no player is bound.
+    private let engineProbe: @MainActor () -> NowPlayingEngineReading?
+
     // MARK: - Initialization
 
     public convenience init() {
+        self.init(engineProbe: { nil })
+    }
+
+    /// Production wiring with a probe of the bound player for the dry-stream event.
+    convenience init(engineProbe: @escaping @MainActor () -> NowPlayingEngineReading?) {
         self.init(
             applicationStateProvider: { UIApplication.shared.applicationState },
             dryStreamLogger: { summary, metadata in
@@ -115,7 +192,8 @@ public final class NowPlayingCoordinator {
                     metadata: metadata
                 )
             },
-            now: { Date() }
+            now: { Date() },
+            engineProbe: engineProbe
         )
     }
 
@@ -126,19 +204,23 @@ public final class NowPlayingCoordinator {
         applicationStateProvider: @escaping () -> UIApplication.State,
         dryStreamLogger: @escaping (_ summary: String, _ metadata: [String: Any]?) -> Void,
         now: @escaping () -> Date = { Date() },
-        infoCenter: NowPlayingInfoCenterWriting = MPNowPlayingInfoCenter.default()
+        infoCenter: NowPlayingInfoCenterWriting = MPNowPlayingInfoCenter.default(),
+        engineProbe: @escaping @MainActor () -> NowPlayingEngineReading? = { nil },
+        notificationCenter: NotificationCenter = .default
     ) {
         self.nowPlayingInfoCenter = infoCenter
         self.applicationStateProvider = applicationStateProvider
         self.dryStreamLogger = dryStreamLogger
         self.now = now
+        self.engineProbe = engineProbe
+        self.observerBox.notificationCenter = notificationCenter
         Log.info(#file, "NowPlayingCoordinator initialized")
 
         // HelpSpot 17865 — self-subscribe to foreground notification so the
         // dry-stream guard fires without coupling AudiobookSessionManager.
         // Tests drive the guard via `applicationDidBecomeActive()` directly
         // so they don't depend on UIApplication notification timing.
-        foregroundObserverBox.token = NotificationCenter.default.addObserver(
+        observerBox.tokens.append(notificationCenter.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
             object: nil,
             queue: .main
@@ -146,11 +228,35 @@ public final class NowPlayingCoordinator {
             Task { @MainActor in
                 self?.checkForDryStream()
             }
-        }
+        })
+        observerBox.tokens.append(notificationCenter.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.lastEnteredBackgroundAt = self.now()
+            }
+        })
+        // AVAudioSession posts interruptions on a secondary thread, so the
+        // type is read here and the state is set on the main actor.
+        observerBox.tokens.append(notificationCenter.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            let began = type == .began
+            Task { @MainActor in
+                self?.isAudioSessionInterrupted = began
+            }
+        })
     }
 
     deinit {
-        foregroundObserverBox.removeObserver()
+        observerBox.removeObservers()
         Log.info(#file, "NowPlayingCoordinator deinitialized")
     }
 
@@ -276,6 +382,8 @@ public final class NowPlayingCoordinator {
         currentInfo = [:]
         currentArtwork = nil
         lastWrite = nil
+        // A later book's position must not be measured against this one.
+        engineAtLastUpdate = nil
         // Nothing plays after a clear, so the dry-stream guard has nothing to check.
         lastIsPlaying = false
         nowPlayingInfoCenter.nowPlayingInfo = nil
@@ -339,6 +447,7 @@ public final class NowPlayingCoordinator {
     private func performUpdate(_ info: [String: Any], isPlaying: Bool) {
         currentInfo = info
         lastUpdateTime = now()
+        engineAtLastUpdate = engineProbe()
         lastIsPlaying = isPlaying
         recordWrite(info)
 
@@ -356,21 +465,52 @@ public final class NowPlayingCoordinator {
     /// was dry for >30s while `isPlaying` was true, the toolkit's timer is
     /// likely paused or its position publisher is stuck. Log to Crashlytics
     /// so the next regression of the same shape lands in our crash console,
-    /// not a HelpSpot ticket.
+    /// not a HelpSpot ticket. The flag alone cannot tell a stall from a player
+    /// that stopped without telling the coordinator, so the event carries the
+    /// player's state too (`dryStreamMetadata`).
     private func checkForDryStream() {
         guard lastIsPlaying else { return }
 
-        let secondsSinceLastUpdate = now().timeIntervalSince(lastUpdateTime)
+        let checkedAt = now()
+        let secondsSinceLastUpdate = checkedAt.timeIntervalSince(lastUpdateTime)
         guard secondsSinceLastUpdate > Configuration.dryStreamThreshold else { return }
 
         dryStreamLogger(
             "NowPlayingCoordinator dry while isPlaying — possible toolkit timer regression",
-            [
-                "secondsSinceLastUpdate": secondsSinceLastUpdate,
-                "applicationState": applicationStateProvider().rawValue,
-                "helpspotTicket": "17865"
-            ]
+            dryStreamMetadata(secondsSinceLastUpdate: secondsSinceLastUpdate, checkedAt: checkedAt)
         )
+    }
+
+    /// The fields that separate a real stall (player playing, position not
+    /// moving, no interruption) from a stopped player, an interruption or a
+    /// suspended app. Counts and states only; no book or patron identity.
+    private func dryStreamMetadata(secondsSinceLastUpdate: TimeInterval, checkedAt: Date) -> [String: Any] {
+        let engine = engineProbe()
+        var metadata: [String: Any] = [
+            "secondsSinceLastUpdate": secondsSinceLastUpdate,
+            "applicationState": applicationStateProvider().rawValue,
+            "helpspotTicket": "17865",
+            "dryStreamShape": DryStreamShape.classify(
+                engine: engine,
+                engineAtLastUpdate: engineAtLastUpdate,
+                interruptionActive: isAudioSessionInterrupted
+            ).rawValue,
+            "interruptionActive": isAudioSessionInterrupted
+        ]
+        if let engine {
+            metadata["engineIsPlaying"] = engine.isPlaying
+            metadata["engineIsWaitingForData"] = engine.isWaitingForData
+        }
+        if let advance = DryStreamShape.advance(from: engineAtLastUpdate, to: engine) {
+            metadata["engineAdvanceSeconds"] = advance
+        }
+        if let lastWrite {
+            metadata["secondsSinceLastWrite"] = checkedAt.timeIntervalSince(lastWrite.at)
+        }
+        if let lastEnteredBackgroundAt {
+            metadata["secondsSinceEnteredBackground"] = checkedAt.timeIntervalSince(lastEnteredBackgroundAt)
+        }
+        return metadata
     }
 
     // MARK: - Test-only seams
@@ -389,17 +529,17 @@ public final class NowPlayingCoordinator {
     }
 }
 
-/// Nonisolated `Sendable` holder for the foreground-notification observer
-/// token. The `@MainActor`-isolated `NowPlayingCoordinator` cannot
-/// read an isolated stored property from its nonisolated `deinit`, so the
-/// token lives here instead. `token` is written exactly once (right after
-/// `addObserver` returns in `init`) and read only by `removeObserver()` —
-/// write-once-then-read confinement, hence `@unchecked Sendable`.
+/// Nonisolated `Sendable` holder for the notification observer tokens. The
+/// `@MainActor`-isolated `NowPlayingCoordinator` cannot read an isolated
+/// stored property from its nonisolated `deinit`, so the tokens live here.
+/// They are written only in `init` and read only by `removeObservers()`,
+/// hence `@unchecked Sendable`.
 private final class ObserverTokenBox: @unchecked Sendable {
-    var token: NSObjectProtocol?
-    func removeObserver() {
-        if let token {
-            NotificationCenter.default.removeObserver(token)
+    var notificationCenter: NotificationCenter = .default
+    var tokens: [NSObjectProtocol] = []
+    func removeObservers() {
+        for token in tokens {
+            notificationCenter.removeObserver(token)
         }
     }
 }

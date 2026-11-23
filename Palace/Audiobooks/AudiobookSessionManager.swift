@@ -359,7 +359,7 @@ public final class AudiobookSessionManager: ObservableObject {
         self.openMonitor = openMonitor
         self.makeLoader = makeLoader
         Log.info(#file, "AudiobookSessionManager initialized")
-        nowPlayingCoordinator = NowPlayingCoordinator()
+        nowPlayingCoordinator = NowPlayingCoordinator(engineProbe: { [weak self] in self?.nowPlayingEngineReading() })
         // Note: Remote commands are handled by the toolkit's MediaControlPublisher.
         // This manager now owns the full audiobook lifecycle (load → bind → play)
         // directly via AudiobookLoader; no pub/sub handoff is needed.
@@ -1922,6 +1922,16 @@ public final class AudiobookSessionManager: ObservableObject {
         isPlaying = false
         state = newState
         playbackStatePublisher.send(state)
+    }
+
+    /// The bound player's state for the Now Playing dry-stream event (code 403).
+    private func nowPlayingEngineReading() -> NowPlayingEngineReading? {
+        guard let player = audiobook?.player else { return nil }
+        return NowPlayingEngineReading(
+            isPlaying: player.isPlaying,
+            isWaitingForData: player.isWaitingForData,
+            bookOffset: player.currentTrackPosition?.durationToSelf()
+        )
     }
 
     private func updateNowPlayingInfo(position: TrackPosition, snapshot: PlaybackSnapshot? = nil) {
