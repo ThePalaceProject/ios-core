@@ -151,6 +151,8 @@ enum TestContainerDefaults {
 ///   - userAccount: Optional patron account for the download center, the
 ///     center's own test override. When `nil` the center resolves the current
 ///     account through `accountsManager`, as production does.
+///   - userAccountPublisher: Optional publisher for a test that changes the
+///     auth state views observe. When `nil` the container uses `.shared`.
 ///
 /// - Returns: A fully wired `AppContainer` distinct from
 ///   `AppContainer.production()`. Does NOT mutate `_cached`.
@@ -167,7 +169,8 @@ func makeTestAppContainer(
   bookRegistry: TPPBookRegistryProvider? = nil,
   networkExecutor: TPPNetworkExecutor? = nil,
   defaults: UserDefaults = TestContainerDefaults.make(),
-  userAccount: TPPUserAccount? = nil
+  userAccount: TPPUserAccount? = nil,
+  userAccountPublisher: UserAccountPublisher? = nil
 ) -> AppContainer {
   // Pin the opt-out flag BEFORE constructing AccountsManager so its init
   // skips the background `loadCatalogs` Task. This mirrors the bootstrap
@@ -264,7 +267,7 @@ func makeTestAppContainer(
   // same `assumeIsolated` hop `_buildCachedAppContainer()` uses (XCTest
   // dispatches on main, so the assumption is sound at runtime regardless of
   // this factory's nonisolated call site).
-  let userAccountPublisher = MainActor.assumeIsolated { UserAccountPublisher.shared }
+  let userAccountPublisher = userAccountPublisher ?? MainActor.assumeIsolated { UserAccountPublisher.shared }
 
   // Created eagerly: SQLite cannot open a database under a directory that does
   // not exist, and a failed connection would silently turn every queued write
