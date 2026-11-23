@@ -10,15 +10,17 @@ import XCTest
 
 final class AdobeLicensorRefreshTests: XCTestCase {
 
-    private let stored: [String: Any] = ["vendor": "ThePalaceProject", "clientToken": "STORED|123|patron|sig"]
-    private let fresh: [String: Any] = ["vendor": "ThePalaceProject", "clientToken": "FRESH|999|patron|sig"]
+    // Fixed far-future expiry (2030-01-01): `resolve` rejects a fetched token
+    // that is already past its expiry, so the fresh fixture must not be one.
+    private let stored: [String: Any] = ["vendor": "ThePalaceProject", "clientToken": "STORED|1893456000|patron|sig"]
+    private let fresh: [String: Any] = ["vendor": "ThePalaceProject", "clientToken": "FRESH|1893456000|patron|sig2"]
 
     // MARK: - The fix
 
     func test_resolve_prefersTheFreshlyMintedLicensor() async {
         let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { self.fresh })
 
-        XCTAssertEqual(result.licensor?["clientToken"] as? String, "FRESH|999|patron|sig",
+        XCTAssertEqual(result.licensor?["clientToken"] as? String, "FRESH|1893456000|patron|sig2",
                        "activation must use the token just minted, not the one stored at sign-in — that is the whole defect")
         XCTAssertTrue(result.wasRefreshed)
     }
@@ -29,7 +31,7 @@ final class AdobeLicensorRefreshTests: XCTestCase {
         let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { nil })
 
         XCTAssertFalse(result.wasRefreshed)
-        XCTAssertEqual(result.licensor?["clientToken"] as? String, "STORED|123|patron|sig")
+        XCTAssertEqual(result.licensor?["clientToken"] as? String, "STORED|1893456000|patron|sig")
     }
 
     // MARK: - Fallback must not make things worse
@@ -45,8 +47,30 @@ final class AdobeLicensorRefreshTests: XCTestCase {
         let empty: [String: Any] = ["vendor": "", "clientToken": ""]
         let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { empty })
 
-        XCTAssertEqual(result.licensor?["clientToken"] as? String, "STORED|123|patron|sig",
+        XCTAssertEqual(result.licensor?["clientToken"] as? String, "STORED|1893456000|patron|sig",
                        "a refreshed-but-empty document must not displace a usable stored licensor")
+        XCTAssertFalse(result.wasRefreshed)
+    }
+
+    /// A profile response served from the URL cache can carry a token that
+    /// expired before activation; Adobe rejects it as a bad barcode or PIN.
+    func testResolve_WhenFetchedLicensorIsExpired_DoesNotReportRefreshed() async {
+        let expired: [String: Any] = ["vendor": "ThePalaceProject", "clientToken": "CACHED|1566686661|patron|sig"]
+
+        let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { expired })
+
+        XCTAssertFalse(result.wasRefreshed, "an expired fetched token must not be persisted as a refresh")
+        XCTAssertEqual(result.licensor?["clientToken"] as? String, "STORED|1893456000|patron|sig")
+    }
+
+    /// With nothing stored, an expired fetched token still yields no licensor,
+    /// so activation fails as missing credentials instead of sending a dead token.
+    func testResolve_WhenFetchedIsExpiredAndNothingStored_ReturnsNil() async {
+        let expired: [String: Any] = ["vendor": "ThePalaceProject", "clientToken": "CACHED|1566686661|patron|sig"]
+
+        let result = await AdobeLicensorRefresh.resolve(stored: nil, fetch: { expired })
+
+        XCTAssertNil(result.licensor)
         XCTAssertFalse(result.wasRefreshed)
     }
 
@@ -61,7 +85,7 @@ final class AdobeLicensorRefreshTests: XCTestCase {
     func test_resolve_noStoredButFreshAvailable_usesFresh() async {
         let result = await AdobeLicensorRefresh.resolve(stored: nil, fetch: { self.fresh })
 
-        XCTAssertEqual(result.licensor?["clientToken"] as? String, "FRESH|999|patron|sig")
+        XCTAssertEqual(result.licensor?["clientToken"] as? String, "FRESH|1893456000|patron|sig2")
         XCTAssertTrue(result.wasRefreshed)
     }
 
