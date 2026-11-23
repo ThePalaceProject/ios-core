@@ -28,8 +28,8 @@ enum AdobeLicensorRefresh {
     /// Whether the licensor's token is already past its expiry.
     ///
     /// Returns false when the expiry cannot be read, so a malformed token is
-    /// not reported as stale. Used for logging and tests; it does not gate the
-    /// refresh.
+    /// not reported as stale. `resolve` uses it to reject an expired fetched
+    /// licensor.
     static func isExpired(_ licensor: [String: Any]?, now: Date = Date()) -> Bool {
         guard let clientToken = licensor?["clientToken"] as? String,
               let expiry = AdobeClientToken.expiry(clientToken) else { return false }
@@ -39,8 +39,8 @@ enum AdobeLicensorRefresh {
     /// Chooses the licensor to activate with, preferring a freshly minted one.
     ///
     /// Falls back to `stored` when the fetch yields nothing usable — offline,
-    /// a server error, or a library with no Adobe DRM: a stored token may still
-    /// be inside its hour.
+    /// a server error, a library with no Adobe DRM, or a fetched token that is
+    /// already expired: a stored token may still be inside its hour.
     ///
     /// - Returns: the licensor to use, and whether it came from the fetch
     ///   (the caller persists only in that case).
@@ -55,8 +55,13 @@ enum AdobeLicensorRefresh {
 
         let fetched = await fetch()
         if isUsable(fetched) {
-            Log.info(#file, "Refreshed Adobe licensor before activation")
-            return (fetched, true)
+            // A fetched token can already be expired, for example when the
+            // profile came from the URL cache. Adobe would reject it.
+            if !isExpired(fetched) {
+                Log.info(#file, "Refreshed Adobe licensor before activation")
+                return (fetched, true)
+            }
+            Log.warn(#file, "Fetched Adobe licensor is past its expiry — not using it")
         }
         if isExpired(stored) {
             Log.error(#file, "Refresh failed and the stored Adobe licensor is EXPIRED — activation will be rejected as bad credentials (PP-3649)")

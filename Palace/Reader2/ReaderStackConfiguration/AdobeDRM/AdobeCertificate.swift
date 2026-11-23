@@ -499,9 +499,12 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
         // enough that the stored licensor died — is also the case where the
         // bearer token has expired. Sending it as-is earns a 401 and a
         // fallback to the stale licensor, i.e. no refresh at all.
+        // The cache is bypassed because a cached profile can carry a client
+        // token that has already expired.
         let document = await account.getProfileDocument(performRequest: performRequest,
                                                         userAccount: userAccount,
-                                                        enableTokenRefresh: true)
+                                                        enableTokenRefresh: true,
+                                                        cachePolicy: .reloadIgnoringLocalCacheData)
         guard let drm = document?.drm?.first,
               let vendor = drm.vendor, !vendor.isEmpty,
               let clientToken = drm.clientToken, !clientToken.isEmpty else {

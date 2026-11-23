@@ -51,6 +51,10 @@ extension Account {
     ///   (PP-3649) instead of a 401 and a stale stored licensor. The executor
     ///   only refreshes token/OAuth credentials with a `tokenURL`, so this is a
     ///   no-op for basic auth and for a healthy session.
+    /// - Parameter cachePolicy: the request's cache policy. The production
+    ///   executor caches header-less responses for three hours, so a caller
+    ///   that needs the current Adobe client token passes
+    ///   `.reloadIgnoringLocalCacheData`.
     ///
     /// `async` (PP-5301). This used to take a completion and hop it to the main
     /// queue itself, because the network layer delivers off the main actor
@@ -68,7 +72,8 @@ extension Account {
     func getProfileDocument(
         performRequest: (@Sendable (URLRequest, Bool) async -> NYPLResult<Data>)? = nil,
         userAccount injectedUserAccount: TPPUserAccount? = nil,
-        enableTokenRefresh: Bool = false
+        enableTokenRefresh: Bool = false,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
     ) async -> UserProfileDocument? {
         guard let profileHref = self.details?.userProfileUrl,
               let profileUrl = URL(string: profileHref)
@@ -92,6 +97,7 @@ extension Account {
         }
 
         var request = URLRequest(url: profileUrl)
+        request.cachePolicy = cachePolicy
         // PP-4986: this is `self.uuid`'s profile, fetched with that library's
         // credentials — and `getProfileDocument` is called for non-current
         // libraries (LibrariesSectionViewModel). Naming the account keeps a 401
