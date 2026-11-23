@@ -114,6 +114,25 @@ class SignInModalPresenter: NSObject {
         }
         isPresenting = true
 
+        let vc = makeSignInModalController(libraryAccountID: libraryAccountID, appContainer: appContainer) {
+            // Order matters: clear the guard BEFORE running completion so
+            // anything completion does (e.g. presenting a half-sheet) works
+            // against a clean presenter chain. Completion sees isPresenting
+            // already false, which is the correct state once dismissal has
+            // completed.
+            isPresenting = false
+            completion?()
+        }
+
+        TPPPresentationUtils.safelyPresent(vc, animated: true)
+    }
+
+    /// Builds the form-sheet controller `presentSignInModal` presents.
+    /// `onDidFullyDismiss` runs once, after the UIKit dismissal transition
+    /// has completed.
+    static func makeSignInModalController(libraryAccountID: String,
+                                          appContainer: AppContainer,
+                                          onDidFullyDismiss: @escaping () -> Void) -> UIViewController {
         // SignInModalView no longer fires the completion itself (its inline
         // dismiss() is non-blocking and racing the completion against the
         // ~300ms UIKit teardown is what produced the BookDetail nav lock —
@@ -126,18 +145,9 @@ class SignInModalPresenter: NSObject {
             appContainer: appContainer
         )
 
-        let vc = SignInModalDismissalHosting(rootView: view) {
-            // Order matters: clear the guard BEFORE running completion so
-            // anything completion does (e.g. presenting a half-sheet) works
-            // against a clean presenter chain. Completion sees isPresenting
-            // already false, which is the correct state once dismissal has
-            // completed.
-            isPresenting = false
-            completion?()
-        }
+        let vc = SignInModalDismissalHosting(rootView: view, onDidFullyDismiss: onDidFullyDismiss)
         vc.modalPresentationStyle = .formSheet
-
-        TPPPresentationUtils.safelyPresent(vc, animated: true)
+        return vc
     }
 
     /// Convenience method for current account
