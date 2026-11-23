@@ -686,6 +686,49 @@ final class AccountProfileDocumentTests: XCTestCase {
         XCTAssertTrue(outcomes.events.isEmpty)
     }
 
+    // MARK: - Fetch result for callers that must know whether it was reported
+
+    func testFetchProfileDocument_WhenCredentialsCannotAuthenticate_IsSkippedAndUnreported() async {
+        let account = accountWithProfileURL(uuid: "urn:uuid:profile-fetch-\(UUID().uuidString)")
+        let reporter = ProfileErrorReporterSpy()
+        account.errorReporter = reporter
+
+        let result = await account.fetchProfileDocument(performRequest: { _, _ in
+            XCTFail("a request must not be sent without usable credentials")
+            return .failure(NSError(domain: "unused", code: 0), nil)
+        }, userAccount: TPPUserAccountTestFactory.makeIsolated())
+
+        XCTAssertEqual(result, .skippedCredentialsCannotAuthenticate)
+        XCTAssertTrue(reporter.summaries.isEmpty)
+    }
+
+    func testFetchProfileDocument_WhenServerFails_IsFailedAndReported() async {
+        let account = accountWithProfileURL(uuid: "urn:uuid:profile-fetch-\(UUID().uuidString)")
+        let reporter = ProfileErrorReporterSpy()
+        account.errorReporter = reporter
+
+        let result = await account.fetchProfileDocument(performRequest: { request, _ in
+            .failure(NSError(domain: "Api call failure", code: 902),
+                     HTTPURLResponse(url: request.url!, statusCode: 502, httpVersion: nil, headerFields: nil))
+        }, userAccount: signedInUser())
+
+        XCTAssertEqual(result, .failedAndReported)
+        XCTAssertEqual(reporter.summaries.count, 1)
+    }
+
+    func testFetchProfileDocument_WhenNoProfileURL_IsSkippedNoProfileURL() async {
+        let publication = OPDS2Publication(
+            links: [],
+            metadata: OPDS2Publication.Metadata(updated: Date(), description: nil,
+                                                id: "urn:uuid:no-profile-\(UUID().uuidString)", title: "No profile"),
+            images: nil)
+        let account = Account(publication: publication, imageCache: mockImageCache)
+
+        let result = await account.fetchProfileDocument(userAccount: signedInUser())
+
+        XCTAssertEqual(result, .skippedNoProfileURL)
+    }
+
     func testGetProfileDocument_WhenNoHTTPResponse_StillReportsError() async {
         let account = accountWithProfileURL(uuid: "urn:uuid:profile-channel-\(UUID().uuidString)")
         let reporter = ProfileErrorReporterSpy()

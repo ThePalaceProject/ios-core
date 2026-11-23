@@ -189,7 +189,10 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         currentLibraryChanges: AnyPublisher<CurrentLibraryChange, Never>? = nil,
         signInProgress: AnyPublisher<SignInProgress, Never>? = nil,
         errorLogger: (any ErrorLogging)? = nil,
-        outcomeRecorder: (any OutcomeEventRecording)? = nil
+        outcomeRecorder: (any OutcomeEventRecording)? = nil,
+        profileFetcher: (@Sendable (Account) async -> ProfileDocumentFetch)? = nil,
+        tokenExistsCheck: ((String, URL, @escaping (Bool?) -> Void) -> Void)? = nil,
+        tokenSaver: ((String, URL, @escaping (Bool) -> Void) -> Void)? = nil
     ) {
         // Resolved here rather than as a default argument: default arguments
         // are evaluated at the call site, which can re-enter AppContainer's
@@ -356,6 +359,8 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
 
     /// Records a confirmed registration and ends the account's run of
     /// deferrals.
+    func continueRegistration(for account: Account, token: String?, endpointUrl: URL) {}
+
     func recordRegistrationSuccess(accountUUID: String, reason: String) {
         deferralLock.withLock { deferralCounts[accountUUID] = nil }
         outcomeRecorder.record(OutcomeEvent(name: "fcm_registration", parameters: [

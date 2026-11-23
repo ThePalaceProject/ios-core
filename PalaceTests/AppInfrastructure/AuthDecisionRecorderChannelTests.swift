@@ -39,21 +39,21 @@ final class AuthDecisionRecorderChannelTests: XCTestCase {
         super.tearDown()
     }
 
-    private func payload(_ step: AuthDecisionStep, _ decision: String) -> AuthDecisionPayload {
-        AuthDecisionPayload(step: step, idpType: "saml", libraryUUID: "lib-1", statusCode: nil,
+    private func payload(_ step: AuthDecisionStep, _ decision: String, status: Int? = nil) -> AuthDecisionPayload {
+        AuthDecisionPayload(step: step, idpType: "saml", libraryUUID: "lib-1", statusCode: status,
                             problemDocType: nil, decision: decision, callSite: "Test/site")
     }
 
-    private func assertOutcome(_ step: AuthDecisionStep, _ decision: String, file: StaticString = #filePath, line: UInt = #line) {
-        recorder.record(payload(step, decision))
+    private func assertOutcome(_ step: AuthDecisionStep, _ decision: String, status: Int? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        recorder.record(payload(step, decision, status: status))
         XCTAssertTrue(errors.errors.isEmpty, "\(step.rawValue) \(decision) must not be a non-fatal error", file: file, line: line)
         XCTAssertEqual(outcomes.events(named: "auth_decision").count, 1, file: file, line: line)
         XCTAssertEqual(outcomes.events.first?.parameters["step"], step.rawValue, file: file, line: line)
         XCTAssertEqual(outcomes.events.first?.parameters["decision"], decision, file: file, line: line)
     }
 
-    private func assertError(_ step: AuthDecisionStep, _ decision: String, file: StaticString = #filePath, line: UInt = #line) {
-        recorder.record(payload(step, decision))
+    private func assertError(_ step: AuthDecisionStep, _ decision: String, status: Int? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        recorder.record(payload(step, decision, status: status))
         XCTAssertEqual(errors.errors.count, 1, "\(step.rawValue) \(decision) must stay a non-fatal error", file: file, line: line)
         XCTAssertEqual((errors.errors.first as NSError?)?.domain, AuthDecisionEvent.errorDomain, file: file, line: line)
         XCTAssertTrue(outcomes.events.isEmpty, file: file, line: line)
@@ -77,8 +77,8 @@ final class AuthDecisionRecorderChannelTests: XCTestCase {
         assertOutcome(.tokenRefreshCompleted, "success")
     }
 
-    func testRecord_ClassifierOk_IsOutcomeNotError() {
-        assertOutcome(.classifierClassified, "ok")
+    func testRecord_ClassifierOkOn2xx_IsOutcomeNotError() {
+        assertOutcome(.classifierClassified, "ok", status: 200)
     }
 
     // MARK: - Failure decisions stay in the error channel
@@ -97,6 +97,21 @@ final class AuthDecisionRecorderChannelTests: XCTestCase {
 
     func testRecord_TokenRefreshFailure_IsError() {
         assertError(.tokenRefreshCompleted, "failure")
+    }
+
+    /// In production the classifier runs on a 401, and `ok` there means a
+    /// cross-domain 401: the request still failed, and this may be its only
+    /// non-fatal.
+    func testRecord_ClassifierOkOn401_IsError() {
+        assertError(.classifierClassified, "ok", status: 401)
+    }
+
+    func testRecord_ClassifierOkOn500_IsError() {
+        assertError(.classifierClassified, "ok", status: 500)
+    }
+
+    func testRecord_ClassifierOkWithoutStatus_IsError() {
+        assertError(.classifierClassified, "ok")
     }
 
     func testRecord_ClassifierReauthRequired_IsError() {

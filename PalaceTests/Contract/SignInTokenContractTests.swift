@@ -346,6 +346,16 @@ final class SignInTokenContractTests: XCTestCase {
         XCTAssertEqual(outcomes.events(named: "signin_rejected").count, 1)
     }
 
+    func testTokenExchange_RefusedForOlderInvalidCredentialsSpelling_RecordsOutcomeNotError() async throws {
+        businessLogic.selectedAuthentication = try makeTokenAuthentication()
+
+        let (errors, outcomes) = await exchangeRefused(
+            problemType: "http://librarysimplified.org/terms/problem/invalid-credentials", status: 401)
+
+        XCTAssertTrue(errors.problemTypes.isEmpty)
+        XCTAssertEqual(outcomes.events(named: "signin_rejected").count, 1)
+    }
+
     /// Any other problem document (an expired card, a server fault) still
     /// reaches the error channel.
     func testTokenExchange_RefusedForExpiredCredentials_StillLogsError() async throws {

@@ -9,7 +9,33 @@
 import Foundation
 import PalaceLogging
 
+/// What a profile-document fetch produced, for callers that must know
+/// whether a failure was already reported.
+enum ProfileDocumentFetch: Equatable {
+    case document(UserProfileDocument)
+    /// The request failed and the failure was reported (an error, or an
+    /// outcome event for a 401).
+    case failedAndReported
+    /// The library's authentication document has no profile URL.
+    case skippedNoProfileURL
+    /// No request was sent: the stored credentials cannot authenticate it.
+    case skippedCredentialsCannotAuthenticate
+}
+
 extension Account {
+
+    func fetchProfileDocument(
+        performRequest: (@Sendable (URLRequest, Bool) async -> NYPLResult<Data>)? = nil,
+        userAccount injectedUserAccount: TPPUserAccount? = nil,
+        enableTokenRefresh: Bool = false,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+    ) async -> ProfileDocumentFetch {
+        let document = await getProfileDocument(performRequest: performRequest,
+                                                 userAccount: injectedUserAccount,
+                                                 enableTokenRefresh: enableTokenRefresh,
+                                                 cachePolicy: cachePolicy)
+        return document.map { .document($0) } ?? .failedAndReported
+    }
 
     /// Whether stored credentials can authenticate a `/patrons/me/` request
     /// *right now*.
