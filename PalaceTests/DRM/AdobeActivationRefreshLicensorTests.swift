@@ -10,6 +10,7 @@
 //
 
 import XCTest
+import PalaceCatalog
 @testable import Palace
 
 final class AdobeActivationRefreshLicensorTests: XCTestCase {
@@ -459,6 +460,67 @@ final class AdobeActivationRefreshLicensorTests: XCTestCase {
         XCTAssertLessThan(AdobeDRMService.profileDocumentTimeout, 120,
                           "a bound long enough to look like a hang is not a bound")
     }
+
+    // MARK: - The profile fetch behind the refresh
+
+    /// The production executor caches header-less `/patrons/me/` responses for
+    /// three hours, so a cached copy can carry a token that has expired. The
+    /// licensor refresh must go to the server.
+    @MainActor
+    func testLicensorFromProfile_RequestBypassesTheURLCache() async {
+        let account = Self.accountWithProfileURL()
+        let user = TPPUserAccountTestFactory.makeIsolated()
+        user.setBarcode("1234567890", PIN: "1234")
+        let sent = SentRequests()
+
+        let licensor = await AdobeDRMService.licensor(fromProfileOf: account, performRequest: { request, refresh in
+            sent.record(request, refresh: refresh)
+            return .success(Data(TPPFake.validUserProfileJson.utf8), nil)
+        }, userAccount: user)
+
+        XCTAssertEqual(sent.requests.map(\.cachePolicy), [.reloadIgnoringLocalCacheData],
+                       "a cached profile response can hand activation an expired client token")
+        XCTAssertEqual(sent.refreshFlags, [true])
+        XCTAssertEqual(licensor?["clientToken"] as? String, "NYPL|1893456000|patron-uuid-fixed|c2lnbmF0dXJl")
+    }
+
+    /// Other profile callers (FCM token registration) keep the default policy,
+    /// so their behavior is unchanged by the licensor fix.
+    @MainActor
+    func testGetProfileDocument_ByDefault_UsesTheProtocolCachePolicy() async {
+        let account = Self.accountWithProfileURL()
+        let user = TPPUserAccountTestFactory.makeIsolated()
+        user.setBarcode("1234567890", PIN: "1234")
+        let sent = SentRequests()
+
+        _ = await account.getProfileDocument(performRequest: { request, refresh in
+            sent.record(request, refresh: refresh)
+            return .success(Data(TPPFake.validUserProfileJson.utf8), nil)
+        }, userAccount: user)
+
+        XCTAssertEqual(sent.requests.map(\.cachePolicy), [.useProtocolCachePolicy])
+    }
+
+    @MainActor
+    private static func accountWithProfileURL() -> Account {
+        let uuid = "urn:uuid:licensor-cache-\(UUID().uuidString)"
+        let publication = OPDS2Publication(
+            links: [],
+            metadata: OPDS2Publication.Metadata(updated: Date(), description: nil, id: uuid, title: "Licensor Cache Test"),
+            images: nil)
+        let account = Account(publication: publication, imageCache: MockImageCache())
+        let json: [String: Any] = [
+            "id": uuid,
+            "title": "Licensor Cache Test",
+            "links": [["rel": "http://librarysimplified.org/terms/rel/user-profile",
+                       "href": "https://example.invalid/patrons/me/",
+                       "type": "vnd.librarysimplified/user-profile+json"]],
+            "authentication": []
+        ]
+        account.authenticationDocument = try! OPDS2AuthenticationDocument.fromData(
+            try! JSONSerialization.data(withJSONObject: json))
+        return account
+    }
 }
 
 /// Minimal thread-safe flag. The refresh closure is `@Sendable` and runs off the
@@ -495,4 +557,15 @@ private actor ProducerGate {
         waiter?.resume()
         waiter = nil
     }
+}
+
+private final class SentRequests: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _requests: [URLRequest] = []
+    private var _refreshFlags: [Bool] = []
+    func record(_ request: URLRequest, refresh: Bool) {
+        lock.withLock { _requests.append(request); _refreshFlags.append(refresh) }
+    }
+    var requests: [URLRequest] { lock.withLock { _requests } }
+    var refreshFlags: [Bool] { lock.withLock { _refreshFlags } }
 }

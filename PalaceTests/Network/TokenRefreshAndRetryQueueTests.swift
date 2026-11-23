@@ -191,6 +191,24 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
     //   2. Mark the user account's authState as `.credentialsStale`.
     //   3. NOT loop the refresh — refreshAttemptCount stays at exactly 1.
 
+    /// The Adobe licensor refresh relies on the request's cache policy reaching
+    /// the session task unchanged.
+    func testExecute_PassesTheRequestCachePolicyToTheSession() async {
+        let url = URL(string: "https://example.invalid/patrons/me/")!
+        let seenPolicies = LockIsolated<[URLRequest.CachePolicy]>([])
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard request.url == url else { return nil }
+            seenPolicies.withValue { $0.append(request.cachePolicy) }
+            return .init(statusCode: 200, headers: nil, body: Data("{}".utf8))
+        }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+
+        _ = await executor.execute(request, enableTokenRefresh: false, accountId: nil)
+
+        XCTAssertEqual(seenPolicies.value, [.reloadIgnoringLocalCacheData])
+    }
+
     func testRefresh_TokenEndpointReturns401_MarksCredentialsStaleAndDoesNotLoop() async throws {
         await executor.resetRefreshAttemptCount()
 
