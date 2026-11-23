@@ -116,7 +116,11 @@ the scan cannot see, so those mutants stay hand-written.
 
 A killed mutant records `killed_by` (the `Class.method` names of the failing or
 crashed tests, read from the xcodebuild output) and `killed_by_reason`
-(`failed`, `crash`, or why no name was found).
+(`failed`; `crash` from a `Restarting after` line; `in-flight`, unconfirmed, for
+a test that started and never finished; or why no name was found). `stmt` also
+skips `fatalError`-style calls, assignments to a deferred `let`, and the value of
+a `{ x in ... }` or `$0` closure. Lines that test for XCTest
+(`isRunningUnderXCTest`, `TPPProcessInfo.isRunningTests`) get no mutants.
 
 These target the decision logic where bugs hide and tests most often go shallow.
 `palace_mutate.py` deliberately **skips** mutation points inside logging calls

@@ -40,6 +40,10 @@ Not derived: dropping a labelled argument. Whether `f(a: 1)` compiles
 without `a:` depends on the callee having a default for it, which a line-level
 scan cannot see; most such mutants would not compile and would only add
 errored results. Write those by hand and label them as such.
+
+Known noise: `stmt` can delete a call inside a SwiftUI ViewBuilder body, where
+`()` is not a View. That mutant does not compile and is reported errored, never
+killed.
 """
 
 from __future__ import annotations
@@ -330,7 +334,8 @@ _LOG_LINE_PATTERN = re.compile(
 _TEST_DETECTION_PATTERN = re.compile(
     r"XCTestConfigurationFilePath|"
     r"environment\[\s*[\"']XCTest|"
-    r"NSClassFromString\(\s*[\"']XCTest"
+    r"NSClassFromString\(\s*[\"']XCTest|"
+    r"\b_?isRunningUnderXCTest\b|\bisRunningTests\b"
 )
 
 
@@ -401,6 +406,8 @@ _CASE_LABEL_RE = re.compile(r"^(?:case\b|default\b|@unknown\b)")
 # statement leaves a closure or getter with no result.
 _VALUE_BLOCK_RE = re.compile(r"->\s*(?!Void\b|\(\))\S|\.(?:map|flatMap|compactMap|filter|first|"
                              r"contains|sorted|reduce|allSatisfy|min|max)\b|^\s*(?:\w+\s+)*var\s+\w+\s*:")
+_NEVER_RETURNS_RE = re.compile(r"^(?:fatalError|preconditionFailure|assertionFailure)\(")
+_DEFERRED_LET_RE = re.compile(r"^let\s+(\w+)\s*:\s*[^=]+$")
 _INIT_OPENER_RE = re.compile(r"^(?:@\w+\s+|\w+\s+)*init[?!]?\s*[(<]")
 
 
@@ -415,6 +422,7 @@ def _statement_deletions(lines: list[str], code_lines: list[str]) -> list[tuple[
     depth = 0
     init_depths: list[int] = []
     init_parens: int | None = None
+    deferred: dict[str, int] = {}  # `let name: T` with no `=` -> its depth
     nonblank = [i for i, c in enumerate(code_lines) if c.strip()]
     for pos, idx in enumerate(nonblank):
         code = code_lines[idx].strip()
@@ -431,13 +439,22 @@ def _statement_deletions(lines: list[str], code_lines: list[str]) -> list[tuple[
         is_call = bool(call) and not (call.group(1)[0].isupper() and "." not in call.group(1))
         is_assign = bool(_STMT_ASSIGN_RE.match(code))
         prev_continues = bool(_CONTINUES_RE.search(prev)) and not _CASE_LABEL_RE.match(prev)
+        # The only statement of a closure may be its value: `{ x in f(x) }`,
+        # `{ g($0) }`, or a `.map`-style or `-> T` block.
+        sole = nxt.startswith("}") and (prev.endswith("{") or bool(re.search(r"\bin$", prev)))
+        value_closure = sole and (bool(_VALUE_BLOCK_RE.search(prev)) or (is_call and (
+            bool(re.search(r"\bin$", prev)) or bool(re.search(r"\$\d", code)))))
+        target = re.match(r"^(\w+)\s*=", code)
         ok = (
             (is_call or is_assign) and balanced and "{" not in code and "}" not in code
             and first not in _STMT_KEYWORDS and "super.init" not in code and "self.init" not in code
             and not prev_continues and not _CONTINUES_RE.search(code)
             and not re.match(r"^[.?:+\-*/&|={]", nxt)
             and not (is_assign and in_init)
-            and not (prev.endswith("{") and nxt.startswith("}") and _VALUE_BLOCK_RE.search(prev))
+            and not value_closure
+            # A deferred `let` must be assigned on every path before use.
+            and not (target and target.group(1) in deferred)
+            and not _NEVER_RETURNS_RE.match(code)
             and not _LOG_LINE_PATTERN.match(lines[idx])
             and not _TEST_DETECTION_PATTERN.search(lines[idx])
         )
@@ -457,6 +474,10 @@ def _statement_deletions(lines: list[str], code_lines: list[str]) -> list[tuple[
                 init_parens = None
         while init_depths and depth <= init_depths[-1]:
             init_depths.pop()
+        decl = _DEFERRED_LET_RE.match(code)
+        if decl:
+            deferred[decl.group(1)] = depth
+        deferred = {k: d for k, d in deferred.items() if depth >= d}
     return out
 
 
@@ -584,14 +605,17 @@ def discover_mutations(source: str) -> list[Mutation]:
         g = _GUARD_RE.match(code)
         if not g:
             continue
-        cond = g.group(2).strip()
+        # The masked match ends early when a string sits before `else`; take
+        # the span up to `else` and read the text from the unmasked line.
+        end = g.start(3) + len(g.group(3)) - len(g.group(3).lstrip())
+        cond = lines[i][g.start(2):end].rstrip()
         depth, top_comma = 0, False
-        for c in cond:
+        for c in code[g.start(2):end]:
             depth += (c in "([") - (c in ")]")
             top_comma = top_comma or (c == "," and depth == 0)
         # `guard !x` is already covered by the `not` mutant `guard x`.
         simple_not = cond.startswith("!") and "&&" not in cond and "||" not in cond
-        if top_comma or simple_not or _GUARD_BINDING_RE.search(cond):
+        if top_comma or simple_not or _GUARD_BINDING_RE.search(g.group(2)):
             continue
         col = len(g.group(1)) + 1
         orig = lines[i][col - 1:col - 1 + len(cond)]
@@ -645,18 +669,20 @@ def any_tests_ran(output: str) -> bool:
 
 
 _FAILED_TEST_RE = re.compile(
+    r"^\s*(?:"
     r"Test [Cc]ase '-\[(?:\w+\.)?(\w+) (\w+)\]' failed"
-    r"|Test [Cc]ase '(?:\w+\.)?(\w+)\.(\w+)\(\)' failed")
+    r"|Test [Cc]ase '(?:\w+\.)?(\w+)\.(\w+)\(\)' failed)", re.M)
 _TEST_EVENT_RE = re.compile(
-    r"Test [Cc]ase '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+)\(\))' "
-    r"(started|passed|failed|skipped)")
-_RESTART_RE = re.compile(r"Restarting after .*? in (?:\w+\.)?(\w+)\.(\w+)\(\)")
+    r"^\s*Test [Cc]ase '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+)\(\))' "
+    r"(started|passed|failed|skipped)", re.M)
+_RESTART_RE = re.compile(r"^\s*Restarting after .*? in (?:\w+\.)?(\w+)\.(\w+)\(\)", re.M)
 
 
 def failing_tests(output: str) -> tuple[list[str], str]:
     """(`Class.method` names that failed, how they were found) from xcodebuild
     output. A crash names the test from its `Restarting after ... in X.y()`
-    line, or as the last test that started and never finished. An empty list
+    line; failing that, the last test that started and never finished is
+    named with the reason `in-flight`, which is unconfirmed. An empty list
     comes with the reason no name was found, so a kill is never reported as
     named when it is not.
     """
@@ -678,8 +704,8 @@ def failing_tests(output: str) -> tuple[list[str], str]:
     for m in _TEST_EVENT_RE.finditer(output):
         name = f"{m.group(1) or m.group(3)}.{m.group(2) or m.group(4)}"
         in_flight = name if m.group(5) == "started" else None
-    if in_flight:
-        note(*in_flight.split("."), "crash")
+    if in_flight and in_flight not in names:
+        note(*in_flight.split("."), "in-flight")
     if not names:
         return [], "no failing test named in xcodebuild output"
     return names, "+".join(kinds)
@@ -1569,7 +1595,8 @@ def main() -> int:
                 note = " — timeout/build-failure; not counted as killed"
             print(f"  {display}  ({elapsed:.1f}s){note}")
             if status_l == "killed":
-                print(f"    killed by: {', '.join(killed_by) or '(unnamed: ' + killed_by_reason + ')'}")
+                unconfirmed = " (unconfirmed: started, never finished)" if "in-flight" in killed_by_reason else ""
+                print(f"    killed by: {', '.join(killed_by) or '(unnamed: ' + killed_by_reason + ')'}{unconfirmed}")
 
         result_entry = {
             "mutation": dataclasses.asdict(m),
