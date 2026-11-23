@@ -103,6 +103,15 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
         TPPPresentationUtils.safelyPresent(alert, animated: true)
     }
 
+    /// Files a sign-in failure as a Crashlytics non-fatal. Replaceable so tests
+    /// can observe what reaches the error channel.
+    var loginErrorLogger: (NSError?, Account?, URLResponse?, TPPProblemDocument?, [String: Any]?) -> Void = {
+        TPPErrorLogger.logLoginError($0, library: $1, response: $2, problemDocument: $3, metadata: $4)
+    }
+
+    /// Records expected sign-in outcomes outside the error channel.
+    var outcomeRecorder: any OutcomeEventRecording = FirebaseOutcomeEventRecorder()
+
     /// Makes a business logic object with a network request executor that
     /// performs no persistent storage for caching.
     convenience init(libraryAccountID: String,
@@ -596,11 +605,7 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
         // TPPNetworkExecutor already logged the error, but this is more
         // informative
-        TPPErrorLogger.logLoginError(error,
-                                     library: libraryAccount,
-                                     response: response,
-                                     problemDocument: problemDoc,
-                                     metadata: loggingContext)
+        loginErrorLogger(error, libraryAccount, response, problemDoc, loggingContext)
 
         let (title, message) = Self.userFacingSignInError(for: error, problemDocument: problemDoc)
         dispatch(.credentialsValidationFailed(title: title, message: message))

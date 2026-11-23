@@ -25,10 +25,22 @@ import PalaceAuth
 /// auth flow, sampling at the classifier event if needed.
 public final class AuthDecisionRecorder: AuthDecisionRecording {
 
-    public init() {}
+    private let recordError: @Sendable (Error) -> Void
+    private let outcomeRecorder: any OutcomeEventRecording
+
+    public convenience init() {
+        self.init(recordError: { Crashlytics.crashlytics().record(error: $0) },
+                  outcomeRecorder: FirebaseOutcomeEventRecorder())
+    }
+
+    init(recordError: @escaping @Sendable (Error) -> Void,
+         outcomeRecorder: any OutcomeEventRecording) {
+        self.recordError = recordError
+        self.outcomeRecorder = outcomeRecorder
+    }
 
     public func record(_ payload: AuthDecisionPayload) {
         let event = AuthDecisionEvent(payload: payload)
-        Crashlytics.crashlytics().record(error: event)
+        recordError(event)
     }
 }

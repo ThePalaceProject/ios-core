@@ -109,6 +109,11 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
     private let accountsManager: any TPPLibraryAccountsProvider & Sendable
     private let networkExecutor: TPPNetworkExecutor
     private let bookRegistry: TPPBookRegistryProvider
+    /// Error channel for registration failures. Injected so tests can observe
+    /// what is filed as a Crashlytics non-fatal.
+    private let errorLogger: any ErrorLogging
+    /// Non-error channel for registration outcomes (success, designed deferral).
+    private let outcomeRecorder: any OutcomeEventRecording
 
     /// Guards `authStateSubscription`, `lastObservedAuthState`,
     /// `currentLibraryChangeSubscription` and `signInProgressSubscription`.
@@ -138,6 +143,8 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         self.accountsManager = container.accountsManager
         self.networkExecutor = container.networkExecutor
         self.bookRegistry = container.bookRegistry
+        self.errorLogger = DefaultErrorLogger()
+        self.outcomeRecorder = FirebaseOutcomeEventRecorder()
         self.skipsProductionAuthSubscription = false
         super.init()
 
@@ -176,7 +183,9 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         onAuthStateRetryRequested: @escaping () -> Void,
         accountsManager: (any TPPLibraryAccountsProvider & Sendable)? = nil,
         currentLibraryChanges: AnyPublisher<CurrentLibraryChange, Never>? = nil,
-        signInProgress: AnyPublisher<SignInProgress, Never>? = nil
+        signInProgress: AnyPublisher<SignInProgress, Never>? = nil,
+        errorLogger: (any ErrorLogging)? = nil,
+        outcomeRecorder: (any OutcomeEventRecording)? = nil
     ) {
         // Resolved here rather than as a default argument: default arguments
         // are evaluated at the call site, which can re-enter AppContainer's
@@ -185,6 +194,8 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         self.accountsManager = accountsManager ?? container.accountsManager
         self.networkExecutor = container.networkExecutor
         self.bookRegistry = container.bookRegistry
+        self.errorLogger = errorLogger ?? DefaultErrorLogger()
+        self.outcomeRecorder = outcomeRecorder ?? FirebaseOutcomeEventRecorder()
         self.skipsProductionAuthSubscription = true
         super.init()
 
@@ -500,7 +511,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
                     return
                 case .residual:
                     Log.warn(#file, "[FCM_REG] deferred: account still not ready after \(Self.accountReadinessTimeout)s — auth document wedged")
-                    TPPErrorLogger.logError(
+                    self.errorLogger.logError(
                         nil,
                         summary: "[FCM_REG] token registration deferred: account not ready within timeout",
                         metadata: [
@@ -514,7 +525,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
                     break
                 }
                 Log.warn(#file, "[FCM_REG] FAIL: account_load_failed — the authentication document will not arrive, so registration cannot proceed. error=\(error)")
-                TPPErrorLogger.logError(
+                self.errorLogger.logError(
                     nil,
                     summary: "[FCM_REG] token registration deferred: account load failed",
                     metadata: [
@@ -549,7 +560,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
             }
             guard live.details != nil else {
                 Log.warn(#file, "[FCM_REG] FAIL: details_still_nil — the account reported ready but the live instance has no details")
-                TPPErrorLogger.logError(
+                self.errorLogger.logError(
                     nil,
                     summary: "[FCM_REG] token registration deferred: details nil after readiness",
                     metadata: ["accountUUID": account.uuid]
@@ -595,7 +606,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
             // That is now gated by a readiness wait in `updateToken()`, so
             // reaching here means the profile fetch genuinely failed.
             Log.warn(#file, "[FCM_REG] FAIL: profile_doc_missing — /patrons/me/ returned nil after the account was ready. Suspect credentials or the network. authState=\(currentAuthState)")
-            TPPErrorLogger.logError(
+            self.errorLogger.logError(
                 nil,
                 summary: "[FCM_REG] token registration deferred: profile fetch returned nil",
                 metadata: [
