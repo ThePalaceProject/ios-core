@@ -1927,11 +1927,7 @@ public final class AudiobookSessionManager: ObservableObject {
     /// The bound player's state for the Now Playing dry-stream event (code 403).
     private func nowPlayingEngineReading() -> NowPlayingEngineReading? {
         guard let player = audiobook?.player else { return nil }
-        return NowPlayingEngineReading(
-            isPlaying: player.isPlaying,
-            isWaitingForData: player.isWaitingForData,
-            bookOffset: player.currentTrackPosition?.durationToSelf()
-        )
+        return NowPlayingEngineReading(player: player)
     }
 
     private func updateNowPlayingInfo(position: TrackPosition, snapshot: PlaybackSnapshot? = nil) {

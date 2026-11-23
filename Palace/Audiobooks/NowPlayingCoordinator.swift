@@ -41,13 +41,23 @@ struct NowPlayingEngineReading: Equatable, Sendable {
     let isPlaying: Bool
     /// `Player.isWaitingForData`: wants to play and has no data.
     let isWaitingForData: Bool
-    /// Position from the start of the book; nil when the player has none.
+    /// Position from the start of the book, so a seek inside the dry window
+    /// reads as `playingPositionMoved`; nil when the player has none.
     let bookOffset: TimeInterval?
 
     init(isPlaying: Bool, isWaitingForData: Bool, bookOffset: TimeInterval?) {
         self.isPlaying = isPlaying
         self.isWaitingForData = isWaitingForData
         self.bookOffset = bookOffset
+    }
+
+    @MainActor
+    init(player: any Player) {
+        self.init(
+            isPlaying: player.isPlaying,
+            isWaitingForData: player.isWaitingForData,
+            bookOffset: player.currentTrackPosition?.durationToSelf()
+        )
     }
 }
 
@@ -384,6 +394,7 @@ public final class NowPlayingCoordinator {
         lastWrite = nil
         // A later book's position must not be measured against this one.
         engineAtLastUpdate = nil
+        isAudioSessionInterrupted = false
         // Nothing plays after a clear, so the dry-stream guard has nothing to check.
         lastIsPlaying = false
         nowPlayingInfoCenter.nowPlayingInfo = nil
@@ -448,6 +459,11 @@ public final class NowPlayingCoordinator {
         currentInfo = info
         lastUpdateTime = now()
         engineAtLastUpdate = engineProbe()
+        // iOS does not always send `.ended` (a patron can resume from the UI
+        // after a call), so a playing player ends the interruption.
+        if engineAtLastUpdate?.isPlaying == true {
+            isAudioSessionInterrupted = false
+        }
         lastIsPlaying = isPlaying
         recordWrite(info)
 
@@ -469,6 +485,10 @@ public final class NowPlayingCoordinator {
     /// that stopped without telling the coordinator, so the event carries the
     /// player's state too (`dryStreamMetadata`).
     private func checkForDryStream() {
+        // Control Center and banners also make the app active without a
+        // background visit, so each visit is reported at most once.
+        let enteredBackgroundAt = lastEnteredBackgroundAt
+        lastEnteredBackgroundAt = nil
         guard lastIsPlaying else { return }
 
         let checkedAt = now()
@@ -477,14 +497,22 @@ public final class NowPlayingCoordinator {
 
         dryStreamLogger(
             "NowPlayingCoordinator dry while isPlaying — possible toolkit timer regression",
-            dryStreamMetadata(secondsSinceLastUpdate: secondsSinceLastUpdate, checkedAt: checkedAt)
+            dryStreamMetadata(
+                secondsSinceLastUpdate: secondsSinceLastUpdate,
+                checkedAt: checkedAt,
+                enteredBackgroundAt: enteredBackgroundAt
+            )
         )
     }
 
     /// The fields that separate a real stall (player playing, position not
     /// moving, no interruption) from a stopped player, an interruption or a
     /// suspended app. Counts and states only; no book or patron identity.
-    private func dryStreamMetadata(secondsSinceLastUpdate: TimeInterval, checkedAt: Date) -> [String: Any] {
+    private func dryStreamMetadata(
+        secondsSinceLastUpdate: TimeInterval,
+        checkedAt: Date,
+        enteredBackgroundAt: Date?
+    ) -> [String: Any] {
         let engine = engineProbe()
         var metadata: [String: Any] = [
             "secondsSinceLastUpdate": secondsSinceLastUpdate,
@@ -507,8 +535,8 @@ public final class NowPlayingCoordinator {
         if let lastWrite {
             metadata["secondsSinceLastWrite"] = checkedAt.timeIntervalSince(lastWrite.at)
         }
-        if let lastEnteredBackgroundAt {
-            metadata["secondsSinceEnteredBackground"] = checkedAt.timeIntervalSince(lastEnteredBackgroundAt)
+        if let enteredBackgroundAt {
+            metadata["secondsSinceEnteredBackground"] = checkedAt.timeIntervalSince(enteredBackgroundAt)
         }
         return metadata
     }
