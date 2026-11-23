@@ -192,6 +192,9 @@ final class SignInModalDismisser {
 
     /// Upper bound on re-checks, so a chain that never settles still closes.
     static let maxChecks = 50
+    /// Delay between re-checks while a presentation is in flight without a
+    /// coordinator, so `maxChecks` spans about 2.5 s rather than a few turns.
+    static let inFlightPollInterval: TimeInterval = 0.05
     /// Consecutive main-queue turns with nothing in flight before closing.
     /// SwiftUI starts the alert's presentation after the sheet's transition
     /// ends; one extra quiet turn keeps the close behind that start.
@@ -227,7 +230,7 @@ final class SignInModalDismisser {
                     DispatchQueue.main.async { resume.run() }
                 }
             } else {
-                DispatchQueue.main.async { resume.run() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.inFlightPollInterval) { resume.run() }
             }
             return
         }
