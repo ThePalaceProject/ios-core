@@ -249,6 +249,85 @@ final class NowPlayingDryStreamShapeTests: XCTestCase {
         XCTAssertEqual(metadata?["secondsSinceEnteredBackground"] as? Double ?? -1, 600, accuracy: 0.001)
     }
 
+    // MARK: - Precedence
+
+    /// With no player there is nothing to classify, even during an interruption.
+    func testShape_WhenNoEngineAndInterruptionActive_IsEngineUnbound() {
+        let shape = DryStreamShape.classify(engine: nil, engineAtLastUpdate: nil, interruptionActive: true)
+        XCTAssertEqual(shape, .engineUnbound)
+    }
+
+    /// An interruption explains a stopped player, so it is reported first.
+    func testShape_WhenInterruptionActiveAndEngineNotPlaying_IsInterrupted() {
+        let shape = DryStreamShape.classify(
+            engine: reading(playing: false, offset: 100), engineAtLastUpdate: reading(offset: 100), interruptionActive: true)
+        XCTAssertEqual(shape, .interrupted)
+    }
+
+    // MARK: - Stale evidence
+
+    /// iOS does not always send `.ended` (a patron can resume from the UI after
+    /// a call), so playback seen by an update ends the interruption.
+    func testCheck_WhenPlayerPlaysAfterInterruptionWithoutEnded_DoesNotReportInterrupted() async {
+        engine.value = reading(offset: 100)
+        postInterruption(.began)
+        await awaitConditionAsync { [coordinator] in coordinator?.isAudioSessionInterrupted == true }
+
+        writePlayingTick()
+        let metadata = checkAfter(45)
+
+        XCTAssertEqual(metadata?["dryStreamShape"] as? String, DryStreamShape.playingFrozen.rawValue)
+        XCTAssertEqual(metadata?["interruptionActive"] as? Bool, false)
+    }
+
+    func testClear_EndsInterruption() async {
+        postInterruption(.began)
+        await awaitConditionAsync { [coordinator] in coordinator?.isAudioSessionInterrupted == true }
+
+        coordinator.clearNowPlaying()
+
+        XCTAssertFalse(coordinator.isAudioSessionInterrupted)
+    }
+
+    /// Control Center and banners make the app active again without a
+    /// background visit, so an older visit must not be reported a second time.
+    func testCheck_SecondActivationWithoutBackground_OmitsBackgroundField() async {
+        writePlayingTick()
+        notificationCenter.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        await awaitConditionAsync { [coordinator] in coordinator?.lastEnteredBackgroundAt != nil }
+        let first = checkAfter(605)
+
+        let second = checkAfter(700)
+
+        XCTAssertEqual(logged.value.count, 2)
+        XCTAssertNotNil(first?["secondsSinceEnteredBackground"])
+        XCTAssertNil(second?["secondsSinceEnteredBackground"])
+    }
+
+    // MARK: - When 403 fires does not read the player
+
+    func testCheck_WhenCoordinatorNotPlayingButPlayerPlays_DoesNotLog() {
+        engine.value = reading(offset: 100)
+        coordinator.updateNowPlaying(
+            title: "Chapter 1", artist: nil, album: nil,
+            elapsed: 10, duration: 600, isPlaying: false, playbackRate: .normalTime
+        )
+        engine.value = reading(offset: 100)
+
+        _ = checkAfter(600)
+
+        XCTAssertEqual(logged.value.count, 0)
+    }
+
+    func testCheck_WhenStreamFreshAndPlayerFrozen_DoesNotLog() {
+        engine.value = reading(offset: 100)
+        writePlayingTick()
+
+        _ = checkAfter(30)
+
+        XCTAssertEqual(logged.value.count, 0)
+    }
+
     func testCheck_WhenNeverBackgrounded_OmitsBackgroundField() {
         writePlayingTick()
 
