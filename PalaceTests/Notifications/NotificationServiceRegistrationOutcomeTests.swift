@@ -259,11 +259,13 @@ final class NotificationServiceRegistrationOutcomeTests: XCTestCase {
         let service = makeService(account: account)
         profileFetch.result = .skippedCredentialsCannotAuthenticate
 
-        runAttempt(service, account: account)
-        runAttempt(service, account: account)
+        let unsent = "[FCM_REG] token registration deferred: profile fetch not attempted, credentials cannot authenticate"
 
-        XCTAssertEqual(errorLogger.loggedSummaries,
-                       ["[FCM_REG] token registration deferred: profile fetch not attempted, credentials cannot authenticate"])
+        runAttempt(service, account: account)
+        XCTAssertEqual(errorLogger.loggedSummaries, [unsent], "the first unsent fetch in a launch is filed")
+
+        runAttempt(service, account: account)
+        XCTAssertEqual(errorLogger.loggedSummaries, [unsent], "later ones in the same launch are not")
         XCTAssertEqual(deferrals.count, 2)
         XCTAssertEqual(deferrals.first?.parameters["reason"], "profile_fetch_not_attempted")
     }
