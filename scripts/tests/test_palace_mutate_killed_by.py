@@ -61,9 +61,17 @@ def test_restart_line_names_the_crashed_test():
         ["NowPlayingDryStreamShapeTests.testB"], "crash")
 
 
-def test_test_left_in_flight_is_named_as_a_crash():
+def test_test_left_in_flight_is_named_but_marked_unconfirmed():
     assert pm.failing_tests(CRASH_IN_FLIGHT) == (
-        ["NowPlayingDryStreamShapeTests.testB"], "crash")
+        ["NowPlayingDryStreamShapeTests.testB"], "in-flight")
+
+
+def test_failed_text_inside_a_message_body_is_not_a_failure():
+    out = ("Test Case '-[PalaceTests.A testOne]' started.\n"
+           "/x/A.swift:3: error: -[PalaceTests.A testOne] : XCTAssertEqual failed: "
+           "(\"Test Case '-[PalaceTests.B testTwo]' failed\") is not equal to (\"\")\n"
+           "Test Case '-[PalaceTests.A testOne]' failed (0.01 seconds).\n")
+    assert pm.failing_tests(out) == (["A.testOne"], "failed")
 
 
 def test_no_name_returns_an_empty_list_and_a_reason():

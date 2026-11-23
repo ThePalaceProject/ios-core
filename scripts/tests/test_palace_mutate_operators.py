@@ -159,3 +159,40 @@ def test_code_mask_covers_multiline_strings_and_nested_comments():
     src = 'a\n"""\n!x\n"""\n/* /* !y */ */ !z\n'
     mask = pm.code_mask(src)
     assert [i for i, c in enumerate(src) if c == "!" and mask[i]] == [src.index("!z")]
+
+
+# --- review follow-ups -----------------------------------------------------
+
+@pytest.mark.parametrize("src", [
+    "func f() {\n    if !TPPProcessInfo.isRunningTests { go() }\n}\n",
+    "func f() {\n    guard !isRunningUnderXCTest else { return }\n}\n",
+    "func f() {\n    if !Self._isRunningUnderXCTest { go() }\n}\n",
+])
+def test_test_detection_guards_yield_no_mutants(src):
+    assert pm.discover_mutations(src) == []
+
+
+@pytest.mark.parametrize("src", [
+    "func f() -> Int {\n    if a { return 1 }\n    fatalError(\"no\")\n}\n",
+    "func f() {\n    preconditionFailure(\"no\")\n}\n",
+    "func f() {\n    assertionFailure(\"no\")\n}\n",
+    "func f() {\n    let title: String\n    if a {\n        title = x\n    } else {\n        title = y\n    }\n    use(title)\n}\n",
+    "func f() {\n    let details: Details\n    do {\n        details = try load()\n    } catch {\n        return\n    }\n}\n",
+    "func f() -> [Int] {\n    return items.lazy.compactMap { entry in\n        score(entry)\n    }\n}\n",
+    "func f() -> Bool {\n    return items.allMatch { (a, b) in\n        same(a, b)\n    }\n}\n",
+    "func f() {\n    _ = p.withMemoryRebound(to: T.self, capacity: 1) {\n        task_info(port, $0, &count)\n    }\n}\n",
+])
+def test_stmt_skips_never_returning_deferred_let_and_value_closures(src):
+    found = [m.original for m in _ops(src, "stmt") if m.original not in ("use(title)",)]
+    assert found == []
+
+
+def test_stmt_still_deletes_an_assignment_in_a_parameter_closure():
+    src = "func f() {\n    observe { [weak self] _ in\n        self?.b = 2\n    }\n}\n"
+    assert [m.original for m in _ops(src, "stmt")] == ["self?.b = 2"]
+
+
+def test_guard_span_includes_a_string_literal(tmp_path):
+    src = '    guard s == "x" else { return }\n'
+    [m] = _ops(src, "guard")
+    assert 'guard !(s == "x") else' in _applied(tmp_path, src, m)
