@@ -233,6 +233,27 @@ final class TPPAnnotationsPositionCadenceTests: XCTestCase {
         XCTAssertEqual(queue.removed.map(\.updateID), [bookID])
     }
 
+    /// A direct success before the 60 s retry fires cancels that retry, so an
+    /// older queued position cannot land after the newer one.
+    func testDirectSuccess_BeforeTheRowRetryFires_SkipsTheRetry() {
+        post(refusal(504), final: true)
+        post(success())
+
+        retries.fireAll()
+
+        XCTAssertEqual(queue.retried.count, 0)
+    }
+
+    /// A retry scheduled after the last success still runs.
+    func testRowRetry_WithNoLaterSuccess_Runs() {
+        post(success())
+        post(refusal(504), final: true)
+
+        retries.fireAll()
+
+        XCTAssertEqual(queue.retried.map(\.updateID), [bookID])
+    }
+
     /// A failed direct post removes nothing.
     func testDirectFailure_RemovesNothing() {
         post(refusal(504), final: true)
