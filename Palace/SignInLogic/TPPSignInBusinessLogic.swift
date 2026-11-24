@@ -103,6 +103,15 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
         TPPPresentationUtils.safelyPresent(alert, animated: true)
     }
 
+    /// Files a sign-in failure as a Crashlytics non-fatal. Replaceable so tests
+    /// can observe what reaches the error channel.
+    var loginErrorLogger: (NSError?, Account?, URLResponse?, TPPProblemDocument?, [String: Any]?) -> Void = {
+        TPPErrorLogger.logLoginError($0, library: $1, response: $2, problemDocument: $3, metadata: $4)
+    }
+
+    /// Records expected sign-in outcomes outside the error channel.
+    var outcomeRecorder: any OutcomeEventRecording = FirebaseOutcomeEventRecorder()
+
     /// Makes a business logic object with a network request executor that
     /// performs no persistent storage for caching.
     convenience init(libraryAccountID: String,
@@ -596,11 +605,16 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
         // TPPNetworkExecutor already logged the error, but this is more
         // informative
-        TPPErrorLogger.logLoginError(error,
-                                     library: libraryAccount,
-                                     response: response,
-                                     problemDocument: problemDoc,
-                                     metadata: loggingContext)
+        if let problemDoc, Self.isInvalidCredentialsRefusal(problemDoc) {
+            // A wrong barcode or PIN is the patron's input, not an app failure.
+            outcomeRecorder.record(OutcomeEvent(name: "signin_rejected", parameters: [
+                "problem_type": problemDoc.type ?? "",
+                "status": problemDoc.status.map(String.init) ?? "",
+                "library_uuid": libraryAccountID
+            ]))
+        } else {
+            loginErrorLogger(error, libraryAccount, response, problemDoc, loggingContext)
+        }
 
         let (title, message) = Self.userFacingSignInError(for: error, problemDocument: problemDoc)
         dispatch(.credentialsValidationFailed(title: title, message: message))
@@ -611,6 +625,14 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
                                            userFriendlyErrorTitle: title,
                                            andMessage: message)
         }
+    }
+
+    /// Whether the server refused the credentials the patron typed. Only the
+    /// invalid-credentials problem types qualify; an expired or blocked card
+    /// and every server fault stay errors.
+    nonisolated static func isInvalidCredentialsRefusal(_ problemDocument: TPPProblemDocument) -> Bool {
+        // Shared with borrow's sign-in-again decision; a type added there moves here too.
+        BorrowReducerCore.credentialsProblemTypes.contains(problemDocument.type ?? "")
     }
 
     /// Classifies a sign-in failure into a user-facing (title, message) pair.

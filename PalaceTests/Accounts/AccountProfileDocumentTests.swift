@@ -10,6 +10,7 @@
 
 import XCTest
 import PalaceCatalog
+import PalaceLogging
 @testable import Palace
 
 @MainActor
@@ -621,6 +622,126 @@ final class AccountProfileDocumentTests: XCTestCase {
             UserAccountAuthHelper.isTokenExpired(
                 credentials: .token(authToken: "t", barcode: "b", pin: "p", expirationDate: future)),
             "A token expiring in the future is not expired — pins the comparison direction")
+    }
+
+    // MARK: - Error channel for a failed fetch
+
+    private final class ProfileErrorReporterSpy: ErrorReporting, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _summaries: [String] = []
+        var summaries: [String] { lock.withLock { _summaries } }
+        func report(_ error: any Error, summary: String, metadata: [String: Any]?) {
+            lock.withLock { _summaries.append(summary) }
+        }
+        func report(code: Int, summary: String, metadata: [String: Any]?) {
+            lock.withLock { _summaries.append(summary) }
+        }
+    }
+
+    private func signedInUser() -> TPPUserAccount {
+        let user = TPPUserAccountTestFactory.makeIsolated()
+        user.setAuthDefinitionWithoutUpdate(
+            authDefinition: tokenAuthDefinition(tokenURL: "https://example.invalid/token"))
+        user.setAuthToken("bearer", barcode: "1234567890", pin: "1234",
+                          expirationDate: Date(timeIntervalSinceNow: 3600))
+        return user
+    }
+
+    private func fetchFailing(status: Int) async -> (ProfileErrorReporterSpy, OutcomeEventRecorderSpy) {
+        let account = accountWithProfileURL(uuid: "urn:uuid:profile-channel-\(UUID().uuidString)")
+        let reporter = ProfileErrorReporterSpy()
+        let outcomes = OutcomeEventRecorderSpy()
+        account.errorReporter = reporter
+        account.outcomeRecorder = outcomes
+        let user = signedInUser()
+        XCTAssertTrue(user.hasCredentials(), "Precondition: the request must be issued")
+        _ = await account.getProfileDocument(performRequest: { request, _ in
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)
+            return .failure(NSError(domain: "Api call failure: problem document available", code: 902), response)
+        }, userAccount: user)
+        return (reporter, outcomes)
+    }
+
+    /// A 401 on /patrons/me/ means the server no longer accepts the stored
+    /// credentials; the auth flow handles it, so it is an outcome, not an error.
+    func testGetProfileDocument_When401_RecordsOutcomeNotError() async {
+        let (reporter, outcomes) = await fetchFailing(status: 401)
+
+        XCTAssertTrue(reporter.summaries.isEmpty)
+        XCTAssertEqual(outcomes.events(named: "profile_document_unauthorized").count, 1)
+        XCTAssertEqual(outcomes.events.first?.parameters["status"], "401")
+    }
+
+    func testGetProfileDocument_When502_StillReportsError() async {
+        let (reporter, outcomes) = await fetchFailing(status: 502)
+
+        XCTAssertEqual(reporter.summaries, ["Error retrieveing user profile document"])
+        XCTAssertTrue(outcomes.events.isEmpty)
+    }
+
+    func testGetProfileDocument_When403_StillReportsError() async {
+        let (reporter, outcomes) = await fetchFailing(status: 403)
+
+        XCTAssertEqual(reporter.summaries, ["Error retrieveing user profile document"])
+        XCTAssertTrue(outcomes.events.isEmpty)
+    }
+
+    // MARK: - Fetch result for callers that must know whether it was reported
+
+    func testFetchProfileDocument_WhenCredentialsCannotAuthenticate_IsSkippedAndUnreported() async {
+        let account = accountWithProfileURL(uuid: "urn:uuid:profile-fetch-\(UUID().uuidString)")
+        let reporter = ProfileErrorReporterSpy()
+        account.errorReporter = reporter
+
+        let result = await account.fetchProfileDocument(performRequest: { _, _ in
+            XCTFail("a request must not be sent without usable credentials")
+            return .failure(NSError(domain: "unused", code: 0), nil)
+        }, userAccount: TPPUserAccountTestFactory.makeIsolated())
+
+        XCTAssertEqual(result, .skippedCredentialsCannotAuthenticate)
+        XCTAssertTrue(reporter.summaries.isEmpty)
+    }
+
+    func testFetchProfileDocument_WhenServerFails_IsFailedAndReported() async {
+        let account = accountWithProfileURL(uuid: "urn:uuid:profile-fetch-\(UUID().uuidString)")
+        let reporter = ProfileErrorReporterSpy()
+        account.errorReporter = reporter
+
+        let result = await account.fetchProfileDocument(performRequest: { request, _ in
+            .failure(NSError(domain: "Api call failure", code: 902),
+                     HTTPURLResponse(url: request.url!, statusCode: 502, httpVersion: nil, headerFields: nil))
+        }, userAccount: signedInUser())
+
+        XCTAssertEqual(result, .failedAndReported)
+        XCTAssertEqual(reporter.summaries.count, 1)
+    }
+
+    func testFetchProfileDocument_WhenNoProfileURL_IsSkippedNoProfileURL() async {
+        let publication = OPDS2Publication(
+            links: [],
+            metadata: OPDS2Publication.Metadata(updated: Date(), description: nil,
+                                                id: "urn:uuid:no-profile-\(UUID().uuidString)", title: "No profile"),
+            images: nil)
+        let account = Account(publication: publication, imageCache: mockImageCache)
+
+        let result = await account.fetchProfileDocument(userAccount: signedInUser())
+
+        XCTAssertEqual(result, .skippedNoProfileURL)
+    }
+
+    func testGetProfileDocument_WhenNoHTTPResponse_StillReportsError() async {
+        let account = accountWithProfileURL(uuid: "urn:uuid:profile-channel-\(UUID().uuidString)")
+        let reporter = ProfileErrorReporterSpy()
+        let outcomes = OutcomeEventRecorderSpy()
+        account.errorReporter = reporter
+        account.outcomeRecorder = outcomes
+
+        _ = await account.getProfileDocument(performRequest: { _, _ in
+            .failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut), nil)
+        }, userAccount: signedInUser())
+
+        XCTAssertEqual(reporter.summaries, ["Error retrieveing user profile document"])
+        XCTAssertTrue(outcomes.events.isEmpty)
     }
 }
 
