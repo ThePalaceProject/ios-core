@@ -329,12 +329,30 @@ extension AnnotationsManager {
     /// is drained again, whether or not connectivity changed.
     static let finalPositionRetryDelay: TimeInterval = 60
 
+    private static let positionSuccessLock = NSLock()
+    /// Direct position successes per "library|key". A row retry scheduled
+    /// before a later success is skipped, so the older row cannot land after it.
+    nonisolated(unsafe) private static var positionSuccesses: [String: Int] = [:]
+
+    private static func positionSuccessCount(_ key: String) -> Int {
+        positionSuccessLock.withLock { positionSuccesses[key] ?? 0 }
+    }
+
+    private static func noteDirectPositionSuccess(libraryID: String, queueKey: String) {
+        positionSuccessLock.withLock { positionSuccesses["\(libraryID)|\(queueKey)", default: 0] += 1 }
+    }
+
     private static func scheduleOfflineRetry(libraryID: String, queueKey: String) {
         let queue = currentOfflineQueue
         let schedule = offlineRetrySchedulerOverride ?? { delay, work in
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
         }
-        schedule(finalPositionRetryDelay) { queue.retryRequest(libraryID, queueKey) }
+        let key = "\(libraryID)|\(queueKey)"
+        let successesWhenQueued = positionSuccessCount(key)
+        schedule(finalPositionRetryDelay) {
+            guard positionSuccessCount(key) == successesWhenQueued else { return }
+            queue.retryRequest(libraryID, queueKey)
+        }
     }
 
     static func postReadingPosition(forBook bookID: String,
@@ -418,7 +436,9 @@ extension AnnotationsManager {
                     }
                     // A queued final post for this book is older than the
                     // position just accepted; a later drain must not send it.
-                    Self.currentOfflineQueue.removeRequest(Self.offlineQueueLibraryID(accountId), queueKey)
+                    let libraryID = Self.offlineQueueLibraryID(accountId)
+                    Self.noteDirectPositionSuccess(libraryID: libraryID, queueKey: queueKey)
+                    Self.currentOfflineQueue.removeRequest(libraryID, queueKey)
                 }
                 completion(.succeeded(AnnotationResponse(serverId: id, timeStamp: timeStamp)))
 
