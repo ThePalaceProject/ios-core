@@ -119,6 +119,27 @@ final class NetworkQueueTokenRefreshTests: XCTestCase {
                        "The row is kept, with this drain counted against its retry budget")
     }
 
+    /// A row retry starts with a clean refresh state: after a drain whose
+    /// refresh failed, a 401 in the row retry asks for a refresh again.
+    func testRowRetry_AfterADrainWhoseRefreshFailed_RefreshesAgainOn401() {
+        let tokens = TokenBox(["lib-A": "old"])
+        _ = StubServer(acceptedToken: "new")
+        let refresher = SpyRefresher(tokens: tokens, outcome: .failure)
+        let (queue, _) = makeQueue(tokens: tokens, refresher: refresher)
+        queue.addRequest("lib-A", "book-1", URL(string: "https://a.example.org/annotations/")!,
+                         .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+        queue.retryQueue()
+        expectEventually("the drain's refresh") { refresher.libraries.count == 1 }
+        awaitDrainFinished(queue)
+
+        queue.retryRequest("lib-A", "book-1")
+        expectEventually("the row retry's own refresh") { refresher.libraries.count == 2 }
+        awaitDrainFinished(queue)
+
+        XCTAssertEqual(refresher.libraries, ["lib-A", "lib-A"])
+    }
+
     /// The retry cap still ends a row whose refresh never succeeds, so a
     /// signed-out library cannot keep a row alive forever.
     func testDrain_RefreshKeepsFailing_RowIsDeletedOnceRetriesAreExhausted() {

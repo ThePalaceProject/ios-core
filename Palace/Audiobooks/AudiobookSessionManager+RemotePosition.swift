@@ -60,4 +60,35 @@ extension AudiobookSessionManager {
         guard let logic else { return nil }
         return Task { await logic.flushPendingRemotePositionWrite() }
     }
+
+    /// Manager states after which the listening position goes to the server
+    /// at once: a pause and a chapter end. The toolkit saves the position
+    /// before it publishes either state.
+    static func postsRemotePositionNow(after managerState: AudiobookManagerState) -> Bool {
+        switch managerState {
+        case .playbackStopped, .playbackCompleted:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Sends the book's newest listening position now instead of at the next
+    /// periodic post. The returned Task keeps the logic and its writer alive;
+    /// the post runs in a background task.
+    @discardableResult
+    static func postRemotePositionNow(logic: AudiobookBookmarkBusinessLogic?) -> Task<Void, Never>? {
+        guard let logic else { return nil }
+        return Task { await logic.flushPendingRemotePositionWrite() }
+    }
+
+    /// Entering the background: save the live position, then send it now.
+    @discardableResult
+    static func persistAndPostLifecyclePosition(
+        logic: AudiobookBookmarkBusinessLogic?,
+        persist: () -> Void
+    ) -> Task<Void, Never>? {
+        persist()
+        return postRemotePositionNow(logic: logic)
+    }
 }

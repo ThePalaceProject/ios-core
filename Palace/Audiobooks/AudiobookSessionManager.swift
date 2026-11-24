@@ -506,8 +506,13 @@ public final class AudiobookSessionManager: ObservableObject {
         ) else { return }
         // `persistLocation()` force-saves the model's current location,
         // bypassing the autosave suppression window — identical to the path
-        // the deleted toolkit keeper invoked on background/terminate.
-        playbackModel?.persistLocation()
+        // the deleted toolkit keeper invoked on background/terminate. The
+        // server then gets it now rather than at the next 60 s post.
+        Self.persistAndPostLifecyclePosition(
+            logic: Self.positionLogic(manager?.bookmarkDelegate, bookId: currentBook?.identifier)
+        ) {
+            playbackModel?.persistLocation()
+        }
     }
 
     private func handleRegistryStateChange(identifier: String, state: TPPBookState) {
@@ -1647,6 +1652,12 @@ public final class AudiobookSessionManager: ObservableObject {
         // the arms below, each at the point it always published.
         if let applied = AudiobookPlaybackLifecycleSignal.playState(for: managerState, bookId: bookId) {
             (isPlaying, state) = applied
+        }
+
+        // This sink runs on a later main-queue turn than the toolkit's save
+        // of the paused or chapter-end position, so the flush sends that save.
+        if Self.postsRemotePositionNow(after: managerState) {
+            Self.postRemotePositionNow(logic: Self.positionLogic(manager?.bookmarkDelegate, bookId: bookId))
         }
 
         switch managerState {
