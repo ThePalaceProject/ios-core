@@ -691,4 +691,67 @@ class NetworkQueueTests: XCTestCase {
 
         XCTAssertEqual(queue.persistedRowsForTesting().count, 0)
     }
+
+    /// While a row is on the wire, neither another row retry nor a full drain sends it again.
+    func testRetryRequest_WhileARetryIsInFlight_SendsTheRowOnce() {
+        let hits = HitCounter()
+        let release = DispatchSemaphore(value: 0)
+        HTTPStubURLProtocol.register { @Sendable _ in
+            hits.increment()
+            _ = release.wait(timeout: .now() + 5)
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        queue.addRequest("lib-A", "book-1", URL(string: "https://a.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+        queue.retryRequest("lib-A", "book-1")
+        expectEventually("the first send") { hits.value == 1 }
+
+        queue.retryRequest("lib-A", "book-1")
+        queue.retryQueue()
+        queue.serialQueue.sync {}
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        release.signal()
+        expectEventually("the row to be removed") {
+            queue.serialQueue.sync {}
+            return queue.persistedRowsForTesting().isEmpty
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        release.signal()
+
+        XCTAssertEqual(hits.value, 1)
+    }
+
+    /// A row past its retry budget is not sent by a row retry.
+    func testRetryRequest_RowPastItsRetryBudget_IsNotSent() {
+        let hits = HitCounter()
+        HTTPStubURLProtocol.register { @Sendable _ in
+            hits.increment()
+            return .init(statusCode: 504, headers: nil, body: Data("<html>".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        queue.addRequest("lib-A", "book-1", URL(string: "https://a.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+
+        for attempt in 1...(queue.MaxRetriesInQueue + 2) {
+            queue.retryRequest("lib-A", "book-1")
+            let expected = min(attempt, queue.MaxRetriesInQueue + 1)
+            expectEventually("attempt \(attempt) to settle") {
+                queue.serialQueue.sync {}
+                return hits.value == expected && queue.persistedRowsForTesting().first?.retries == expected
+            }
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
+        XCTAssertEqual(hits.value, queue.MaxRetriesInQueue + 1, "sent while retries <= MaxRetriesInQueue, then never again")
+    }
+
+    private final class HitCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var value: Int { lock.withLock { count } }
+        func increment() { lock.withLock { count += 1 } }
+    }
 }
