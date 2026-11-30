@@ -441,6 +441,31 @@ def test_class_seconds_sum_both_log_forms_and_skip_the_on_leg():
     assert depth == 1.0
 
 
+# `gh run view --log` names every step "UNKNOWN STEP" on current runners, so the
+# ON leg is found by the env block GitHub prints at the start of its step.
+# Real lines from run 46464747448, shards 0 and 1: the same test once in the main
+# pass and once in the ON leg.
+UNKNOWN_STEP_LOG = "\n".join([
+    'test (shard 0)\tUNKNOWN STEP\t2026-11-30T18:03:13.2663110Z ##[group]Run set -o pipefail',
+    "test (shard 0)\tUNKNOWN STEP\t2026-11-30T18:13:35.8079950Z Test case 'AudiobookSAMLReauthTests.testShouldNotTriggerSAMLReauthForWrongDomain()' passed on 'Clone 1 of iPhone 17 Pro - Palace (4636)' (0.008 seconds)",
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9397500Z ##[group]Run set -euo pipefail',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575240Z env:',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575400Z   UNIT_TEST_SHARDS: 4',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575600Z   MD_APPLE_SDK_ROOT: /Applications/Xcode_26.6.app',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575820Z   BUILD_CONTEXT: ci',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9576000Z   TEST_RUNNER_PALACE_TEST_LCP_STREAMING: on',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9576240Z ##[endgroup]',
+    "test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:50:20.5952840Z Test Case '-[PalaceTests.AudiobookSAMLReauthTests testShouldNotTriggerSAMLReauthForWrongDomain]' passed (0.026 seconds).",
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:59:29.3295670Z ##[group]Run mkdir -p snapshot-failures',
+])
+
+
+def test_the_on_leg_is_skipped_when_every_step_is_unknown():
+    secs, depth = shards.class_seconds_from_log(UNKNOWN_STEP_LOG)
+    assert secs == {"AudiobookSAMLReauthTests": 0.008}
+    assert depth == 1.0
+
+
 def test_a_retried_run_reports_its_depth():
     retried = LOG + "\n" + LOG.splitlines()[1].replace("failed", "passed")
     _, depth = shards.class_seconds_from_log(retried)
