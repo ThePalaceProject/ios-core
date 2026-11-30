@@ -34,7 +34,7 @@ struct FirebaseOutcomeEventRecorder: OutcomeEventRecording {
     func record(_ event: OutcomeEvent) {
         let parameters = Self.analyticsParameters(event.parameters)
         Analytics.logEvent(event.name, parameters: parameters.isEmpty ? nil : parameters)
-        FirebaseManager.shared.logBreadcrumb(Self.breadcrumb(for: event))
+        FirebaseManager.logBreadcrumb(Self.breadcrumb(for: event))
     }
 
     static func analyticsParameters(_ parameters: [String: String]) -> [String: Any] {
