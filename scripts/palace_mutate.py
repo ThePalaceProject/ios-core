@@ -738,6 +738,9 @@ def failing_tests(output: str) -> tuple[list[str], str]:
     kinds: list[str] = []
 
     def note(cls: str, method: str, kind: str) -> None:
+        # A per-run class runs whatever --tests selects, so it never names a kill.
+        if cls in PER_RUN_CLASSES:
+            return
         name = f"{cls}.{method}"
         if name not in names:
             names.append(name)
