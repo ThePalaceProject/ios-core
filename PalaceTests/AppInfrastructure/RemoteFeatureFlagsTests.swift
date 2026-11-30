@@ -262,6 +262,9 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     private struct StubRemoteConfig: RemoteConfigProviding {
         var bools: [FirebaseManager.RemoteConfigKey: Bool] = [:]
         var doubles: [FirebaseManager.RemoteConfigKey: Double] = [:]
+        /// Keys whose value came from the server. Every other key reads as a
+        /// registered default or a static zero, as Firebase reports them.
+        var remoteKeys: Set<FirebaseManager.RemoteConfigKey> = []
         var enhancedLogging = false
 
         func fetchAndActivateRemoteConfig() async -> Bool { true }
@@ -271,6 +274,9 @@ final class RemoteFeatureFlagsTests: XCTestCase {
         }
         func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double {
             doubles[key] ?? 0
+        }
+        func isRemoteValue(forKey key: FirebaseManager.RemoteConfigKey) -> Bool {
+            remoteKeys.contains(key)
         }
         func isEnhancedLoggingEnabled() -> Bool { enhancedLogging }
         func getDeviceInfo() -> [String: String] { [:] }
@@ -581,6 +587,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
         func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey,
                           checkingDeviceSpecific: Bool) -> Bool { true }
         func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double { 1 }
+        func isRemoteValue(forKey key: FirebaseManager.RemoteConfigKey) -> Bool { true }
         func isEnhancedLoggingEnabled() -> Bool { true }
         func getDeviceInfo() -> [String: String] { [:] }
         func setUserPropertiesForTargeting() {}
@@ -603,4 +610,76 @@ final class RemoteFeatureFlagsTests: XCTestCase {
                        "An unmapped flag resolves from its in-app default, which is OFF")
     }
 
+    // MARK: - App rating thresholds (PP-5654)
+
+    private func ratingConfig(doubles: [FirebaseManager.RemoteConfigKey: Double],
+                              remoteKeys: Set<FirebaseManager.RemoteConfigKey>) -> RatingConfig {
+        let name = "test.appRatingConfig.\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: name)!
+        defer { suite.removePersistentDomain(forName: name) }
+        let remote = StubRemoteConfig(doubles: doubles, remoteKeys: remoteKeys)
+        return RemoteFeatureFlags(defaults: suite, remoteConfig: remote).appRatingConfig
+    }
+
+    /// A 0 set on the server lets a borrow alone qualify (PP-5654).
+    func testAppRatingConfig_minBooksSetToZeroRemotely_isZero() {
+        let config = ratingConfig(doubles: [.appRatingMinBooksCompleted: 0],
+                                  remoteKeys: [.appRatingMinBooksCompleted])
+        XCTAssertEqual(config.minBooksCompleted, 0)
+    }
+
+    /// Firebase reads an unset key with no registered default as a static 0. That
+    /// 0 is not a choice anyone made, so the default of 1 applies.
+    func testAppRatingConfig_minBooksUnsetStaticZero_usesDefault() {
+        let config = ratingConfig(doubles: [:], remoteKeys: [])
+        XCTAssertEqual(config.minBooksCompleted, RatingConfig.fallback.minBooksCompleted)
+        XCTAssertEqual(config.minBooksCompleted, 1)
+    }
+
+    /// Before a fetch, or with Remote Config unavailable, the registered
+    /// default is served with a default source.
+    func testAppRatingConfig_minBooksFromRegisteredDefault_isOne() {
+        let config = ratingConfig(doubles: [.appRatingMinBooksCompleted: 1], remoteKeys: [])
+        XCTAssertEqual(config.minBooksCompleted, 1)
+    }
+
+    /// The same number, 0, from a non-server source must not count as set: the
+    /// decision rests on the source, not the value.
+    func testAppRatingConfig_minBooksZeroFromNonRemoteSource_usesDefault() {
+        let config = ratingConfig(doubles: [.appRatingMinBooksCompleted: 0], remoteKeys: [])
+        XCTAssertEqual(config.minBooksCompleted, 1)
+    }
+
+    func testAppRatingConfig_minBooksNegativeRemotely_usesDefault() {
+        let config = ratingConfig(doubles: [.appRatingMinBooksCompleted: -1],
+                                  remoteKeys: [.appRatingMinBooksCompleted])
+        XCTAssertEqual(config.minBooksCompleted, 1)
+    }
+
+    func testAppRatingConfig_minBooksPositiveRemotely_isThatValue() {
+        let config = ratingConfig(doubles: [.appRatingMinBooksCompleted: 3],
+                                  remoteKeys: [.appRatingMinBooksCompleted])
+        XCTAssertEqual(config.minBooksCompleted, 3)
+    }
+
+    /// Only the books threshold accepts 0. A server 0 for sessions, cooldown or
+    /// the lifetime cap still falls back, so a mis-set key cannot remove a guard.
+    func testAppRatingConfig_otherThresholdsSetToZeroRemotely_useDefaults() {
+        let keys: [FirebaseManager.RemoteConfigKey] =
+            [.appRatingMinSessions, .appRatingCooldownDays, .appRatingLifetimePromptCap]
+        let config = ratingConfig(doubles: Dictionary(uniqueKeysWithValues: keys.map { ($0, 0) }),
+                                  remoteKeys: Set(keys))
+        XCTAssertEqual(config.minSessions, RatingConfig.fallback.minSessions)
+        XCTAssertEqual(config.cooldownDays, RatingConfig.fallback.cooldownDays)
+        XCTAssertEqual(config.lifetimePromptCap, RatingConfig.fallback.lifetimePromptCap)
+    }
+
+    func testAppRatingConfig_otherThresholdsPositiveRemotely_areThoseValues() {
+        let config = ratingConfig(
+            doubles: [.appRatingMinSessions: 2, .appRatingCooldownDays: 30, .appRatingLifetimePromptCap: 2],
+            remoteKeys: [.appRatingMinSessions, .appRatingCooldownDays, .appRatingLifetimePromptCap])
+        XCTAssertEqual(config.minSessions, 2)
+        XCTAssertEqual(config.cooldownDays, 30)
+        XCTAssertEqual(config.lifetimePromptCap, 2)
+    }
 }

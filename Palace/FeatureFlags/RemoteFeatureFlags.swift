@@ -27,6 +27,7 @@ protocol RemoteConfigProviding: Sendable {
     func fetchAndActivateRemoteConfig() async -> Bool
     func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey, checkingDeviceSpecific: Bool) -> Bool
     func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double
+    func isRemoteValue(forKey key: FirebaseManager.RemoteConfigKey) -> Bool
     func isEnhancedLoggingEnabled() -> Bool
     func getDeviceInfo() -> [String: String]
     func setUserPropertiesForTargeting()
@@ -645,11 +646,13 @@ final class RemoteFeatureFlags: @unchecked Sendable {
     }
 
     /// The remote-tunable eligibility thresholds. Any threshold missing or
-    /// non-positive in Remote Config falls back to `RatingConfig.fallback`.
+    /// non-positive in Remote Config falls back to `RatingConfig.fallback`,
+    /// except that the server may set the books threshold to 0 (PP-5654).
     var appRatingConfig: RatingConfig {
         RatingConfig(
             minSessions: positiveIntOrFallback(.appRatingMinSessions, RatingConfig.fallback.minSessions),
-            minBooksCompleted: positiveIntOrFallback(.appRatingMinBooksCompleted, RatingConfig.fallback.minBooksCompleted),
+            minBooksCompleted: remoteZeroOrPositiveIntOrFallback(.appRatingMinBooksCompleted,
+                                                                 RatingConfig.fallback.minBooksCompleted),
             cooldownDays: positiveIntOrFallback(.appRatingCooldownDays, RatingConfig.fallback.cooldownDays),
             lifetimePromptCap: positiveIntOrFallback(.appRatingLifetimePromptCap, RatingConfig.fallback.lifetimePromptCap)
         )
@@ -657,11 +660,20 @@ final class RemoteFeatureFlags: @unchecked Sendable {
 
     /// Reads a numeric Remote Config value, returning `fallback` when the value
     /// is absent or non-positive (guards against a mis-set `0` disabling a
-    /// threshold). `minBooksCompleted` is allowed to be as low as 1, never 0,
-    /// so a positive-only guard is correct for every threshold here.
+    /// threshold).
     private func positiveIntOrFallback(_ key: FirebaseManager.RemoteConfigKey, _ fallback: Int) -> Int {
         let value = remoteConfig.getDoubleValue(forKey: key)
         return value > 0 ? Int(value) : fallback
+    }
+
+    /// Like `positiveIntOrFallback`, but also accepts 0 when the server set it.
+    /// Firebase reads an unset key as 0 too, so the value's source, not the
+    /// number, decides whether a 0 was chosen.
+    private func remoteZeroOrPositiveIntOrFallback(_ key: FirebaseManager.RemoteConfigKey,
+                                                   _ fallback: Int) -> Int {
+        let value = remoteConfig.getDoubleValue(forKey: key)
+        if value == 0 && remoteConfig.isRemoteValue(forKey: key) { return 0 }
+        return positiveIntOrFallback(key, fallback)
     }
 
     // MARK: - Device Info for Targeting
