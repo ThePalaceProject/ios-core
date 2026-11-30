@@ -492,29 +492,6 @@ public final class AudiobookSessionManager: ObservableObject {
         }
     }
 
-    /// Force-persists the current playback position IF a session is active.
-    /// Called from the background / terminate observers wired in
-    /// `subscribeToAppLifecyclePositionPersistence`. Best-effort and
-    /// non-destructive: when no session is bound it is a pure no-op, so a
-    /// background/terminate during a cold launch (nothing playing) never
-    /// writes a stale position.
-    func persistActivePositionForLifecycleEvent() {
-        guard Self.shouldPersistLifecyclePosition(
-            hasManager: manager != nil,
-            hasBook: currentBook != nil,
-            hasModel: playbackModel != nil
-        ) else { return }
-        // `persistLocation()` force-saves the model's current location,
-        // bypassing the autosave suppression window — identical to the path
-        // the deleted toolkit keeper invoked on background/terminate. The
-        // server then gets it now rather than at the next 60 s post.
-        Self.persistAndPostLifecyclePosition(
-            logic: Self.positionLogic(manager?.bookmarkDelegate, bookId: currentBook?.identifier)
-        ) {
-            playbackModel?.persistLocation()
-        }
-    }
-
     private func handleRegistryStateChange(identifier: String, state: TPPBookState) {
         guard Self.shouldStopPlaybackOnRegistryChange(
             state: state,
@@ -1656,9 +1633,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
         // This sink runs on a later main-queue turn than the toolkit's save
         // of the paused or chapter-end position, so the flush sends that save.
-        if Self.postsRemotePositionNow(after: managerState) {
-            Self.postRemotePositionNow(logic: Self.positionLogic(manager?.bookmarkDelegate, bookId: bookId))
-        }
+        postRemotePositionIfSettled(after: managerState, bookId: bookId)
 
         switch managerState {
         case .playbackBegan(let position):
