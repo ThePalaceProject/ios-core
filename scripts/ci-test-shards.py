@@ -588,8 +588,14 @@ SERIAL = re.compile(
     r"Test Case '-\[[\w.]*?(\w+) (\w+)\]' (passed|failed) \(([\d.]+) seconds\)")
 # The ON leg re-runs the flag consumers' classes a second time with a different
 # environment; those executions are the ON leg's cost, not the class's. `gh run
-# view --log` prefixes each line with "<job>\t<step>\t", so the step is field 2.
+# view --log` prefixes each line with "<job>\t<step>\t", but current runners log
+# every step as "UNKNOWN STEP", so the step name alone cannot find the leg. Each
+# step's output opens with a "##[group]Run" line and the env block GitHub prints
+# for it; the ON leg's block sets the streaming flag.
 ON_LEG_STEP = re.compile(r"flag ON", re.IGNORECASE)
+STEP_START = re.compile(r"##\[group\]Run ")
+ON_LEG_ENV = re.compile(r"^\s*TEST_RUNNER_PALACE_TEST_LCP_STREAMING:\s*on\s*$")
+_TIMESTAMP = re.compile(r"^﻿?\d{4}-\d\d-\d\dT[\d:.]+Z ")
 
 
 def class_seconds_from_log(log: str) -> tuple[dict[str, float], float]:
@@ -600,9 +606,17 @@ def class_seconds_from_log(log: str) -> tuple[dict[str, float], float]:
     """
     per_class: dict[str, float] = defaultdict(float)
     per_test: dict[str, int] = defaultdict(int)
+    in_on_leg = False
     for line in log.splitlines():
         fields = line.split("\t", 2)
+        text = fields[2] if len(fields) == 3 else line
         if len(fields) == 3 and ON_LEG_STEP.search(fields[1]):
+            continue
+        if STEP_START.search(text):
+            in_on_leg = False
+        elif ON_LEG_ENV.match(_TIMESTAMP.sub("", text)):
+            in_on_leg = True
+        if in_on_leg:
             continue
         for rx in (PARALLEL, SERIAL):
             for m in rx.finditer(line):

@@ -466,6 +466,16 @@ def test_the_on_leg_is_skipped_when_every_step_is_unknown():
     assert depth == 1.0
 
 
+def test_the_on_leg_ends_at_the_next_step():
+    # A test line from shard 1's main pass, placed after the step that follows
+    # the ON leg: it counts again.
+    later = ("test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:30:28.6098850Z Test case "
+             "'TPPProblemDocumentCacheManagerTests.testClearCachedDoc_nonexistentKey_doesNotCrash()' "
+             "passed on 'Clone 1 of iPhone 17 Pro - Palace (6619)' (0.016 seconds)")
+    secs, _ = shards.class_seconds_from_log(UNKNOWN_STEP_LOG + "\n" + later)
+    assert secs == {"AudiobookSAMLReauthTests": 0.008, "TPPProblemDocumentCacheManagerTests": 0.016}
+
+
 def test_a_retried_run_reports_its_depth():
     retried = LOG + "\n" + LOG.splitlines()[1].replace("failed", "passed")
     _, depth = shards.class_seconds_from_log(retried)
