@@ -43,6 +43,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ? nil
         : { AppContainer.production().appRatingService.recordSession() }
 
+    /// Work done each time the scene becomes active (PP-5690). Nil in the
+    /// unit-test host, so a test launch does not fetch Remote Config.
+    lazy var activationDuties: SceneActivationDuties? = Self.isRunningUnderXCTest
+        ? nil
+        : .production()
+
     /// Registry whose coalesced EPUB positions are written on background entry
     /// (PP-5507). UIKit reports background entry here, not to the app delegate.
     var positionRegistry: () -> TPPBookRegistryProvider = { AppContainer.production().bookRegistry }
@@ -119,6 +125,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         activityPolicy.setScene(.active)
+        activationDuties?.run()
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
@@ -167,5 +174,34 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         windowScene.requestGeometryUpdate(preferences) { error in
             Log.info(#file, "Mac initial-size request rejected: \(error.localizedDescription)")
         }
+    }
+}
+
+/// What the app does each time its scene becomes active. UIKit does not call
+/// `applicationDidBecomeActive` in this scene-based app, so this runs from
+/// `sceneDidBecomeActive` instead (PP-5690).
+@MainActor
+struct SceneActivationDuties {
+    /// Fetches and activates Remote Config. Firebase's minimum fetch interval
+    /// rate-limits it, so running it on every activation is cheap.
+    let refreshRemoteConfig: () async -> Void
+    /// Re-reads the CarPlay flag so its cached value follows Remote Config.
+    let refreshCarPlayFlagCache: () -> Void
+
+    /// Starts the duties. The CarPlay cache is read after the fetch completes,
+    /// so it sees the newly activated value.
+    @discardableResult
+    func run() -> Task<Void, Never> {
+        Task {
+            await refreshRemoteConfig()
+            refreshCarPlayFlagCache()
+        }
+    }
+
+    static func production() -> SceneActivationDuties {
+        SceneActivationDuties(
+            refreshRemoteConfig: { _ = await FirebaseManager.shared.fetchAndActivateRemoteConfig() },
+            refreshCarPlayFlagCache: { _ = AppContainer.production().featureFlags.isCarPlayEnabled }
+        )
     }
 }

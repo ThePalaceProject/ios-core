@@ -413,19 +413,6 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         return false
     }
 
-    func applicationDidBecomeActive(_ application: UIApplication) {
-        // Resume Firebase operations when app becomes active
-        FirebaseManager.shared.applicationDidBecomeActive()
-
-        // Update feature flag cache after Remote Config is refreshed
-        Task {
-            // Small delay to let Remote Config fetch complete
-            try? await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
-            _ = AppContainer.production().featureFlags.isCarPlayEnabled
-        }
-
-    }
-
     func applicationDidEnterBackground(_ application: UIApplication) {
         // Pause Firebase operations when app goes to background
         // This helps prevent the "recursive_mutex lock failed" crash
