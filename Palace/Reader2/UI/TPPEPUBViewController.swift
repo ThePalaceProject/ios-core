@@ -570,7 +570,9 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
 
         // App-rating primary trigger (PP-4088): reaching the end of the book is
         // a positive moment. Fire once; the gate appears only if eligible.
-        // The navigator updates its viewport before it reports the location.
+        // The viewport is read after the base class's positions lookup, so it
+        // can describe a later page than `locator`; it only answers "at end"
+        // when the end is on screen.
         if !didFireRatingCompletion,
            EPUBBookEndDetector.isAtEnd(
              totalProgression: locator.locations.totalProgression,

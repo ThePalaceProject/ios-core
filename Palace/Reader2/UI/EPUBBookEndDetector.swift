@@ -17,10 +17,10 @@ enum EPUBBookEndDetector {
 
   /// - Parameters:
   ///   - totalProgression: the reported location's total progression. Readium
-  ///     reports where the visible page STARTS, so on a short book the last
+  ///     reports where the visible page starts, so on a short book the last
   ///     page can start well below `finishedProgression`.
   ///   - viewport: the navigator's visible range, which also gives where the
-  ///     visible page ENDS.
+  ///     visible page ends.
   ///   - lastReadingOrderHref: the publication's last reading-order item.
   static func isAtEnd(
     totalProgression: Double?,

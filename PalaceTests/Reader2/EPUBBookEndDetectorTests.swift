@@ -49,7 +49,7 @@ final class EPUBBookEndDetectorTests: XCTestCase {
       lastReadingOrderHref: lastChapter))
   }
 
-  /// Two resources visible (a spread): the LAST visible one decides.
+  /// Two resources visible (a spread): the last visible one decides.
   func testSpread_endingAtTheEndOfTheLastItem_isAtEnd() {
     XCTAssertTrue(EPUBBookEndDetector.isAtEnd(
       totalProgression: 0.9,
