@@ -15,6 +15,11 @@ final class SceneActivationDutiesTests: XCTestCase {
 
   private var events: [String] = []
 
+  override func tearDown() {
+    events = []
+    super.tearDown()
+  }
+
   private func makeDuties(fetchGate: AsyncStream<Void>? = nil) -> SceneActivationDuties {
     SceneActivationDuties(
       refreshRemoteConfig: { [weak self] in
