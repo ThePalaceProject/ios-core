@@ -211,6 +211,13 @@ final class DownloadLibrarySwitchTests: PalaceWiringTestCase {
         await switchTo(libraryB)
 
         center.reset(account: libraryA)
+        // The reset cleans up in a task it does not return; the completion
+        // must meet that cleanup's result, not race it.
+        let taskIdentifier = task.taskIdentifier
+        let taskMap = self.stateManager.taskIdentifierToBook
+        await awaitConditionAsync {
+            await taskMap.get(taskIdentifier) == nil
+        }
         try await complete(task, on: center)
 
         XCTAssertEqual(task.cancelCount, 1, "the signed-out library's transfer is cancelled")
