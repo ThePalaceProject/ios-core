@@ -5,9 +5,8 @@
 //  When the listening position goes to the server. Ticks post at most once
 //  per 60 s; pause, chapter end, background and close post at once (final).
 //  The writer's backoff and in-flight rules are in the package's
-//  RemotePositionWriterCadenceTests. `handleManagerState` and the background
-//  observer are not driven here (they need the auth-gated open flow); they
-//  call the static decisions pinned below.
+//  RemotePositionWriterCadenceTests. The session's own handlers are driven
+//  with a bound player in AudiobookSessionRemotePositionPostTests.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

@@ -2,9 +2,9 @@
 //  AudiobookSessionManager+RemotePosition.swift
 //  Palace
 //
-//  What stopping playback and returning a loan do to the queued remote
-//  listening position. Split out of AudiobookSessionManager.swift to keep that
-//  file under its size cap.
+//  When the listening position goes to the server outside the periodic post:
+//  pause, chapter end, background, close and loan return. Split out of
+//  AudiobookSessionManager.swift to keep that file under its size cap.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

@@ -100,6 +100,9 @@ extension Account {
     /// `getProfileDocument`, keeping why no document came back. Token
     /// registration uses it to tell a reported failure from a request that
     /// was never sent.
+    /// - Parameter unauthorizedIsOutcome: record a 401 as an outcome event
+    ///   instead of an error. Only for a caller that reports the failure
+    ///   itself when it persists.
     func fetchProfileDocument(
         performRequest: (@Sendable (URLRequest, Bool) async -> NYPLResult<Data>)? = nil,
         userAccount injectedUserAccount: TPPUserAccount? = nil,
@@ -148,11 +151,11 @@ extension Account {
                 self.errorReporter.report(error, summary: "Error parsing user profile document")
             }
         case .failure(let error, let response):
-            // A 401 here means the server no longer accepts the stored
-            // credentials. The network layer marks them stale or hands the
-            // request to the auth coordinator, and the classifier files its own
-            // decision, so the 401 is an outcome rather than an error.
-            if let status = (response as? HTTPURLResponse)?.statusCode, status == 401 {
+            // A 401 means the server no longer accepts the stored credentials.
+            // It is an outcome only for a caller that files its own error when
+            // the failure persists; for the others (the Adobe licensor refresh
+            // on borrow) this report is the only record of it.
+            if unauthorizedIsOutcome, let status = (response as? HTTPURLResponse)?.statusCode, status == 401 {
                 self.outcomeRecorder.record(OutcomeEvent(name: "profile_document_unauthorized", parameters: [
                     "status": String(status), "library_uuid": self.uuid
                 ]))

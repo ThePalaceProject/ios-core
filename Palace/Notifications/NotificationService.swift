@@ -685,7 +685,8 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         if let profileFetcherOverride {
             fetch = await profileFetcherOverride(account)
         } else {
-            fetch = await account.fetchProfileDocument()
+            // Repeated deferrals file their own error, so a 401 here is an outcome.
+            fetch = await account.fetchProfileDocument(unauthorizedIsOutcome: true)
         }
         if case .skippedNoProfileURL = fetch {
             Log.warn(#file, "[FCM_REG] FAIL: no_profile_url — the library has no profile document, so it cannot register for push")
