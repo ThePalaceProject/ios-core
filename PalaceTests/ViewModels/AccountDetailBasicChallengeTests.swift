@@ -19,9 +19,17 @@ final class AccountDetailBasicChallengeTests: PalaceTestCase {
 
     private var viewModel: AccountDetailViewModel!
     private var responder: TPPNetworkResponder!
+    /// The library the sign-in request is sent for; the responder reads its
+    /// hosts through `executor`, which it holds weakly.
+    private var library: TPPLibraryAccountMock!
+    private var executor: TPPNetworkExecutor!
+    private var libraryHost = ""
 
     override func setUp() {
         super.setUp()
+        library = TPPLibraryAccountMock()
+        executor = TPPNetworkExecutor(cachingStrategy: .ephemeral, accountsManager: library, delegateQueue: nil)
+        libraryHost = EgressHostClassifier.libraryServiceHosts(of: library.tppAccount).sorted().first ?? ""
         let appContainer = makeTestAppContainer()
         let signedOut = TPPUserAccount.CredentialSnapshot(
             hasCredentials: false,
@@ -48,10 +56,13 @@ final class AccountDetailBasicChallengeTests: PalaceTestCase {
         responder = TPPNetworkResponder(credentialsProvider: viewModel,
                                         useFallbackCaching: false,
                                         fallbackCredentialsProvider: { MockCredentialsProvider() })
+        responder.bind(to: executor)
     }
 
     override func tearDown() {
         responder = nil
+        executor = nil
+        library = nil
         viewModel = nil
         super.tearDown()
     }
@@ -119,7 +130,8 @@ final class AccountDetailBasicChallengeTests: PalaceTestCase {
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let responder = self.responder!
         let task = URLSession(configuration: .ephemeral)
-            .dataTask(with: URL(string: "https://circulation.palace-test.invalid/loans")!)
+            .dataTask(with: URL(string: "https://\(libraryHost)/patrons/me/")!)
+        TaskProvenance.setAccount(library.tppAccountUUID, on: task)
         let box = UncheckedBox((challenge, task))
         return await Task.detached {
             XCTAssertFalse(Thread.isMainThread)
@@ -134,7 +146,7 @@ final class AccountDetailBasicChallengeTests: PalaceTestCase {
 
     private func basicAuthChallenge() -> URLAuthenticationChallenge {
         let protectionSpace = URLProtectionSpace(
-            host: "circulation.palace-test.invalid",
+            host: libraryHost,
             port: 443,
             protocol: "https",
             realm: "Palace",

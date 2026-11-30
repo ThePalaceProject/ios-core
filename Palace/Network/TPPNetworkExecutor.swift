@@ -59,6 +59,30 @@ enum TaskProvenance {
     /// so delivering the request's completion releases all of them from the
     /// active-tasks store.
     static let registrationKey = "reg"
+    /// Present when a 401 must complete as a plain failure: no stale marking,
+    /// token refresh, retry or browser re-authentication.
+    private static let noAuthRecoveryKey = "noauth"
+
+    static func disableAuthRecovery(on task: URLSessionTask) {
+        set("1", forKey: noAuthRecoveryKey, on: task)
+    }
+
+    static func skipsAuthRecovery(_ task: URLSessionTask) -> Bool {
+        value(forKey: noAuthRecoveryKey, of: task) != nil
+    }
+
+    /// Present when the response is never read back, so it is not stored in
+    /// the URL cache. Separate from `noAuthRecoveryKey`: the catalog preload
+    /// skips auth recovery but its response is worth caching.
+    private static let noCacheKey = "nocache"
+
+    static func disableResponseCaching(on task: URLSessionTask) {
+        set("1", forKey: noCacheKey, on: task)
+    }
+
+    static func skipsResponseCaching(_ task: URLSessionTask) -> Bool {
+        value(forKey: noCacheKey, of: task) != nil
+    }
 
     static func setAccount(_ accountId: String?, on task: URLSessionTask) {
         guard let accountId, !accountId.isEmpty else { return }
@@ -262,6 +286,8 @@ struct RefreshOutcomeBox: @unchecked Sendable {
 /// assertion; `final` would break the test-target build.
 @objc class TPPNetworkExecutor: NSObject, @unchecked Sendable {
     let transport: NetworkTransport
+    /// Stamped on every request this executor sends; see `makeSessionDataTask(with:)`.
+    let clientIdentity: ClientIdentity
     private let tokenCoordinator = TokenRefreshCoordinator()
     /// Marks the tasks this executor's session creates. See `sentOnOwnSession(_:)`.
     let sessionTaskTag = UUID().uuidString
@@ -292,9 +318,11 @@ struct RefreshOutcomeBox: @unchecked Sendable {
         _accountsManager ?? AppContainer.production().accountsManager
     }
 
-    @objc init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
-               cachingStrategy: NYPLCachingStrategy,
-               delegateQueue: OperationQueue? = nil) {
+    init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
+         cachingStrategy: NYPLCachingStrategy,
+         delegateQueue: OperationQueue? = nil,
+         clientIdentity: ClientIdentity = .app) {
+        self.clientIdentity = clientIdentity
         self.responder = TPPNetworkResponder(credentialsProvider: credentialsProvider,
                                              useFallbackCaching: cachingStrategy == .fallback)
         self.transport = NetworkTransport(delegate: self.responder,
@@ -308,10 +336,12 @@ struct RefreshOutcomeBox: @unchecked Sendable {
     }
 
     /// Test-friendly initializer allowing a custom URLSessionConfiguration (e.g., with custom URLProtocol classes)
-    @objc init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
-               cachingStrategy: NYPLCachingStrategy,
-               sessionConfiguration: URLSessionConfiguration,
-               delegateQueue: OperationQueue? = nil) {
+    init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
+         cachingStrategy: NYPLCachingStrategy,
+         sessionConfiguration: URLSessionConfiguration,
+         delegateQueue: OperationQueue? = nil,
+         clientIdentity: ClientIdentity = .app) {
+        self.clientIdentity = clientIdentity
         self.responder = TPPNetworkResponder(credentialsProvider: credentialsProvider,
                                              useFallbackCaching: cachingStrategy == .fallback)
         self.transport = NetworkTransport(delegate: self.responder,
@@ -331,7 +361,9 @@ struct RefreshOutcomeBox: @unchecked Sendable {
     init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
          cachingStrategy: NYPLCachingStrategy,
          accountsManager: TPPLibraryAccountsProvider? = nil,
-         delegateQueue: OperationQueue? = nil) {
+         delegateQueue: OperationQueue? = nil,
+         clientIdentity: ClientIdentity = .app) {
+        self.clientIdentity = clientIdentity
         self.responder = TPPNetworkResponder(credentialsProvider: credentialsProvider,
                                              useFallbackCaching: cachingStrategy == .fallback)
         self.transport = NetworkTransport(delegate: self.responder,
@@ -357,7 +389,9 @@ struct RefreshOutcomeBox: @unchecked Sendable {
          cachingStrategy: NYPLCachingStrategy,
          sessionConfiguration: URLSessionConfiguration,
          accountsManager: TPPLibraryAccountsProvider,
-         delegateQueue: OperationQueue? = nil) {
+         delegateQueue: OperationQueue? = nil,
+         clientIdentity: ClientIdentity = .app) {
+        self.clientIdentity = clientIdentity
         self.responder = TPPNetworkResponder(credentialsProvider: credentialsProvider,
                                              useFallbackCaching: cachingStrategy == .fallback)
         self.transport = NetworkTransport(delegate: self.responder,
@@ -641,10 +675,35 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
         .failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled), nil)
     }
 
+    /// Sends `req` once for library `accountId` (nil: the selected one) with
+    /// no proactive refresh, and a 401 completes as a failure without any
+    /// credential recovery. For background requests nobody waits on, where a
+    /// sign-in prompt or a stale mark would be out of place. `storesResponse:
+    /// false` also keeps the response out of the URL cache.
+    @discardableResult
+    func executeWithoutAuthRecovery(_ req: URLRequest,
+                                    accountId: String?,
+                                    storesResponse: Bool = true,
+                                    completion: @escaping (_: NYPLResult<Data>) -> Void) -> URLSessionDataTask {
+        performDataTask(with: req,
+                        accountId: accountId ?? accountsManager.currentAccountId,
+                        recoversAuth: false,
+                        storesResponse: storesResponse,
+                        completion: completion)
+    }
+
     private func performDataTask(with request: URLRequest,
                                  accountId: String?,
+                                 recoversAuth: Bool = true,
+                                 storesResponse: Bool = true,
                                  completion: @escaping (_: NYPLResult<Data>) -> Void) -> URLSessionDataTask {
         let task = makeSessionDataTask(with: request)
+        if !recoversAuth {
+            TaskProvenance.disableAuthRecovery(on: task)
+        }
+        if !storesResponse {
+            TaskProvenance.disableResponseCaching(on: task)
+        }
         // Stamp the account this task is being DISPATCHED for. Unlike
         // `currentAccountId` read later, this cannot drift under a library
         // switch — which is the whole defect (PP-4986).
@@ -705,43 +764,6 @@ extension TPPNetworkExecutor {
 }
 
 extension TPPNetworkExecutor {
-    @objc func request(for url: URL, useTokenIfAvailable: Bool = true) -> URLRequest {
-        return request(for: url, useTokenIfAvailable: useTokenIfAvailable, accountId: nil)
-    }
-
-    func request(for url: URL, useTokenIfAvailable: Bool = true, accountId: String?) -> URLRequest {
-        var urlRequest = URLRequest(url: url,
-                                    cachePolicy: transport.requestCachePolicy)
-        // Don't optimistically try HTTP/3 (QUIC) on first contact with each host.
-        // Some library servers advertise h3 but have broken QUIC — iOS retries
-        // twice (~260ms wasted) before falling back to h2. With this flag off,
-        // first requests use h2; the session upgrades to h3 automatically on
-        // subsequent requests if the server confirms working QUIC via Alt-Svc.
-        urlRequest.assumesHTTP3Capable = false
-        urlRequest.applyCustomUserAgent()
-        // Use per-account instance to prevent TOCTOU races during account switches.
-        // Without this, another thread could change libraryUUID between
-        // sharedAccount() and the property reads, causing cross-account
-        // credential leaks.
-        let resolvedId = accountId ?? accountsManager.currentAccountId ?? ""
-        let snapshot = accountsManager.userAccount(for: resolvedId).credentialSnapshot()
-
-        // SAML auth uses cookies, not tokens — make sure they are installed in
-        // the shared cookie storage before the request goes out. Removing this
-        // block silently regresses SAML sign-in.
-        if let authDef = snapshot.authDefinition, authDef.isSaml,
-           let cookies = snapshot.cookies, !cookies.isEmpty {
-            let shared = HTTPCookieStorage.shared
-            for cookie in cookies { shared.setCookie(cookie) }
-        }
-
-        if let authToken = snapshot.authToken, useTokenIfAvailable {
-            urlRequest.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
-        }
-        urlRequest.setValue("", forHTTPHeaderField: "Accept-Language")
-        return urlRequest
-    }
-
     /// Bytes the response cache holds in memory now (PP-5509).
     var cacheMemoryUsage: Int {
         transport.cacheMemoryUsage
@@ -1193,7 +1215,8 @@ extension TPPNetworkExecutor {
         // boundary below; invoked exactly once.
         let completionBox = CompletionBox(completion)
         Task {
-            let tokenRequest = TokenRequest(url: tokenURL, username: username, password: password)
+            let tokenRequest = TokenRequest(url: tokenURL, username: username, password: password,
+                                            userAgent: self.clientIdentity.userAgent)
             let result = await tokenRequest.execute(session: session)
 
             switch result {
@@ -1314,15 +1337,5 @@ final class CancellableContinuationBox<T>: @unchecked Sendable {
         lock.unlock()
         inFlight?.cancel()
         finish(.failure(CancellationError()))
-    }
-}
-
-// Package-protocol seam — authorized-request derivation for
-// the circulation-analytics offline enqueue. Distinct name: `request(for:)`'s
-// defaulted `useTokenIfAvailable` param means it cannot witness a protocol
-// requirement directly.
-extension TPPNetworkExecutor: AuthorizedRequestProviding {
-    func authorizedRequest(for url: URL) -> URLRequest {
-        request(for: url)
     }
 }

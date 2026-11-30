@@ -19,8 +19,15 @@ import PalaceBookModel
 actor OPDSFeedService: OPDSFeedFetching {
 
     private var inflightRequests: [URL: Task<TPPOPDSFeed, Error>] = [:]
+    /// Read per fetch, not at init: services are built while `AppContainer`
+    /// is still building, and reading the container then would re-enter it.
+    private let executorProvider: @Sendable () -> TPPNetworkExecutor
 
-    init() {}
+    init(executorProvider: @escaping @Sendable () -> TPPNetworkExecutor = {
+        AppContainer.production().networkExecutor
+    }) {
+        self.executorProvider = executorProvider
+    }
 
     // MARK: - Feed Fetching
 
@@ -58,12 +65,14 @@ actor OPDSFeedService: OPDSFeedFetching {
         }
 
         // Create new task
+        let executor = executorProvider()
         let task = Task<TPPOPDSFeed, Error> {
             return try await withCheckedThrowingContinuation { continuation in
                 TPPOPDSFeed.withURL(
                     url,
                     shouldResetCache: resetCache,
-                    useTokenIfAvailable: useToken
+                    useTokenIfAvailable: useToken,
+                    executor: executor
                 ) { feed, errorDict in
                     if let feed = feed {
                         continuation.resume(returning: feed)

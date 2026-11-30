@@ -85,6 +85,20 @@ extension TPPOPDSFeed {
     useTokenIfAvailable: Bool,
     completionHandler handler: @escaping (TPPOPDSFeed?, NSDictionary?) -> Void
   ) {
+    withURL(url,
+            shouldResetCache: shouldResetCache,
+            useTokenIfAvailable: useTokenIfAvailable,
+            executor: AppContainer.production().networkExecutor,
+            completionHandler: handler)
+  }
+
+  static func withURL(
+    _ url: URL?,
+    shouldResetCache: Bool,
+    useTokenIfAvailable: Bool,
+    executor: TPPNetworkExecutor,
+    completionHandler handler: @escaping (TPPOPDSFeed?, NSDictionary?) -> Void
+  ) {
     // Box the non-Sendable completion handler so it can be captured inside the
     // `@Sendable` `TPPAsyncDispatch` closures below. The wrapped closure is only
     // ever invoked once, inside a single `TPPAsyncDispatch` hop, never
@@ -105,7 +119,7 @@ extension TPPOPDSFeed {
 
     var request: URLRequest?
 
-    let task = AppContainer.production().networkExecutor.GET(
+    let task = executor.GET(
       url,
       cachePolicy: cachePolicy,
       useTokenIfAvailable: useTokenIfAvailable

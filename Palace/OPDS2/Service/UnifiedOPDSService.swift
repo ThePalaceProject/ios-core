@@ -60,7 +60,9 @@ actor UnifiedOPDSService {
 
     private let opds2Cache: OPDS2FeedCache
     private let opds1Cache: OPDS1FeedCache
-    private let urlSession: URLSession
+    /// Read per request, like `OPDSFeedService`, so requests carry the app
+    /// identity and the library's credentials from the network layer.
+    private let executorProvider: @Sendable () -> TPPNetworkExecutor
     private let opds1FeedService: OPDSFeedService
 
     // MARK: - State
@@ -76,12 +78,14 @@ actor UnifiedOPDSService {
     public init(
         opds2Cache: OPDS2FeedCache = .shared,
         opds1Cache: OPDS1FeedCache = .shared,
-        urlSession: URLSession = .shared,
+        executorProvider: @escaping @Sendable () -> TPPNetworkExecutor = {
+            AppContainer.production().networkExecutor
+        },
         opds1FeedService: OPDSFeedService = OPDSFeedService()
     ) {
         self.opds2Cache = opds2Cache
         self.opds1Cache = opds1Cache
-        self.urlSession = urlSession
+        self.executorProvider = executorProvider
         self.opds1FeedService = opds1FeedService
     }
 
@@ -134,12 +138,11 @@ actor UnifiedOPDSService {
     ) async throws -> UnifiedOPDSFeed {
 
         // First, make a HEAD request to check content type
-        var headRequest = URLRequest(url: url)
+        var headRequest = executorProvider().request(for: url, useTokenIfAvailable: useToken)
         headRequest.httpMethod = "HEAD"
-        addAuthHeaders(to: &headRequest, useToken: useToken)
 
         do {
-            let (_, response) = try await urlSession.data(for: headRequest)
+            let (_, response) = try await send(headRequest, useToken: useToken)
 
             if let httpResponse = response as? HTTPURLResponse {
                 let contentType = httpResponse.value(forHTTPHeaderField: "Content-Type")
@@ -194,9 +197,8 @@ actor UnifiedOPDSService {
         useToken: Bool
     ) async throws -> (OPDS2Feed, etag: String?, lastModified: String?) {
 
-        var request = URLRequest(url: url)
+        var request = executorProvider().request(for: url, useTokenIfAvailable: useToken)
         request.setValue("application/opds+json", forHTTPHeaderField: "Accept")
-        addAuthHeaders(to: &request, useToken: useToken)
 
         // Add conditional headers if we have cached data
         let conditionalHeaders = await opds2Cache.conditionalHeaders(for: url)
@@ -204,11 +206,7 @@ actor UnifiedOPDSService {
             request.setValue(value, forHTTPHeaderField: key)
         }
 
-        let (data, response) = try await urlSession.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw PalaceError.network(.invalidResponse)
-        }
+        let (data, httpResponse) = try await send(request, useToken: useToken)
 
         // Handle 304 Not Modified
         if httpResponse.statusCode == 304 {
@@ -275,21 +273,32 @@ actor UnifiedOPDSService {
         )
     }
 
-    // MARK: - Auth Headers
+    // MARK: - Transport
 
-    private func addAuthHeaders(to request: inout URLRequest, useToken: Bool) {
-        guard useToken else { return }
-
-        let userAccount = AppContainer.production().accountsManager.currentUserAccount
-
-        if let authToken = userAccount.authToken {
-            request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
-        } else if let barcode = userAccount.barcode, let pin = userAccount.pin {
-            let credentials = "\(barcode):\(pin)"
-            if let data = credentials.data(using: .utf8) {
-                let base64 = data.base64EncodedString()
-                request.setValue("Basic \(base64)", forHTTPHeaderField: "Authorization")
+    /// Sends `request` through the executor. A non-2xx status is returned, not
+    /// thrown, so the caller can read a 304; only a transport failure throws.
+    /// An unauthenticated fetch (the catalog preload) gets no 401 recovery: a
+    /// background preload must not mark credentials stale or prompt sign-in.
+    private func send(_ request: URLRequest, useToken: Bool) async throws -> (Data, HTTPURLResponse) {
+        let executor = executorProvider()
+        let result: NYPLResult<Data>
+        if useToken {
+            result = await executor.execute(request, enableTokenRefresh: true, accountId: nil)
+        } else {
+            let boxed: SendableNetworkResult = await withCheckedContinuation { continuation in
+                executor.executeWithoutAuthRecovery(request, accountId: nil) {
+                    continuation.resume(returning: SendableNetworkResult(result: $0))
+                }
             }
+            result = boxed.result
+        }
+        switch result {
+        case let .success(data, response):
+            guard let http = response as? HTTPURLResponse else { throw PalaceError.network(.invalidResponse) }
+            return (data, http)
+        case let .failure(error, response):
+            guard let http = response as? HTTPURLResponse else { throw error }
+            return (Data(), http)
         }
     }
 

@@ -14,6 +14,13 @@ import PalaceBookModel
 
 extension MyBooksDownloadCenter {
 
+    /// Synchronous accessor for legacy compatibility (@objc, UIKit delegates).
+    /// Reads from SafeDictionary's lock-protected synchronous mirror — no async
+    /// bridging, no semaphores, no data races.
+    @objc func downloadInfo(forBookIdentifier bookIdentifier: String) -> MyBooksDownloadInfo? {
+        stateManager.bookIdentifierToDownloadInfo.syncGet(bookIdentifier)
+    }
+
     // MARK: - Static Forwarders
 
     /// Clears all borrow re-auth tracking state. Called on account

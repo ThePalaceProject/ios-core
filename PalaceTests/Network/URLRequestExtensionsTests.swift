@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import UIKit
 @testable import Palace
 
 @MainActor
@@ -65,6 +66,23 @@ final class URLRequestExtensionsTests: XCTestCase {
             returned.value(forHTTPHeaderField: "User-Agent"),
             request.value(forHTTPHeaderField: "User-Agent")
         )
+    }
+
+    /// Off the main thread the header keeps the OS version the main thread
+    /// reads from UIDevice; borrow and loans build their requests off main.
+    func testApplyCustomUserAgent_OffMainThread_KeepsOSVersion() async {
+        let expectedSuffix = "(iOS; \(UIDevice.current.systemVersion))"
+        let target = testURL
+
+        let userAgent: String? = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                var request = URLRequest(url: target)
+                request.applyCustomUserAgent()
+                continuation.resume(returning: request.value(forHTTPHeaderField: "User-Agent"))
+            }
+        }
+
+        XCTAssertEqual(userAgent.map { $0.hasSuffix(expectedSuffix) }, true, "User-Agent: \(userAgent ?? "<none>")")
     }
 
     // MARK: - loggableString Tests

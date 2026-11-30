@@ -744,7 +744,7 @@ final class BasicAuthEmptyCredentialTests: XCTestCase {
         provider.username = ""
         provider.pin = "validpin"
 
-        let auth = TPPBasicAuth(credentialsProvider: provider)
+        let auth = TPPBasicAuth(credentialsProvider: provider, libraryServiceHosts: ["example.com"])
         let challenge = createBasicAuthChallenge()
 
         var receivedDisposition: URLSession.AuthChallengeDisposition?
@@ -762,7 +762,7 @@ final class BasicAuthEmptyCredentialTests: XCTestCase {
         provider.username = nil
         provider.pin = "validpin"
 
-        let auth = TPPBasicAuth(credentialsProvider: provider)
+        let auth = TPPBasicAuth(credentialsProvider: provider, libraryServiceHosts: ["example.com"])
         let challenge = createBasicAuthChallenge()
 
         var receivedDisposition: URLSession.AuthChallengeDisposition?
@@ -779,7 +779,7 @@ final class BasicAuthEmptyCredentialTests: XCTestCase {
         provider.username = "validuser"
         provider.pin = nil
 
-        let auth = TPPBasicAuth(credentialsProvider: provider)
+        let auth = TPPBasicAuth(credentialsProvider: provider, libraryServiceHosts: ["example.com"])
         let challenge = createBasicAuthChallenge()
 
         var receivedDisposition: URLSession.AuthChallengeDisposition?
@@ -796,7 +796,7 @@ final class BasicAuthEmptyCredentialTests: XCTestCase {
         provider.username = "12345"
         provider.pin = "1234"
 
-        let auth = TPPBasicAuth(credentialsProvider: provider)
+        let auth = TPPBasicAuth(credentialsProvider: provider, libraryServiceHosts: ["example.com"])
         let challenge = createBasicAuthChallenge()
 
         var receivedDisposition: URLSession.AuthChallengeDisposition?

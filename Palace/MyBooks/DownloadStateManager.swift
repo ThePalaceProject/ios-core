@@ -126,21 +126,26 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
         downloadURL: URL,
         account: String,
         expectedBytes: Int64?,
-        stampingAccountOn task: URLSessionDownloadTask? = nil
+        stampingAccountOn task: URLSessionDownloadTask? = nil,
+        libraryHosts: Set<String> = []
     ) {
         if let task {
             TaskProvenance.setAccount(account, on: task)
         }
-        taskPersistence.record(
+        // `startedURL` is kept only for one of the library's own hosts, and a
+        // later persist for the same library (a transfer retry) never replaces it.
+        let ownLink = EgressHostClassifier { libraryHosts }.role(for: downloadURL) == .libraryService ? downloadURL : nil
+        taskPersistence.upsert(bookID: bookID) { existing in
             PersistedDownloadRecord(
                 bookID: bookID,
                 taskIdentifier: taskIdentifier,
                 downloadURL: downloadURL,
                 account: account,
                 expectedBytes: expectedBytes,
-                startedAt: Date()
+                startedAt: Date(),
+                startedURL: (existing?.account == account ? existing?.startedURL : nil) ?? ownLink
             )
-        )
+        }
     }
 
     /// Persist a task that REPLACES an in-flight one for a book already being
@@ -196,7 +201,8 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
                 downloadURL: downloadURL,
                 account: inheritedAccount,
                 expectedBytes: existing?.expectedBytes,
-                startedAt: existing?.startedAt ?? Date()
+                startedAt: existing?.startedAt ?? Date(),
+                startedURL: existing?.startedURL
             )
         }
     }
