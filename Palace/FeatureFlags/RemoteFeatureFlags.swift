@@ -27,7 +27,9 @@ protocol RemoteConfigProviding: Sendable {
     func fetchAndActivateRemoteConfig() async -> Bool
     func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey, checkingDeviceSpecific: Bool) -> Bool
     func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double
-    func isRemoteValue(forKey key: FirebaseManager.RemoteConfigKey) -> Bool
+    /// The server's raw string for `key`, or nil when the value did not come
+    /// from the server (a registered default or an unset key).
+    func remoteStringValue(forKey key: FirebaseManager.RemoteConfigKey) -> String?
     func isEnhancedLoggingEnabled() -> Bool
     func getDeviceInfo() -> [String: String]
     func setUserPropertiesForTargeting()
@@ -667,12 +669,14 @@ final class RemoteFeatureFlags: @unchecked Sendable {
     }
 
     /// Like `positiveIntOrFallback`, but also accepts 0 when the server set it.
-    /// Firebase reads an unset key as 0 too, so the value's source, not the
-    /// number, decides whether a 0 was chosen.
+    /// Firebase reads an unset key, and a non-numeric server string, as 0 too,
+    /// so a 0 counts only when the server's own string parses as zero.
     private func remoteZeroOrPositiveIntOrFallback(_ key: FirebaseManager.RemoteConfigKey,
                                                    _ fallback: Int) -> Int {
-        let value = remoteConfig.getDoubleValue(forKey: key)
-        if value == 0 && remoteConfig.isRemoteValue(forKey: key) { return 0 }
+        if let raw = remoteConfig.remoteStringValue(forKey: key),
+           Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)) == 0 {
+            return 0
+        }
         return positiveIntOrFallback(key, fallback)
     }
 
