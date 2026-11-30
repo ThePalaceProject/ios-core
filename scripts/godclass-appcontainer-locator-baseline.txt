@@ -76,4 +76,6 @@
 #   bootstrapper through a provider instead of two AppContainer.production() reads.
 # 200 -> 198: PP-5494 gives ReaderService its container's download center and
 #   book registry instead of four AppContainer.production() reads in the re-download.
-194
+# 194 -> 193: PP-5639 answers auth challenges and marks stale credentials
+#   with the task's own library instead of the current account read.
+193

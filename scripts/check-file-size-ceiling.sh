@@ -94,7 +94,7 @@ read -r -d '' ALLOWLIST <<'EOF'
 # DownloadNetworkLossMonitor.swift; 1172 -> 1161 when the borrow-failed alert
 # moved to BorrowErrorAlert.swift; 1161 -> 1160 when the auth-retry handler's
 # composition moved to MyBooksDownloadCenter+AuthRetry.swift.
-1148 Palace/MyBooks/MyBooksDownloadCenter.swift
+1147 Palace/MyBooks/MyBooksDownloadCenter.swift
 898 Palace/AppInfrastructure/AudiobookMorphingPlayerView.swift
 # 867 -> 861 when the download-error admission rules moved to
 # BookDetailErrorAdmission.swift; 861 -> 840 when PP-5402 moved openBook and
@@ -120,7 +120,7 @@ read -r -d '' ALLOWLIST <<'EOF'
 # 870 in total, on two CLAUDE.md critical paths (sign-in, borrow). The allowlist
 # only ratchets down, so pinning them costs nothing and closes the regression.
 348  Palace/Accounts/Library/AccountsManager.swift
-596  Palace/SignInLogic/TPPSignInBusinessLogic.swift
+590  Palace/SignInLogic/TPPSignInBusinessLogic.swift
 411  Palace/MyBooks/BorrowOperation.swift
 # Package source is in scope (see THE RULE). This one was already over the
 # ceiling inside the old blind spot; pinned here at its measured size so the
