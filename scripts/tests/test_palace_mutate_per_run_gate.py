@@ -49,20 +49,34 @@ def test_a_run_of_only_the_gate_case_executed_zero_tests():
 
 
 def test_a_gate_only_run_is_errored_not_survived(monkeypatch):
-    _, outcome, _ = _run(monkeypatch, GATE_ONLY, 0)
+    _, outcome, _, _ = _run(monkeypatch, GATE_ONLY, 0)
     assert outcome == "errored"
 
 
 def test_a_mutant_failed_only_by_the_gate_is_not_a_named_kill(monkeypatch):
-    _, outcome, last = _run(monkeypatch, NAMED_PASS_GATE_FAILS, 65)
+    _, outcome, last, _ = _run(monkeypatch, NAMED_PASS_GATE_FAILS, 65)
     assert outcome == "passed"
     assert "EgressAuditGateCase" in last
 
 
 def test_a_named_failure_alongside_the_gate_is_a_kill(monkeypatch):
     assert palace_mutate.named_failures(NAMED_FAILS) == ["FooTests.testBar"]
-    _, outcome, _ = _run(monkeypatch, NAMED_FAILS, 65)
+    _, outcome, _, _ = _run(monkeypatch, NAMED_FAILS, 65)
     assert outcome == "failed"
+
+
+NAMED_AND_GATE_FAIL = f"""\
+Test Case '-[PalaceTests.FooTests testBar]' failed (0.004 seconds).
+{GATE} failed (0.010 seconds).
+\t Executed 2 tests, with 2 failures (0 unexpected) in 0.014 (0.015) seconds
+** TEST FAILED **
+"""
+
+
+def test_the_gate_case_is_never_named_as_the_killing_test(monkeypatch):
+    _, outcome, _, (killed_by, _) = _run(monkeypatch, NAMED_AND_GATE_FAIL, 65)
+    assert outcome == "failed"
+    assert killed_by == ["FooTests.testBar"]
 
 
 def test_rollup_only_output_still_counts():
