@@ -322,6 +322,92 @@ class NetworkQueueTests: XCTestCase {
                        "…and library B's with B's. Sending one library's token to the other's server is a cross-tenant disclosure")
     }
 
+    /// A queued GET (an analytics event) is resent past the response cache, so
+    /// a cached answer to an earlier identical event cannot stand in for it.
+    func testDrain_SendsQueuedRequestsPastTheResponseCache() {
+        let policies = LockIsolated<[URLRequest.CachePolicy]>([])
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard request.url?.host == "analytics.queue.example.org" else { return nil }
+            policies.withValue { $0.append(request.cachePolicy) }
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+
+        queue.addRequest("lib-A", nil,
+                         URL(string: "https://analytics.queue.example.org/works/1/analytics/open_book")!,
+                         HTTPMethodType.GET, nil, nil)
+        queue.serialQueue.sync {}
+        queue.retryQueue()
+        expectEventually("the row to be resent") { !policies.value.isEmpty }
+
+        XCTAssertEqual(policies.value.first, .reloadIgnoringLocalCacheData)
+    }
+
+    private static let injectedIdentity = ClientIdentity(appName: "Palace-noDRM", marketingVersion: "9.8.7",
+                                                         build: "1", osVersion: "1.2")
+
+    /// Plants a row the way an older build saved it, with its User-Agent, drains
+    /// `queue`, and returns the User-Agent that reached the server.
+    private func replayRowSavedWithOldUserAgent(_ queue: NetworkQueue) -> String? {
+        let seen = LockIsolated<String??>(nil)
+        let url = URL(string: "https://ua.example.org/\(UUID().uuidString)/annotations/")!
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard request.url == url else { return nil }
+            seen.value = .some(request.value(forHTTPHeaderField: "User-Agent"))
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        queue.insertLegacyRowForTesting(libraryID: "lib-A", updateID: "book-1", url: url,
+                                        headers: ["User-Agent": "Palace/3.4.0 (iOS)",
+                                                  "Content-Type": "application/json"])
+
+        queue.retryQueue()
+        expectEventually("the row to be sent") { seen.value != nil }
+        return seen.value ?? nil
+    }
+
+    private func makeQueueDirectory() -> String {
+        let dir = NSTemporaryDirectory() + "queue-ua-" + UUID().uuidString
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// A replayed row carries the identity of the build sending it, not the
+    /// User-Agent an older build saved with the row.
+    func testDrain_RowSavedWithAnOldUserAgent_SendsTheInjectedIdentity() {
+        let dir = makeQueueDirectory()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let queue = NetworkQueue(transport: makeTransport(), reachability: Reachability(),
+                                 databaseDirectory: dir, clientIdentity: Self.injectedIdentity)
+        queue.migrate()
+
+        XCTAssertEqual(replayRowSavedWithOldUserAgent(queue), "Palace-noDRM/9.8.7 (iOS; 1.2)")
+    }
+
+    /// The production queue sends the identity of the executor it replays for.
+    func testLive_ReplaysWithTheExecutorsIdentity() {
+        let dir = makeQueueDirectory()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HTTPStubURLProtocol.self]
+        let accounts = TPPLibraryAccountMock()
+        let executor = TPPNetworkExecutor(cachingStrategy: .ephemeral, sessionConfiguration: config,
+                                          accountsManager: accounts, clientIdentity: Self.injectedIdentity)
+        let queue = NetworkQueue.live(executor: executor, reachability: Reachability(),
+                                      accountsManager: accounts, databaseDirectory: dir)
+        queue.migrate()
+
+        XCTAssertEqual(replayRowSavedWithOldUserAgent(queue), "Palace-noDRM/9.8.7 (iOS; 1.2)")
+    }
+
+    /// The User-Agent is rebuilt on every send, so it is not written to disk.
+    func testHeadersSafeToPersist_RemovesTheUserAgent() {
+        for spelling in ["User-Agent", "user-agent"] {
+            let sanitized = NetworkQueue.headersSafeToPersist([spelling: "Palace/3.4.0 (iOS)", "X-Keep": "1"])
+            XCTAssertEqual(sanitized, ["X-Keep": "1"], spelling)
+        }
+    }
+
     /// Records the `Authorization` each host actually received. The stub
     /// handler is `@Sendable` and runs off the test's thread, so this has to be
     /// safe to cross that boundary.

@@ -1,0 +1,11 @@
+[
+  {
+    "args" : {
+      "headerNames" : "Accept-Language,Authorization,User-Agent",
+      "hostRole" : "libraryService",
+      "method" : "GET",
+      "operation" : "on_main_request"
+    },
+    "method" : "egress"
+  }
+]

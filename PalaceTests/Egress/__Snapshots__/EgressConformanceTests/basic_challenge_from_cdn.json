@@ -1,0 +1,12 @@
+[
+  {
+    "args" : {
+      "basicChallengeAnswer" : "noCredential",
+      "headerNames" : "Accept-Language,User-Agent",
+      "hostRole" : "thirdParty",
+      "method" : "GET",
+      "operation" : "basic_challenge_from_cdn"
+    },
+    "method" : "egress"
+  }
+]

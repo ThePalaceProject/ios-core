@@ -120,7 +120,7 @@ private final class RedirectCompletionBox: @unchecked Sendable {
 
     private let reauthenticator: Reauthenticator
     let bookRegistry: TPPBookRegistryProvider
-    private let accountsManager: AccountsManager
+    let accountsManager: AccountsManager
     // account-scope read seam — see MyBooksDownloadCenter+AccountScope.swift
     private let accountScope: any DownloadAccountScopeProviding
     private let networkExecutor: TPPNetworkExecutor
@@ -337,6 +337,10 @@ private final class RedirectCompletionBox: @unchecked Sendable {
     /// with a production default so tests can override it per-instance without
     /// touching `.shared`/`.standard` or threading the large init.
     var lcpStreamingEnabledProvider: () -> Bool = { RemoteFeatureFlags.shared.isLCPAudiobookStreamingEnabled }
+
+    /// Replaces the accounts-manager lookup of a library's hosts for a Basic
+    /// challenge. Set only by tests, before any download runs.
+    var challengeLibraryHostsOverride: ((String) -> Set<String>)?
 
     init(
         // Test-only override. Production code passes nil so `userAccount`
@@ -1492,12 +1496,6 @@ extension MyBooksDownloadCenter: URLSessionDownloadDelegate {
         }
     }
 
-    /// Synchronous accessor for legacy compatibility (@objc, UIKit delegates).
-    /// Reads from SafeDictionary's lock-protected synchronous mirror — no async
-    /// bridging, no semaphores, no data races.
-    @objc func downloadInfo(forBookIdentifier bookIdentifier: String) -> MyBooksDownloadInfo? {
-        bookIdentifierToDownloadInfo.syncGet(bookIdentifier)
-    }
 
 }
 
@@ -1540,7 +1538,8 @@ extension MyBooksDownloadCenter: URLSessionTaskDelegate {
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         // PP-4969: the account the download was STARTED for, not whichever is
         // current now — see MyBooksDownloadCenter+ChallengeAccount.swift.
-        TPPBasicAuth(credentialsProvider: await challengeAccount(for: task, challenge: challenge)).response(to: challenge)
+        // PP-5639: answered only from that account's own library hosts.
+        await challengeResponse(to: challenge, on: task)
     }
 
     func urlSession(
@@ -1956,12 +1955,13 @@ extension MyBooksDownloadCenter {
         // This covers the two producers routing through here — `addDownloadTask`
         // and the transfer-resume path. The other two, named in the doc comment
         // above, stamp in `persistReissuedTask`.
+        let account = accountScope.currentAccountID ?? ""
         stateManager.persistStartedTask(
             bookID: book.identifier,
             taskIdentifier: task.taskIdentifier,
             downloadURL: url,
-            account: accountScope.currentAccountID ?? "",
-            expectedBytes: nil, stampingAccountOn: task)
+            account: account,
+            expectedBytes: nil, stampingAccountOn: task, libraryHosts: libraryServiceHosts(ofLibrary: account))
     }
 
     // MARK: Transient-transfer retry (INV-6 — content transfer only)

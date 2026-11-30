@@ -676,6 +676,87 @@ def test_cli_verify_union_exit_codes(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# The egress gate: one test case every PalaceTests bundle run appends to itself
+# --------------------------------------------------------------------------
+
+GATE = "PalaceTests/EgressAuditGateCase"
+
+
+def test_the_egress_gate_class_in_a_shard_is_not_foreign_or_executed():
+    plan = _small_plan()
+    r = _report(plan, 0, add=[GATE])
+    assert r["foreign"] == [] and r["missing"] == []
+    assert GATE not in r["executed"]
+    assert r["per_run"] == [GATE]
+
+
+def test_the_egress_gate_in_every_shard_passes_the_union_check():
+    plan = _small_plan()
+    reports = [_report(plan, k, add=[GATE]) for k in range(2)]
+    assert shards.verify_union(plan, reports) == []
+
+
+def test_only_the_named_gate_class_is_exempt():
+    plan = _small_plan()
+    r = _report(plan, 0, add=["PalaceTests/EgressAuditGateCaseLookalike"])
+    assert r["foreign"] == ["PalaceTests/EgressAuditGateCaseLookalike"]
+
+
+def test_a_failing_egress_gate_is_still_a_test_failure_of_the_shard():
+    doc = _tests_doc({"PalaceTests/A": ["Passed"], GATE: ["Failed"]})
+    assert len(shards.final_failures(doc)) == 1
+    assert shards.kill_rerun_candidates(doc)[0] == shards.KILLS_MIXED
+
+
+def test_the_egress_gate_in_the_enumeration_is_not_planned():
+    doc = _enumeration(["PalaceTests/A", "TenPrintCoverTests/T", GATE])
+    assert GATE not in shards.classes_from_enumeration(doc)
+
+
+def test_a_palacetests_shard_without_the_egress_gate_is_warned():
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    assert any(c.startswith("PalaceTests/") for c in mine), "precondition"
+    r = _report(plan, 0)
+    assert r["per_run"] == []
+    assert any("EgressAuditGateCase" in w for w in r["warnings"])
+    assert r["missing"] == [] and r["foreign"] == []
+
+
+def test_a_shard_with_the_egress_gate_or_without_palacetests_has_no_warning():
+    plan = _small_plan()
+    assert _report(plan, 0, add=[GATE])["warnings"] == []
+    only_tenprint = {"testNodes": [{"nodeType": "Test Plan", "name": "Palace", "children": []}]}
+    tp_plan = shards.build_plan(["PalaceTests/A", "TenPrintCoverTests/T"],
+                                {"class_scale": 1.0, "extras": {"streaming-on": 1.0, "packages": 1.0},
+                                 "classes": {"A": 5.0, "T": 5.0}}, 2, [])
+    k = next(k for k in range(2) if shards.shard_classes(tp_plan, k, "all") == ["TenPrintCoverTests/T"])
+    assert shards.verify_shard(tp_plan, k, only_tenprint)["warnings"] == []
+
+
+def test_cli_verify_shard_prints_the_missing_gate_warning_and_passes(tmp_path):
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "tests.json").write_text(json.dumps(_tests_doc({c: ["Passed"] for c in mine})))
+    r = _cli("verify-shard", "--plan", str(tmp_path / "plan.json"), "--shard", "0",
+             "--tests-json", str(tmp_path / "tests.json"), "--out", str(tmp_path / "r.json"))
+    assert r.returncode == 0, r.stdout
+    assert "::warning::" in r.stdout and "EgressAuditGateCase" in r.stdout
+
+
+def test_cli_verify_shard_accepts_the_egress_gate(tmp_path):
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "tests.json").write_text(json.dumps(
+        _tests_doc({**{c: ["Passed"] for c in mine}, GATE: ["Passed"]})))
+    r = _cli("verify-shard", "--plan", str(tmp_path / "plan.json"), "--shard", "0",
+             "--tests-json", str(tmp_path / "tests.json"), "--out", str(tmp_path / "r.json"))
+    assert r.returncode == 0, r.stdout
+
+
+# --------------------------------------------------------------------------
 # Runner failures: a test host that never connected, or died
 # --------------------------------------------------------------------------
 #

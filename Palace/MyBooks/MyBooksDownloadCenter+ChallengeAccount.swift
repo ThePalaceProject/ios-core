@@ -14,6 +14,7 @@
 //
 
 import Foundation
+import PalaceNetwork
 
 extension MyBooksDownloadCenter {
 
@@ -47,17 +48,57 @@ extension MyBooksDownloadCenter {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodHTTPBasic else {
             return userAccount
         }
-        guard let book = await stateManager.taskIdentifierToBook.get(task.taskIdentifier) else {
-            return userAccount
-        }
-        guard let startedAccountID = stateManager
-            .persistedRecords()
-            .first(where: { $0.bookID == book.identifier })?
-            .account,
-            !startedAccountID.isEmpty
-        else {
+        guard let startedAccountID = await startedRecord(for: task)?.account, !startedAccountID.isEmpty else {
             return userAccount
         }
         return userAccount(forCapturedId: startedAccountID)
+    }
+
+    /// The started-task record of the book `task` downloads, if both hops hit.
+    private func startedRecord(for task: URLSessionTask) async -> PersistedDownloadRecord? {
+        guard let book = await stateManager.taskIdentifierToBook.get(task.taskIdentifier) else {
+            return nil
+        }
+        return stateManager.persistedRecords().first { $0.bookID == book.identifier }
+    }
+
+    /// The answer to `challenge` on download `task`: the started account's
+    /// card, only from that account's own library hosts (PP-5639).
+    func challengeResponse(
+        to challenge: URLAuthenticationChallenge,
+        on task: URLSessionTask
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        let account = await challengeAccount(for: task, challenge: challenge)
+        var hosts = challengeLibraryHosts(for: account, challenge: challenge)
+        // At launch a library's details may not be loaded, leaving no known
+        // hosts; the host the download started from (its own feed link) still
+        // counts. Only when nothing is known, so a vendor host never does.
+        if hosts.isEmpty, challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodHTTPBasic,
+           let record = await startedRecord(for: task), record.account == account.libraryUUID,
+           let startedHost = record.startedURL?.host?.lowercased() {
+            hosts = [startedHost]
+        }
+        BasicChallengeScope.warnIfDeclined(challenge, libraryServiceHosts: hosts, libraryId: account.libraryUUID)
+        return TPPBasicAuth(credentialsProvider: account, libraryServiceHosts: hosts).response(to: challenge)
+    }
+
+    /// Reads the library's hosts through the injected accounts manager.
+    func libraryServiceHosts(ofLibrary libraryId: String) -> Set<String> {
+        if let override = challengeLibraryHostsOverride { return override(libraryId) }
+        return accountsManager.account(libraryId).map(EgressHostClassifier.libraryServiceHosts(of:)) ?? []
+    }
+
+    /// The hosts allowed to receive `account`'s card in answer to a Basic
+    /// challenge: that account's own library. Empty for other methods, which
+    /// never read the card, so a TLS handshake does no lookup.
+    func challengeLibraryHosts(
+        for account: TPPUserAccount,
+        challenge: URLAuthenticationChallenge
+    ) -> Set<String> {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodHTTPBasic,
+              let libraryId = account.libraryUUID, !libraryId.isEmpty else {
+            return []
+        }
+        return libraryServiceHosts(ofLibrary: libraryId)
     }
 }

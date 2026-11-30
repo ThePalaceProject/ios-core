@@ -317,6 +317,24 @@ compare_against_baseline() {
 }
 
 # The verdict itself, separated from the machinery that produces the output.
+# EgressAuditGateCase appends itself to every PalaceTests bundle run
+# (PalaceTests/Egress/EgressAuditGate.swift), so an -only-testing run executes
+# it even when the selectors match nothing. Same class as
+# scripts/ci-test-shards.py PER_RUN_CLASSES.
+PER_RUN_CLASS="EgressAuditGateCase"
+
+# Tests executed in an -only-testing run, not counting PER_RUN_CLASS: the
+# summed 'All tests' / 'Selected tests' rollups minus the gate's completed cases.
+executed_excluding_per_run() {
+  local out="$1" rollup per_run
+  rollup=$(echo "$out" | grep -A1 "Test Suite '\(All tests\|Selected tests\)' \(passed\|failed\)" \
+    | grep -o 'Executed [0-9]* tests\?' | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
+  per_run=$(echo "$out" | grep -cE "^Test Case '-\[([A-Za-z0-9_]+\.)?${PER_RUN_CLASS} [^]]*\]' (passed|failed)" || true)
+  local n=$(( ${rollup:-0} - ${per_run:-0} ))
+  [ "$n" -lt 0 ] && n=0
+  echo "$n"
+}
+
 # Pure: takes the base run's text and the class names, echoes one verdict.
 # Kept apart so it can be tested without git, a simulator, or a 15-minute build
 # — the orchestration above is what needs a real tree, the decision is not.
@@ -331,7 +349,11 @@ isolation_split() {
   local out="$1" classes="$2"
   local flakes="" real="" cls
   for cls in $classes; do
-    if echo "$out" | grep -qE "Test Suite '$cls' passed"; then
+    # The egress gate checks the whole run's requests; alone it sees none of
+    # them, so its passing alone is not evidence of a flake.
+    if [ "$cls" = "${PER_RUN_CLASS:-EgressAuditGateCase}" ]; then
+      real="$real $cls"
+    elif echo "$out" | grep -qE "Test Suite '$cls' passed"; then
       flakes="$flakes $cls"
     else
       real="$real $cls"
@@ -1226,6 +1248,21 @@ run_phase35_detector "opaque_blob_egress" "check-opaque-blob-egress.py" "block" 
   "No opaque payload reaches an external sink"
 run_phase35_detector "formatter_in_function" "check-formatter-in-function.py" "block" \
   "No DateFormatter/ISO8601DateFormatter built inside a function body" "diff"
+if [ -f scripts/check-no-raw-urlsession.py ]; then
+  # Unlike the other scan detectors this one also fails on stale allowlist entries.
+  if [ "$MUTATION_ONLY" = "true" ]; then
+    record "no_raw_urlsession" "skip" "not run (--mutation-only)"
+  else
+    NRU_OUT=$(python3 scripts/check-no-raw-urlsession.py --stale fail --quiet 2>&1)
+    if [ "$?" -eq 0 ]; then
+      record "no_raw_urlsession" "pass" "No URLSession built or shared outside the network layer, allowlist current"
+    else
+      record "no_raw_urlsession" "fail" "$(echo "$NRU_OUT" | head -3 | tr '\n' ' ')"
+    fi
+  fi
+else
+  record "no_raw_urlsession" "skip" "scripts/check-no-raw-urlsession.py not found"
+fi
 
 # Exit 0 from the enforcer can still carry rows below their recorded floor: an
 # app row within APP_FLOOR_TOLERANCE reads WITHIN, and a package row reads
@@ -1574,7 +1611,7 @@ else
     # Same rollup parsing as the main unit-tests step — one Executed line per
     # bundle rollup, count failures from the trailing "N failure(s)" token.
     SMOKE_ROLLUP=$(echo "$SMOKE_OUTPUT" | grep -A1 "Test Suite '\(All tests\|Selected tests\)' \(passed\|failed\)")
-    SMOKE_PASS=$(echo "$SMOKE_ROLLUP" | grep -o 'Executed [0-9]* tests\?' | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
+    SMOKE_PASS=$(executed_excluding_per_run "$SMOKE_OUTPUT")
     SMOKE_FAIL=$(echo "$SMOKE_ROLLUP" | grep -oE '[0-9]+ failures? \(' | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
     if [ "${SMOKE_FAIL:-0}" -eq 0 ] && [ "${SMOKE_PASS:-0}" -gt 0 ]; then
       record "audiobook_smoke" "pass" "${SMOKE_PASS} smoke case(s), 0 failures"

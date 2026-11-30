@@ -407,12 +407,12 @@ def test_live_allowlist_pins_the_critical_paths(tmp_path):
 
     expected = {
         "Palace/Audiobooks/AudiobookSessionManager.swift": 1110,
-        "Palace/MyBooks/MyBooksDownloadCenter.swift": 1148,
+        "Palace/MyBooks/MyBooksDownloadCenter.swift": 1147,
         "Palace/AppInfrastructure/AudiobookMorphingPlayerView.swift": 898,
         "Palace/Book/UI/BookDetail/BookDetailViewModel.swift": 807,
         "Palace/Utilities/Localization/Strings.swift": 834,
         "Palace/Accounts/Library/AccountsManager.swift": 348,
-        "Palace/SignInLogic/TPPSignInBusinessLogic.swift": 565,
+        "Palace/SignInLogic/TPPSignInBusinessLogic.swift": 559,
         "Palace/MyBooks/BorrowOperation.swift": 411,
         "Palace/Packages/PalaceTriageBot/Sources/TriageBotCore/Reducer/"
         "ConversationReducer.swift": 847,

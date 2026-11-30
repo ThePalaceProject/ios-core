@@ -124,7 +124,7 @@ final class BookDetailViewModel: ObservableObject {
 
     let registry: TPPBookRegistryProvider
     let downloadCenter: MyBooksDownloadCenter
-    private let accountsManager: AccountsManager
+    let accountsManager: AccountsManager
     private let settings: TPPSettings
     private let opdsFeedService: OPDSFeedService
     private let samplePreviewManager: SamplePreviewManager
@@ -886,7 +886,7 @@ final class BookDetailViewModel: ObservableObject {
     /// route straight to `NavigationCoordinator.push(.streamingHTML(...))`.
     @MainActor
     func didSelectReadStreaming(for book: TPPBook, completion: (() -> Void)? = nil) {
-        TPPCirculationAnalytics.postEvent("open_book", withBook: book)
+        postOpenBookEvent(book)
         presentStreamingReader(book)
         completion?()
     }

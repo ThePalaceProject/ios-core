@@ -45,11 +45,17 @@ class DPLAAudiobooks {
     /// - Parameter error: Error object
     ///
     /// `completion` either returns `keyData` value or an `error`.  `validThrough` date is optional even when `keyData` is not nil.
-    static func drmKey(completion: @escaping @Sendable (_ keyData: Data?, _ validThrough: Date?, _ error: Error?) -> Void) {
-        let task = URLSession.shared.dataTask(with: DPLAAudiobooks.certificateUrl) { (data, response, error) in
+    static func drmKey(from certificateUrl: URL = DPLAAudiobooks.certificateUrl,
+                       session: URLSession = .shared,
+                       clientIdentity: ClientIdentity = .app,
+                       completion: @escaping @Sendable (_ keyData: Data?, _ validThrough: Date?, _ error: Error?) -> Void) {
+        // A public vendor endpoint: the app User-Agent, never the patron's credentials.
+        var request = URLRequest(url: certificateUrl)
+        request.applyCustomUserAgent(clientIdentity)
+        let task = session.dataTask(with: request) { (data, response, error) in
             // In case of an error
             if let error = error {
-                completion(nil, nil, DPLAError.requestError(DPLAAudiobooks.certificateUrl, error))
+                completion(nil, nil, DPLAError.requestError(certificateUrl, error))
                 return
             }
             // DRM is valid during a certain period of time
@@ -65,7 +71,7 @@ class DPLAAudiobooks {
             }
             // Decode JWK data
             guard let jwkData = data else {
-                completion(nil, nil, DPLAError.drmKeyError("Error decoding \(DPLAAudiobooks.certificateUrl): response data is empty"))
+                completion(nil, nil, DPLAError.drmKeyError("Error decoding \(certificateUrl): response data is empty"))
                 return
             }
             guard let jwkResponse = try? JSONDecoder().decodeGuarded(JWKResponse.self, from: jwkData),
@@ -74,7 +80,7 @@ class DPLAAudiobooks {
             else {
                 // If data can't be parsed or the key is missing, return its content in error message
                 let dataString: String = String(data: jwkData, encoding: .utf8) ?? ""
-                completion(nil, nil, DPLAError.drmKeyError("Error decoding \(DPLAAudiobooks.certificateUrl) response:\n\(dataString)"))
+                completion(nil, nil, DPLAError.drmKeyError("Error decoding \(certificateUrl) response:\n\(dataString)"))
                 return
             }
             // All is good
