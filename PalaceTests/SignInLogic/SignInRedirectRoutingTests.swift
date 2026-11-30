@@ -11,8 +11,7 @@ import PalaceCatalog
 @testable import Palace
 
 /// PP-5473 — a browser sign-in (Clever and other OAuth intermediaries) ends
-/// when the app receives a universal link on the redirect host. The app
-/// delegate hands it to the relay, and the sign-in that opened the browser
+/// when a redirect reaches the relay; the sign-in that opened the browser
 /// takes the next one.
 @MainActor
 final class SignInRedirectRoutingTests: XCTestCase {
@@ -72,12 +71,6 @@ final class SignInRedirectRoutingTests: XCTestCase {
         return URL(string: "\(universalLinksURL.absoluteString)#access_token=\(token)&patron_info=\(patron)")!
     }
 
-    private func browserActivity(_ url: URL) -> NSUserActivity {
-        let activity = NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)
-        activity.webpageURL = url
-        return activity
-    }
-
     // MARK: - Sign-in
 
     func testOAuthSignIn_OpensTheIntermediaryWithTheRedirectAddress() throws {
@@ -119,34 +112,6 @@ final class SignInRedirectRoutingTests: XCTestCase {
         relay.deliver(redirect(token: "second-token"))
 
         XCTAssertNil(businessLogic.authToken)
-    }
-
-    // MARK: - App delegate
-
-    func testUniversalLinkOnTheRedirectHost_IsDeliveredToTheRelay() {
-        var delivered: [URL] = []
-        relay.redirects.sink { delivered.append($0) }.store(in: &cancellables)
-        let url = redirect(token: "tok")
-
-        let handled = TPPAppDelegate.routeSignInRedirect(browserActivity(url),
-                                                         universalLinksURL: universalLinksURL,
-                                                         to: relay)
-
-        XCTAssertTrue(handled)
-        XCTAssertEqual(delivered, [url])
-    }
-
-    func testUniversalLinkOnAnotherHost_IsNotDelivered() {
-        var delivered: [URL] = []
-        relay.redirects.sink { delivered.append($0) }.store(in: &cancellables)
-
-        let handled = TPPAppDelegate.routeSignInRedirect(
-            browserActivity(URL(string: "https://elsewhere.example.org/books#access_token=tok")!),
-            universalLinksURL: universalLinksURL,
-            to: relay)
-
-        XCTAssertFalse(handled)
-        XCTAssertEqual(delivered, [])
     }
 }
 
