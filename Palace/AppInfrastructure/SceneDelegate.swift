@@ -35,6 +35,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             updateBadge: { NotificationService.updateAppIconBadge(heldBooks: $0) }
         ))
 
+    /// Counts one rating-prompt session per foreground (PP-5690). UIKit does not
+    /// call `applicationDidBecomeActive` in this scene-based app, and an
+    /// activation without a foreground (Control Center, an alert) is not a
+    /// session. Nil in the unit-test host, for the same reason as the shelf sync.
+    lazy var ratingSessionRecorder: (() -> Void)? = Self.isRunningUnderXCTest
+        ? nil
+        : { AppContainer.production().appRatingService.recordSession() }
+
     /// Registry whose coalesced EPUB positions are written on background entry
     /// (PP-5507). UIKit reports background entry here, not to the app delegate.
     var positionRegistry: () -> TPPBookRegistryProvider = { AppContainer.production().bookRegistry }
@@ -120,6 +128,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneWillEnterForeground(_ scene: UIScene) {
         activityPolicy.setScene(.inactive)
         foregroundShelfSync?.appWillEnterForeground()
+        ratingSessionRecorder?()
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
