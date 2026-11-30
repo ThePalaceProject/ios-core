@@ -340,7 +340,7 @@ final class FirebaseManager: @unchecked Sendable {
     /// `unknown`/`nil` rather than touch UIKit off the main actor. The values are
     /// device constants, so a main-thread caller always gets the real values and
     /// there is no behaviour change on the paths that matter (launch-time setup
-    /// runs on main). Mirrors `URLRequest+Extensions.cachedUserAgent()`.
+    /// runs on main).
     nonisolated private static func currentDeviceConstants()
         -> (model: String, systemVersion: String, vendorID: String?) {
         if Thread.isMainThread {
@@ -361,8 +361,7 @@ final class FirebaseManager: @unchecked Sendable {
         // `UIDevice.current` is `@MainActor`-isolated under `complete`; this method
         // has nonisolated + off-main callers (RemoteFeatureFlags, error monitors).
         // Read the device constants on main when we're already there, else fall back
-        // to `unknown` — same off-main-safe pattern as `URLRequest+Extensions`'
-        // `cachedUserAgent()`. Values are constant, so no correctness change.
+        // to `unknown`. Values are constant, so no correctness change.
         let device = Self.currentDeviceConstants()
         info["device_model"] = device.model
         info["ios_version"] = device.systemVersion

@@ -214,10 +214,14 @@ actor TPPBookCoverRegistry {
     /// and the fetch reads it from a detached `Task`.
     nonisolated let urlSession: URLSession
 
+    /// Cover hosts are CDNs: the app User-Agent, never the patron's credentials.
+    nonisolated let clientIdentity: ClientIdentity
+
     init(
         imageCache: ImageCacheType,
         hostFailureTracker: HostFailureTracker = HostFailureTracker(),
         urlSession: URLSession = TPPBookCoverRegistry.imageSession,
+        clientIdentity: ClientIdentity = .app,
         now: @escaping @Sendable () -> Date = Date.init,
         sourceCache: GeneralCache<String, Data> = TPPBookCoverRegistry.makeInstanceSourceCache(),
         sourcePrunePolicy: SourcePrunePolicy = .production
@@ -227,6 +231,7 @@ actor TPPBookCoverRegistry {
         self.sourcePrunePolicy = sourcePrunePolicy
         self.hostFailureTracker = hostFailureTracker
         self.urlSession = urlSession
+        self.clientIdentity = clientIdentity
         self.now = now
 
         let deviceMemoryMB = ProcessInfo.processInfo.physicalMemory / (1024 * 1024)
@@ -560,9 +565,9 @@ actor TPPBookCoverRegistry {
             defer { Task { await self.releaseFetchSlot() } }
 
             do {
-                let (data, response) = try await self.urlSession.data(
-                    for: URLRequest.withoutHTTP3Assumption(url: url)
-                )
+                var request = URLRequest.withoutHTTP3Assumption(url: url)
+                request.applyCustomUserAgent(self.clientIdentity)
+                let (data, response) = try await self.urlSession.data(for: request)
                 // Refuse non-2xx and empty bodies so they are not cached: cached
                 // bad bytes would pin the TenPrint placeholder for the process
                 // lifetime (this session has no URLCache underneath). A truncated

@@ -163,6 +163,14 @@ jobs:
           fi
           python3 scripts/check-swift-sources-compiled.py
 
+      - name: No raw URLSession (whole tree)
+        run: |
+          if [ ! -f scripts/check-no-raw-urlsession.py ]; then
+            echo "::error::scripts/check-no-raw-urlsession.py is missing — the gate cannot run."
+            exit 1
+          fi
+          python3 scripts/check-no-raw-urlsession.py --stale fail
+
       # 3b. verify-pr detector wiring test. The decomposition ratchets
       #     (locator count, file-size ceiling, .shared reads, package-test
       #     wiring) each shipped with a

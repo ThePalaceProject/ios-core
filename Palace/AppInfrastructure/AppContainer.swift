@@ -475,8 +475,13 @@ struct AppContainer: @unchecked Sendable {
             bookOpen: bookOpenDependencies,
             signInPresenter: signInModalSheetPresenter,
             bookCompletion: ratingPromptPresenter,
-            signInNetwork: networkExecutor
+            signInNetwork: networkExecutor,
+            circulationAnalytics: circulationAnalytics
         )
+    }
+
+    var circulationAnalytics: CirculationAnalyticsSending {
+        TPPCirculationAnalytics(network: networkExecutor, offlineQueue: networkQueue)
     }
 
     /// Process-wide visibility, thermal and power state (PP-5508). The scene
@@ -673,6 +678,12 @@ struct AppContainer: @unchecked Sendable {
     /// static is race-free without pinning `AppContainer` to an actor.
     private static let _cachedLock = OSAllocatedUnfairLock<AppContainer?>(initialState: nil)
 
+    /// The cached graph if one has been built; never builds it. Waits while
+    /// another thread is building it.
+    static func cachedIfBuilt() -> AppContainer? {
+        _cachedLock.withLock { $0 }
+    }
+
     private static func _cachedValue() -> AppContainer {
         _cachedLock.withLock { slot in
             if let existing = slot { return existing }
@@ -701,16 +712,17 @@ struct AppContainer: @unchecked Sendable {
     /// `testExecutorProtocolClasses` is empty and this is the default
     /// `.fallback` executor; otherwise the test protocol classes are prepended
     /// onto a normal `.fallback` session configuration.
-    private static func makeNetworkExecutor() -> TPPNetworkExecutor {
+    private static func makeNetworkExecutor(clientIdentity: ClientIdentity) -> TPPNetworkExecutor {
         let extra = testExecutorProtocolClasses
         guard !extra.isEmpty else {
-            return TPPNetworkExecutor(cachingStrategy: .fallback)
+            return TPPNetworkExecutor(cachingStrategy: .fallback, clientIdentity: clientIdentity)
         }
         let config = TPPCaching.makeURLSessionConfiguration(
             caching: .fallback,
             requestTimeout: TPPNetworkExecutor.defaultRequestTimeout)
         config.protocolClasses = extra + (config.protocolClasses ?? [])
-        return TPPNetworkExecutor(cachingStrategy: .fallback, sessionConfiguration: config)
+        return TPPNetworkExecutor(cachingStrategy: .fallback, sessionConfiguration: config,
+                                  clientIdentity: clientIdentity)
     }
 
     /// Test seam that production never calls. Rebuilds the cached graph so its
@@ -725,7 +737,7 @@ struct AppContainer: @unchecked Sendable {
     /// Internal so a test can build a graph through the production wiring
     /// without replacing the cached one.
     static func _buildCachedAppContainer() -> AppContainer {
-        let executor = makeNetworkExecutor()
+        let executor = makeNetworkExecutor(clientIdentity: .app)
         let reachability = Reachability()
         // Every collaborator is constructed inline and passed explicitly: a
         // default argument that reads `AppContainer.production()` while this

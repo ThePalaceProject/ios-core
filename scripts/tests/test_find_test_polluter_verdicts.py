@@ -610,3 +610,44 @@ def test_every_order_state_is_handled_by_its_consumer():
         f"order_state emits {sorted(missing)} which pair_outcome never names — "
         "they would reach a bucket only through a catch-all"
     )
+
+
+# --- The per-run egress gate case -------------------------------------------
+# EgressAuditGateCase appends itself to every PalaceTests bundle run, so a run
+# whose selectors matched nothing still executes one test.
+
+GATE_ONLY_LOG = """\
+Test Suite 'Selected tests' started at 2026-11-19 09:00:00.000
+Test Suite 'PalaceTests.xctest' started at 2026-11-19 09:00:00.000
+Test Suite 'EgressAuditGateCase' started at 2026-11-19 09:00:00.000
+Test Case '-[PalaceTests.EgressAuditGateCase verifyNoUnlistedEgressViolations]' started.
+Test Case '-[PalaceTests.EgressAuditGateCase verifyNoUnlistedEgressViolations]' passed (0.010 seconds).
+Test Suite 'EgressAuditGateCase' passed at 2026-11-19 09:00:00.010.
+\t Executed 1 test, with 0 failures (0 unexpected) in 0.010 (0.010) seconds
+Test Suite 'PalaceTests.xctest' passed at 2026-11-19 09:00:00.010.
+\t Executed 1 test, with 0 failures (0 unexpected) in 0.010 (0.010) seconds
+Test Suite 'Selected tests' passed at 2026-11-19 09:00:00.010.
+\t Executed 1 test, with 0 failures (0 unexpected) in 0.010 (0.011) seconds
+** TEST SUCCEEDED **
+"""
+
+VICTIM_AND_GATE_LOG = """\
+Test Suite 'Selected tests' started at 2026-11-19 09:00:00.000
+Test Case '-[PalaceTests.VictimTests testThing]' started.
+Test Case '-[PalaceTests.VictimTests testThing]' passed (0.004 seconds).
+Test Case '-[PalaceTests.EgressAuditGateCase verifyNoUnlistedEgressViolations]' started.
+Test Case '-[PalaceTests.EgressAuditGateCase verifyNoUnlistedEgressViolations]' passed (0.010 seconds).
+\t Executed 2 tests, with 0 failures (0 unexpected) in 0.014 (0.015) seconds
+** TEST SUCCEEDED **
+"""
+
+
+def test_a_run_of_only_the_egress_gate_case_executed_no_tests(tmp_path):
+    """Selectors that matched nothing still run the gate; that is not "tests ran"."""
+    assert _classify(0, GATE_ONLY_LOG, tmp_path) == "never-ran:no-tests-matched"
+    assert _classify_focus(0, GATE_ONLY_LOG, tmp_path, "VictimTests") == "never-ran:no-tests-matched"
+
+
+def test_a_victim_run_with_the_egress_gate_case_is_still_a_pass(tmp_path):
+    """The control: subtracting the gate must not hide a run that did execute."""
+    assert _classify_focus(0, VICTIM_AND_GATE_LOG, tmp_path, "VictimTests") == "ran:pass"

@@ -1,0 +1,11 @@
+[
+  {
+    "args" : {
+      "headerNames" : "Accept-Language,Authorization,User-Agent",
+      "hostRole" : "libraryService",
+      "method" : "POST",
+      "operation" : "renew_basic_auth"
+    },
+    "method" : "egress"
+  }
+]
