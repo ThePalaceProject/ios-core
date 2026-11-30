@@ -296,6 +296,20 @@ final class TPPBasicAuthTests: XCTestCase {
         XCTAssertEqual(credential?.user, "testuser")
     }
 
+    /// A Basic challenge over plain http is cancelled even on a library host,
+    /// so the card never goes out unencrypted after a redirect or an http URL.
+    func testHandleChallenge_basicAuthOverHTTPFromLibraryHost_cancelsWithoutReadingCredentials() {
+        let recording = ReadCountingCredentials()
+        let auth = TPPBasicAuth(credentialsProvider: recording, libraryServiceHosts: ["library.example.org"])
+
+        let (disposition, credential) = auth.response(to: createChallenge(
+            method: NSURLAuthenticationMethodHTTPBasic, host: "library.example.org", scheme: "http"))
+
+        XCTAssertEqual(disposition, .cancelAuthenticationChallenge)
+        XCTAssertNil(credential)
+        XCTAssertEqual(recording.reads, 0)
+    }
+
     /// Server trust on a third-party host is still left to the system.
     func testHandleChallenge_serverTrustFromAnotherHost_defersToTheSystem() {
         let auth = TPPBasicAuth(credentialsProvider: credentialsProvider, libraryServiceHosts: [])
@@ -322,12 +336,13 @@ final class TPPBasicAuthTests: XCTestCase {
     private func createChallenge(
         method: String,
         host: String = "example.com",
+        scheme: String = "https",
         previousFailureCount: Int = 0
     ) -> URLAuthenticationChallenge {
         let protectionSpace = URLProtectionSpace(
             host: host,
-            port: 443,
-            protocol: "https",
+            port: scheme == NSURLProtectionSpaceHTTPS ? 443 : 80,
+            protocol: scheme,
             realm: "Test Realm",
             authenticationMethod: method
         )

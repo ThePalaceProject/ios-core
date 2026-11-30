@@ -23,7 +23,8 @@ import Foundation
     private var credentialsProvider: NYPLBasicAuthCredentialsProvider
 
     /// Lowercased hosts of the library whose credentials `credentialsProvider`
-    /// holds. A Basic challenge from any other host is cancelled (PP-5639).
+    /// holds. A Basic challenge from any other host, or over plain http, is
+    /// cancelled (PP-5639).
     private let libraryServiceHosts: Set<String>
 
     /// - Parameter libraryServiceHosts: the hosts of the library the
@@ -52,8 +53,11 @@ import Foundation
         switch challenge.protectionSpace.authenticationMethod {
         case NSURLAuthenticationMethodHTTPBasic:
             // A CDN or vendor host that answers 401 with a Basic challenge must
-            // not receive the card, so the host is checked before it is read.
-            guard libraryServiceHosts.contains(challenge.protectionSpace.host.lowercased()) else {
+            // not receive the card, and Basic over plain http sends it readable,
+            // so host and scheme are both checked before the card is read.
+            let space = challenge.protectionSpace
+            guard space.protocol == NSURLProtectionSpaceHTTPS,
+                  libraryServiceHosts.contains(space.host.lowercased()) else {
                 completion(.cancelAuthenticationChallenge, nil)
                 return
             }
