@@ -104,7 +104,8 @@ extension Account {
         performRequest: (@Sendable (URLRequest, Bool) async -> NYPLResult<Data>)? = nil,
         userAccount injectedUserAccount: TPPUserAccount? = nil,
         enableTokenRefresh: Bool = false,
-        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        unauthorizedIsOutcome: Bool = false
     ) async -> ProfileDocumentFetch {
         guard let profileHref = self.details?.userProfileUrl,
               let profileUrl = URL(string: profileHref)

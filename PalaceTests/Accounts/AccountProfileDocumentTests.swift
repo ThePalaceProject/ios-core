@@ -647,7 +647,7 @@ final class AccountProfileDocumentTests: XCTestCase {
         return user
     }
 
-    private func fetchFailing(status: Int) async -> (ProfileErrorReporterSpy, OutcomeEventRecorderSpy) {
+    private func fetchFailing(status: Int, unauthorizedIsOutcome: Bool? = nil) async -> (ProfileErrorReporterSpy, OutcomeEventRecorderSpy) {
         let account = accountWithProfileURL(uuid: "urn:uuid:profile-channel-\(UUID().uuidString)")
         let reporter = ProfileErrorReporterSpy()
         let outcomes = OutcomeEventRecorderSpy()
@@ -655,21 +655,44 @@ final class AccountProfileDocumentTests: XCTestCase {
         account.outcomeRecorder = outcomes
         let user = signedInUser()
         XCTAssertTrue(user.hasCredentials(), "Precondition: the request must be issued")
-        _ = await account.getProfileDocument(performRequest: { request, _ in
+        let failing: @Sendable (URLRequest, Bool) async -> NYPLResult<Data> = { request, _ in
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)
             return .failure(NSError(domain: "Api call failure: problem document available", code: 902), response)
-        }, userAccount: user)
+        }
+        if let unauthorizedIsOutcome {
+            _ = await account.fetchProfileDocument(performRequest: failing, userAccount: user,
+                                                   unauthorizedIsOutcome: unauthorizedIsOutcome)
+        } else {
+            _ = await account.getProfileDocument(performRequest: failing, userAccount: user)
+        }
         return (reporter, outcomes)
     }
 
-    /// A 401 on /patrons/me/ means the server no longer accepts the stored
-    /// credentials; the auth flow handles it, so it is an outcome, not an error.
-    func testGetProfileDocument_When401_RecordsOutcomeNotError() async {
+    /// A 401 stays an error for callers with no other record of it, such as
+    /// the Adobe licensor refresh on borrow (PP-3649).
+    func testGetProfileDocument_When401_ByDefault_ReportsError() async {
         let (reporter, outcomes) = await fetchFailing(status: 401)
+
+        XCTAssertEqual(reporter.summaries, ["Error retrieveing user profile document"])
+        XCTAssertTrue(outcomes.events.isEmpty)
+    }
+
+    /// Token registration files its own error after repeated deferrals, so
+    /// its 401 is an outcome.
+    func testFetchProfileDocument_When401_AndTheCallerReportsItsOwnFailure_RecordsOutcomeNotError() async {
+        let (reporter, outcomes) = await fetchFailing(status: 401, unauthorizedIsOutcome: true)
 
         XCTAssertTrue(reporter.summaries.isEmpty)
         XCTAssertEqual(outcomes.events(named: "profile_document_unauthorized").count, 1)
         XCTAssertEqual(outcomes.events.first?.parameters["status"], "401")
+    }
+
+    /// Opting in moves only the 401; a server fault is still an error.
+    func testFetchProfileDocument_When502_AndTheCallerReportsItsOwnFailure_StillReportsError() async {
+        let (reporter, outcomes) = await fetchFailing(status: 502, unauthorizedIsOutcome: true)
+
+        XCTAssertEqual(reporter.summaries, ["Error retrieveing user profile document"])
+        XCTAssertTrue(outcomes.events.isEmpty)
     }
 
     func testGetProfileDocument_When502_StillReportsError() async {
