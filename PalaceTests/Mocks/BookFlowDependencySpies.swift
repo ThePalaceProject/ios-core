@@ -97,6 +97,7 @@ extension BookOpenDependencies {
     static func testDouble(readers: BookReaderOpening = BookReaderOpeningSpy(),
                            audiobookSession: AudiobookSessionManaging = SpyShimSession(),
                            navigationHub: NavigationCoordinatorHub = NavigationCoordinatorHub(tabRouterHub: nil)) -> BookOpenDependencies {
+        // MISSING-001-OK: a fixture factory, not a test; the `test` prefix names the double.
         BookOpenDependencies(readers: readers,
                              audiobookSession: { audiobookSession },
                              navigationHub: navigationHub)
@@ -108,10 +109,30 @@ extension BookDetailDependencies {
     static func testDouble(bookOpen: BookOpenDependencies = .testDouble(),
                            signInPresenter: any SignInModalSheetPresenting = SignInModalSheetPresenterSpy(),
                            bookCompletion: BookCompletionNoting = BookCompletionSpy(),
-                           signInNetwork: SignInAppNetworking = SignInAppNetworkSpy()) -> BookDetailDependencies {
+                           signInNetwork: SignInAppNetworking = SignInAppNetworkSpy(),
+                           circulationAnalytics: CirculationAnalyticsSending = CirculationAnalyticsSpy()) -> BookDetailDependencies {
+        // MISSING-001-OK: a fixture factory, not a test; the `test` prefix names the double.
         BookDetailDependencies(bookOpen: bookOpen,
                                signInPresenter: signInPresenter,
                                bookCompletion: bookCompletion,
-                               signInNetwork: signInNetwork)
+                               signInNetwork: signInNetwork,
+                               circulationAnalytics: circulationAnalytics)
+    }
+}
+
+/// Records analytics events instead of sending them.
+final class CirculationAnalyticsSpy: CirculationAnalyticsSending, @unchecked Sendable {
+    struct Event: Equatable {
+        let event: String
+        let bookID: String
+        let libraryAccountID: String?
+    }
+
+    private let lock = NSLock()
+    private var _events: [Event] = []
+    var events: [Event] { lock.withLock { _events } }
+
+    func postEvent(_ event: String, for book: TPPBook, libraryAccountID: String?) {
+        lock.withLock { _events.append(Event(event: event, bookID: book.identifier, libraryAccountID: libraryAccountID)) }
     }
 }

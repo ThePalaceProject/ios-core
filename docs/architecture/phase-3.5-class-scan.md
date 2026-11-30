@@ -34,6 +34,7 @@ script's header describes the class it targets.
 | `check-raising-unarchiver.py` | `NSKeyedUnarchiver.unarchiveObject(with:)` and `(withFile:)`, which raise an ObjC exception Swift cannot catch | block |
 | `check-opaque-blob-egress.py` | a whole opaque payload interpolated into something that leaves the device | block |
 | `check-formatter-in-function.py` | a `DateFormatter()` or `ISO8601DateFormatter()` built inside a function, initializer, accessor or computed property in `Palace/` (PP-5498) | block |
+| `check-no-raw-urlsession.py` | `URLSession(...)`, `URLSession.shared` or a `= .shared` default parameter in `Palace/` outside the network layer, unless allowlisted with a reason (PP-5639) | block |
 | `check-comment-hygiene.py` | source comments that break the writing conventions in `CLAUDE.md` | block |
 
 ## Where they run

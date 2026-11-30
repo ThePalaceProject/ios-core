@@ -463,21 +463,14 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
                 // in iOS but it does work. It is necessary because the officially
                 // supported method of providing authorization info to a request is via
                 // `URLAuthenticationChallenge`, which has no api for Bearer token
-                // authentication. Basic auth via username + password works fine with
-                // challenges (see `NYPLSignInURLSessionChallengeHandler`).
+                // authentication. Basic credentials are set up front below.
                 let authorization = "Bearer \(authToken)"
                 req.addValue(authorization, forHTTPHeaderField: "Authorization")
             } else {
-                Log.info(#file, "Auth token expected, but none is available.")
-                TPPErrorLogger.logError(withCode: .validationWithoutAuthToken,
-                                        summary: "Error \(authTypeStr): No token available during OAuth/SAML/OIDC authentication validation",
-                                        metadata: [
-                                            "isSAML": selectedAuth.isSaml,
-                                            "isOAuth": selectedAuth.isOauth,
-                                            "isOIDC": selectedAuth.isOidc,
-                                            "context": context,
-                                            "uiDelegate nil?": uiDelegate == nil ? "y" : "n"])
+                logValidationWithoutAuthToken(selectedAuth, authTypeStr: authTypeStr, context: context)
             }
+        } else if selectedAuthentication?.isBasic == true, let basic = profileRequestBasicAuthorization(for: authType) {
+            req.setValue(basic, forHTTPHeaderField: "Authorization")
         }
 
         return req

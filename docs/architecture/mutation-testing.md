@@ -92,8 +92,8 @@ whole foundation. Everything below is engineering to make the proxy affordable.
 
 ### The mutation operators we use
 
-`palace_mutate.py` discovers mutation points by regex (see `_MUTATORS`), in six
-operator categories:
+`palace_mutate.py` discovers mutation points by regex (see `_MUTATORS` and
+`discover_mutations`), in nine operator categories:
 
 | Op       | Mutation                                              |
 |----------|------------------------------------------------------|
@@ -103,6 +103,24 @@ operator categories:
 | `retval` | `return true`↔`return false` (inside Bool funcs)     |
 | `cond`   | `if x` → `if !x` (top-level conditional negation)    |
 | `assign` | `+= 1`↔`-= 1`                                         |
+| `not`    | `!x` → `x` (prefix not only; never `!=`, `x!`, `try!`)  |
+| `guard`  | `guard c else` → `guard !(c) else` (one line, no binding, one clause) |
+| `stmt`   | a one-line call or assignment statement → `()`        |
+
+`not`, `guard` and `stmt` ignore matches inside strings and comments. `stmt`
+skips declarations, `return`/`throw`, block openers, lines that continue or are
+continued by a neighbour, bare initializers (`Text("x")`), assignments in an
+`init`, and the single statement of a block whose value it is. No operator drops
+a labelled argument: whether `f(a: 1)` compiles without `a:` depends on a default
+the scan cannot see, so those mutants stay hand-written.
+
+A killed mutant records `killed_by` (the `Class.method` names of the failing or
+crashed tests, read from the xcodebuild output) and `killed_by_reason`
+(`failed`; `crash` from a `Restarting after` line; `in-flight`, unconfirmed, for
+a test that started and never finished; or why no name was found). `stmt` also
+skips `fatalError`-style calls, assignments to a deferred `let`, and the value of
+a `{ x in ... }` or `$0` closure. Lines that test for XCTest
+(`isRunningUnderXCTest`, `TPPProcessInfo.isRunningTests`) get no mutants.
 
 These target the decision logic where bugs hide and tests most often go shallow.
 `palace_mutate.py` deliberately **skips** mutation points inside logging calls
@@ -259,9 +277,12 @@ download/DRM/audiobook/migration mutant.
   list (`Palace/Audiobooks/`, `SignInLogic/`, `MyBooks/Download|Borrow|
   BookReturn`, `Migrations/`, `Network/TPPNetworkResponder|Executor`,
   `Packages/PalaceAuth/`).
-- `CONSEQUENTIAL_OPS` = `{cmp, bool, bound, retval, cond}`. An `assign` flip
-  (`+= 1`→`-= 1`) surviving is far less alarming than a flipped auth comparison,
-  so `assign` is intentionally excluded from the override.
+- `CONSEQUENTIAL_OPS` = `{cmp, bool, bound, retval, cond, not, guard}`. An
+  `assign` flip (`+= 1`→`-= 1`) surviving is far less alarming than a flipped
+  auth comparison, so `assign` is intentionally excluded from the override.
+  `stmt` is excluded too: deleting a call whose only effect is a UI refresh or
+  analytics event yields equivalent mutants, so its survivors are reported but
+  do not fail the gate.
 - `compute_exit_code` returns `1` if `is_critical_path` and
   `critical_path_survivors > 0`, **before** the `<50%` kill-rate check — so the
   critical-path override is independent of the kill-rate floor.

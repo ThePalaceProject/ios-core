@@ -50,6 +50,7 @@ DETECTORS=(
   "RAISING_UNARCHIVER|check-raising-unarchiver.py|block|diff"
   "FORMATTER_IN_FUNCTION|check-formatter-in-function.py|block|diff"
   "OPAQUE_BLOB_EGRESS|check-opaque-blob-egress.py|block|diff"
+  "NO_RAW_URLSESSION|check-no-raw-urlsession.py|block|scan"
   "COMMENT_HYGIENE|check-comment-hygiene.py|block|diff"
   "SWIFT_SOURCES_COMPILED|check-swift-sources-compiled.py|block|project"
 )

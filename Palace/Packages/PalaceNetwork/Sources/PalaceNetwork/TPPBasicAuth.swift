@@ -22,9 +22,20 @@ import Foundation
     /// challenge.
     private var credentialsProvider: NYPLBasicAuthCredentialsProvider
 
-    @objc(initWithCredentialsProvider:)
-    public init(credentialsProvider: NYPLBasicAuthCredentialsProvider) {
+    /// Lowercased hosts of the library whose credentials `credentialsProvider`
+    /// holds. A Basic challenge from any other host, or over plain http, is
+    /// cancelled (PP-5639).
+    private let libraryServiceHosts: Set<String>
+
+    /// - Parameter libraryServiceHosts: the hosts of the library the
+    ///   credentials belong to. Required, so no caller can answer a Basic
+    ///   challenge from an arbitrary host.
+    @objc(initWithCredentialsProvider:libraryServiceHosts:)
+    // PUBLIC_INTENT: replaces the public one-argument init; the app's three challenge sites call it.
+    public init(credentialsProvider: NYPLBasicAuthCredentialsProvider,
+                libraryServiceHosts: Set<String>) {
         self.credentialsProvider = credentialsProvider
+        self.libraryServiceHosts = Set(libraryServiceHosts.map { $0.lowercased() })
         super.init()
     }
 
@@ -41,6 +52,15 @@ import Foundation
                                       completion: BasicAuthCompletionHandler) {
         switch challenge.protectionSpace.authenticationMethod {
         case NSURLAuthenticationMethodHTTPBasic:
+            // A CDN or vendor host that answers 401 with a Basic challenge must
+            // not receive the card, and Basic over plain http sends it readable,
+            // so host and scheme are both checked before the card is read.
+            let space = challenge.protectionSpace
+            guard space.protocol == NSURLProtectionSpaceHTTPS,
+                  libraryServiceHosts.contains(space.host.lowercased()) else {
+                completion(.cancelAuthenticationChallenge, nil)
+                return
+            }
             guard
                 let username = credentialsProvider.username,
                 let password = credentialsProvider.pin,

@@ -71,6 +71,15 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidFinishLaunching(_ application: UIApplication) {
         #if DEBUG
+        // First, so it sees every launch request. On under XCTest too
+        // (`XCTestConfigurationFilePath`), so a unit-test run checks the
+        // requests the host app sends while launching. It never builds the
+        // container, so launch order is unchanged.
+        if EgressAuditing.isRequested(by: ProcessInfo.processInfo.arguments,
+                                      environment: ProcessInfo.processInfo.environment) {
+            EgressAuditing.install(EgressAuditor(knownAccounts: { EgressAuditing.currentKnownAccounts() }))
+        }
+
         // Must run before the first `AppContainer.production()` call so the
         // registry and every session start against the UI test's scenario.
         if ProcessInfo.processInfo.environment[MockBackendLaunchRequest.scenarioKey] != nil {

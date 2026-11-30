@@ -287,6 +287,13 @@ final class FirebaseManager: @unchecked Sendable {
         remoteConfig.configValue(forKey: key.rawValue).source == .remote
     }
 
+    /// The server's raw string for `key`, or nil when the value is a registered
+    /// default or the key is unset.
+    func remoteStringValue(forKey key: RemoteConfigKey) -> String? {
+        let value = remoteConfig.configValue(forKey: key.rawValue)
+        return value.source == .remote ? value.stringValue : nil
+    }
+
     /// Best-effort "was the previous app session crash-free?" signal for the
     /// app-rating eligibility policy (PP-4088). Returns `true` when crash
     /// reporting is unavailable (non-production or `FEATURE_CRASH_REPORTING`
@@ -340,7 +347,7 @@ final class FirebaseManager: @unchecked Sendable {
     /// `unknown`/`nil` rather than touch UIKit off the main actor. The values are
     /// device constants, so a main-thread caller always gets the real values and
     /// there is no behaviour change on the paths that matter (launch-time setup
-    /// runs on main). Mirrors `URLRequest+Extensions.cachedUserAgent()`.
+    /// runs on main).
     nonisolated private static func currentDeviceConstants()
         -> (model: String, systemVersion: String, vendorID: String?) {
         if Thread.isMainThread {
@@ -361,8 +368,7 @@ final class FirebaseManager: @unchecked Sendable {
         // `UIDevice.current` is `@MainActor`-isolated under `complete`; this method
         // has nonisolated + off-main callers (RemoteFeatureFlags, error monitors).
         // Read the device constants on main when we're already there, else fall back
-        // to `unknown` — same off-main-safe pattern as `URLRequest+Extensions`'
-        // `cachedUserAgent()`. Values are constant, so no correctness change.
+        // to `unknown`. Values are constant, so no correctness change.
         let device = Self.currentDeviceConstants()
         info["device_model"] = device.model
         info["ios_version"] = device.systemVersion

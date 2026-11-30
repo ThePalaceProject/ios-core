@@ -441,6 +441,41 @@ def test_class_seconds_sum_both_log_forms_and_skip_the_on_leg():
     assert depth == 1.0
 
 
+# `gh run view --log` names every step "UNKNOWN STEP" on current runners, so the
+# ON leg is found by the env block GitHub prints at the start of its step.
+# Real lines from run 46464747448, shards 0 and 1: the same test once in the main
+# pass and once in the ON leg.
+UNKNOWN_STEP_LOG = "\n".join([
+    'test (shard 0)\tUNKNOWN STEP\t2026-11-30T18:03:13.2663110Z ##[group]Run set -o pipefail',
+    "test (shard 0)\tUNKNOWN STEP\t2026-11-30T18:13:35.8079950Z Test case 'AudiobookSAMLReauthTests.testShouldNotTriggerSAMLReauthForWrongDomain()' passed on 'Clone 1 of iPhone 17 Pro - Palace (4636)' (0.008 seconds)",
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9397500Z ##[group]Run set -euo pipefail',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575240Z env:',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575400Z   UNIT_TEST_SHARDS: 4',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575600Z   MD_APPLE_SDK_ROOT: /Applications/Xcode_26.6.app',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575820Z   BUILD_CONTEXT: ci',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9576000Z   TEST_RUNNER_PALACE_TEST_LCP_STREAMING: on',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9576240Z ##[endgroup]',
+    "test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:50:20.5952840Z Test Case '-[PalaceTests.AudiobookSAMLReauthTests testShouldNotTriggerSAMLReauthForWrongDomain]' passed (0.026 seconds).",
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:59:29.3295670Z ##[group]Run mkdir -p snapshot-failures',
+])
+
+
+def test_the_on_leg_is_skipped_when_every_step_is_unknown():
+    secs, depth = shards.class_seconds_from_log(UNKNOWN_STEP_LOG)
+    assert secs == {"AudiobookSAMLReauthTests": 0.008}
+    assert depth == 1.0
+
+
+def test_the_on_leg_ends_at_the_next_step():
+    # A test line from shard 1's main pass, placed after the step that follows
+    # the ON leg: it counts again.
+    later = ("test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:30:28.6098850Z Test case "
+             "'TPPProblemDocumentCacheManagerTests.testClearCachedDoc_nonexistentKey_doesNotCrash()' "
+             "passed on 'Clone 1 of iPhone 17 Pro - Palace (6619)' (0.016 seconds)")
+    secs, _ = shards.class_seconds_from_log(UNKNOWN_STEP_LOG + "\n" + later)
+    assert secs == {"AudiobookSAMLReauthTests": 0.008, "TPPProblemDocumentCacheManagerTests": 0.016}
+
+
 def test_a_retried_run_reports_its_depth():
     retried = LOG + "\n" + LOG.splitlines()[1].replace("failed", "passed")
     _, depth = shards.class_seconds_from_log(retried)
@@ -673,6 +708,87 @@ def test_cli_verify_union_exit_codes(tmp_path):
     assert missing.returncode == 1
     none = _cli("verify-union", "--plan", str(tmp_path / "plan.json"))
     assert none.returncode == 1, "no reports at all must fail, not pass vacuously"
+
+
+# --------------------------------------------------------------------------
+# The egress gate: one test case every PalaceTests bundle run appends to itself
+# --------------------------------------------------------------------------
+
+GATE = "PalaceTests/EgressAuditGateCase"
+
+
+def test_the_egress_gate_class_in_a_shard_is_not_foreign_or_executed():
+    plan = _small_plan()
+    r = _report(plan, 0, add=[GATE])
+    assert r["foreign"] == [] and r["missing"] == []
+    assert GATE not in r["executed"]
+    assert r["per_run"] == [GATE]
+
+
+def test_the_egress_gate_in_every_shard_passes_the_union_check():
+    plan = _small_plan()
+    reports = [_report(plan, k, add=[GATE]) for k in range(2)]
+    assert shards.verify_union(plan, reports) == []
+
+
+def test_only_the_named_gate_class_is_exempt():
+    plan = _small_plan()
+    r = _report(plan, 0, add=["PalaceTests/EgressAuditGateCaseLookalike"])
+    assert r["foreign"] == ["PalaceTests/EgressAuditGateCaseLookalike"]
+
+
+def test_a_failing_egress_gate_is_still_a_test_failure_of_the_shard():
+    doc = _tests_doc({"PalaceTests/A": ["Passed"], GATE: ["Failed"]})
+    assert len(shards.final_failures(doc)) == 1
+    assert shards.kill_rerun_candidates(doc)[0] == shards.KILLS_MIXED
+
+
+def test_the_egress_gate_in_the_enumeration_is_not_planned():
+    doc = _enumeration(["PalaceTests/A", "TenPrintCoverTests/T", GATE])
+    assert GATE not in shards.classes_from_enumeration(doc)
+
+
+def test_a_palacetests_shard_without_the_egress_gate_is_warned():
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    assert any(c.startswith("PalaceTests/") for c in mine), "precondition"
+    r = _report(plan, 0)
+    assert r["per_run"] == []
+    assert any("EgressAuditGateCase" in w for w in r["warnings"])
+    assert r["missing"] == [] and r["foreign"] == []
+
+
+def test_a_shard_with_the_egress_gate_or_without_palacetests_has_no_warning():
+    plan = _small_plan()
+    assert _report(plan, 0, add=[GATE])["warnings"] == []
+    only_tenprint = {"testNodes": [{"nodeType": "Test Plan", "name": "Palace", "children": []}]}
+    tp_plan = shards.build_plan(["PalaceTests/A", "TenPrintCoverTests/T"],
+                                {"class_scale": 1.0, "extras": {"streaming-on": 1.0, "packages": 1.0},
+                                 "classes": {"A": 5.0, "T": 5.0}}, 2, [])
+    k = next(k for k in range(2) if shards.shard_classes(tp_plan, k, "all") == ["TenPrintCoverTests/T"])
+    assert shards.verify_shard(tp_plan, k, only_tenprint)["warnings"] == []
+
+
+def test_cli_verify_shard_prints_the_missing_gate_warning_and_passes(tmp_path):
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "tests.json").write_text(json.dumps(_tests_doc({c: ["Passed"] for c in mine})))
+    r = _cli("verify-shard", "--plan", str(tmp_path / "plan.json"), "--shard", "0",
+             "--tests-json", str(tmp_path / "tests.json"), "--out", str(tmp_path / "r.json"))
+    assert r.returncode == 0, r.stdout
+    assert "::warning::" in r.stdout and "EgressAuditGateCase" in r.stdout
+
+
+def test_cli_verify_shard_accepts_the_egress_gate(tmp_path):
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "tests.json").write_text(json.dumps(
+        _tests_doc({**{c: ["Passed"] for c in mine}, GATE: ["Passed"]})))
+    r = _cli("verify-shard", "--plan", str(tmp_path / "plan.json"), "--shard", "0",
+             "--tests-json", str(tmp_path / "tests.json"), "--out", str(tmp_path / "r.json"))
+    assert r.returncode == 0, r.stdout
 
 
 # --------------------------------------------------------------------------
