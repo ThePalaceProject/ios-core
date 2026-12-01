@@ -2,7 +2,7 @@
 //  DownloadCompleteMomentTests.swift
 //  PalaceTests
 //
-//  PR3 (PP-4746) — download-complete "moment" transition detector.
+//  PR3 — download-complete "moment" transition detector.
 //
 //  Pins `NormalBookCell.shouldPulseReadButton(previous:current:)`: the display-
 //  only trigger that fires the success haptic + Read-button pulse ONLY on the
@@ -38,7 +38,7 @@ final class DownloadCompleteMomentTests: XCTestCase {
                        "Unrelated transitions must not pulse — kills the `current == .downloadSuccessful` → true mutation.")
     }
 
-    // MARK: - Progress high-water-mark reset (PP-4748)
+    // MARK: - Progress high-water-mark reset
 
     /// Resets the progress display on entry into the downloading state so a
     /// cancel→retry doesn't strand the bar at the previous download's high.

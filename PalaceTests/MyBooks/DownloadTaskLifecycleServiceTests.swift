@@ -170,7 +170,7 @@ final class DownloadTaskLifecycleServiceTests: XCTestCase {
                        "Real-error path returns BEFORE schedulePending — letting the alert tail run first")
     }
 
-    /// PP-5541: the alert names the network error instead of the generic line.
+    /// The alert names the network error instead of the generic line.
     func testHandleTaskCompletionError_realError_passesErrorDetailToAlert() async {
         let task = StubDownloadTask(taskIdentifier: 42)
         await stateManager.taskIdentifierToBook.set(42, value: book)

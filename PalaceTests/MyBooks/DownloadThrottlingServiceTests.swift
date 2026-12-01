@@ -228,7 +228,7 @@ final class DownloadThrottlingServiceTests: XCTestCase {
         XCTAssertEqual(spyDelegate.scheduleCallCount, 2)
     }
 
-    // MARK: - Memory warning pause and resume (PP-5587)
+    // MARK: - Memory warning pause and resume
 
     /// Joins the resume the scheduler fires: the resume re-applies the cap
     /// through `limitActiveDownloads`, which runs its policy in a Task.
@@ -350,7 +350,7 @@ final class DownloadThrottlingServiceTests: XCTestCase {
 // MARK: - Download center entry point
 
 /// The memory warning step calls the download center, not the service. Pins
-/// that the center's entry point pauses AND schedules the resume (PP-5587).
+/// that the center's entry point pauses AND schedules the resume.
 final class MyBooksDownloadCenterMemoryWarningTests: XCTestCase {
 
     func testPauseDownloadsForMemoryWarning_pausesEbookAndSchedulesResume() async {

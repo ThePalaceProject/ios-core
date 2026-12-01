@@ -2,10 +2,10 @@
 //  StreamableLoanListen.swift
 //  Palace
 //
-//  PP-5402: a loan whose license has not been fetched yet offers Listen when
+//  A loan whose license has not been fetched yet offers Listen when
 //  its audiobook can stream. The tap runs the same fulfilment as Download (with
 //  streaming on that fetches only the license and starts the background `.lcpa`
-//  fetch, PP-5135), then opens the player once the book is playable.
+//  fetch), then opens the player once the book is playable.
 //
 
 import Foundation

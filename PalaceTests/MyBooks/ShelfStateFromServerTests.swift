@@ -2,7 +2,7 @@
 //  ShelfStateFromServerTests.swift
 //  PalaceTests
 //
-//  PP-5360: a sync moves an existing record between Holds and My Books when the
+//  A sync moves an existing record between Holds and My Books when the
 //  server's availability says the title is now a loan or a hold, and returning
 //  to the app triggers a throttled shelf sync.
 //

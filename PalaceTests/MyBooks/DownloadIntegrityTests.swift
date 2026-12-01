@@ -211,7 +211,7 @@ final class DownloadIntegrityTests: XCTestCase {
                        "Non-LCP audiobook manifest must advance registry to .downloadSuccessful")
     }
 
-    /// Audiobook manifest re-fetch contract pin (PP-4178 / token-expiry):
+    /// Audiobook manifest re-fetch contract pin (token expiry):
     /// when the manifest payload is replaced (i.e. user reopens after token
     /// refresh and the manifest is re-downloaded), the destination URL is
     /// the same and the new bytes must atomically replace the old ones —

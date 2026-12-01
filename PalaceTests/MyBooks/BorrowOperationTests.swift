@@ -145,7 +145,7 @@ final class BorrowOperationTests: XCTestCase {
                        "attemptDownload=true with .downloadNeeded must call delegate.startDownload")
     }
 
-    // MARK: - Holding race (PP-4178)
+    // MARK: - Holding race
 
     func testBorrowAsync_holdingRace_throwsHoldRequeuedAndSetsHolding() async {
         // Replace the book's acquisition with one that decodes to .reserved
@@ -382,7 +382,7 @@ final class BorrowOperationTests: XCTestCase {
 
         // Side effects are awaited inside borrowAsync (see above) — assert directly.
         // basic auth + creds + .unregistered → not SQ-007 → the refused
-        // barcode/PIN opens the sign-in sheet (PP-5449).
+        // barcode/PIN opens the sign-in sheet.
         XCTAssertEqual(signInModalCompletions.count, 1,
                        ".unregistered must NOT trigger SQ-007 suppression; the sign-in sheet opens")
     }
@@ -415,7 +415,7 @@ final class BorrowOperationTests: XCTestCase {
                        "SQ-007 path clears the spinner")
     }
 
-    // MARK: - F-008 / PP-4542 — browser-vs-basic reauth branch (line 636)
+    // MARK: - F-008 — browser-vs-basic reauth branch (line 636)
     //
     // `needsBrowserReauth = (authDef?.isBrowserBased == true) && hasCredentials`
     // at BorrowOperation.swift:636 decides whether an authenticated 401
@@ -467,7 +467,7 @@ final class BorrowOperationTests: XCTestCase {
                        "the route would fall through to .showBorrowError and fire the alert.")
     }
 
-    // MARK: - PP-5449: stored barcode/PIN refused by the server
+    // MARK: - Stored barcode/PIN refused by the server
 
     private func failBorrowWithRefusedCredentials() {
         let problemDoc = Self.makeProblemDoc(type: TPPProblemDocument.TypeInvalidCredentials)

@@ -1,7 +1,7 @@
 //
-//  PP-4997: `LiveDownloadTaskBox.capture(_:)` produces the `[Int: URL]` map that
+//  `LiveDownloadTaskBox.capture(_:)` produces the `[Int: URL]` map that
 //  launch reconciliation adopts on. Reconcile tests hand-build that map, and the
-//  PP-4997 root cause was a URL present on the task but never read, so these drive
+//  wrong-book adoption came from a URL present on the task but never read, so these drive
 //  the producer with real `URLSessionDownloadTask`s. Tasks are not resumed:
 //  `capture` only reads request and identifier fields populated at creation.
 //

@@ -2,7 +2,7 @@
 //  SideloadedBookRegistryTests.swift
 //  PalaceTests
 //
-//  Behavioural tests for the local-only side-loaded book registry (PP-2678):
+//  Behavioural tests for the local-only side-loaded book registry:
 //  manifest round-trip, add/remove/rename/update, and the corrupt/empty/
 //  missing-manifest and duplicate-add edge cases.
 //

@@ -1,5 +1,5 @@
 //
-//  PP-5025: the borrow's Adobe activation step must opt into the licensor grace
+//  The borrow's Adobe activation step must opt into the licensor grace
 //  period (`ensureDeviceActivated` defaults to no wait), raise the processing
 //  spinner before activation (BookCellModel sets no `isLoading` of its own), and
 //  clear the spinner if activation throws. No `#if FEATURE_DRM_CONNECTOR` here on
@@ -96,7 +96,7 @@ final class BorrowAdobeActivationStepTests: XCTestCase {
     /// Adobe activation failed twice against A1QA (ADEPTErrorDomain error 4),
     /// the borrow was abandoned, and the patron saw only a sheet with an empty
     /// progress bar and a Cancel button. Nothing told them anything had gone
-    /// wrong. PP-3649 shipped the on-demand activation with an explicit
+    /// wrong. The on-demand activation shipped with an explicit
     /// acceptance criterion that this path "fails with a clear error message".
     ///
     /// Clearing the spinner is NOT sufficient and is already covered above —
