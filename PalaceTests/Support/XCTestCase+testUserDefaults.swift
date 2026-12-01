@@ -32,7 +32,7 @@ extension UserDefaults: @retroactive @unchecked Sendable {}
 ///    caller that needs many suites per test pays for them at every later
 ///    boundary. That is fine for a helper a test invokes by hand; the
 ///    `makeTestAppContainer` default needs a store on every call and so shares
-///    one resetter instead (PP-5411).
+///    one resetter instead.
 ///
 /// Why we do NOT touch `.standard`:
 ///  - The helper exists to stop tests from polluting one another via
