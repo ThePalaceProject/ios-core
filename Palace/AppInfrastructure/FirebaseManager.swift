@@ -472,11 +472,4 @@ final class FirebaseManager: @unchecked Sendable {
 
         Log.info(#file, "📊 Enhanced error data sent to Firebase")
     }
-
-    // MARK: - Lifecycle
-
-    /// Called when the app enters background.
-    func applicationDidEnterBackground() {
-        Log.info(#file, "Firebase: App entering background")
-    }
 }

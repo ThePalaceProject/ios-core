@@ -49,6 +49,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ? nil
         : .production()
 
+    /// Work done each time the scene enters the background. UIKit does not
+    /// call `applicationDidEnterBackground` in this scene-based app.
+    lazy var backgroundDuties: SceneBackgroundDuties = .production()
+
     /// Registry whose coalesced EPUB positions are written on background entry
     /// (PP-5507). UIKit reports background entry here, not to the app delegate.
     var positionRegistry: () -> TPPBookRegistryProvider = { AppContainer.production().bookRegistry }
@@ -112,10 +116,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         Log.info(#file, "📱 Main app window configured successfully")
 
-        // Handle any URLs passed at launch
-        if let urlContext = connectionOptions.urlContexts.first {
-            let appDelegate = UIApplication.shared.delegate as? TPPAppDelegate
-            _ = appDelegate?.application(UIApplication.shared, open: urlContext.url, options: [:])
+        // A URL that launched the app arrives here, not in scene(_:openURLContexts:).
+        if let url = connectionOptions.urlContexts.first?.url {
+            Self.handleOpenURL(url)
         }
     }
 
@@ -143,12 +146,27 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // write positions still inside their 15 s interval now.
         positionRegistry().flushPendingPositions()
         activityPolicy.setScene(.background)
+        backgroundDuties.run()
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard let url = URLContexts.first?.url else { return }
-        let appDelegate = UIApplication.shared.delegate as? TPPAppDelegate
-        _ = appDelegate?.application(UIApplication.shared, open: url, options: [:])
+        Self.handleOpenURL(url)
+    }
+
+    // MARK: - Opened URLs
+
+    /// Whether `url` is the one the CarPlay app uses to open the phone app.
+    static func isCarPlayLaunchURL(_ url: URL) -> Bool {
+        url.scheme == "PalaceApp" && url.host == "carplay"
+    }
+
+    /// The app registers one URL scheme, used only by CarPlay to bring the
+    /// phone app forward; playback needs no further routing.
+    private static func handleOpenURL(_ url: URL) {
+        if isCarPlayLaunchURL(url) {
+            Log.info(#file, "📱 App opened from CarPlay - ready for playback")
+        }
     }
 
     // MARK: - PP-4289 Mac geometry
@@ -203,5 +221,37 @@ struct SceneActivationDuties {
             refreshRemoteConfig: { _ = await FirebaseManager.shared.fetchAndActivateRemoteConfig() },
             refreshCarPlayFlagCache: { _ = AppContainer.production().featureFlags.isCarPlayEnabled }
         )
+    }
+}
+
+/// What the app does each time its scene enters the background. UIKit does not
+/// call `applicationDidEnterBackground` in this scene-based app, so this runs
+/// from `sceneDidEnterBackground` instead.
+@MainActor
+struct SceneBackgroundDuties {
+    /// Whether Adobe DRM has decrypted content in this process.
+    let adobeDRMWasUsed: () -> Bool
+    /// Installs the iPad-on-Mac exit interceptor that skips C++ static
+    /// destructors. Idempotent, and a no-op off the Mac.
+    let installStaticDestructorBypass: () -> Void
+
+    /// Background entry follows every Adobe decrypt so far, so Adobe's static
+    /// destructor is already registered and the interceptor, registered after
+    /// it, runs first at exit. See `AdobeDRMService.registerStaticDestructorBypassIfNeeded`.
+    func run() {
+        guard adobeDRMWasUsed() else { return }
+        Log.info(#file, "Scene entered background after Adobe DRM use; exit bypass requested")
+        installStaticDestructorBypass()
+    }
+
+    static func production() -> SceneBackgroundDuties {
+        #if FEATURE_DRM_CONNECTOR
+        SceneBackgroundDuties(
+            adobeDRMWasUsed: { AdobeDRMService.didUseAdobeDRMThisSession },
+            installStaticDestructorBypass: { AdobeDRMService.registerStaticDestructorBypassIfNeeded() }
+        )
+        #else
+        SceneBackgroundDuties(adobeDRMWasUsed: { false }, installStaticDestructorBypass: {})
+        #endif
     }
 }

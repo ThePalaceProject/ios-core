@@ -363,38 +363,6 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         }
     }
 
-    // MARK: - URL Handling
-
-    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-        // Handle PalaceApp://carplay URL (used by CarPlay to open app on phone)
-        if url.scheme == "PalaceApp" && url.host == "carplay" {
-            Log.info(#file, "📱 App opened from CarPlay - ready for playback")
-            return true
-        }
-
-        return false
-    }
-
-    func applicationDidEnterBackground(_ application: UIApplication) {
-        // Pause Firebase operations when app goes to background
-        // This helps prevent the "recursive_mutex lock failed" crash
-        FirebaseManager.shared.applicationDidEnterBackground()
-
-        #if FEATURE_DRM_CONNECTOR
-        // iPad-on-Mac watchdog-exit guard. Once Adobe DRM has been used
-        // this session (reader decrypt → its static recursive_mutex dtor is
-        // registered), install the _exit(0) atexit interceptor HERE: background
-        // entry is (a) guaranteed after every Adobe DRM decode of this session
-        // ⇒ LIFO-after Adobe's dtor regardless of when the mutex was constructed,
-        // and (b) adjacent to the background suspension where the watchdog forces
-        // exit() and the 294 recursive_mutex faults occur (Crashlytics
-        // 9a91840677, all iOS_ON_MAC). Idempotent; gated to iPad-on-Mac inside.
-        if AdobeDRMService.didUseAdobeDRMThisSession {
-            AdobeDRMService.registerStaticDestructorBypassIfNeeded()
-        }
-        #endif
-    }
-
     func applicationWillTerminate(_ application: UIApplication) {
         // Non-Mac Adobe DRM cleanup: clear our cached NYPLADEPT delegate/ref so
         // we don't touch RMSDK during teardown. NOTE: this is a NO-OP on
