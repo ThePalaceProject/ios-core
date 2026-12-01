@@ -30,6 +30,10 @@ final class OfflineQueueServiceTests: XCTestCase {
         // disconnected region to be `sending`-passed into the actor init (the
         // test also retains self.userDefaults for cleanup). Shares backing store.
         //
+        // The live path monitor is off: its first update can land after a test
+        // goes offline and drain the queue under it. Tests drive
+        // `networkStatusChanged` themselves.
+        //
         // Inject a no-op retry backoff so the
         // retry state machine runs with zero wall-clock delay. Because
         // enqueue/retry/networkStatusChanged all `await processQueue()` to full
@@ -38,7 +42,8 @@ final class OfflineQueueServiceTests: XCTestCase {
         service = OfflineQueueService(
             userDefaults: UserDefaults(suiteName: "OfflineQueueServiceTests")!,
             backoffSleep: { _ in },
-            currentLibraryID: { OfflineAction.testLibraryID }
+            currentLibraryID: { OfflineAction.testLibraryID },
+            monitorsNetwork: false
         )
         cancellables = Set<AnyCancellable>()
         executedActions.value = []
@@ -324,7 +329,8 @@ final class OfflineQueueServiceTests: XCTestCase {
         await service.enqueue(action)
 
         let newService = OfflineQueueService(userDefaults: UserDefaults(suiteName: "OfflineQueueServiceTests")!,
-                                             currentLibraryID: { OfflineAction.testLibraryID })
+                                             currentLibraryID: { OfflineAction.testLibraryID },
+                                             monitorsNetwork: false)
         let status = await newService.currentStatus()
         XCTAssertEqual(status.pendingCount, 1)
     }
@@ -336,7 +342,8 @@ final class OfflineQueueServiceTests: XCTestCase {
         await service.enqueue(action)
 
         let newService = OfflineQueueService(userDefaults: UserDefaults(suiteName: "OfflineQueueServiceTests")!,
-                                             currentLibraryID: { OfflineAction.testLibraryID })
+                                             currentLibraryID: { OfflineAction.testLibraryID },
+                                             monitorsNetwork: false)
         let pending = await newService.actions(withState: .pending)
         let processing = await newService.actions(withState: .processing)
 
