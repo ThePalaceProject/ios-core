@@ -1,5 +1,5 @@
 //
-//  PP-5473: screens tell the app's announcement center about transitions, and
+//  Screens tell the app's announcement center about transitions, and
 //  the catalog learns about tab switches from the tab router hub. Both are
 //  calls inside SwiftUI `onAppear`/`onReceive`, which PalaceTests has no host to
 //  render, so this asserts the source structure instead.

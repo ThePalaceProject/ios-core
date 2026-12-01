@@ -267,7 +267,7 @@ final class NotificationPayloadContractTests: XCTestCase {
     }
 }
 
-// MARK: - Received-notification log line (PP-5576)
+// MARK: - Received-notification log line
 
 final class NotificationLogMessageTests: XCTestCase {
 

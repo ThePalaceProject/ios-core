@@ -2,7 +2,7 @@
 //  StatusAnnouncementTests.swift
 //  PalaceTests
 //
-//  PP-3673: Tests verifying VoiceOver announces status updates without
+//  Tests verifying VoiceOver announces status updates without
 //  moving focus, covering search, borrow/download, and error workflows.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
@@ -12,7 +12,7 @@ import XCTest
 import Combine
 @testable import Palace
 
-// MARK: - Status Announcement Integration Tests (PP-3673)
+// MARK: - Status Announcement Integration Tests
 
 @MainActor
 final class StatusAnnouncementTests: XCTestCase {

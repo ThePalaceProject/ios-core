@@ -112,7 +112,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
 
     // MARK: - Book covers
 
-    /// PP-3968 / PP-4326: the detail cover and badge are decorative, so VoiceOver has no stop on them.
+    /// The detail cover and badge are decorative, so VoiceOver has no stop on them.
     /// Without its hidden flag the `.ignore` cover container is an unlabeled cover-sized stop, hence the empty-label check.
     func testBookDetail_audiobookCover_isNotAVoiceOverStop() {
         let (container, _) = makeDetailContainer()
@@ -264,7 +264,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
             host: host,
             checkTouchTargets: true,
             witnesses: [
-                // Closing from the mini bar asks for confirmation first (PP-4910).
+                // Closing from the mini bar asks for confirmation first.
                 generic.closeAudiobookPlayer: { host.window.rootViewController?.presentedViewController is UIAlertController },
                 nowPlaying: { presenter.isPlayerExpanded },
                 generic.skipBackSeconds(Self.backSkip): { session.skipBackCallCount == 1 },
@@ -276,12 +276,12 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
                 presenter.minimize()
             }
         )
-        // PP-5294: what activating it does is the hint, read after a pause.
+        // What activating it does is the hint, read after a pause.
         XCTAssertEqual(report.element(labeled: nowPlaying)?.object.accessibilityHint, generic.expandPlayerHint)
     }
 
     /// A book with no author still gets a title-only label with no instruction
-    /// in it, and the same expand hint (PP-5294).
+    /// in it, and the same expand hint.
     func testAudiobookMiniPlayer_withNoAuthor_labelsTheTitleAloneAndHintsTheExpand() throws {
         try assertMiniPlayerLabelsTheTitleAlone(authors: nil)
     }
@@ -306,7 +306,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
 
     /// The seek bar is the one way to move within a chapter. A VoiceOver user
     /// moves it by swiping up or down, which needs the `.adjustable` trait and
-    /// an adjustable action that seeks the player (PP-5280).
+    /// an adjustable action that seeks the player.
     func testAudiobookFullPlayer_seekBarIsAdjustableWithVoiceOverSwipes() {
         let (presenter, session) = makeAudiobookPresenter()
         presenter.expand()
@@ -335,7 +335,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
     /// while the published fraction still reads 0.50 (the two are published
     /// separately), so the live-timecode and target branches of the spoken
     /// value differ. Swipe up moves +45 s, swipe down −10 s, and VoiceOver
-    /// reads each target at once (PP-5280).
+    /// reads each target at once.
     func testAudiobookFullPlayer_seekBarSwipes_stepByEachDirectionsIntervalAndSpeakTheTarget() throws {
         let (presenter, session) = makeAudiobookPresenter()
         presenter.progress.chapterOffset = 290

@@ -313,7 +313,7 @@ final class PostUpdateMigrationTests: XCTestCase {
     /// Keeps the LCP keychain migration off the real Keychain and out of
     /// `UserDefaults.standard`. Without it these tests start a detached migration
     /// against the shared store that outlives the test and races
-    /// `LCPKeychainMigrationTests` (PP-5091). The versioned migrations are left
+    /// `LCPKeychainMigrationTests`. The versioned migrations are left
     /// real — exercising them is the point of these tests.
     private func inertLCPMigration(suite: String) throws -> (MigrationSubstitutions, UserDefaults) {
         // XCTUnwrap, not fatalError: a fatalError here would abort the whole test

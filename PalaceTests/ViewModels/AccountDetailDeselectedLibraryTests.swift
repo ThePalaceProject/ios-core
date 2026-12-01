@@ -5,7 +5,7 @@
 //  The Account page reached from Settings → Libraries signs in to the library
 //  the patron tapped, which is not always the selected one. A deselected
 //  library's state machine is pinned at `.detailsEvicted`, so these pin the
-//  sign-in form and the sign-in request against that state (PP-5390).
+//  sign-in form and the sign-in request against that state.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

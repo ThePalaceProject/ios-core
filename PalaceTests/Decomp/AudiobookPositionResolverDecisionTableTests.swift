@@ -6,7 +6,7 @@
 //  `chooseInitialPosition(remote:localPosition:fallback:in:bookId:)` as a table:
 //  {no remote, remote older, remote newer and valid, remote newer and foreign-keyed}
 //  × {no local, local present}. A wrong cell opens a patron at the wrong place in
-//  the book (PP-4542). `AudiobookPositionRestoreTests` covers each rule on its own.
+//  the book. `AudiobookPositionRestoreTests` covers each rule on its own.
 //  The table has 6 cells, not 8: `localPosition` is read only when a remote exists,
 //  so the no-remote row collapses, and `testNoRemote_*` asserts that.
 //

@@ -1,7 +1,7 @@
 //
 //  AudiobookChapterCompletionPauseTests.swift
 //
-//  PP-4951 (app side): `.playbackCompleted` means a chapter ended, not that
+//  App side: `.playbackCompleted` means a chapter ended, not that
 //  playback stopped. Findaway emits it at every boundary, sometimes seconds late
 //  (after the next `.playbackBegan`), which left the session showing paused while
 //  audio played. Pinned: the mapping from a real `AudiobookManagerState` to its

@@ -67,7 +67,7 @@ class TPPDRMAuthorizingMock: NSObject, TPPDRMAuthorizing, @unchecked Sendable {
     /// Without this a test can only assert THAT activation happened, never
     /// WITH WHAT — so "activated with the freshly minted licensor" and
     /// "activated with the stale stored one" are the same observation, and
-    /// PP-3649's whole fix is unfalsifiable. Recorded rather than subclassed
+    /// the licensor-refresh fix is unfalsifiable. Recorded rather than subclassed
     /// because three suites need it.
     private var _lastAuthorizeArgs: (vendorID: String?, username: String?, password: String?)?
     var lastAuthorizeArgs: (vendorID: String?, username: String?, password: String?)? {
@@ -77,7 +77,7 @@ class TPPDRMAuthorizingMock: NSObject, TPPDRMAuthorizing, @unchecked Sendable {
     /// When true, `authorize` captures the completion instead of calling it
     /// immediately. Call `completeDeferredAuthorize()` to fire the callback.
     /// Lets a test hold ONE activation in flight while other callers race in —
-    /// the setup the Adobe single-flight de-dup tests need (PP-4952).
+    /// the setup the Adobe single-flight de-dup tests need.
     private var _shouldDeferAuthorize = false
     var shouldDeferAuthorize: Bool {
         get { lock.withLock { _shouldDeferAuthorize } }

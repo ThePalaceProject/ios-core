@@ -353,7 +353,7 @@ final class BookButtonMapperTests: XCTestCase {
         )
     }
 
-    // MARK: - PP-4161 streaming-HTML button-type mapping
+    // MARK: - Streaming-HTML button-type mapping
     //
     // These tests pin the Option (c) presentation-layer semantic: a streaming-
     // HTML book in `.downloadNeeded` maps to `[.readStreaming, .return]`

@@ -103,7 +103,7 @@ final class TPPConfigurationCustomRegistryTests: XCTestCase {
     XCTAssertEqual(TPPConfiguration.customUrlHash(settings: settings), expected)
   }
 
-  // MARK: - availability=all (Enable Hidden Libraries, PP-4698)
+  // MARK: - availability=all (Enable Hidden Libraries)
 
   /// Returns the `availability` query values present on the custom URL, in order.
   private func availabilityValues() -> [String] {

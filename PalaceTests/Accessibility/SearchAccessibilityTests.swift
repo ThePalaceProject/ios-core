@@ -84,7 +84,7 @@ final class SearchAccessibilityTests: XCTestCase {
         XCTAssertFalse(label.isEmpty, "Search books label should not be empty")
     }
 
-    // MARK: - PP-4641: Post-search VoiceOver focus-retention gate
+    // MARK: - Post-search VoiceOver focus-retention gate
 
     /// Happy path: VoiceOver on, a real query finished loading → we keep
     /// focus on the search field (and announce results).

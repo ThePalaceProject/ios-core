@@ -2,7 +2,7 @@
 //  BookButtonMapperHoldReadyTests.swift
 //  PalaceTests
 //
-//  Regression tests for PP-3702: When a hold becomes available (availability="ready")
+//  Regression tests: when a hold becomes available (availability="ready")
 //  but registry state is still .holding, the mapper must return .canBorrow so the
 //  patron sees a "Get" button rather than "Manage Hold".
 //
@@ -18,7 +18,7 @@ final class BookButtonMapperHoldReadyTests: XCTestCase {
 
     // MARK: - Ready Availability + Holding Registry State
 
-    /// PP-3702: Hold is ready to borrow but registry hasn't transitioned yet.
+    /// Hold is ready to borrow but registry hasn't transitioned yet.
     /// Before fix: returned .holding (showed "Manage Hold")
     /// After fix:  returns .canBorrow (shows "Get")
     func testMap_HoldingState_ReadyAvailability_ReturnsCanBorrow() {

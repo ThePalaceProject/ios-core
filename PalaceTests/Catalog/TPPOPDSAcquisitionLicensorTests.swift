@@ -2,7 +2,7 @@
 //  TPPOPDSAcquisitionLicensorTests.swift
 //  PalaceTests
 //
-//  PP-5285: an acquisition link's `drm:licensor` names the DRM vendor for the
+//  An acquisition link's `drm:licensor` names the DRM vendor for the
 //  cover labels. A licensor counts only with both a vendor and a client token.
 //
 

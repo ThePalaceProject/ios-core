@@ -71,7 +71,7 @@ final class ParserFuzzTests: XCTestCase {
       // never identified, so the screen is not established as a superset of
       // the inputs that trap the decoder — `JSONSerialization` and the Swift
       // `JSONScanner` are separate parsers, and only the five key shapes in
-      // `JSONDecoderGuardedTests` are pinned. Pre-existing; PP-5412 narrows
+      // `JSONDecoderGuardedTests` are pinned. Pre-existing; the screen narrows
       // this path but does not close it.
       // The `XCTSkipIf` above is what keeps an 18.0-18.3 run from losing the
       // whole bundle's results. Skipping is per method, so the other three

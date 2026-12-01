@@ -70,7 +70,7 @@ private struct MarkedSyncError: Error, CustomStringConvertible {
 /// Refuses every POST the way the real stack does: `TPPNetworkResponder` turns
 /// each non-2xx into `NSError(domain: "Api call with failure HTTP status")` and
 /// returns it alongside the response, so an error-free non-2xx is a shape
-/// production never emits (PP-4965 had two tests pass against that shape).
+/// production never emits (a test against that shape can pass for the wrong reason).
 private final class RefusingExecutorStub: TPPNetworkExecutor, @unchecked Sendable {
     var postCallCount = 0
     private let refusedURL: URL
@@ -243,8 +243,8 @@ final class AudiobookSyncFailureLoggingTests: XCTestCase {
     /// exportable log. `postAudiobookBookmark` throws the same content-free
     /// error for a refusal, for a write queued while offline, and for sync being
     /// off, and this loop runs on every sync pass, so persisting it would fill
-    /// the log a patron exports with writes that are pending or configured away
-    /// — the PP-4965 volume. The refusal itself is persisted, attributed, by
+    /// the log a patron exports with writes that are pending or configured away.
+    /// The refusal itself is persisted, attributed, by
     /// `postAnnotation`; that is what the tests below cover.
     func testSaveBookmark_whenThePostReturnsNoServerID_staysOutOfTheExportableLog() async {
         let unattributedBook = book.identifier

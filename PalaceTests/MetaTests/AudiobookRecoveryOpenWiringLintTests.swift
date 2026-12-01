@@ -2,7 +2,7 @@
 //  AudiobookRecoveryOpenWiringLintTests.swift
 //  PalaceTests
 //
-//  PP-4973: a recovery that re-opened through the patron entry point was
+//  A recovery that re-opened through the patron entry point was
 //  refused by the duplicate-open guard, since the session holds `.loading`
 //  while the recovery runs, and the patron sat on the loading shell with no
 //  error. Re-opens must name their origin; only the two patron overloads may

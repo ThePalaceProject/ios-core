@@ -2,7 +2,7 @@
 //  ReaderEditingActionsTests.swift
 //  PalaceTests
 //
-//  PP-4297: Pin the EPUB/PDF reader gating logic that decides whether the
+//  Pin the EPUB/PDF reader gating logic that decides whether the
 //  system text-selection edit menu (Copy, Cut, Paste, Look Up, Share, …)
 //  is exposed for the book currently being read.
 //

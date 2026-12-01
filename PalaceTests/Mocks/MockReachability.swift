@@ -4,7 +4,7 @@
 //
 //  Test double for `Reachability`. Lets tests drive `isConnectedToNetwork()`
 //  and `connectivityPublisher` without booting `NWPathMonitor` or hitting the
-//  host's actual connectivity. Used by PP-4114 regression tests so offline
+//  host's actual connectivity. Used by offline-download tests so offline
 //  behavior is deterministic on CI.
 //
 

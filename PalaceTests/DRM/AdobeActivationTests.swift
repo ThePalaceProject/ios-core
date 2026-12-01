@@ -1,6 +1,6 @@
 //
 //  Adobe RMSDK device activation, deauthorization, and E_ADEPT_NOT_READY
-//  handling (PP-3649). Only the SDK seam is mocked: TPPDRMAuthorizingMock stands
+//  handling. Only the SDK seam is mocked: TPPDRMAuthorizingMock stands
 //  in for NYPLADEPT, so the Swift error-mapping and state glue is what runs.
 //  ACSM-fulfillment branches live in MyBooks/AdobeDRMHandlerTests.swift. The
 //  `FEATURE_DRM_CONNECTOR` symbols are reachable via `@testable import Palace`.
@@ -72,7 +72,7 @@ final class AdobeActivationTests: XCTestCase {
     // MARK: - Idempotency
 
     func test_deviceActivation_alreadyActivated_isIdempotent() {
-        // PP-3649 invariant: the production caller checks isUserAuthorized
+        // Invariant: the production caller checks isUserAuthorized
         // BEFORE invoking authorize, so an already-activated device must
         // never trip a second authorize() call. Simulate that here by
         // pre-flagging the mock as authorized and asserting the caller's
@@ -151,10 +151,10 @@ final class AdobeActivationTests: XCTestCase {
         }
     }
 
-    // MARK: - Deauthorize / Reset Account (PP-4282)
+    // MARK: - Deauthorize / Reset Account
 
     func test_deauthorize_clearsDeviceState() {
-        // The Reset Account flow (PP-4282) deauthorizes the device with
+        // The Reset Account flow deauthorizes the device with
         // Adobe and clears local userID/deviceID. The mock's contract:
         // deauthorize() fires its completion synchronously by default, and
         // tracks invocation count + completion state. Verify the shape:
@@ -184,7 +184,7 @@ final class AdobeActivationTests: XCTestCase {
 
     func test_deviceActivation_failurePath_doesNotPersistInvalidCredentials() {
         // Inject an authorize() failure (mock-level: override the default).
-        // PP-3649 contract: on activation failure, the production code must
+        // Contract: on activation failure, the production code must
         // NOT persist a userID/deviceID — those slots stay nil so the next
         // attempt re-runs the full flow rather than skipping the gate.
         final class FailingDRM: TPPDRMAuthorizingMock {

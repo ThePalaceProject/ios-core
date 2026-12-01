@@ -6,7 +6,7 @@
 //    1. `registry.setLocation` runs synchronously before the async writer hop, so a
 //       local save survives a failed upload;
 //    2. `writer.save` follows with `format == .audiobook` and the book's identifier;
-//    3. on success, `registry.setLocationDeferringSave` commits the `annotationId` (PP-5500);
+//    3. on success, `registry.setLocationDeferringSave` commits the `annotationId`;
 //    4. the `isAtBeginning` and `timestampNewerRace` guards suppress that commit.
 //  First run records `__Snapshots__/AudiobookPositionAdapterContractTests/<scenario>.json`
 //  and fails; set `CONTRACT_SNAPSHOT_RECORD=1` to re-record.
@@ -319,7 +319,7 @@ final class AudiobookPositionAdapterContractTests: XCTestCase {
     ///      async hop)
     ///   2. `writer.save(snapshot)` with `format == .audiobook`
     ///   3. `registry.setLocationDeferringSave(serverEnrichedBookmark)` after
-    ///      `.success`, so the autosave writes the registry once (PP-5500)
+    ///      `.success`, so the autosave writes the registry once
     ///
     /// Regression caught: swapping #1 and #2 (a refactor that defers the
     /// local save into the async Task) deletes line #1 from the snapshot

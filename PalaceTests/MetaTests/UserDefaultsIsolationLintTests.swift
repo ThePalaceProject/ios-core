@@ -57,7 +57,7 @@ final class UserDefaultsIsolationLintTests: XCTestCase {
         // The factory's isolated-defaults helper calls
         // `UserDefaults.standard.removePersistentDomain(forName:)` to wipe each
         // suite it hands out — the documented way to drop a whole suite, and the
-        // opposite of writing the app's own container (PP-5411).
+        // opposite of writing the app's own container.
         "Support/TestAppContainerFactory.swift",
     ]
 

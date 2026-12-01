@@ -285,7 +285,7 @@ final class ImageLoaderTests: XCTestCase {
         XCTAssertLessThanOrEqual(maxSide, 64, "downsampled side must not exceed maxDimension")
     }
 
-    // MARK: - PP-4772 / 077218fc — non-finite display dimensions must not trap
+    // MARK: - / 077218fc — non-finite display dimensions must not trap
 
     /// The sanitizer that guards every `Int(displayDimension)` conversion in the
     /// cover pipeline. Keeps finite positive values; rejects the NaN / infinite /

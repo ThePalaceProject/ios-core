@@ -105,8 +105,8 @@ final class SelectedLibraryGateTests: PalaceTestCase {
     /// The detector tests above prove the pure function. This proves the wiring:
     /// a `PalaceTestCase` subclass that leaves the key changed is reddened by
     /// `assertSelectedLibraryUnchanged` in `tearDownWithError`. Without this, the
-    /// detector could be correct while nothing called it — and since PP-5411
-    /// isolated the test factory's defaults, the suites that still write
+    /// detector could be correct while nothing called it — and since the test
+    /// factory's defaults are isolated, the suites that still write
     /// `.standard` on purpose are the gate's only remaining real inputs, so the
     /// wiring is the part that has to keep working.
     ///

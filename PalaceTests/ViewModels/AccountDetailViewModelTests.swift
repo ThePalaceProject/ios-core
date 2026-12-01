@@ -15,7 +15,7 @@ final class AccountDetailViewModelTests: PalaceTestCase {
 
     private var cancellables: Set<AnyCancellable> = []
 
-    /// PP-5057. These tests used to guard on
+    /// These tests used to guard on
     /// `accountsManager.currentAccountId` and bail when it was nil. The bail
     /// was `XCTSkip("…")` with no `throw` — a discarded struct, so the test
     /// reported PASS with its body never entered. Seeding a fixture account in
@@ -388,7 +388,7 @@ final class AccountDetailCredentialStateTests: PalaceTestCase {
 
     private var userAccount: TPPUserAccountMock!
 
-    /// PP-5057. These tests used to guard on
+    /// These tests used to guard on
     /// `accountsManager.currentAccountId` and bail when it was nil. The bail
     /// was `XCTSkip("…")` with no `throw` — a discarded struct, so the test
     /// reported PASS with its body never entered. Seeding a fixture account in
@@ -612,7 +612,7 @@ final class AccountDetailCredentialStateTests: PalaceTestCase {
 @MainActor
 final class AccountDetailPINVisibilityTests: PalaceTestCase {
 
-    /// PP-5057. These tests used to guard on
+    /// These tests used to guard on
     /// `accountsManager.currentAccountId` and bail when it was nil. The bail
     /// was `XCTSkip("…")` with no `throw` — a discarded struct, so the test
     /// reported PASS with its body never entered. Seeding a fixture account in
@@ -1096,7 +1096,7 @@ final class AccountDetailPINVisibilityTests: PalaceTestCase {
     }
 }
 
-// MARK: - PP-4229: Sign-Out Confirmation Alert Tests
+// MARK: - Sign-Out Confirmation Alert Tests
 //
 // Regression: tapping the Sign Out button signed the user out immediately,
 // with no confirmation dialog. The view model now routes the button through
@@ -1106,7 +1106,7 @@ final class AccountDetailPINVisibilityTests: PalaceTestCase {
 @MainActor
 final class AccountDetailSignOutConfirmationTests: PalaceTestCase {
 
-    /// PP-5057. These tests used to guard on
+    /// These tests used to guard on
     /// `accountsManager.currentAccountId` and bail when it was nil. The bail
     /// was `XCTSkip("…")` with no `throw` — a discarded struct, so the test
     /// reported PASS with its body never entered. Seeding a fixture account in
@@ -1138,7 +1138,7 @@ final class AccountDetailSignOutConfirmationTests: PalaceTestCase {
         super.tearDown()
     }
 
-    /// PP-4229: tapping Sign Out must show a confirmation alert, not sign the
+    /// Tapping Sign Out must show a confirmation alert, not sign the
     /// user out immediately. Before the fix, the button called signOut() →
     /// logOutOrWarn() → performLogOut() directly when no sync/DRM was in
     /// progress, which deauthorized the user with zero UX safeguard.
@@ -1224,7 +1224,7 @@ final class AccountDetailViewModelSignedInDerivationTests: PalaceTestCase {
 
     private var cancellables: Set<AnyCancellable> = []
 
-    /// PP-5057. These tests used to guard on
+    /// These tests used to guard on
     /// `accountsManager.currentAccountId` and bail when it was nil. The bail
     /// was `XCTSkip("…")` with no `throw` — a discarded struct, so the test
     /// reported PASS with its body never entered. Seeding a fixture account in
@@ -1248,7 +1248,7 @@ final class AccountDetailViewModelSignedInDerivationTests: PalaceTestCase {
         )
         seededAccountCleanup = seedCleanup
         seededLibraryID = seededAccount.uuid
-        // PP-5057. `makeViewModel` guarded the library *id* and never checked
+        // `makeViewModel` guarded the library *id* and never checked
         // that it RESOLVED. An id left in the app container by an unrelated
         // test — "pp4542-failed-auth" — satisfies a non-nil check while
         // `account(_:)` returns nil, so these tests built a view model for a

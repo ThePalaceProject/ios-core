@@ -129,7 +129,7 @@ final class AudiobookSessionErrorExtTests: XCTestCase {
 final class AudiobookSAMLReauthTests: XCTestCase {
 
     /// Tests the static helper that determines if SAML re-auth should be triggered
-    /// after a playback failure. This is the PP-3703 regression prevention test.
+    /// after a playback failure. It guards the SAML + BiblioBoard double-expiration case.
 
     func testShouldNotTriggerSAMLReauthForNilError() {
         let mock = TPPUserAccountMock()
