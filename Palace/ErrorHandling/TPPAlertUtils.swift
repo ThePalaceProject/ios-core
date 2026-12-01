@@ -484,7 +484,7 @@ import PalaceUtilities
     /// When `retryAction` is provided, the alert shows "Retry" + "Cancel"
     /// instead of a single "OK" button.
     ///
-    /// This is the primary integration point for retryable error alerts.
+    /// This is the primary integration point for the "View Error Details" report.
     class func alertWithDetails(
         title: String?,
         message: String?,

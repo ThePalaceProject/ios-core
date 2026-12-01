@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  A loans sync replaces, saves and announces only the records the feed changed.
-// The snapshots pin the main-queue sequence (setState, completion,
+//  The snapshots pin the main-queue sequence (setState, completion,
 //  registry publications) followed by the registry file writes, in order, for
 //  the no-change, one-change and one-removal scenarios.
 //

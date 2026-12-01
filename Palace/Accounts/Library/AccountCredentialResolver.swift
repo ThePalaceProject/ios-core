@@ -4,7 +4,7 @@
 //
 //  Per-account credential resolution. `userAccount(for:)` checks, builds and
 //  inserts under one lock: one instance per UUID with immutable keychain keys.
-// No shared-singleton fallback (PR #822 caused spurious sign-in
+//  No shared-singleton fallback (PR #822 caused spurious sign-in
 //  modals). A class, not an actor: reached synchronously from `@objc` code.
 //  `@unchecked Sendable`: all mutable state is guarded by `userAccountsLock`.
 //

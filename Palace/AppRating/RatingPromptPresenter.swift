@@ -4,7 +4,7 @@
 //
 //  Drives the sentiment-gate overlay and routes the patron's
 //  response to the native review request or the feedback path.
-// Owns the published UI state; delegates recording/eligibility to
+//  Owns the published UI state; delegates recording/eligibility to
 //  AppRatingService and the terminal actions to injected protocols so the
 //  routing is fully unit-testable.
 //  Copyright © 2026 The Palace Project. All rights reserved.

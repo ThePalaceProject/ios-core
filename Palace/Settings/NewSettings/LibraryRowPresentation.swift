@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Pure presentation model for one row on the dedicated Libraries screen.
-// Kept apart from `LibrariesView` so the two tap targets a library
+//  Kept apart from `LibrariesView` so the two tap targets a library
 //  row now carries — switch, and open-library-settings — and the VoiceOver
 //  labels that make them distinguishable are testable without a SwiftUI host.
 //

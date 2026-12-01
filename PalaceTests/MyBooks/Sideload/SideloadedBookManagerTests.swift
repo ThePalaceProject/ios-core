@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Behaviour coverage for the side-loading import/remove/rehydrate flow.
-// Drives the real `SideloadedBookManager` against a temp-dir
+//  Drives the real `SideloadedBookManager` against a temp-dir
 //  `SideloadedBookRegistry`, a `TPPBookRegistryMock`, and a `BookFileManager`
 //  with a temp `directoryProvider` — no singletons, no network.
 //

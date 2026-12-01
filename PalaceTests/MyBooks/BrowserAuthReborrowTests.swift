@@ -3,13 +3,13 @@
 //  PalaceTests
 //
 //  Browser-based auth treats a `no-active-loan` 400 as a session expiry,
-// so SAML and OIDC patrons re-authenticate and retry the stored
+//  so SAML and OIDC patrons re-authenticate and retry the stored
 //  book — whose links are scoped to the loan that ended. Re-auth cannot revive
 //  a dead link, so they hit the same dead-link failure.
 //
 //  The two causes are told apart by asking the server again, not by reading the
 //  catalog: a catalog entry advertises a borrow link for a book that IS on loan.
-// So the first failure re-authenticates as before, and only a
+//  So the first failure re-authenticates as before, and only a
 //  second failure with fresh credentials means the loan itself ended.
 //
 

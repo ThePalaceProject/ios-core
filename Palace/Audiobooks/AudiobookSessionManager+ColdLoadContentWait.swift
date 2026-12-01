@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Lifetime of the cold-load recovery's wait for an LCP audiobook's content.
-// The wait runs for as long as the download progresses, so it must
+//  The wait runs for as long as the download progresses, so it must
 //  end when the session stops rather than outlive it.
 //
 //  Copyright (c) 2026 The Palace Project. All rights reserved.

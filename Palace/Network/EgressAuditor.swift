@@ -3,7 +3,7 @@
 //  Palace
 //
 //  DEBUG-only check of every outgoing request against `EgressPolicy`.
-// `EgressAuditURLProtocol` sees each request and never takes it.
+//  `EgressAuditURLProtocol` sees each request and never takes it.
 //  Enabled by the `-PalaceEgressAudit` launch argument, and always in the
 //  unit-test host.
 //

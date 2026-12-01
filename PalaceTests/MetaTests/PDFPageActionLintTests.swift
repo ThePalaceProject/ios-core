@@ -2,7 +2,7 @@
 //  PDFPageActionLintTests.swift
 //  PalaceTests
 //
-//  The guard the original fix did not have.
+//  Guards the PDF reader's named page actions, which the toolbar tests do not cover.
 //
 
 import XCTest

@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Spawn seam for AccountsManager's background catalog crawl.
-// The crawl registers each Task in `OwnedTaskRegistry`, so it can be
+//  The crawl registers each Task in `OwnedTaskRegistry`, so it can be
 //  cancelled and drained.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
