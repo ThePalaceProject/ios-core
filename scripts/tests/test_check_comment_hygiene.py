@@ -286,3 +286,20 @@ def test_tracked_pre_commit_hook_blocks_a_jira_key_comment(tmp_path):
     r = _run_hook(_hook_repo(tmp_path, "// Retries once (PP-1234)."))
     assert r.returncode != 0
     assert "comment_hygiene FAIL" in r.stderr, r.stderr
+
+
+def test_jira_key_in_an_untracked_new_file_fails_in_base_mode(tmp_path):
+    repo = _repo_with_existing_violation(tmp_path)
+    _git(repo, "branch", "base")
+    write(repo, "Palace/New.swift", "import Foundation\n// Retries once (PP-1234).\n")
+    r = run(repo, "--base", "base")
+    assert r.returncode == 1
+    assert "Palace/New.swift:2: Jira key in a comment" in r.stdout, r.stdout
+
+
+def test_doc_comment_known_marker_keeps_its_key(tmp_path):
+    # list-known-behaviors.py accepts `/// Known:` as well as `// Known:`.
+    repo = _repo_with_existing_violation(tmp_path)
+    write(repo, "PalaceTests/T.swift", "import XCTest\n/// Known: PP-1234 kept for now\n")
+    r = run(repo, "--diff", str(_staged_diff(repo, tmp_path)))
+    assert r.returncode == 0, r.stdout

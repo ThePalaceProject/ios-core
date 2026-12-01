@@ -45,7 +45,7 @@ PATTERNS = [
 # Jira project keys. Checked on changed lines only, so comments written before
 # the rule do not fail the whole-tree run; --jira-keys runs it over the tree.
 JIRA_KEY = re.compile(r"\b(?:PP|SIMPLY)-\d+\b")
-KNOWN_MARKER = re.compile(r"^\s*Known:")
+KNOWN_MARKER = re.compile(r"^/*\s*Known:")
 
 
 def comment_lines(source: str) -> dict[int, str]:

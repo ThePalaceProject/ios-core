@@ -96,7 +96,7 @@ if ! run_m1_check "opaque_blob_egress" "scripts/check-opaque-blob-egress.py"; th
 fi
 
 # Source comments follow the writing conventions in CLAUDE.md: no run IDs,
-# harness paths or reviewer narratives, and short file headers. Added lines only.
+# harness paths, reviewer narratives or Jira keys, and short file headers. Added lines only.
 if ! run_m1_check "comment_hygiene" "scripts/check-comment-hygiene.py"; then
   M1_FAIL=$((M1_FAIL + 1))
 fi
