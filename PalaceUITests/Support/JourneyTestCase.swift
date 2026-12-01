@@ -61,10 +61,11 @@ class JourneyTestCase: XCTestCase {
     /// Relaunches first so sign-out starts from a known screen. If that does
     /// not reach the signed-out state, a reset launch wipes the credentials
     /// instead. The wipe skips DRM deauthorization, which is safe only because
-    /// this runs solely after `signInWithLibraryCard()`: the fixture library is
-    /// served by the mock backend (every request intercepted, unmatched ones
-    /// 404), uses basic auth with no Adobe vendor, and holds no activation. A
-    /// journey that signs in to a library with DRM must not set the flag.
+    /// this runs solely after `signInWithLibraryCard()`: the fixture library's
+    /// authentication document offers basic auth alone, its patron profile
+    /// carries no DRM, its host is under .test so nothing real answers, and
+    /// every journey already starts with this same reset. A journey that signs
+    /// in to a library with DRM must not set the flag.
     /// Neither path fails the journey: its own result is what the run reports.
     private func signOutAfterJourney() {
         guard let scenario = lastScenario else { return }

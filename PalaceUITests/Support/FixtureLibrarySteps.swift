@@ -52,6 +52,10 @@ extension JourneyTestCase {
             })
             XCTAssertEqual((pin.value as? String)?.count, FixtureLibrary.pin.count,
                            "the typed PIN did not land with every character")
+            // Before the tap: a sign-in the server accepts can still fail a
+            // check below, and the teardown must sign out even then. Signing
+            // out an account that is not signed in finds "Sign in" and stops.
+            signedInToFixtureLibrary = true
             tapWhenHittable(app.buttons[AccessibilityID.SignIn.signInButton], "the Sign in button takes no taps")
         }
 
@@ -62,7 +66,6 @@ extension JourneyTestCase {
             XCTAssertFalse(app.textFields[AccessibilityID.SignIn.barcodeField].isEnabled,
                            "a signed-in account locks the barcode field")
         }
-        signedInToFixtureLibrary = true
     }
 
     /// Signs out of the fixture library from Settings, the way a patron does,
@@ -85,6 +88,12 @@ extension JourneyTestCase {
             let confirm = app.alerts["Sign out"].buttons["Sign out"]
             guard confirm.waitForExistence(timeout: timeout) else { return false }
             confirm.tap()
+            // A sync still running at launch adds a second warning alert whose
+            // destructive button also reads "Sign out"; confirm that one too.
+            let second = app.alerts.buttons["Sign out"]
+            if second.waitForExistence(timeout: 5), second.isHittable {
+                second.tap()
+            }
         }
         let signedOut = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Sign in"),
                                                   object: button)
