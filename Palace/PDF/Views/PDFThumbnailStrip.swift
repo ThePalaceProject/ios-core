@@ -2,7 +2,7 @@
 //  PDFThumbnailStrip.swift
 //  Palace
 //
-//  PP-1916: lazy bottom thumbnail strip for the PDF reader.
+//  Lazy bottom thumbnail strip for the PDF reader.
 //
 //  Replaces PDFKit's `PDFThumbnailView` (which eagerly rasterizes every page).
 //  A horizontal `LazyHStack` instantiates only the cells currently on screen,

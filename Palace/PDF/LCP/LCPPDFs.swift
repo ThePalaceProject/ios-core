@@ -42,9 +42,9 @@ import PalaceBookModel
     ///   `application/opds-publication+json` with the LCP license nested in
     ///   `indirectAcquisitions` — matches via recursive walk.
     /// - OPDS-Catalog wrapping shape: multiple top-level acquisitions with the
-    ///   LCP license MIME as a sibling of the first (PP-4454).
+    ///   LCP license MIME as a sibling of the first.
     ///
-    /// Mirrors `LCPAudiobooks.hasLCPAcquisition` (PP-4407). The
+    /// Mirrors `LCPAudiobooks.hasLCPAcquisition`. The
     /// `defaultBookContentType == .pdf` clause keeps LCP EPUBs and audiobooks
     /// from matching.
     @objc static func hasLCPAcquisition(_ book: TPPBook) -> Bool {

@@ -2,7 +2,7 @@
 //  PDFKitThumbnailProvider.swift
 //  Palace
 //
-//  PP-1916: on-demand PDF page thumbnail provider.
+//  On-demand PDF page thumbnail provider.
 //
 //  PDFKit's `PDFThumbnailView` rasterizes a thumbnail for *every* page the
 //  moment it's handed a document — on a large title that is slow and crashes.
