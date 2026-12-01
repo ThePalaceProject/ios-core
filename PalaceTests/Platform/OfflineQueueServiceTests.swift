@@ -30,10 +30,6 @@ final class OfflineQueueServiceTests: XCTestCase {
         // disconnected region to be `sending`-passed into the actor init (the
         // test also retains self.userDefaults for cleanup). Shares backing store.
         //
-        // The live path monitor is off: its first update can land after a test
-        // goes offline and drain the queue under it. Tests drive
-        // `networkStatusChanged` themselves.
-        //
         // Inject a no-op retry backoff so the
         // retry state machine runs with zero wall-clock delay. Because
         // enqueue/retry/networkStatusChanged all `await processQueue()` to full
@@ -43,6 +39,7 @@ final class OfflineQueueServiceTests: XCTestCase {
             userDefaults: UserDefaults(suiteName: "OfflineQueueServiceTests")!,
             backoffSleep: { _ in },
             currentLibraryID: { OfflineAction.testLibraryID },
+            // Off: a late path update could drain the queue after a test went offline.
             monitorsNetwork: false
         )
         cancellables = Set<AnyCancellable>()
