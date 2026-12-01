@@ -4,7 +4,7 @@
 //
 //  Copyright © 2025 The Palace Project. All rights reserved.
 //
-//  App-level "Advanced" screen (PP-4788): Send Error Logs and Data & Reset,
+//  App-level "Advanced" screen: Send Error Logs and Data & Reset,
 //  always visible so support can direct patrons here without the hidden
 //  Testing-screen gesture. Shares actions with `DeveloperSettingsView` via
 //  `DeveloperSettingsViewModel`. Named to avoid colliding with the account-level

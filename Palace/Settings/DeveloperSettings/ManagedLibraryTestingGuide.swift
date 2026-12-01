@@ -2,7 +2,7 @@
 //  ManagedLibraryTestingGuide.swift
 //  Palace
 //
-//  PP-5070: in-app explanation of the Testing screen's MDM row and what an
+//  In-app explanation of the Testing screen's MDM row and what an
 //  administrator would type for the same result. `examplePayloadXML` is generated
 //  from `exampleConfiguration` (the value the parser reads) so the displayed
 //  example cannot go stale; `ManagedLibraryTestingGuideTests` parses it.

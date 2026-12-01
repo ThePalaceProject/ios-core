@@ -40,7 +40,7 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     }
 
     /// Copy of the two fields above for `NYPLBasicAuthCredentialsProvider`,
-    /// whose getters URLSession calls off the main thread (PP-5465).
+    /// whose getters URLSession calls off the main thread.
     private nonisolated let typedCredentials = OSAllocatedUnfairLock(
         initialState: (username: "", pin: ""))
     @Published var isLoading = false
@@ -97,9 +97,9 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     var canSignIn: Bool {
         // Browser-based auths don't collect credentials on-device — the Sign In
         // button just kicks off the WebView / ASWebAuthenticationSession, so
-        // canSignIn must be true unconditionally. Missing `.isOidc` here is
-        // what silently blocked OIDC sign-in after PP-4020; the symmetric miss
-        // is in AccountDetailView.shouldShowSignInPrompt.
+        // canSignIn must be true unconditionally. Missing `.isOidc` here
+        // blocks OIDC sign-in; the symmetric check is in
+        // AccountDetailView.shouldShowSignInPrompt.
         if businessLogic.selectedAuthentication?.isOauth == true ||
             businessLogic.selectedAuthentication?.isSaml == true ||
             businessLogic.selectedAuthentication?.isOidc == true {
@@ -372,7 +372,7 @@ class AccountDetailViewModel: NSObject, ObservableObject {
             // library the patron taps. `TPPUserAccount.needsAuth` answered it
             // from the auth definition stored at sign-in, so it was false for
             // exactly the libraries the form exists for: the ones the patron
-            // has not signed into yet (PP-5390). A library the patron HAS
+            // has not signed into yet. A library the patron HAS
             // signed into already took this arm, so the rows below — the
             // method list, the password-reset link — are what that page has
             // always shown; they now appear on a first sign-in too.
@@ -457,7 +457,7 @@ class AccountDetailViewModel: NSObject, ObservableObject {
         // This view model is the outermost UI boundary: SwiftUI actions are
         // synchronous closures, so the sign-in is started in a `Task` here
         // rather than pushing `async` further out into the views. Inside the
-        // Task the work runs on the main actor by construction (PP-5301).
+        // Task the work runs on the main actor by construction.
         if businessLogic.selectedAuthentication?.isOauth == true ||
            businessLogic.selectedAuthentication?.isOidc == true {
             Task { await businessLogic.logIn() }
@@ -480,7 +480,7 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     }
 
     /// Entry point for the Sign Out button. Presents a confirmation alert so
-    /// the user does not get signed out by an accidental tap (PP-4229).
+    /// the user does not get signed out by an accidental tap.
     /// Confirmed sign-outs route through signOut() → logOutOrWarn(), which
     /// preserves the secondary sync/DRM-in-progress warning.
     func confirmSignOut() {
@@ -637,8 +637,8 @@ class AccountDetailViewModel: NSObject, ObservableObject {
 
     /// Whether the page presents the stored credentials as a signed-in account.
     /// In the re-auth sheet, credentials the server refused count as signed out
-    /// so the patron gets an editable form (PP-5449). Elsewhere they still show
-    /// as signed in so Sign Out stays reachable (PP-3784).
+    /// so the patron gets an editable form. Elsewhere they still show
+    /// as signed in so Sign Out stays reachable.
     static func showsSignedIn(_ snapshot: TPPUserAccount.CredentialSnapshot, forceReauthMode: Bool) -> Bool {
         guard snapshot.hasCredentials, snapshot.authState != .loggedOut else { return false }
         return !(forceReauthMode && snapshot.authState == .credentialsStale)
@@ -901,7 +901,7 @@ extension AccountDetailViewModel: @preconcurrency TPPSignInOutBusinessLogicUIDel
 extension AccountDetailViewModel: NYPLBasicAuthCredentialsProvider {
     // `nonisolated`: the network layer answers a basic-auth challenge on a
     // URLSession delegate thread, so these read the lock-protected copy rather
-    // than the @MainActor text fields (PP-5465).
+    // than the @MainActor text fields.
     nonisolated var username: String? {
         let typed = typedCredentials.withLock { $0.username }
         return typed.isEmpty ? nil : typed

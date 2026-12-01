@@ -331,7 +331,7 @@ struct AccountDetailView: View {
 
     private var barcodeInputCell: some View {
         let label = viewModel.businessLogic.selectedAuthentication?.patronIDLabel ?? DisplayStrings.barcodeOrUsername
-        // PP-4421: explicit prompt with `.secondary` foreground overrides the
+        // Explicit prompt with `.secondary` foreground overrides the
         // default `.placeholderText` (~30% gray) that patrons read as a
         // disabled field. Entered text retains its own .foregroundColor
         // below — only the empty-state hint is darkened.
@@ -356,7 +356,7 @@ struct AccountDetailView: View {
     }
 
     private var pinInputCell: some View {
-        // PP-4421: explicit prompt with `.secondary` foreground overrides
+        // Explicit prompt with `.secondary` foreground overrides
         // the default `.placeholderText` (~30% gray) that patrons read as
         // a disabled field. Both visible (TextField) and masked (SecureField)
         // branches get the same prompt — empty-state hint is darker, entered
