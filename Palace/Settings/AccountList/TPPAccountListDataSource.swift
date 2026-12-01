@@ -46,7 +46,8 @@ class TPPAccountListDataSource: NSObject {
   /// Reloads the accounts and applies the current search text.
   func loadData() {
     // Libraries the patron already has stay out of the list (PP-5591). The
-    // set is read on every reload, so an add or a removal shows at once.
+    // set is read on every reload; Add Library builds a new list, with the
+    // current set, each time its sheet opens.
     let added = addedAccountUUIDs()
     accounts = accountsProvider().filter { !added.contains($0.uuid) }
     accounts.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

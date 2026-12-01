@@ -377,6 +377,16 @@ final class LibrariesSectionViewModelTests: XCTestCase {
         XCTAssertEqual(sut.addedLibraryUUIDs(), ["alpha"])
     }
 
+    /// The current library is left out even when the saved list lacks it.
+    func test_addedLibraryUUIDs_includesCurrentLibraryMissingFromSavedList() {
+        let alpha = makeAccount(uuid: "alpha", name: "Alpha Library")
+        let env = FakeLibrariesEnvironment(currentUUID: "gamma", persisted: [alpha])
+        env.lookupResponses = [alpha.uuid: alpha]
+        let sut = LibrariesSectionViewModel(environment: env, currentLibraryChanges: Empty().eraseToAnyPublisher())
+
+        XCTAssertEqual(sut.addedLibraryUUIDs(), ["alpha", "gamma"])
+    }
+
     // MARK: - presentAddLibrary
 
     func test_presentAddLibrary_flipsSheetBool() {
