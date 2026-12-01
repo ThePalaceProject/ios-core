@@ -34,8 +34,8 @@ import Combine
     /// The Add Library list, without the libraries in `addedAccountUUIDs` (PP-5591).
     convenience init(
         addedAccountUUIDs: Set<String>,
-        completion: @escaping (Account) -> Void,
-        accountsManager: AccountsManager = AppContainer.production().accountsManager
+        accountsManager: AccountsManager,
+        completion: @escaping (Account) -> Void
     ) {
         self.init(completion: completion, accountsManager: accountsManager)
         datasource = TPPAccountListDataSource(
