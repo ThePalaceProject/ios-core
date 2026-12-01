@@ -136,7 +136,7 @@ final class TPPMigrationManagerTests: XCTestCase {
                       "[4] must be less than [5]")
     }
 
-    // MARK: - LCP keychain migration wiring (PP-5091)
+    // MARK: - LCP keychain migration wiring
 
     /// Nothing proved that launch actually reaches the LCP SQLite→Keychain
     /// migration. `LCPKeychainMigrationTests` covers `runIfNeeded` in isolation,
@@ -194,10 +194,9 @@ final class TPPMigrationManagerTests: XCTestCase {
     }
 
     /// The launch path deliberately does NOT await the returned task, so the task
-    /// has to exist for anyone to be able to. Before PP-5091 the migration was a
-    /// bare `Task { … }` with no handle, which is why the race in
-    /// `docs/architecture/lcp-device-id-migration-validation.md` had no seam to
-    /// close and no way to be observed.
+    /// has to exist for anyone to be able to. A bare `Task { … }` with no handle
+    /// leaves the race in `docs/architecture/lcp-device-id-migration-validation.md`
+    /// with no seam to close and no way to be observed.
     func testMigrate_returnsAHandleOnTheLCPMigrationRatherThanDiscardingIt() async {
         let suiteName = "TPPMigrationManagerTests.lcpHandle"
         guard let lcpDefaults = UserDefaults(suiteName: suiteName),
