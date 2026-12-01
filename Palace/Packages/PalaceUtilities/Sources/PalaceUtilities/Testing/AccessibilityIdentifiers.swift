@@ -106,7 +106,7 @@ public enum AccessibilityID {
         public static let downloadButton = "bookDetail.downloadButton"
         public static let readButton = "bookDetail.readButton"
         public static let listenButton = "bookDetail.listenButton"
-        /// PP-4161: terminal action for streaming-HTML titles. Distinct from
+        /// Terminal action for streaming-HTML titles. Distinct from
         /// `readButton` so QA / simdrive can disambiguate the in-app WKWebView
         /// reader from the Reader2 EPUB reader at the accessibility-tree level.
         public static let readStreamingButton = "bookDetail.readStreamingButton"
@@ -146,7 +146,7 @@ public enum AccessibilityID {
         public static let distributorLabel = "bookDetail.distributorLabel"
         public static let seriesLabel = "bookDetail.seriesLabel"
         public static let seriesLink = "bookDetail.seriesLink"
-        /// PP-4775: series row rendered as static (non-tappable) text when the
+        /// Series row rendered as static (non-tappable) text when the
         /// catalog has no other books in the series. Distinct from `seriesLink`
         /// so QA / simdrive can assert the non-link state.
         public static let seriesPlainText = "bookDetail.seriesPlainText"
@@ -240,7 +240,7 @@ public enum AccessibilityID {
 
     // MARK: - Libraries Screen
 
-    /// Dedicated Libraries screen (PP-5098), pushed from the Settings row
+    /// Dedicated Libraries screen, pushed from the Settings row
     /// identified by `Settings.manageLibrariesButton`.
     public enum Libraries {
         public static let list = "libraries.list"
@@ -402,7 +402,7 @@ public enum AccessibilityID {
 
     // MARK: - Streaming Reader
 
-    /// PP-4161: WKWebView-based streaming-media reader chrome. Online-only;
+    /// WKWebView-based streaming-media reader chrome. Online-only;
     /// dismissal is via the system back chevron from the NavigationStack push
     /// (no explicit close button — see StreamingReaderViewController). Offline
     /// state exposes a Retry button and an error container.

@@ -3,7 +3,7 @@ import XCTest
 @testable import TriageBotCore
 @testable import TriageBotIOS
 
-/// PP-4808 — the EmailGatewayError → SubmissionFailure mapping. iOS/MessageUI
+/// The EmailGatewayError → SubmissionFailure mapping. iOS/MessageUI
 /// gated (EmailGatewayError only exists where MessageUI imports), so this runs
 /// on the CI simulator, not under macOS `swift test`. Every case must map, and
 /// only `.userCancelled` may be a non-failure.

@@ -95,7 +95,7 @@ import PalaceCatalog
         // Basic Auth with "barcode:" (empty password) is the correct format for
         // pinless authentication. The original guard (!password.isEmpty) broke
         // pinless login for libraries like Wolcott Public Library and Bentley
-        // Memorial Library (PP-4045).
+        // Memorial Library.
 
         // Disable optimistic HTTP/3: some library servers advertise h3 with a
         // broken QUIC implementation that wastes ~260ms before falling back to h2.

@@ -1,7 +1,7 @@
 @testable import PalaceUtilities
 import XCTest
 
-/// PP-4712 — patron-configurable audiobook skip intervals.
+/// Patron-configurable audiobook skip intervals.
 /// Behavior spec for the global skip-interval store: defaults, independence,
 /// persistence, and validation against the allowed option set.
 @MainActor

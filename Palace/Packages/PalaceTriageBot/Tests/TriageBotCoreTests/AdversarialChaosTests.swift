@@ -98,7 +98,7 @@ final class AdversarialChaosTests: XCTestCase {
     /// The other half of the same contract, and the reason the count floor had to
     /// go: a patron who writes the one decisive phrase gets the workaround. Under
     /// the old ≥2-match rule this escalated, which is what left QA unable to reach
-    /// any troubleshooting steps (PP-4865).
+    /// any troubleshooting steps.
     func testClassifier_singleStrongKeywordMatch_suggests() {
         let result = LocalClassifier().classify(
             userText: "I think I'm using the wrong library",

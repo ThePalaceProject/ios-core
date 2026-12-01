@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4883, CI-guard for the copy-path leak. The draft the reducer hands to the
+/// CI guard for the copy-path leak. The draft the reducer hands to the
 /// `submitTicket` EFFECT must already have the patron's omitted fields stripped,
 /// so the guarantee holds no matter which gateway the host runs — email,
 /// clipboard, or a future POST. This is the pure-Core chokepoint, exercised in

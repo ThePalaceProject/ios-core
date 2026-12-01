@@ -54,7 +54,7 @@ public final class TPPSettings {
     public static let showDeveloperSettingsKey = "showDeveloperSettings"
     public static let downloadOnlyOnWiFiKey = "TPPSettingsDownloadOnlyOnWiFi"
 
-    // App-rating engagement signals (PP-4087). Local/on-device only; no PII.
+    // App-rating engagement signals. Local/on-device only; no PII.
     // Kept on `UserDefaults` so they survive app updates.
     static private let appRatingSessionCountKey = "TPPAppRatingSessionCount"
     static private let appRatingBooksCompletedKey = "TPPAppRatingBooksCompleted"
@@ -153,7 +153,7 @@ public final class TPPSettings {
         }
     }
 
-    // MARK: - App Rating (PP-4087)
+    // MARK: - App Rating
 
     public var appRatingSessionCount: Int {
         get { defaults.integer(forKey: TPPSettings.appRatingSessionCountKey) }

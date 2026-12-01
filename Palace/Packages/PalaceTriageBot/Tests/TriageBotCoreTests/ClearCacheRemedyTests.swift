@@ -5,7 +5,7 @@ import XCTest
 ///
 /// Settings → Advanced → "Clear Cached Data" clears the network cache and the
 /// on-disk catalog/metadata/registry caches. It does NOT touch downloaded books.
-/// That screen was deliberately made always-visible (PP-4788) "so support can
+/// That screen was deliberately made always-visible "so support can
 /// direct patrons to Send Error Logs / Data & Reset without the hidden version
 /// long-press" — so support is already sending patrons there, and the bot could
 /// not name the action.

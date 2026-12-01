@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4822 (chaos F-001): rapid / double taps on a category chip must produce
+/// Chaos F-001: rapid / double taps on a category chip must produce
 /// exactly one conversation turn, not several. The chip tap is debounced at the
 /// reducer — once the first tap leaves `.awaitingCategory`, further taps are
 /// no-ops (the same guarantee the Send button already has).

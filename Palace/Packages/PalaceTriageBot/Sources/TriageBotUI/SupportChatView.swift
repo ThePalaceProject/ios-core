@@ -103,7 +103,7 @@ public struct SupportChatView: View {
         case .text(let text):
             ChatBubble(text: text, sender: message.sender)
         case .categoryChips:
-            // PP-4844: chips are only live while the reducer is awaiting a
+            // Chips are only live while the reducer is awaiting a
             // category. Any earlier chip row (e.g. still on-screen after a
             // ticket was sent) is historical — pass isActive: false so it
             // renders dimmed + disabled instead of looking tappable-but-dead.
@@ -143,14 +143,14 @@ public struct SupportChatView: View {
 
     /// Category chips are a live affordance only while the reducer is actually
     /// awaiting a category. In every other step an on-screen chip row is a
-    /// historical turn whose taps are reducer no-ops (PP-4844).
+    /// historical turn whose taps are reducer no-ops.
     private var chipsAreLive: Bool {
         if case .awaitingCategory = viewModel.state.step { return true }
         return false
     }
 
     /// The terminal "Sent" state. The ticket is filed and there's no text input
-    /// — without an explicit affordance the patron is stranded (PP-4844).
+    /// — without an explicit affordance the patron is stranded.
     private var isSentTerminalStep: Bool {
         if case .sent = viewModel.state.step { return true }
         return false
@@ -223,7 +223,7 @@ public struct SupportChatView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         } else if isSentTerminalStep {
-            // PP-4844: the ticket is filed and there's no text field, so the
+            // The ticket is filed and there's no text field, so the
             // only recovery used to be closing + reopening the Help sheet.
             // Give the patron a first-class way to keep going. This dispatches
             // the reducer's existing reset action (.userTappedStartOver), which

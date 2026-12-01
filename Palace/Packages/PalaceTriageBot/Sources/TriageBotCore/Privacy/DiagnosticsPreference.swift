@@ -1,6 +1,6 @@
 import Foundation
 
-/// The patron's "Include diagnostics" choice (PP-4809). Default ON — the bot is
+/// The patron's "Include diagnostics" choice. Default ON — the bot is
 /// most useful to support with the full context — but a privacy-conscious user
 /// can turn it OFF, in which case only the app version / OS / device basics are
 /// captured: no logs, no library, no network, no barcode.
@@ -12,7 +12,7 @@ public protocol DiagnosticsPreference: Sendable {
 /// testable under macOS `swift test`. Absent key reads as `true` (default ON).
 public final class UserDefaultsDiagnosticsPreference: DiagnosticsPreference, @unchecked Sendable {
     /// The single UserDefaults key both this preference and the Settings toggle
-    /// (PP-4884) read/write. Exposed so the app-side toggle binds to the exact
+    /// read/write. Exposed so the app-side toggle binds to the exact
     /// key the gating context provider honors — no drift between the switch a
     /// patron flips and the choice the bot obeys.
     public static let defaultsKey = "triagebot.includeDiagnostics"
@@ -39,7 +39,7 @@ public final class UserDefaultsDiagnosticsPreference: DiagnosticsPreference, @un
 /// Wraps a full ContextProvider and honors the diagnostics preference: when ON
 /// it delegates to the full capture; when OFF it returns a minimal snapshot
 /// WITHOUT invoking the full provider at all (so no logs are read, no network
-/// probe runs, no Palace account fields are touched). PP-4809.
+/// probe runs, no Palace account fields are touched).
 public final class DiagnosticsGatingContextProvider: ContextProvider {
     private let full: ContextProvider
     private let minimal: @Sendable () async -> ContextSnapshot

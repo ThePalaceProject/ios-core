@@ -34,7 +34,7 @@ public enum KBCategory: String, Codable, Sendable, CaseIterable {
 
     /// Patron-facing label, matching the category-chip wording exactly so the
     /// ticket-preview "Category" field reads the same as the chip the patron
-    /// tapped (PP-4847). `rawValue.capitalized` produced "Signin" (no space) and
+    /// tapped. `rawValue.capitalized` produced "Signin" (no space) and
     /// surfaced the internal `reader` case as "Reader" instead of "Reading".
     public var displayName: String {
         switch self {
@@ -110,7 +110,7 @@ public struct KBEntry: Codable, Equatable, Identifiable, Sendable {
     /// COUNT ("require ≥2 matches") as a proxy for quality. That proxy suppressed
     /// the strong keywords along with the weak ones: a patron writing the single
     /// decisive phrase "my book won't download" scored 1 and escalated, while the
-    /// bot's guided steps sat unreachable behind the ≥2 floor (PP-4865).
+    /// bot's guided steps sat unreachable behind the ≥2 floor.
     ///
     /// Optional in JSON so existing catalogs — and the Kotlin reader of the same
     /// schema — decode unchanged; absent means "this entry has no weak keywords",
@@ -141,7 +141,7 @@ public struct KBEntry: Codable, Equatable, Identifiable, Sendable {
     /// A how_to answer references the app's navigation and has no fix version to
     /// expire against, so it goes stale silently when the UI moves. This anchor
     /// lets a governance lint flag entries whose screen changed after they were
-    /// last reviewed. Nil for known_issue entries (PP-4831).
+    /// last reviewed. Nil for known_issue entries.
     public let uiSurface: String?
     /// The date (YYYY-MM-DD) a how_to answer was last verified against the UI.
     public let reviewedAt: String?

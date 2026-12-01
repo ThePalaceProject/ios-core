@@ -1,10 +1,10 @@
 //  BookCoverStore.swift
 //
 //  Cover, thumbnail, loading flags and cover color for each book, keyed by
-//  book ID (PP-5502). A loans sync builds a new TPPBook for every book; with
+//  book ID. A loans sync builds a new TPPBook for every book; with
 //  this state kept by ID the new objects reuse the decoded covers and colors
 //  instead of reading the cache and computing the color again. The decoded
-//  images are limited by bytes and released on a memory warning (PP-5583).
+//  images are limited by bytes and released on a memory warning.
 
 import Foundation
 import UIKit
@@ -143,7 +143,7 @@ public final class BookCoverStore: @unchecked Sendable {
     }
 
     /// Makes released images that something else still holds strong again, with
-    /// no change notice: views already show them (PP-5581).
+    /// no change notice: views already show them.
     // PUBLIC_INTENT: the app calls this when it returns to the foreground.
     public func restoreReleasedImages() {
         lock.withLock {
@@ -207,7 +207,7 @@ public final class BookCoverStore: @unchecked Sendable {
         lock.withLock { entries[identifier]?.books.count ?? 0 }
     }
 
-    /// Bytes of the decoded images the store holds now (PP-5509). An entry's
+    /// Bytes of the decoded images the store holds now. An entry's
     /// image held as both cover and thumbnail counts once. Released images that
     /// a view still holds are not the store's and do not count.
     // PUBLIC_INTENT: read by the app's memory event line.
