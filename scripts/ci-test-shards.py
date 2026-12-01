@@ -65,6 +65,8 @@ TEST_TARGETS = ("PalaceTests", "TenPrintCoverTests")
 # Work that is not a test class but has to run on some shard. Each is placed by
 # the same balancing as the classes, with the weight from the timings file.
 EXTRAS = ("streaming-on", "packages")
+# The planner's name for the unit that holds every isolated class (build_plan).
+SERIAL_PASS = "serial-pass"
 
 
 class PlanError(Exception):
@@ -256,10 +258,23 @@ def build_plan(classes: list[str], timings: dict, shards: int, isolated: list[st
     scale = float(timings.get("class_scale", 1.0))
     seconds = {c: s * scale for c, s in timings.get("classes", {}).items()}
     extras = {e: timings.get("extras", {}).get(e, 0.0) for e in EXTRAS}
-    result = assign(classes, seconds, shards, extras)
+    # The isolated classes are one unit: one serial pass on one shard, weighed
+    # with the cost of launching it. A serial pass is a second xcodebuild run,
+    # and its launch, not its tests, is most of its time: about 250 s before the
+    # first result for under 20 s of tests (#1922, #1924). Spread by class, every
+    # shard holding one paid that launch outside its estimate, and the shard
+    # with the serial pass ran out of budget (#1912, #1918, #1922, #1924).
+    iso = set(isolated)
+    serial_seconds = 0.0
+    if iso:
+        serial_seconds = float(timings.get("serial_launch_seconds", 0.0)) + sum(
+            seconds.get(c, seconds.get(c.split("/", 1)[-1], 0.0)) for c in classes if c in iso)
+        extras[SERIAL_PASS] = serial_seconds
+    result = assign([c for c in classes if c not in iso], seconds, shards, extras)
+    serial_shard = result["units"].get(f"@{SERIAL_PASS}")
     plan = {
         "shards": shards,
-        "classes": {c: result["units"][c] for c in classes},
+        "classes": {c: (serial_shard if c in iso else result["units"][c]) for c in classes},
         "isolated": sorted(isolated),
         "extras": {e: result["units"][f"@{e}"] for e in EXTRAS},
         "estimated_seconds": [round(x, 1) for x in result["load"]],
@@ -707,12 +722,14 @@ def timings_doc(per_run: list[dict[str, float]], used: list[int], previous: dict
                      "listed, of each class's summed test durations in a run that sampled "
                      "every test once. class_scale converts them to a typical run's wall "
                      "seconds; extras are wall seconds for the streaming-ON leg and the "
-                     "package tests. Regenerate with `python3 scripts/ci-test-shards.py "
+                     "package tests; serial_launch_seconds is the fixed cost of the serial "
+                     "pass's xcodebuild launch. Regenerate with `python3 scripts/ci-test-shards.py "
                      "timings`. A stale file only unbalances the shards; it cannot drop a "
                      "class."),
         "runs": used,
         "class_scale": run_scale(per_run, medians),
         "extras": previous.get("extras", {"streaming-on": 150.0, "packages": 170.0}),
+        "serial_launch_seconds": previous.get("serial_launch_seconds", 250.0),
         "classes": medians,
     }
 
