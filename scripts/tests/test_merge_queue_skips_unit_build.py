@@ -1,11 +1,12 @@
-"""The merge queue skips the Unit Tests build; build-nodrm compiles the combined tree.
+"""The merge queue runs no macOS job: it re-runs the Ubuntu checks on the combined tree.
 
 A queue entry needed two macOS jobs (Unit Tests `build` and `build-nodrm`). Both
 waited behind the pull request queue past the merge queue's 60-minute check
 timeout, and pull requests were dropped with nothing red. A pull request enters
-the queue only with its own build-and-test green, so the queue keeps one macOS
-compile (build-nodrm) and build-and-test passes on that evidence. On a pull
-request, build-and-test still fails when the build or a shard fails.
+the queue only with its own build-and-test and build-nodrm green, so both skip
+in the queue (a skipped job reports as passed); the nightly full run builds and
+tests the combined tree. On a pull request both still run, and build-and-test
+still fails when the build or a shard fails.
 """
 from __future__ import annotations
 
@@ -40,14 +41,16 @@ def test_the_unit_build_skips_only_in_the_merge_queue():
     assert not evaluate(cond, ctx("pull_request", run="false"))
 
 
-def test_build_nodrm_still_compiles_the_combined_tree_in_the_queue():
+def test_build_nodrm_runs_on_pull_requests_and_skips_in_the_queue():
     doc = load("non-drm-build.yml")
     on = doc.get("on") or doc.get(True)
-    assert "merge_group" in on
+    assert "merge_group" in on, "the workflow still reports its required check in the queue"
     cond = doc["jobs"]["build"]["if"]
-    full = {**ctx("merge_group"), "github.event.pull_request.draft": False}
-    assert evaluate(cond, full)
-    assert "macos" in doc["jobs"]["build"]["runs-on"]
+    assert evaluate(cond, ctx("pull_request"))
+    assert evaluate(cond, ctx("workflow_dispatch"))
+    assert evaluate(cond, ctx("pull_request", run="", changes="failure")), "fail-safe kept"
+    assert not evaluate(cond, ctx("merge_group"))
+    assert not evaluate(cond, ctx("merge_group", run="", changes="failure"))
 
 
 def _gate(tmp_path, **env):
@@ -64,7 +67,7 @@ def _gate(tmp_path, **env):
 def test_the_gate_passes_the_queue_on_the_pull_requests_evidence(tmp_path):
     r = _gate(tmp_path, EVENT="merge_group", BUILD="skipped", TEST="skipped", REPORT="skipped")
     assert r.returncode == 0, r.stdout
-    assert "build-nodrm compiles the combined tree" in r.stdout
+    assert "nightly full run builds and tests the combined tree" in r.stdout
 
 
 def test_the_gate_still_fails_a_pull_request_whose_shards_failed(tmp_path):

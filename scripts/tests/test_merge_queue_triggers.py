@@ -29,8 +29,12 @@ REQUIRED = {
 }
 
 # unit-testing.yml jobs the merge queue skips: the pull request's own run did
-# them, and build-nodrm is the queue's one macOS compile of the combined tree.
+# them; the nightly full run covers the combined tree.
 SHARD_JOBS = ["build", "test", "report"]
+
+# Required jobs the queue skips (owner, 2026-12-01): the queue runs no macOS job,
+# so it cannot time out waiting for a runner. They still run on every PR.
+QUEUE_SKIPS = {("non-drm-build.yml", "build")}
 
 _PR_REF = "github.event.pull_request"
 _EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
@@ -147,6 +151,10 @@ def test_required_job_reports_the_required_check_name_on_merge_group(name, job_i
     job = _load(name)["jobs"][job_id]
     assert _check_name(job_id, job) == check, f"{name}:{job_id} reports {_check_name(job_id, job)!r}"
     cond = str(job.get("if", ""))
+    if (name, job_id) in QUEUE_SKIPS:
+        # Skipped in the queue on purpose; a skipped job reports its check as passed.
+        assert "github.event_name != 'merge_group'" in cond, f"{name}:{job_id}.if: {cond}"
+        return
     assert "merge_group" not in cond, f"{name}:{job_id} is conditioned on merge_group: {cond}"
 
 
