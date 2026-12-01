@@ -479,14 +479,4 @@ final class FirebaseManager: @unchecked Sendable {
     func applicationDidEnterBackground() {
         Log.info(#file, "Firebase: App entering background")
     }
-
-    /// Called when the app becomes active.
-    func applicationDidBecomeActive() {
-        Log.info(#file, "Firebase: App became active")
-
-        // RemoteConfig handles its own rate limiting via minimumFetchInterval
-        Task {
-            await fetchAndActivateRemoteConfig()
-        }
-    }
 }

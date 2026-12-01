@@ -772,7 +772,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         let isHoldNotification = isHoldRelatedNotification(userInfo)
 
         // Sync to fetch fresh data from server
-        // Uses throttle shared with applicationDidBecomeActive to avoid duplicate syncs
+        // Throttled to avoid duplicate syncs
         // Note: Server may send notifications before OPDS feed reflects availability
         syncWithThrottle { [weak self] errorDocument, newBooks in
             if let errorDocument = errorDocument {

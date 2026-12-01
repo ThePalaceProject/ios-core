@@ -65,7 +65,7 @@ final class RatingEngagementTracker {
   }
 
   /// Increments the session count and records whether the previous session was
-  /// crash-free. Called once each time the app becomes active.
+  /// crash-free. Called once each time the app comes to the foreground.
   func recordSession(crashFreeLastSession: Bool) {
     settings.appRatingSessionCount += 1
     settings.appRatingCrashFreeLastSession = crashFreeLastSession
