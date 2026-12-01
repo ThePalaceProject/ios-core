@@ -47,7 +47,7 @@ final class CarPlayTemplateManager: NSObject {
     // MARK: - Properties
 
     /// Every template operation and stack query goes through the navigator,
-    /// which always hands CarPlay a completion handler (PP-5276).
+    /// which always hands CarPlay a completion handler.
     private let navigator: CarPlayTemplateNavigator
     private let imageProvider: CarPlayImageProvider
     private let playerBridge: CarPlayAudiobookBridge

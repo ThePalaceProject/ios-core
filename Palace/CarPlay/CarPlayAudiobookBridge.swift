@@ -24,8 +24,8 @@ enum CarPlayPlaybackError: Error {
     case drmError
     case notDownloaded
     case unknown
-    /// The open returned `.alreadyLoading`: a stop or a newer open replaced it
-    /// (PP-5302), the same book was already loading, or the LCP content gate
+    /// The open returned `.alreadyLoading`: a stop or a newer open replaced it,
+    /// the same book was already loading, or the LCP content gate
     /// found a newer open. Nothing to report to the patron.
     case superseded
 
