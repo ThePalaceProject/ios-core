@@ -479,14 +479,15 @@ final class RemoteFeatureFlags: @unchecked Sendable {
         isFeatureEnabled(.appRatingPromptEnabled)
     }
 
-    /// UserDefaults override that lets QA / simdrive force the rating prompt to
-    /// be eligible without meeting the real thresholds or waiting out the
-    /// cooldown. Settable from `TPPDeveloperSettingsTableViewController`. Mirrors
-    /// the `triageBotLocalOverrideKey` pattern.
+    /// UserDefaults override that bypasses every rating-eligibility rule, so the
+    /// gate's screens can be tested on demand. Shown in Developer Settings as
+    /// "Bypass Rating Eligibility". Mirrors the `triageBotLocalOverrideKey`
+    /// pattern. The key keeps its original name so existing test setups still work.
     static let appRatingForceEligibleLocalOverrideKey = "RemoteFeatureFlags.appRatingForceEligibleOverride"
 
-    /// Whether the rating prompt is force-eligible for QA/simdrive. Defaults to
-    /// false; no remote flag — this is a local debug override only.
+    /// Whether the rating prompt bypasses every eligibility rule, for testing the
+    /// gate's screens. Defaults to false; no remote flag, local override only.
+    /// A prompt shown with this on is not evidence that patrons can reach it.
     var isAppRatingForceEligible: Bool {
       defaults.object(forKey: Self.appRatingForceEligibleLocalOverrideKey) as? Bool ?? false
     }
