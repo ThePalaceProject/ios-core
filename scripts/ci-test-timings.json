@@ -467,8 +467,6 @@
   "CrossDomain401Tests": 0.062,
   "CrossFormatMappingTests": 0.072,
   "CurrentLibraryChangePublisherTests": 1.143,
-  "DLNavigatorCallOnceTests": 0.007,
-  "DLNavigatorLoginRetryTests": 0.493,
   "DPLAErrorTests": 0.005,
   "DRMAdversarialTests": 0.059,
   "DRMFulfilledPublicationTests": 0.053,

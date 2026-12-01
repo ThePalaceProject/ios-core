@@ -117,3 +117,5 @@ def test_a_missing_source_directory_is_a_usage_error(tmp_path):
 def test_the_live_tree_has_no_app_delegate_lifecycle_callbacks():
     r = run(REPO)
     assert r.returncode == 0, r.stdout
+    # A moved Info.plist would turn the scan off and still exit 0.
+    assert "nothing to check" not in r.stdout, r.stdout

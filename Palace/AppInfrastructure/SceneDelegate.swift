@@ -53,6 +53,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// call `applicationDidEnterBackground` in this scene-based app.
     lazy var backgroundDuties: SceneBackgroundDuties = .production()
 
+    /// Where a browser sign-in's universal-link redirect goes: the redirect
+    /// address and the relay the waiting sign-in listens to. Resolved when a
+    /// link arrives; tests set their own.
+    var signInRedirectTarget: () -> (universalLinksURL: URL, relay: SignInRedirectRelay) = {
+        let container = AppContainer.production()
+        return (container.settings.universalLinksURL, container.signInRedirects)
+    }
+
     /// Registry whose coalesced EPUB positions are written on background entry
     /// (PP-5507). UIKit reports background entry here, not to the app delegate.
     var positionRegistry: () -> TPPBookRegistryProvider = { AppContainer.production().bookRegistry }
@@ -120,6 +128,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let url = connectionOptions.urlContexts.first?.url {
             Self.handleOpenURL(url)
         }
+        // A universal link that launched the app arrives here, not in scene(_:continue:).
+        for userActivity in connectionOptions.userActivities {
+            routeUserActivity(userActivity)
+        }
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
@@ -152,6 +164,35 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard let url = URLContexts.first?.url else { return }
         Self.handleOpenURL(url)
+    }
+
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        routeUserActivity(userActivity)
+    }
+
+    // MARK: - Universal links
+
+    private func routeUserActivity(_ userActivity: NSUserActivity) {
+        let target = signInRedirectTarget()
+        Self.routeSignInRedirect(userActivity,
+                                 universalLinksURL: target.universalLinksURL,
+                                 to: target.relay)
+    }
+
+    /// Hands a universal link on the sign-in redirect host to the sign-in
+    /// waiting in the browser. Returns whether the link was that redirect.
+    @discardableResult
+    static func routeSignInRedirect(_ userActivity: NSUserActivity,
+                                    universalLinksURL: URL,
+                                    to relay: SignInRedirectRelay) -> Bool {
+        guard userActivity.activityType == NSUserActivityTypeBrowsingWeb,
+              let url = userActivity.webpageURL,
+              url.host == universalLinksURL.host else {
+            return false
+        }
+        Log.info(#file, "Sign-in redirect received as a universal link")
+        relay.deliver(url)
+        return true
     }
 
     // MARK: - Opened URLs
