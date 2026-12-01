@@ -301,7 +301,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(ref, "Footnote 1")
   }
 
-  // MARK: - Labels in every new web view (PP-5669)
+  // MARK: - Labels in every new web view
 
   /// Readium rebuilds its web views when VoiceOver turns on (it forces scroll
   /// mode), when reading settings change and when WebContent restarts, and the
@@ -339,7 +339,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(back, "Back to reference")
   }
 
-  // MARK: - Focus after following a link (PP-5669)
+  // MARK: - Focus after following a link
 
   /// What `document.activeElement` is: its tag, id, text, parent id, and
   /// whether it is the parent's first element child.

@@ -156,10 +156,11 @@ enum TPPReaderFootnoteAccessibility {
   /// through `EPUBNavigatorDelegate.navigator(_:setupUserScripts:)`.
   ///
   /// Readium builds a new web view whenever it reloads its spreads: when
-  /// VoiceOver turns on (it forces scroll mode), when reading settings change,
-  /// and when the WebContent process restarts. The chapter address does not
-  /// change, so a chapter-change callback never labels the new document
-  /// (PP-5669). A user script runs in each document as it loads.
+  /// VoiceOver turns on (it forces scroll mode), when a layout setting such as
+  /// spread or scroll changes, and when the WebContent process restarts. The
+  /// chapter address does not change, so a chapter-change callback never
+  /// labels the new document, and VoiceOver reads a footnote reference as a
+  /// plain link. A user script runs in each document as it loads.
   static func userScript() -> WKUserScript {
     WKUserScript(source: annotationJavaScript(), injectionTime: .atDocumentEnd, forMainFrameOnly: false)
   }

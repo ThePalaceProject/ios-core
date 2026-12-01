@@ -55,7 +55,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
                 TPPReaderFootnoteAccessibility.focusTargetJavaScript(elementID: elementID)
             )
             let kind = (try? result.get()) as? String ?? "none"
-            Log.info(#file, "PP-5669 link target focus: \(kind)")
+            Log.info(#file, "Link target focus: \(kind)")
         }
     }
 
@@ -450,7 +450,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     }
 
     /// After a followed in-page link lands, move VoiceOver focus to its target
-    /// (DAISY reading-420, PP-5669). Readium only scrolls, which leaves focus on
+    /// (DAISY reading-420). Readium only scrolls, which leaves focus on
     /// the link. In fixed-layout spreads Readium runs the script in every page
     /// frame and returns no value, so the log reads "none" there; fixed layout
     /// has not been checked with VoiceOver.
@@ -1000,7 +1000,8 @@ extension TPPEPUBViewController: EPUBNavigatorDelegate {
     }
 
     /// Labels footnote references, notes and return links in every spread web
-    /// view as it loads, including the ones Readium rebuilds (PP-5669).
+    /// view as it loads, including the ones Readium rebuilds after a layout
+    /// change, a VoiceOver toggle or a WebContent restart.
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {
         userContentController.addUserScript(TPPReaderFootnoteAccessibility.userScript())
     }
