@@ -197,10 +197,9 @@ jobs:
             ENABLE_TESTABILITY=YES 2>&1 | tee build-output.log
 
       # Fails the job when a build warning shows an `@objc` optional-protocol
-      # method that "nearly matches" its requirement by the same name — i.e. the
-      # method silently is NOT the delegate witness and the callback is skipped
-      # at runtime (the Xcode-26.2 WKNavigationDelegate sign-in break, #1205).
-      # Benign different-name nearly-matches (e.g. CarPlay) are ignored.
+      # method that "nearly matches" a requirement with the same base name: the
+      # method is not the delegate witness and the callback is skipped at
+      # runtime (the WKNavigationDelegate sign-in break, #1205).
       - name: Guard against @objc witness drift (silent delegate skip)
         if: always() && steps.build.outcome != 'skipped'
         run: scripts/check-objc-witness-nearly-matches.sh build-output.log
@@ -528,10 +527,9 @@ jobs:
         continue-on-error: true
 
       # Fails the job when a build warning shows an `@objc` optional-protocol
-      # method that "nearly matches" its requirement by the same name — i.e. the
-      # method silently is NOT the delegate witness and the callback is skipped
-      # at runtime (the Xcode-26.2 WKNavigationDelegate sign-in break, #1205).
-      # Benign different-name nearly-matches (e.g. CarPlay) are ignored.
+      # method that "nearly matches" a requirement with the same base name: the
+      # method is not the delegate witness and the callback is skipped at
+      # runtime (the WKNavigationDelegate sign-in break, #1205).
       # Host-buildable Swift packages, on the shard the plan gives them to
       # (`extras.packages`). These test targets are not in the Palace scheme,
       # so xcodebuild never runs them; before 2026-09-25 PalaceAuthTests (116
