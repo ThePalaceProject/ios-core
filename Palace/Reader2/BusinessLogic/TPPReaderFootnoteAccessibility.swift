@@ -171,8 +171,10 @@ enum TPPReaderFootnoteAccessibility {
   /// For a note (`doc-footnote` / `doc-endnote` / `doc-rearnote`) it focuses a
   /// visually hidden "Footnote" label inserted as the note's first child, so
   /// VoiceOver announces the note on arrival and the next swipe reads its
-  /// content. Any other target is focused itself. `preventScroll` keeps the
-  /// position Readium scrolled to.
+  /// content. The label is removed when it loses focus, so it stays out of
+  /// Readium's first-visible-element and selection text afterwards. Any other
+  /// target is focused itself. `preventScroll` keeps the position Readium
+  /// scrolled to.
   ///
   /// Returns `"note"`, `"target"`, or null when no element has the id.
   static func focusTargetJavaScript(elementID: String) -> String {
@@ -196,6 +198,9 @@ enum TPPReaderFootnoteAccessibility {
           label.setAttribute('data-pp-footnote-label', '');
           label.setAttribute('style', 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;');
           label.textContent = NOTE;
+          label.addEventListener('blur', function() {
+            if (label.parentNode) label.parentNode.removeChild(label);
+          });
           target.insertBefore(label, target.firstChild);
         }
         el = label;

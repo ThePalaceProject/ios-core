@@ -42,7 +42,10 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     private var isShiftPressed = false
     private lazy var keyboardNavigationHandler = KeyboardNavigationHandler(navigable: self)
     private var lastChapterHREF: String?
-    private var footnoteLinkFocus = TPPReaderFootnoteAccessibility.LinkFocus()
+    private(set) var footnoteLinkFocus = TPPReaderFootnoteAccessibility.LinkFocus()
+    /// Read when a link is followed; tests replace it because
+    /// `UIAccessibility.isVoiceOverRunning` cannot be set.
+    var isVoiceOverRunningNow: () -> Bool = { UIAccessibility.isVoiceOverRunning }
 
     /// App-rating (PP-4088): guards the end-of-book completion trigger so it
     /// fires at most once per reader session, even as locator changes keep
@@ -431,12 +434,13 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
 
 
     override func willFollowLink(_ link: ReadiumShared.Link) {
-        footnoteLinkFocus.linkActivated(href: link.href, voiceOverRunning: UIAccessibility.isVoiceOverRunning)
+        footnoteLinkFocus.linkActivated(href: link.href, voiceOverRunning: isVoiceOverRunningNow())
     }
 
     /// After a followed in-page link lands, move VoiceOver focus to its target
     /// (DAISY reading-420, PP-5669). Readium only scrolls, which leaves focus on
-    /// the link.
+    /// the link. Fixed-layout spreads run the script in the wrapper document,
+    /// where the target is not found, so focus does not move there.
     override func didJump(to locator: Locator) {
         guard let elementID = footnoteLinkFocus.fragmentToFocus(afterJumpTo: locator.locations.fragments) else { return }
         Task { @MainActor in

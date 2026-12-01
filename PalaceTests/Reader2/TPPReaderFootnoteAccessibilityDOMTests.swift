@@ -309,7 +309,10 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     let waiter = LoadWaiter()
     webView.navigationDelegate = waiter
-    defer { webView.navigationDelegate = nil }
+    defer {
+      webView.stopLoading()
+      webView.navigationDelegate = nil
+    }
 
     webView.load(Data(Self.fixture.utf8),
                  mimeType: "application/xhtml+xml",
@@ -318,7 +321,13 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     webView.configuration.userContentController.addUserScript(FA.userScript())
 
     let outcome = await waiter.awaitLoad(within: Self.loadBound)
-    guard outcome == .finished else {
+    switch outcome {
+    case .finished:
+      break
+    case .failed:
+      XCTFail("fixture load failed")
+      return
+    case .notFinished, .webContentProcessTerminated:
       throw XCTSkip("WebContent load ended as \(outcome); runner, not a labelling result")
     }
     let ref = try await label(webView, "a[href='#n1']")
@@ -395,6 +404,22 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     let count = try await evalInt(webView,
       "document.querySelectorAll('[data-pp-footnote-label]').length")
     XCTAssertEqual(count, 1)
+  }
+
+  /// Moving on (the return link, say) removes the label, so it does not stay in
+  /// the text Readium reads for locators and selections.
+  func testFocusTarget_note_whenFocusMovesOn_removesTheLabel() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+    _ = try await focus(webView, "n1")
+
+    _ = try await focus(webView, "r1")
+
+    let count = try await evalInt(webView,
+      "document.querySelectorAll('[data-pp-footnote-label]').length")
+    XCTAssertEqual(count, 0)
+    let note = try await webView.evaluateJavaScript(
+      "document.getElementById('n1').textContent.trim()") as? String
+    XCTAssertEqual(note, "The note body.back")
   }
 
   /// A link whose target is not in this document leaves focus where it was.
