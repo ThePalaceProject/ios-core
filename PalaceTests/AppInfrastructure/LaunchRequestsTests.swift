@@ -92,6 +92,8 @@ final class LaunchRequestsTests: PalaceWiringTestCase {
         await viewModel.load()
         await viewModel._awaitLoadForTesting()
 
-        XCTAssertEqual(TaggedRecordingURLProtocol.requestedURLs(tag: "A").first, feedURL)
+        // `contains`, not equality: on a simulator with a signed-in library a
+        // near-expiry token adds a refresh request before the feed request.
+        XCTAssertTrue(TaggedRecordingURLProtocol.requestedURLs(tag: "A").contains(feedURL))
     }
 }
