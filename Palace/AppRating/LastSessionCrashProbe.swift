@@ -66,6 +66,15 @@ final class LastSessionCrashProbe {
     self.markerWasSetAtLaunch = markerWasSetAtLaunch
   }
 
+  /// The app's probe: Crashlytics' "was the last session crash-free?" answer,
+  /// and the marker's reading from this launch.
+  static func make(crashlyticsSaysLastSessionCrashFree: @escaping () -> Bool,
+                   marker: CleanExitMarker) -> LastSessionCrashProbe {
+    LastSessionCrashProbe(
+      crashlyticsSaysPreviousRunCrashed: { !crashlyticsSaysLastSessionCrashFree() },
+      markerWasSetAtLaunch: { marker.wasSetAtLaunch })
+  }
+
   func wasLastSessionCrashFree() -> Bool {
     guard !hasAnswered else { return true }
     hasAnswered = true

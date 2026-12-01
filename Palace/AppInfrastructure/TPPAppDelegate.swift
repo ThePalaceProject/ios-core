@@ -465,7 +465,7 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         // iPad-on-Mac — `isDRMAvailable` is false there, so this branch is
         // skipped. It does NOT protect the iPad-on-Mac recursive_mutex crash
         // (it never destroyed the C++ object anyway). The actual iPad-on-Mac
-        // protection is the `_exit(0)` at the END of this method (Cmd-Q path)
+        // protection is the `_exit(0)` that `applicationWillTerminate` runs last (Cmd-Q path)
         // plus the background-installed atexit interceptor (watchdog path).
         #if FEATURE_DRM_CONNECTOR
         if AdobeCertificate.isDRMAvailable {

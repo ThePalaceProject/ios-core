@@ -30,10 +30,6 @@ final class CleanExitMarkerTests: XCTestCase {
   /// A new instance stands for the next launch of the app.
   private func nextLaunch() -> CleanExitMarker { CleanExitMarker(fileURL: fileURL) }
 
-  func testFirstLaunch_markerWasNotSet() {
-    XCTAssertFalse(nextLaunch().wasSetAtLaunch)
-  }
-
   /// The process ended while the scene was active: a crash.
   func testEndedWhileActive_nextLaunchFindsTheMarkerSet() {
     nextLaunch().markActive()
@@ -89,6 +85,32 @@ final class LastSessionCrashProbeTests: XCTestCase {
 
   func testFirstSession_bothSignals_isNotCrashFree() {
     XCTAssertFalse(probe(crashlytics: true, marker: true).wasLastSessionCrashFree())
+  }
+
+  /// The app's wiring: Crashlytics answers "was the last session crash-free?",
+  /// so the factory must not read its `true` as a crash.
+  private func factoryProbe(crashlyticsCrashFree: Bool, markerSet: Bool) throws -> LastSessionCrashProbe {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("LastSessionCrashProbeTests-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+    let fileURL = directory.appendingPathComponent("marker")
+    if markerSet { CleanExitMarker(fileURL: fileURL).markActive() }
+    return LastSessionCrashProbe.make(
+      crashlyticsSaysLastSessionCrashFree: { crashlyticsCrashFree },
+      marker: CleanExitMarker(fileURL: fileURL))
+  }
+
+  func testFactory_crashlyticsCrashFreeAndMarkerClear_isCrashFree() throws {
+    XCTAssertTrue(try factoryProbe(crashlyticsCrashFree: true, markerSet: false).wasLastSessionCrashFree())
+  }
+
+  func testFactory_crashlyticsReportsACrash_isNotCrashFree() throws {
+    XCTAssertFalse(try factoryProbe(crashlyticsCrashFree: false, markerSet: false).wasLastSessionCrashFree())
+  }
+
+  func testFactory_markerLeftSet_isNotCrashFree() throws {
+    XCTAssertFalse(try factoryProbe(crashlyticsCrashFree: true, markerSet: true).wasLastSessionCrashFree())
   }
 
   /// A later session in the same process follows one that did not crash, even

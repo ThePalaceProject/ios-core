@@ -436,10 +436,9 @@ struct AppContainer: @unchecked Sendable {
         let services = processServices
         if let cached = services.appRatingService { return cached }
         let flags = self.featureFlags
-        let marker = self.cleanExitMarker
-        let crashProbe = LastSessionCrashProbe(
-            crashlyticsSaysPreviousRunCrashed: { !FirebaseManager.shared.wasLastSessionCrashFree() },
-            markerWasSetAtLaunch: { marker.wasSetAtLaunch }
+        let crashProbe = LastSessionCrashProbe.make(
+            crashlyticsSaysLastSessionCrashFree: { FirebaseManager.shared.wasLastSessionCrashFree() },
+            marker: self.cleanExitMarker
         )
         let service = AppRatingService(
             tracker: RatingEngagementTracker(settings: self.settings),
