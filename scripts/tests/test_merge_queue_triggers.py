@@ -25,11 +25,12 @@ _WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 REQUIRED = {
     "tooling-checks.yml": {"tooling-integrity": "tooling-integrity", "flake-lint": "flake-lint"},
     "non-drm-build.yml": {"build": "build-nodrm"},
-    "unit-testing.yml": {"build": "build"},
+    "unit-testing.yml": {"build-and-test": "build-and-test"},
 }
 
-# unit-testing.yml jobs that only make sense after the test shards ran.
-SHARD_JOBS = ["test", "report"]
+# unit-testing.yml jobs the merge queue skips: the pull request's own run did
+# them, and build-nodrm is the queue's one macOS compile of the combined tree.
+SHARD_JOBS = ["build", "test", "report"]
 
 _PR_REF = "github.event.pull_request"
 _EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
