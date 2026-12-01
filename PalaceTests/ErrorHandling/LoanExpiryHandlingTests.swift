@@ -80,8 +80,7 @@ final class ProblemDocumentLoanExpiryTests: XCTestCase {
 
     /// A `no-active-loan` failure means the loan ran its course, so the text the
     /// patron is shown has to say that. "Book not found in registry" and "Book is
-    /// in an invalid state" both report something wrong with the book instead
-    /// (PP-5397).
+    /// in an invalid state" both report something wrong with the book instead.
     func testNoActiveLoan_messageNamesTheEndedLoan() async throws {
         let mapped = try await Self.mapNoActiveLoanProblemDocument()
 
@@ -135,7 +134,7 @@ final class ProblemDocumentLoanExpiryTests: XCTestCase {
 
     /// The wrap must not lose which error it wrapped. Without this the inner
     /// case is rebuilt from a fixed table keyed on the top-level case index, so
-    /// every book-registry failure arrives as `invalidState` (PP-5397).
+    /// every book-registry failure arrives as `invalidState`.
     func testProblemDocumentWrap_keepsTheInnerRegistryCase() throws {
         let doc = try Self.makeNoActiveLoanProblemDocument()
         let wrapped = OPDSFeedService.attachingProblemDocument(doc, to: .bookRegistry(.loanEnded))
@@ -148,7 +147,7 @@ final class ProblemDocumentLoanExpiryTests: XCTestCase {
     }
 
     /// The same loss applies to every category, so it is pinned beyond the one
-    /// case PP-5397 needed.
+    /// case the no-active-loan handling needed.
     func testProblemDocumentWrap_keepsOtherCategoriesToo() throws {
         let doc = try Self.makeNoActiveLoanProblemDocument()
         let wrapped = OPDSFeedService.attachingProblemDocument(doc, to: .network(.forbidden))

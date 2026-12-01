@@ -56,8 +56,8 @@ import PalaceUtilities
 
     /// The value rendered after `Library:` in a problem report. Never empty.
     ///
-    /// PP-5078. This line was built from the library's display name alone, so a
-    /// nil name emitted the bare line `Library:`. The name resolves through the
+    /// Built from the library's display name alone, a nil name would emit the bare
+    /// line `Library:`. The name resolves through the
     /// library registry and is nil until that registry has loaded the selected
     /// account — so a patron reporting a problem before it settles sends a report
     /// with no library on it, while the patron ID (a separate, per-library

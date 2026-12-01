@@ -482,9 +482,9 @@ import PalaceUtilities
     /// and device context.
     ///
     /// When `retryAction` is provided, the alert shows "Retry" + "Cancel"
-    /// instead of a single "OK" button (PP-3707).
+    /// instead of a single "OK" button.
     ///
-    /// This is the primary integration point for PP-3439.
+    /// This is the primary integration point for retryable error alerts.
     class func alertWithDetails(
         title: String?,
         message: String?,
