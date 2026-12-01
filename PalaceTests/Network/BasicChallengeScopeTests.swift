@@ -2,7 +2,7 @@
 //  BasicChallengeScopeTests.swift
 //  PalaceTests
 //
-//  PP-5639. A Basic challenge declined because its host is not one of the
+//  A Basic challenge declined because its host is not one of the
 //  library's is reported, so a host missing from the set shows in logs.
 //
 

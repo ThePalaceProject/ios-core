@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Rules every outgoing request must meet to identify the app and carry the
-//  patron's credentials only where they belong (PP-5639). Pure, so the test
+//  patron's credentials only where they belong. Pure, so the test
 //  suite and a DEBUG runtime check can share it.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.

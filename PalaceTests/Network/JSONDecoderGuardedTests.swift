@@ -5,7 +5,7 @@
 //  `JSONDecoder` traps instead of throwing when an object KEY is malformed, so
 //  no caller can catch it. These pin the screen that turns each of those inputs
 //  into an ordinary error, and pin that it is off wherever the decoder already
-//  throws (PP-5412).
+//  throws.
 //
 
 import PalaceNetwork

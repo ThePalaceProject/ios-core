@@ -251,7 +251,7 @@ class TPPNetworkResponderTests: XCTestCase {
         XCTAssertTrue(delivered === proposed)
     }
 
-    // MARK: - Redirects (PP-5639)
+    // MARK: - Redirects
 
     private func authorized(_ url: String) -> URLRequest {
         var request = URLRequest(url: URL(string: url)!)
