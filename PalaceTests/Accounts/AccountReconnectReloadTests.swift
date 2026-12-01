@@ -3,7 +3,7 @@
 //
 //  A launch made offline leaves the current account at `.detailsFailed`, and
 //  `awaitReady()` then throws at once, so the post-return registry sync fails
-//  with "Account not found" (PP-5492). When the connection returns, the
+//  with "Account not found". When the connection returns, the
 //  manager fetches the authentication document again.
 //
 

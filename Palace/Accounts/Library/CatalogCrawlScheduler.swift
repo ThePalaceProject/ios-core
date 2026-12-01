@@ -2,8 +2,8 @@
 //  CatalogCrawlScheduler.swift
 //  Palace
 //
-//  Spawn seam for AccountsManager's background catalog crawl
-//  (PP-4754). The crawl registers each Task in `OwnedTaskRegistry`, so it can be
+//  Spawn seam for AccountsManager's background catalog crawl.
+// The crawl registers each Task in `OwnedTaskRegistry`, so it can be
 //  cancelled and drained.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.

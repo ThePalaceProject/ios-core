@@ -1,7 +1,7 @@
 //
 //  AccountsManagerCatalogLoadJoinTests.swift
 //
-//  PP-4754: the catalog crawl is owned and deterministically joinable. Runs the
+//  The catalog crawl is owned and deterministically joinable. Runs the
 //  real cold-load spawn chain offline (`NoNetworkURLProtocol`) and asserts that
 //  `_awaitCatalogLoadForTesting()` joins every owned Task without a wall-clock
 //  wait, that the spawn priorities are as designed (the fallback GET is now an
