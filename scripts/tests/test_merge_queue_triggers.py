@@ -2,7 +2,7 @@
 
 A required check that no `merge_group` run reports leaves every queued pull
 request waiting until the queue times out. The required checks are the job IDs
-below (a job with no `name:` reports its ID as the check name). Workflows that
+below (a job reports its `name:`, or its ID when it has none). Workflows that
 read the pull request itself (Jira, PR text, uploads, releases) or that are
 long and optional stay off the queue.
 
@@ -21,11 +21,11 @@ yaml = pytest.importorskip("yaml")
 
 _WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 
-# workflow file -> job IDs whose check names the merge queue requires.
+# workflow file -> {job ID: check name the merge queue requires}.
 REQUIRED = {
-    "tooling-checks.yml": ["tooling-integrity", "flake-lint"],
-    "non-drm-build.yml": ["build"],
-    "unit-testing.yml": ["build"],
+    "tooling-checks.yml": {"tooling-integrity": "tooling-integrity", "flake-lint": "flake-lint"},
+    "non-drm-build.yml": {"build": "build-nodrm"},
+    "unit-testing.yml": {"build": "build"},
 }
 
 # unit-testing.yml jobs that only make sense after the test shards ran.
@@ -123,13 +123,25 @@ def test_required_workflow_runs_on_checks_requested(name):
     assert mg.get("types") == ["checks_requested"], f"{name}: merge_group {mg}"
 
 
-@pytest.mark.parametrize("name,job_id", [(n, j) for n, jobs in REQUIRED.items() for j in jobs])
-def test_required_job_reports_its_id_as_the_check_name_on_merge_group(name, job_id):
+def _check_name(job_id, job):
+    return str(job.get("name", job_id))
+
+
+@pytest.mark.parametrize("name,job_id,check", [
+    (n, j, c) for n, jobs in REQUIRED.items() for j, c in jobs.items()])
+def test_required_job_reports_the_required_check_name_on_merge_group(name, job_id, check):
     job = _load(name)["jobs"][job_id]
-    # A `name:` would change the check name the ruleset matches.
-    assert "name" not in job, f"{name}:{job_id} sets name {job['name']!r}"
+    assert _check_name(job_id, job) == check, f"{name}:{job_id} reports {_check_name(job_id, job)!r}"
     cond = str(job.get("if", ""))
     assert "merge_group" not in cond, f"{name}:{job_id} is conditioned on merge_group: {cond}"
+
+
+def test_each_required_check_name_is_reported_by_exactly_one_job():
+    """Required checks match by name alone; a second job with the name could satisfy it."""
+    names = [_check_name(j, job) for p in sorted(_WORKFLOWS.glob("*.yml"))
+             for j, job in (_load(p.name).get("jobs") or {}).items()]
+    required = [c for jobs in REQUIRED.values() for c in jobs.values()]
+    assert {c: names.count(c) for c in required} == {c: 1 for c in required}
 
 
 @pytest.mark.parametrize("job_id", SHARD_JOBS)

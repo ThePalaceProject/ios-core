@@ -44,6 +44,9 @@ concurrency:
 
 jobs:
   build:
+    # The check name differs from Unit Tests' `build`: required checks match by
+    # name alone, so a shared name would let either job satisfy both.
+    name: build-nodrm
     runs-on: macos-26
     env:
       # The build writes here; the product check below reads from here.
