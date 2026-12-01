@@ -879,7 +879,7 @@ struct AppContainer: @unchecked Sendable {
 
     /// `false` when XCTest hosts the app. The egress gate fails a credentialed
     /// request to a library it does not know, and a launch request has no fixed
-    /// time relative to the run, so the test host does not send one at all.
+    /// time relative to the run, so the test host's catalog tab does not send one.
     static func sendsLaunchRequests(environment: [String: String]) -> Bool {
         environment["XCTestConfigurationFilePath"] == nil
     }
