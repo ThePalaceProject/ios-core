@@ -1954,16 +1954,12 @@ extension MyBooksDownloadCenter {
         // This covers `addDownloadTask`. The re-issue paths, including the
         // transfer retry, stamp in `persistReissuedTask`.
         let account = accountScope.currentAccountID ?? ""
-        // Taken now, not at completion: a library's details can be unloaded by
-        // then, and only a change from signed in to signed out may discard.
-        let startedWithCredentials = account.isEmpty ? nil : userAccount(forCapturedId: account).hasCredentials()
         stateManager.persistStartedTask(
             bookID: book.identifier,
             taskIdentifier: task.taskIdentifier,
             downloadURL: url,
             account: account,
-            expectedBytes: nil, startedWithCredentials: startedWithCredentials,
-            stampingAccountOn: task, libraryHosts: libraryServiceHosts(ofLibrary: account))
+            expectedBytes: nil, startedWithCredentials: startedWithCredentials(forAccount: account), stampingAccountOn: task, libraryHosts: libraryServiceHosts(ofLibrary: account))
     }
 
     // MARK: Transient-transfer retry (INV-6 — content transfer only)

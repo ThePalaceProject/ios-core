@@ -27,6 +27,14 @@ extension MyBooksDownloadCenter {
         return details.needsAuth
     }
 
+    /// Whether `accountID`'s library holds credentials as a download starts;
+    /// nil for no library. Taken at start, not at completion: a library's
+    /// details can be unloaded by then, and only a change from signed in to
+    /// signed out may discard the download.
+    func startedWithCredentials(forAccount accountID: String) -> Bool? {
+        accountID.isEmpty ? nil : userAccount(forCapturedId: accountID).hasCredentials()
+    }
+
     /// Records a transfer retry's new task under the library the download
     /// started in: the saved record's account carries over to the new record
     /// and is stamped on the new task, rather than whichever library is
