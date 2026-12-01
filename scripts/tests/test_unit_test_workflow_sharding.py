@@ -52,9 +52,13 @@ def test_changes_job_runs_the_relevance_script_and_exposes_its_decision():
     assert JOBS["changes"]["outputs"]["run"] == "${{ steps.decide.outputs.run }}"
 
 
-@pytest.mark.parametrize("job", ["build", "test"])
-def test_build_and_test_run_only_when_the_changes_require_it(job):
-    assert JOBS[job]["if"] == "needs.changes.outputs.run == 'true'"
+@pytest.mark.parametrize("job,cond", [
+    ("build", "needs.changes.outputs.run == 'true'"),
+    # The merge queue builds only; the shards ran on the pull request.
+    ("test", "needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'"),
+])
+def test_build_and_test_run_only_when_the_changes_require_it(job, cond):
+    assert JOBS[job]["if"] == cond
     assert "changes" in (JOBS[job]["needs"] if isinstance(JOBS[job]["needs"], list)
                          else [JOBS[job]["needs"]])
 
