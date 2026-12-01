@@ -143,7 +143,7 @@ struct CatalogLaneMoreView: View {
     // MARK: - Navigation
 
     private func presentBookDetail(_ book: TPPBook) {
-        // PP-5022 — pushes go through the `@EnvironmentObject` coordinator, i.e.
+        // Pushes go through the `@EnvironmentObject` coordinator, i.e.
         // the stack actually hosting this view. This view is reached from
         // `BookDetailView` on EVERY tab, so it must never assert a tab identity
         // to the hub; `NavigationHostView` is the only authority on that.

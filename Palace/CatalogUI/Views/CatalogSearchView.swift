@@ -8,14 +8,13 @@ import PalaceBookRegistry
 import PalaceUtilities
 
 // MARK: - Accessibility focus target
-// PP-4641: after a search completes, VoiceOver focus must remain on the search
-// field (WCAG 3.2.2 On Input) rather than drift into the results list. (This
-// reverses PP-3834, which had deliberately moved focus into the results.)
+// After a search completes, VoiceOver focus must remain on the search
+// field (WCAG 3.2.2 On Input) rather than drift into the results list.
 private enum SearchAccessibilityFocus: Hashable {
     case searchField
 }
 
-// MARK: - Post-search accessibility gate (PP-4641)
+// MARK: - Post-search accessibility gate
 /// Pure decision for whether, when a search finishes, we should perform the
 /// post-search VoiceOver work: re-assert focus on the search field and announce
 /// the result count. Extracted so the gating logic is unit-testable without a
@@ -35,7 +34,7 @@ enum SearchAccessibilityFocusPolicy {
 // MARK: - SearchView
 struct CatalogSearchView: View {
     @StateObject private var viewModel: CatalogSearchViewModel
-    // PP-5021: the search field is a UIViewRepresentable (VerbatimTextField),
+    // The search field is a UIViewRepresentable (VerbatimTextField),
     // which does not participate in SwiftUI's focus system. The field drives
     // this flag both ways through its delegate.
     @State private var isSearchFieldFocused: Bool = false
@@ -239,7 +238,7 @@ private extension CatalogSearchView {
         .accessibilityIdentifier(AccessibilityID.Search.noResultsView)
     }
 
-    /// PP-4641: when a search finishes under VoiceOver, keep focus on the search
+    /// When a search finishes under VoiceOver, keep focus on the search
     /// field (so activating Search isn't an unexpected change of context) and
     /// announce the result count. The short delay lets the results list render
     /// first, so our focus assertion wins the race against SwiftUI's automatic
@@ -288,7 +287,7 @@ private extension CatalogSearchView {
 
     var searchBar: some View {
         ZStack {
-            // PP-5021: a plain SwiftUI TextField cannot reach `smartQuotesType`,
+            // A plain SwiftUI TextField cannot reach `smartQuotesType`,
             // so a typed ' arrived at the server as U+2019. Measured: adding
             // .autocorrectionDisabled() does NOT suppress it.
             VerbatimTextField(
