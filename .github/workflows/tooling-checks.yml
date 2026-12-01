@@ -176,6 +176,14 @@ jobs:
           fi
           python3 scripts/check-no-raw-urlsession.py --stale fail
 
+      - name: No app-delegate lifecycle callbacks in the scene-based app
+        run: |
+          if [ ! -f scripts/check-scene-lifecycle-callbacks.py ]; then
+            echo "::error::scripts/check-scene-lifecycle-callbacks.py is missing — the gate cannot run."
+            exit 1
+          fi
+          python3 scripts/check-scene-lifecycle-callbacks.py
+
       # 3b. verify-pr detector wiring test. The decomposition ratchets
       #     (locator count, file-size ceiling, .shared reads, package-test
       #     wiring) each shipped with a
