@@ -450,10 +450,12 @@ def test_a_missing_fifth_report_turns_the_gate_red():
     assert shards.verify_union(plan, reports + [_report(plan, 4)]) == []
 
 
-def test_the_workflow_runs_five_shards():
+def test_the_workflow_runs_four_shards():
+    """Four, not five: a fifth shard adds a macOS job per run to a queue that
+    is full most of the time; the longer budget gives the headroom instead."""
     import yaml
     doc = yaml.safe_load((REPO / ".github/workflows/unit-testing.yml").read_text())
-    assert doc["env"]["UNIT_TEST_SHARDS"] == 5
+    assert doc["env"]["UNIT_TEST_SHARDS"] == 4
 
 
 def test_verify_union_catches_a_class_run_twice():

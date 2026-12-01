@@ -41,13 +41,12 @@ commit.
 
 ## Why: the macOS queue
 
-Measured in November 2026 (Unit Tests updated for five shards in December), one
-push to a code PR into `develop` starts about nine macOS jobs and about 187
-macOS minutes:
+Measured in November 2026, one push to a code PR into `develop` starts about
+eight macOS jobs and about 185 macOS minutes:
 
 | Workflow | macOS minutes |
 |---|---|
-| Unit Tests (a build of ~15, then five shards of ~20-30) | ~125 |
+| Unit Tests (a build of ~17, then four shards of ~20-40) | ~123 |
 | UI Journeys | ~27 |
 | Thread Sanitizer | ~21 |
 | NonDRM Build | ~13 |
