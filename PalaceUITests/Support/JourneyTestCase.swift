@@ -32,6 +32,11 @@ class JourneyTestCase: XCTestCase {
     }
 
     private var cleanupRegistered = false
+    private var lastScenario: String?
+
+    /// Set once a journey has signed in to the fixture library, so the
+    /// teardown signs out again (see `signOutAfterJourney`).
+    var signedInToFixtureLibrary = false
 
     private func registerCleanup() {
         guard !cleanupRegistered else { return }
@@ -43,7 +48,36 @@ class JourneyTestCase: XCTestCase {
             }
             app?.terminate()
             app = nil
+            if signedInToFixtureLibrary {
+                signOutAfterJourney()
+            }
         }
+    }
+
+    /// A journey that signed in leaves the fixture library's credentials in
+    /// the simulator keychain, which outlives the app, so the next user of the
+    /// simulator finds it signed in. Sign out the way a patron does: through
+    /// the app, which also runs the DRM deauthorization a keychain wipe skips.
+    /// Relaunches first so sign-out starts from a known screen. If that does
+    /// not reach the signed-out state, a reset launch wipes the credentials
+    /// instead; the fixture library holds no DRM activation to orphan. Neither
+    /// path fails the journey: its own result is what the run reports.
+    private func signOutAfterJourney() {
+        guard let scenario = lastScenario else { return }
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        XCTExpectFailure("signing out after the journey", options: options) {
+            self.app = makeApp(scenario: scenario, resetState: false)
+            let signedOut = signOutOfFixtureLibrary()
+            app.terminate()
+            if !signedOut {
+                let wipe = makeApp(scenario: scenario, resetState: true)
+                _ = wipe.tabBars.firstMatch.waitForExistence(timeout: 30)
+                wipe.terminate()
+            }
+        }
+        app = nil
+        signedInToFixtureLibrary = false
     }
 
     // MARK: - Launch
@@ -57,14 +91,19 @@ class JourneyTestCase: XCTestCase {
             return
         }
         Self.warmUpOnce(fixtures: fixtures)
+        self.app = makeApp(scenario: scenario, resetState: resetState, arguments: arguments)
+        lastScenario = scenario
+        registerCleanup()
+    }
+
+    private func makeApp(scenario: String, resetState: Bool, arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["PALACE_MOCK_BACKEND_SCENARIO"] = scenario
-        app.launchEnvironment["PALACE_MOCK_BACKEND_FIXTURES"] = fixtures
+        app.launchEnvironment["PALACE_MOCK_BACKEND_FIXTURES"] = Self.fixturesDirectory ?? ""
         app.launchEnvironment["PALACE_MOCK_BACKEND_RESET"] = resetState ? "1" : "0"
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
         app.launch()
-        self.app = app
-        registerCleanup()
+        return app
     }
 
     private static var didWarmUp = false

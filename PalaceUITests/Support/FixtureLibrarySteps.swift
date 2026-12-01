@@ -62,6 +62,33 @@ extension JourneyTestCase {
             XCTAssertFalse(app.textFields[AccessibilityID.SignIn.barcodeField].isEnabled,
                            "a signed-in account locks the barcode field")
         }
+        signedInToFixtureLibrary = true
+    }
+
+    /// Signs out of the fixture library from Settings, the way a patron does,
+    /// and waits until the account offers Sign in again. Returns whether it got
+    /// there; the teardown uses it and decides what a miss means.
+    func signOutOfFixtureLibrary(timeout: TimeInterval = 30) -> Bool {
+        let settingsTab = app.tabBars.buttons[AccessibilityID.TabBar.settingsTab]
+        guard settingsTab.waitForExistence(timeout: timeout), settingsTab.isHittable else { return false }
+        settingsTab.tap()
+        let libraries = app.descendants(matching: .any)[AccessibilityID.Settings.manageLibrariesButton]
+        guard libraries.waitForExistence(timeout: timeout), libraries.isHittable else { return false }
+        libraries.tap()
+        let row = app.staticTexts[FixtureLibrary.libraryName].firstMatch
+        guard row.waitForExistence(timeout: timeout), row.isHittable else { return false }
+        row.tap()
+        let button = app.buttons[AccessibilityID.SignIn.signInButton]
+        guard button.waitForExistence(timeout: timeout) else { return false }
+        if button.label == "Sign out" {
+            button.tap()
+            let confirm = app.alerts["Sign out"].buttons["Sign out"]
+            guard confirm.waitForExistence(timeout: timeout) else { return false }
+            confirm.tap()
+        }
+        let signedOut = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Sign in"),
+                                                  object: button)
+        return XCTWaiter().wait(for: [signedOut], timeout: timeout) == .completed
     }
 
     /// Borrows the book from its detail page, checks the loan sheet, and dismisses it.
