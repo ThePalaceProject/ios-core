@@ -8,8 +8,7 @@
 import XCTest
 @testable import Palace
 
-/// Behavior specs for the `sideLoadingEnabled` feature-flag resolution
-/// (PP-2679 / PP-2677).
+/// Behavior specs for the `sideLoadingEnabled` feature-flag resolution.
 ///
 /// These tests pin the RESOLUTION PRECEDENCE, not the default value:
 ///   1. UserDefaults local override (either direction) wins.
