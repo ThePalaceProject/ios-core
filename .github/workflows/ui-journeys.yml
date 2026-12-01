@@ -5,6 +5,10 @@ name: UI Journeys
 # Not a required check: a path-filtered workflow that is required would wait
 # forever on PRs it skips. The unit-test run and its coverage use the Palace
 # scheme and are unaffected; this lane uses the PalaceUITests scheme.
+# A pull request into develop runs this macOS lane only with the `full-ci`
+# label; pull requests into main, release/* and hotfix/* always run it, and
+# nightly.yml runs it on develop every night. Each run took a macOS runner
+# from a pool of about five on every push.
 on:
   pull_request:
     # Pull requests into a feature/** branch skip this macOS workflow; the
@@ -17,6 +21,7 @@ on:
       - 'Palace.xcodeproj/**'
       - 'ios-audiobooktoolkit'
       - '.github/workflows/ui-journeys.yml'
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 concurrency:
@@ -25,6 +30,7 @@ concurrency:
 
 jobs:
   journeys:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') || github.base_ref == 'main' || startsWith(github.base_ref, 'release/') || startsWith(github.base_ref, 'hotfix/')
     runs-on: macos-26
     timeout-minutes: 60
     steps:
