@@ -77,7 +77,7 @@ Write for a colleague opening the repo cold, not for tooling. These are enforced
 **Commit bodies.** Optional; at most ~10 lines with the same content as What/Why. No AI trailer. A single `Scope: ...` or `Not done: ...` line is allowed where a local hook asks for it.
 
 **Source comments** (`Palace/`, `PalaceTests/`). Explain why: an invariant, a platform quirk, a non-obvious constraint. The code says what.
-- Allowed references: Jira keys, GitHub PR/issue numbers, Apple docs or radar URLs, `docs/architecture/` pages.
+- Allowed references: GitHub PR/issue numbers, Apple docs or radar URLs, `docs/architecture/` pages. No Jira keys: write the reason itself in the comment (PR titles, PR bodies and commit subjects may still carry keys). The one exception is the `// Known:` marker below.
 - Not allowed: run/campaign IDs, reviewer names or rounds, citations of this file, incident diaries, mutation-run narratives, ALL-CAPS section headings.
 - File headers at most ~10 lines (the check fails at 15). Design essays go in `docs/architecture/` with a link.
 - Test doc comments: one or two lines on the behavior pinned and why it matters.

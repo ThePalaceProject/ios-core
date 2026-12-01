@@ -215,3 +215,74 @@ def test_known_behavior_marker_is_an_allowed_comment(tmp_path):
           "}\n")
     r = run(tmp_path)
     assert r.returncode == 0, r.stdout
+
+
+def _staged_diff(repo: Path, tmp_path: Path) -> Path:
+    _git(repo, "add", "-A")
+    diff = tmp_path / "staged.diff"
+    diff.write_text(_git(repo, "diff", "--cached"))
+    return diff
+
+
+@pytest.mark.parametrize("comment", [
+    "// Retries once because the server returns 503 on cold start (PP-1234).",
+    "/// PP-4542: wait for the content before binding the player.",
+    "// TODO: SIMPLY-2656 remove this hack.",
+    "let x = 1 // see PP-77",
+])
+def test_jira_key_in_an_added_comment_fails_in_diff_mode(tmp_path, comment):
+    repo = _repo_with_existing_violation(tmp_path)
+    write(repo, "Palace/New.swift", f"import Foundation\n{comment}\n")
+    r = run(repo, "--diff", str(_staged_diff(repo, tmp_path)))
+    assert r.returncode == 1, r.stdout
+    assert "Palace/New.swift:2: Jira key in a comment" in r.stdout, r.stdout
+
+
+def test_jira_key_on_a_changed_comment_line_fails_in_base_mode(tmp_path):
+    repo = _repo_with_existing_violation(tmp_path)
+    _git(repo, "branch", "base")
+    write(repo, "Palace/Old.swift",
+          "import Foundation\n// swarm_aaaaaaaa legacy\nstruct Old {}\n// Same guard as PP-5001.\n")
+    r = run(repo, "--base", "base")
+    assert r.returncode == 1
+    assert "Palace/Old.swift:4: Jira key in a comment" in r.stdout, r.stdout
+
+
+def test_jira_key_in_a_string_literal_or_identifier_is_not_flagged(tmp_path):
+    repo = _repo_with_existing_violation(tmp_path)
+    write(repo, "PalaceTests/T.swift",
+          'import XCTest\nlet ticket = "PP-4963"\nlet note = #"see PP-1 // PP-2"#\n'
+          "func testPP_4963_restoresPosition() {}\n")
+    r = run(repo, "--diff", str(_staged_diff(repo, tmp_path)))
+    assert r.returncode == 0, r.stdout
+
+
+def test_known_behavior_marker_keeps_its_key_in_diff_mode(tmp_path):
+    repo = _repo_with_existing_violation(tmp_path)
+    write(repo, "PalaceTests/T.swift",
+          "import XCTest\n// Known: PP-1234 the alert still shows; may be wrong\n")
+    r = run(repo, "--diff", str(_staged_diff(repo, tmp_path)))
+    assert r.returncode == 0, r.stdout
+
+
+def test_comment_without_a_key_passes_in_diff_mode(tmp_path):
+    repo = _repo_with_existing_violation(tmp_path)
+    write(repo, "Palace/New.swift",
+          "import Foundation\n// Retries once because the server returns 503 on cold start.\n"
+          "// Encodes as UTF-8; SHA-256 of the body is the cache key.\n")
+    r = run(repo, "--diff", str(_staged_diff(repo, tmp_path)))
+    assert r.returncode == 0, r.stdout
+
+
+def test_legacy_jira_key_is_reported_only_with_jira_keys_flag(tmp_path):
+    write(tmp_path, "Palace/Legacy.swift", "import Foundation\n// Pins PP-4129.\n")
+    assert run(tmp_path).returncode == 0
+    r = run(tmp_path, "--jira-keys")
+    assert r.returncode == 1
+    assert "Palace/Legacy.swift:2: Jira key in a comment" in r.stdout, r.stdout
+
+
+def test_tracked_pre_commit_hook_blocks_a_jira_key_comment(tmp_path):
+    r = _run_hook(_hook_repo(tmp_path, "// Retries once (PP-1234)."))
+    assert r.returncode != 0
+    assert "comment_hygiene FAIL" in r.stderr, r.stderr

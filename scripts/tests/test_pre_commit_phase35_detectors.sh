@@ -247,7 +247,7 @@ rm -rf Palace/AppInfrastructure/Leaky.swift
 git add -A Palace 2>/dev/null || true
 
 # --- Assert 7: AUTH_CHALLENGE_ASYNC_FORM detector fires on its fixture ---
-# (PP-4895) An authentication-challenge delegate callback written in the
+# An authentication-challenge delegate callback written in the
 # completion-handler form must block: the Xcode 26.2 ClangImporter can leave it
 # unmatched, which strips it from the ObjC runtime, and URLSession then never
 # calls it — the challenge goes unanswered with no error. Rewriting it in the
@@ -298,8 +298,8 @@ if [ "$ACF_CLEAN_EXIT" -ne 0 ]; then
   exit 1
 fi
 
-# --- Assert 9: COMMENT_HYGIENE fires on a run ID in an added comment, and ---
-# clears when the comment explains the code instead.
+# --- Assert 9: COMMENT_HYGIENE fires on a run ID or a Jira key in an added ---
+# comment, and clears when the comment explains the code instead.
 cat > Palace/Commented.swift <<'EOF'
 import Foundation
 // Extracted in swarm_47883816 B3.
@@ -315,9 +315,25 @@ if [ "$CH_EXIT" -eq 0 ] || ! echo "$CH_OUT" | grep -q "COMMENT_HYGIENE"; then
   echo "$CH_OUT" | sed 's/^/    /'
   exit 1
 fi
+# A Jira key in an added comment blocks too; the comment states the reason.
 cat > Palace/Commented.swift <<'EOF'
 import Foundation
 // Retries once because the server returns 503 on a cold start (PP-1234).
+struct Commented {}
+EOF
+git add Palace/Commented.swift
+set +e
+CH_KEY_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+CH_KEY_EXIT=$?
+set -e
+if [ "$CH_KEY_EXIT" -eq 0 ] || ! echo "$CH_KEY_OUT" | grep -q "Jira key in a comment"; then
+  echo "FAIL: a Jira key in an added comment did not block (exit $CH_KEY_EXIT)"
+  echo "$CH_KEY_OUT" | sed 's/^/    /'
+  exit 1
+fi
+cat > Palace/Commented.swift <<'EOF'
+import Foundation
+// Retries once because the server returns 503 on a cold start.
 struct Commented {}
 EOF
 git add Palace/Commented.swift
@@ -332,7 +348,7 @@ if [ "$CH_CLEAN_EXIT" -ne 0 ]; then
 fi
 
 # --- Assert 11: FORMATTER_IN_FUNCTION blocks a date formatter built inside a ---
-# function body (PP-5498), and clears when the formatter moves to a configured-
+# function body, and clears when the formatter moves to a configured-
 # once static.
 cat > Palace/Stamp.swift <<'EOF'
 import Foundation
@@ -439,7 +455,7 @@ if [ "$SSC_BYPASS_EXIT" -ne 0 ]; then
 fi
 
 # --- Assert 12: NO_RAW_URLSESSION blocks a new URLSession.shared, and clears on the fix ---
-# (PP-5639) The gate scans the whole tree; the fixture repo holds none of the
+# The gate scans the whole tree; the fixture repo holds none of the
 # allowlisted sites, so this also proves stale allowlist entries do not block
 # the hook (it runs the gate with the default --stale warn).
 cat > Palace/RawSession.swift <<'EOF'

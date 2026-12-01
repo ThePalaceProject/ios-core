@@ -3,11 +3,15 @@
 rules in CLAUDE.md "Writing conventions".
 
 Flags internal run IDs, harness paths and reviewer narratives in comments, and
-file-header comment blocks longer than HEADER_MAX lines.
+file-header comment blocks longer than HEADER_MAX lines. In --diff and --base
+mode it also flags a Jira key on an added or changed comment line: the comment
+states the reason itself. Keys in string literals and `// Known: PP-1234`
+markers (scripts/list-known-behaviors.py) are not flagged.
 
   check-comment-hygiene.py                 # whole tree
   check-comment-hygiene.py --diff FILE     # only lines added by a unified diff
   check-comment-hygiene.py --base REF      # only lines changed since merge-base with REF
+  check-comment-hygiene.py --jira-keys     # whole tree, Jira keys included (a census)
 
 Exit codes: 0 clean, 1 findings, 2 input error.
 """
@@ -37,6 +41,11 @@ PATTERNS = [
     (re.compile(r"\bforge-review\b", re.I), "reviewer-role narrative"),
     (re.compile(r"\brev_[0-9a-f]{6,}\b", re.I), "review ID"),
 ]
+
+# Jira project keys. Checked on changed lines only, so comments written before
+# the rule do not fail the whole-tree run; --jira-keys runs it over the tree.
+JIRA_KEY = re.compile(r"\b(?:PP|SIMPLY)-\d+\b")
+KNOWN_MARKER = re.compile(r"^\s*Known:")
 
 
 def comment_lines(source: str) -> dict[int, str]:
@@ -142,7 +151,10 @@ def header_length(source: str) -> tuple[int, int]:
     return start, last - start + 1
 
 
-def scan_file(path: Path, rel: str, only_lines: set[int] | None = None) -> list[str]:
+def scan_file(path: Path, rel: str, only_lines: set[int] | None = None,
+              jira_keys: bool | None = None) -> list[str]:
+    if jira_keys is None:
+        jira_keys = only_lines is not None
     try:
         source = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -156,6 +168,11 @@ def scan_file(path: Path, rel: str, only_lines: set[int] | None = None) -> list[
             if m:
                 findings.append(f"{rel}:{ln}: {label}: {m.group(0)!r}")
                 break
+        else:
+            m = JIRA_KEY.search(text) if jira_keys and not KNOWN_MARKER.match(text) else None
+            if m:
+                findings.append(f"{rel}:{ln}: Jira key in a comment (state the reason "
+                                f"instead): {m.group(0)!r}")
     start, length = header_length(source)
     if length > HEADER_MAX:
         header_lines = set(range(start, start + length))
@@ -211,6 +228,8 @@ def main(argv=None) -> int:
     group.add_argument("--base", help="git ref; check lines changed since its merge-base")
     ap.add_argument("--root", help="repository root (default: git toplevel, else cwd)")
     ap.add_argument("--quiet", action="store_true", help="print findings only")
+    ap.add_argument("--jira-keys", action="store_true",
+                    help="whole-tree mode: also report Jira keys in comments")
     args = ap.parse_args(argv)
     root = Path(args.root or _toplevel()).resolve()
 
@@ -242,7 +261,7 @@ def main(argv=None) -> int:
                 changed[rel] = None
         for rel, lines in sorted(changed.items()):
             if lines is None and in_scope(rel):
-                findings += scan_file(root / rel, rel)
+                findings += scan_file(root / rel, rel, jira_keys=True)
                 continue
             if lines and in_scope(rel):
                 findings += scan_file(root / rel, rel, lines)
@@ -253,7 +272,8 @@ def main(argv=None) -> int:
                 continue
             for path in sorted(base.rglob("*")):
                 if path.suffix in EXTENSIONS and path.is_file():
-                    findings += scan_file(path, path.relative_to(root).as_posix())
+                    findings += scan_file(path, path.relative_to(root).as_posix(),
+                                          jira_keys=args.jira_keys)
 
     for f in findings:
         print(f)
