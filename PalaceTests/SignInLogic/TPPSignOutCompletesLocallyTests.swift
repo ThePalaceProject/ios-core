@@ -5,7 +5,7 @@
 //  Sign Out must always remove the patron's credentials from this device:
 //  when Adobe deauthorization answers, when it never answers, when the
 //  business logic is released mid-sign-out, and when the server sign-out
-//  fails with a 401 or no connection (PP-5449).
+//  fails with a 401 or no connection.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

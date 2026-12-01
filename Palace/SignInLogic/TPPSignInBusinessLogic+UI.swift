@@ -144,7 +144,7 @@ extension TPPSignInBusinessLogic {
 extension TPPSignInBusinessLogic {
     /// `Basic` credentials for the profile request, from the same values
     /// sign-in persists. Sent up front because the network layer answers a
-    /// Basic challenge only from the library's own hosts (PP-5639); the URL
+    /// Basic challenge only from the library's own hosts; the URL
     /// is the profile endpoint this library's authentication document names.
     /// Sign-out with empty fields uses the stored card of the library being
     /// signed out; sign-in validates only what was typed.

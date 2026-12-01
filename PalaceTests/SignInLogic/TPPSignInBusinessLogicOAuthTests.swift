@@ -143,7 +143,7 @@ final class TPPSignInBusinessLogicOAuthTests: XCTestCase {
         // the credential request at all, which the parser only does on its
         // success branch. The store-then-dispatch ORDER is covered where it is
         // deterministic — AuthReducer's own tests in PalaceAuth, against the
-        // state machine rather than through the network (PP-5301).
+        // state machine rather than through the network.
         postOAuthRedirect(url)
         await businessLogic._awaitSignInWorkForTesting()
 

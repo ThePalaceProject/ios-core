@@ -8,7 +8,7 @@
 import XCTest
 @testable import Palace
 
-/// PP-5473 — the account page's sign-in is the one that opens the browser, so
+/// The account page's sign-in is the one that opens the browser, so
 /// the page built from an app container must listen on that container's
 /// redirect relay, where the app delegate delivers.
 @MainActor

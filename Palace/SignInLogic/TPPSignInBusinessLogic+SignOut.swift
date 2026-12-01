@@ -201,7 +201,7 @@ extension TPPSignInBusinessLogic {
 
         request.timeoutInterval = 45
 
-        // PP-4986: built for `libraryAccountID`, not necessarily the current library.
+        // Built for `libraryAccountID`, not necessarily the current library.
         // enableTokenRefresh stays FALSE here.
         //
         // Turning it on does fetch a fresher licensor, which is what sign-out
@@ -239,7 +239,7 @@ extension TPPSignInBusinessLogic {
         // DOES opt in, because a patron borrowing with a dead token genuinely
         // needs to re-authenticate and a sign-in prompt is the right answer
         // there. Signing out is the one flow where it never is.
-        // PP-5301: awaited directly rather than wrapped in a `Task`. This
+        // Awaited directly rather than wrapped in a `Task`. This
         // method is `async`, so a Task here would let it return as soon as the
         // request was *started* — callers awaiting the sign-out would race it.
         // Both handlers below are main-actor isolated and this method is on a
@@ -384,7 +384,7 @@ extension TPPSignInBusinessLogic {
         }
 
         // Capture the access token before removeAll() wipes it.
-        // CM logout endpoints (OIDC and SAML SLO / PP-3452) require
+        // CM logout endpoints (OIDC and SAML SLO) require
         // Authorization: Bearer <token>; we need this for the API calls
         // in performFinalSignOutCleanup.
         let cmLogoutAccessToken: String? = {
@@ -408,7 +408,7 @@ extension TPPSignInBusinessLogic {
         // OAuth: patron authenticates via WKWebView, so clearing WKWebView data
         // invalidates the IdP session on this device.
         //
-        // SAML: if the CM advertises a logout link (PP-3452), call the CM's
+        // SAML: if the CM advertises a logout link, call the CM's
         // saml_logout_redirect endpoint with Bearer — this invalidates the
         // server-side credential and, if the IdP supports SLO, the IdP session.
         // Then clear WKWebView data to invalidate local cookies.
@@ -430,7 +430,7 @@ extension TPPSignInBusinessLogic {
     }
 
     /// The sign-out steps that need only the library's collaborators, so a
-    /// sign-out whose business logic was released still runs them (PP-5449).
+    /// sign-out whose business logic was released still runs them.
     /// `selectedIDP`, the SAML helper and the reducer state belong to the
     /// business logic and are released with it.
     private static func removeLocalLibraryState(libraryAccountID: String,
@@ -460,7 +460,7 @@ extension TPPSignInBusinessLogic {
     /// Routes to the appropriate IdP session-clearing step based on auth type.
     ///
     /// OIDC: authenticated API call to CM end-session endpoint, then WKWebView cleanup.
-    /// SAML + logout link present (PP-3452): authenticated API call to CM
+    /// SAML + logout link present: authenticated API call to CM
     ///   saml_logout_redirect, then WKWebView cleanup.
     /// Everything else: WKWebView cleanup only.
     // Swift 6 `complete`: the `completion`-capturing WebKit `removeData`
@@ -498,7 +498,7 @@ extension TPPSignInBusinessLogic {
                 }
                 // `clearWebViewData` is main-actor isolated and this callback
                 // arrives off the main actor. Marking the logout callback
-                // `@Sendable` is what makes the compiler say so (PP-5301).
+                // `@Sendable` is what makes the compiler say so.
                 Task { @MainActor in
                     self.clearWebViewData(completion: completionBox.call)
                 }
@@ -521,7 +521,7 @@ extension TPPSignInBusinessLogic {
                 }
                 // `clearWebViewData` is main-actor isolated and this callback
                 // arrives off the main actor. Marking the logout callback
-                // `@Sendable` is what makes the compiler say so (PP-5301).
+                // `@Sendable` is what makes the compiler say so.
                 Task { @MainActor in
                     self.clearWebViewData(completion: completionBox.call)
                 }
@@ -571,7 +571,7 @@ extension TPPSignInBusinessLogic {
 
     #if FEATURE_DRM_CONNECTOR
     /// The CM logout request for the selected auth method: OIDC end-session or
-    /// SAML logout (PP-3452). Nil for methods without one.
+    /// SAML logout. Nil for methods without one.
     private func cmLogoutRequest(accessToken: String?) -> URLRequest? {
         if selectedAuthentication?.isOidc == true {
             return oidcLogoutRequest(accessToken: accessToken)
@@ -586,7 +586,7 @@ extension TPPSignInBusinessLogic {
     ///
     /// Holds the user account strongly and the business logic weakly: the view
     /// model that owns this object can be released while RMSDK works, and the
-    /// credentials must still leave the keychain (PP-5449).
+    /// credentials must still leave the keychain.
     private func finishSignOutAfterDeauthorization() -> @MainActor () -> Void {
         let account = userAccount
         let generation = signOutSnapshot
@@ -704,7 +704,7 @@ extension TPPSignInBusinessLogic {
             }
             // RMSDK gives no bound on when, or whether, the callback arrives.
             // The patron asked to sign out, so after the timeout the local
-            // cleanup runs without it (PP-5449).
+            // cleanup runs without it.
             deauthorizationTimeoutScheduler(adobeDeauthorizationTimeout) {
                 latch.fire(timedOut: true)
             }

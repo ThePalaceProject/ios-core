@@ -67,7 +67,7 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
         // redirect, so `didFinish` fires inside the wait this test performs
         // anyway — the observation is free, and it is what proves the
         // `didFinish` witness is registered with WebKit rather than merely
-        // present on the coordinator (PP-5251's sibling hazard, #1205).
+        // present on the coordinator (the `@objc` witness hazard, #1205).
         // A flag rather than a second expectation: the redirect is cancelled in
         // `decidePolicyFor`, so whether a later navigation re-raises the
         // overlay is a timing detail this test must not depend on.
@@ -217,8 +217,8 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
         XCTAssertTrue(cookieNames.contains("csrf"))
     }
 
-    // The standalone real-WKWebView overlay test that lived here was removed in
-    // PP-5297. It waited on a fresh navigation purely to observe
+    // The standalone real-WKWebView overlay test that lived here was removed.
+    // It waited on a fresh navigation purely to observe
     // `isLoading`, and WebKit's cold start (WebContent + GPU + Networking
     // helpers) landed inside its deadline on CI: 5s, then 15s, then 30s each
     // proved insufficient in turn, and it failed at 27.836s with parallelism
