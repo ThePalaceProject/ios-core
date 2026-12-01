@@ -13,7 +13,7 @@ extension LoanTimeRemaining {
         case .days(let days):
             return "\(days) \(days == 1 ? "day" : "days")"
         case .dueToday:
-            return Strings.BookDetailView.dueToday
+            return NSLocalizedString("Due today", comment: "Loan countdown on the day the loan is due")
         case .expired:
             return "0 expired"
         }

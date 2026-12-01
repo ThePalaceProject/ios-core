@@ -107,7 +107,7 @@ final class LoanTimeRemainingTests: XCTestCase {
   func testDisplayText() {
     XCTAssertEqual(LoanTimeRemaining.days(21).displayText, "21 days")
     XCTAssertEqual(LoanTimeRemaining.days(1).displayText, "1 day")
-    XCTAssertEqual(LoanTimeRemaining.dueToday.displayText, Strings.BookDetailView.dueToday)
+    XCTAssertEqual(LoanTimeRemaining.dueToday.displayText, "Due today")
     XCTAssertEqual(LoanTimeRemaining.expired.displayText, "0 expired")
   }
 }

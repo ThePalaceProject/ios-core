@@ -893,7 +893,6 @@ struct Strings {
         /// which renders a loan-duration label on already-borrowed books.
         static let borrowingInProgress = NSLocalizedString("Borrowing…", comment: "Status label shown while a borrow request is in flight, before the download begins.")
         static let due = NSLocalizedString("Due", comment: "")
-        static let dueToday = NSLocalizedString("Due today", comment: "Loan countdown on the day the loan is due")
         /// Hold position plus how many copies are out, as ONE plural-aware
         /// sentence. It was assembled from a `copy`/`copies` fragment chosen in
         /// Swift, which cannot express German verb agreement ("1 Exemplar IST",
