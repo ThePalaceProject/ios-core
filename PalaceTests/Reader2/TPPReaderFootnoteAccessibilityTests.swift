@@ -211,6 +211,15 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
 
   /// The element id is passed as a JSON string literal, so an id holding a
   /// quote cannot end the string and run as script.
+  /// Readium wraps fixed-layout scripts in a template literal, where `${` in a
+  /// book's id would be evaluated.
+  func testFocusTargetJS_idWithDollarBrace_carriesNoTemplateInterpolation() {
+    let js = FA.focusTargetJavaScript(elementID: "a${alert(1)}")
+
+    XCTAssertFalse(js.contains("${"))
+    XCTAssertTrue(js.contains("a\\u0024{alert(1)}"))
+  }
+
   func testFocusTargetJS_quotesTheElementIDAsAJSONString() {
     let js = FA.focusTargetJavaScript(elementID: "a\"b")
 

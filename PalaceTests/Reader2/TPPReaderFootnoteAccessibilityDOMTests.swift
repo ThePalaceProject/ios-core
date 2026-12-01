@@ -22,20 +22,23 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
   /// `readium-sdk/TestData/moby-dick-preview-collection.epub` `OPS/preface_001.xhtml`,
   /// which is the book QA reported against. Extended with a backlink, a
   /// `role`-only reference, and a mixed `epub:type` + `role` element that the
-  /// pre-fix `||` chain classified as nothing, and a `role`-only endnote.
+  /// pre-fix `||` chain classified as nothing, and endnotes and a rear note.
   private static let fixture = """
   <?xml version="1.0" encoding="UTF-8"?>
   <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
   <head><title>Fixture</title><meta charset="utf-8"/></head>
   <body>
   <section epub:type="bodymatter">
-  <p id="r1">A sentence with a note.<a epub:type="noteref" href="#n1">1</a></p>
+  <p id="r1">A sentence with a note.<a id="ref1" epub:type="noteref" href="#n1">1</a></p>
   <p>Another, marked with ARIA only.<a role="doc-noteref" href="#n2">2</a></p>
   <p>And one carrying both.<span epub:type="chapter" role="doc-noteref">3</span></p>
   <aside epub:type="footnote" id="n1">
   <p>The note body.<a epub:type="doc-backlink" href="#r1">back</a></p>
   </aside>
   <aside role="doc-endnote" id="e1"><p>An endnote.</p></aside>
+  <aside epub:type="endnote" id="e2"><p>A second endnote.</p></aside>
+  <aside epub:type="rearnote" id="rn1"><p>A rear note.</p></aside>
+  <p><a id="anchor-only">An anchor with no link.</a></p>
   </section>
   </body>
   </html>
@@ -206,7 +209,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     // The fixture must have parsed, or a "0 labelled" result below would be
     // meaningless rather than a finding.
     let truth = try await evalInt(webView, Self.groundTruthJS)
-    XCTAssertEqual(truth, 6,
+    XCTAssertEqual(truth, 8,
                    "fixture did not parse as \(mimeType) — 0 labels would be vacuous, not a defect",
                    file: file, line: line)
 
@@ -239,7 +242,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
   func testAnnotate_whenParsedAsXHTML_labelsNamespacedEpubTypeElements() async throws {
     let (webView, labelled) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
 
-    XCTAssertEqual(labelled, 6,
+    XCTAssertEqual(labelled, 8,
                    "namespaced epub:type went unlabelled — VoiceOver reads raw link text")
     let ref = try await label(webView, "a[href='#n1']")
     XCTAssertEqual(ref, "Footnote 1", "noteref must announce its marker, not just 'link'")
@@ -255,7 +258,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
   func testAnnotate_whenParsedAsHTML_stillLabelsEpubTypeElements() async throws {
     let (webView, labelled) = try await loadAndAnnotate(mimeType: "text/html")
 
-    XCTAssertEqual(labelled, 6)
+    XCTAssertEqual(labelled, 8)
     let ref = try await label(webView, "a[href='#n1']")
     XCTAssertEqual(ref, "Footnote 1")
     let back = try await label(webView, "a[href='#r1']")
@@ -394,6 +397,42 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(active, "span||Footnote|e1|true")
   }
 
+  /// The note kinds DAISY lists all get the arrival label, whether named by
+  /// `epub:type` or `role`.
+  func testFocusTarget_epubTypeEndnoteAndRearnote_areAnnouncedLikeAFootnote() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    let endnote = try await focus(webView, "e2")
+    let rearnote = try await focus(webView, "rn1")
+
+    XCTAssertEqual(endnote, "note")
+    XCTAssertEqual(rearnote, "note")
+  }
+
+  /// The return link targets the reference itself, a link that is already
+  /// focusable; it must keep its place in the keyboard tab order.
+  func testFocusTarget_link_focusesItWithoutChangingItsTabOrder() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    _ = try await focus(webView, "ref1")
+
+    let active = try await activeElement(webView)
+    XCTAssertEqual(active, "a|ref1|1|r1|true")
+    let tabindex = try await webView.evaluateJavaScript(
+      "String(document.getElementById('ref1').getAttribute('tabindex'))") as? String
+    XCTAssertEqual(tabindex, "null")
+  }
+
+  /// An `<a>` with no `href` cannot take focus until it gets a tabindex.
+  func testFocusTarget_anchorWithoutHref_becomesFocusable() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    _ = try await focus(webView, "anchor-only")
+
+    let active = try await activeElement(webView)
+    XCTAssertEqual(active, "a|anchor-only|An anchor with no link.||true")
+  }
+
   /// Following the same reference again must not stack a second label.
   func testFocusTarget_note_repeated_keepsOneLabel() async throws {
     let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
@@ -459,7 +498,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     let (webView, labelled) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
 
     XCTAssertTrue(webView === viewAfterSkip, "the next load must reuse the launching view")
-    XCTAssertEqual(labelled, 6)
+    XCTAssertEqual(labelled, 8)
   }
 
   /// The CI hang: WebKit never reports the navigation. The waiter must return
