@@ -44,7 +44,6 @@ public final class StreamingReaderViewModel: ObservableObject {
 
     private let store: StreamingReaderProgressStoring
     private let reachability: ReachabilityProviding
-    private let urlSession: URLSession
 
     // MARK: - State
 
@@ -58,13 +57,11 @@ public final class StreamingReaderViewModel: ObservableObject {
     public init(
         book: TPPBook,
         store: StreamingReaderProgressStoring,
-        reachability: ReachabilityProviding,
-        urlSession: URLSession = .shared
+        reachability: ReachabilityProviding
     ) {
         self.book = book
         self.store = store
         self.reachability = reachability
-        self.urlSession = urlSession
         self.state = computeInitialState()
     }
 

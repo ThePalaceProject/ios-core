@@ -65,6 +65,8 @@ TEST_TARGETS = ("PalaceTests", "TenPrintCoverTests")
 # Work that is not a test class but has to run on some shard. Each is placed by
 # the same balancing as the classes, with the weight from the timings file.
 EXTRAS = ("streaming-on", "packages")
+# The planner's name for the unit that holds every isolated class (build_plan).
+SERIAL_PASS = "serial-pass"
 
 
 class PlanError(Exception):
@@ -99,7 +101,7 @@ def classes_from_enumeration(doc: dict) -> list[str]:
                 raise PlanError(f"unrecognised test identifier: {t!r}")
             if len(parts) == 3:
                 found.add(f"{parts[0]}/{parts[1]}")
-    return sorted(found)
+    return sorted(found - PER_RUN_CLASSES)
 
 
 def _values(doc: dict) -> list:
@@ -256,10 +258,23 @@ def build_plan(classes: list[str], timings: dict, shards: int, isolated: list[st
     scale = float(timings.get("class_scale", 1.0))
     seconds = {c: s * scale for c, s in timings.get("classes", {}).items()}
     extras = {e: timings.get("extras", {}).get(e, 0.0) for e in EXTRAS}
-    result = assign(classes, seconds, shards, extras)
+    # The isolated classes are one unit: one serial pass on one shard, weighed
+    # with the cost of launching it. A serial pass is a second xcodebuild run,
+    # and its launch, not its tests, is most of its time: about 250 s before the
+    # first result for under 20 s of tests (#1922, #1924). Spread by class, every
+    # shard holding one paid that launch outside its estimate, and the shard
+    # with the serial pass ran out of budget (#1912, #1918, #1922, #1924).
+    iso = set(isolated)
+    serial_seconds = 0.0
+    if iso:
+        serial_seconds = float(timings.get("serial_launch_seconds", 0.0)) + sum(
+            seconds.get(c, seconds.get(c.split("/", 1)[-1], 0.0)) for c in classes if c in iso)
+        extras[SERIAL_PASS] = serial_seconds
+    result = assign([c for c in classes if c not in iso], seconds, shards, extras)
+    serial_shard = result["units"].get(f"@{SERIAL_PASS}")
     plan = {
         "shards": shards,
-        "classes": {c: result["units"][c] for c in classes},
+        "classes": {c: (serial_shard if c in iso else result["units"][c]) for c in classes},
         "isolated": sorted(isolated),
         "extras": {e: result["units"][f"@{e}"] for e in EXTRAS},
         "estimated_seconds": [round(x, 1) for x in result["load"]],
@@ -362,22 +377,41 @@ def suite_results(tests_doc: dict) -> dict[str, list[str]]:
     return out
 
 
+# Classes that every run of a bundle appends to itself at run time, so every
+# shard runs them; they are not planned. PalaceTests' egress gate
+# (PalaceTests/Egress/EgressAuditGate.swift) is one test case that fails the
+# run on unlisted request violations; a failure still fails the shard through
+# the test results.
+PER_RUN_CLASSES = frozenset({"PalaceTests/EgressAuditGateCase"})
+
+
 def verify_shard(plan: dict, shard: int, tests_doc: dict) -> dict:
-    """-> {"shard", "assigned", "executed", "skipped_only", "missing", "foreign"}.
+    """-> {"shard", "assigned", "executed", "skipped_only", "missing", "foreign",
+    "system_failures", "per_run", "warnings"}. PER_RUN_CLASSES are listed under
+    "per_run" only.
 
     A class whose every case reported Skipped is listed separately: XCTSkip is
     a verdict the unsharded job would have reached too, so it is not a class
     lost by the split, but it is not an execution either and stays visible.
     """
     assigned = set(shard_classes(plan, shard, "all"))
-    results = suite_results(tests_doc)
+    all_results = suite_results(tests_doc)
+    results = {c: rs for c, rs in all_results.items() if c not in PER_RUN_CLASSES}
     present = set(results)
     skipped = {c for c, rs in results.items() if all(r == "Skipped" for r in rs)}
     ran = present - skipped
+    per_run = sorted(set(all_results) & PER_RUN_CLASSES)
+    warnings = []
+    # The gate appends itself to every PalaceTests bundle run, so a shard that
+    # ran PalaceTests without it did not run the gate. Only a warning: a runner
+    # that died before the end also loses it, and that is reported elsewhere.
+    if any(c.startswith("PalaceTests/") for c in ran) and not per_run:
+        warnings.append(f"shard {shard} ran PalaceTests but no {', '.join(sorted(PER_RUN_CLASSES))}")
     return {"shard": shard, "assigned": sorted(assigned), "executed": sorted(ran),
             "skipped_only": sorted(skipped),
             "missing": sorted(assigned - present), "foreign": sorted(present - assigned),
-            "system_failures": system_failures(tests_doc)}
+            "system_failures": system_failures(tests_doc),
+            "per_run": per_run, "warnings": warnings}
 
 
 def lost_classes(plan: dict, shard: int, tests_doc: dict, kind: str) -> list[str]:
@@ -588,8 +622,14 @@ SERIAL = re.compile(
     r"Test Case '-\[[\w.]*?(\w+) (\w+)\]' (passed|failed) \(([\d.]+) seconds\)")
 # The ON leg re-runs the flag consumers' classes a second time with a different
 # environment; those executions are the ON leg's cost, not the class's. `gh run
-# view --log` prefixes each line with "<job>\t<step>\t", so the step is field 2.
+# view --log` prefixes each line with "<job>\t<step>\t", but current runners log
+# every step as "UNKNOWN STEP", so the step name alone cannot find the leg. Each
+# step's output opens with a "##[group]Run" line and the env block GitHub prints
+# for it; the ON leg's block sets the streaming flag.
 ON_LEG_STEP = re.compile(r"flag ON", re.IGNORECASE)
+STEP_START = re.compile(r"##\[group\]Run ")
+ON_LEG_ENV = re.compile(r"^\s*TEST_RUNNER_PALACE_TEST_LCP_STREAMING:\s*on\s*$")
+_TIMESTAMP = re.compile(r"^﻿?\d{4}-\d\d-\d\dT[\d:.]+Z ")
 
 
 def class_seconds_from_log(log: str) -> tuple[dict[str, float], float]:
@@ -600,9 +640,17 @@ def class_seconds_from_log(log: str) -> tuple[dict[str, float], float]:
     """
     per_class: dict[str, float] = defaultdict(float)
     per_test: dict[str, int] = defaultdict(int)
+    in_on_leg = False
     for line in log.splitlines():
         fields = line.split("\t", 2)
+        text = fields[2] if len(fields) == 3 else line
         if len(fields) == 3 and ON_LEG_STEP.search(fields[1]):
+            continue
+        if STEP_START.search(text):
+            in_on_leg = False
+        elif ON_LEG_ENV.match(_TIMESTAMP.sub("", text)):
+            in_on_leg = True
+        if in_on_leg:
             continue
         for rx in (PARALLEL, SERIAL):
             for m in rx.finditer(line):
@@ -674,12 +722,14 @@ def timings_doc(per_run: list[dict[str, float]], used: list[int], previous: dict
                      "listed, of each class's summed test durations in a run that sampled "
                      "every test once. class_scale converts them to a typical run's wall "
                      "seconds; extras are wall seconds for the streaming-ON leg and the "
-                     "package tests. Regenerate with `python3 scripts/ci-test-shards.py "
+                     "package tests; serial_launch_seconds is the fixed cost of the serial "
+                     "pass's xcodebuild launch. Regenerate with `python3 scripts/ci-test-shards.py "
                      "timings`. A stale file only unbalances the shards; it cannot drop a "
                      "class."),
         "runs": used,
         "class_scale": run_scale(per_run, medians),
         "extras": previous.get("extras", {"streaming-on": 150.0, "packages": 170.0}),
+        "serial_launch_seconds": previous.get("serial_launch_seconds", 250.0),
         "classes": medians,
     }
 
@@ -820,6 +870,8 @@ def main(argv: list[str]) -> int:
             print(f"shard {args.shard}: {len(report['assigned'])} assigned, "
                   f"{len(report['executed'])} executed, "
                   f"{len(report['skipped_only'])} with every test skipped")
+            for w in report["warnings"]:
+                print(f"::warning::{w}")
             if report["missing"] or report["foreign"]:
                 print(f"::error::shard {args.shard} did not run {report['missing']}; "
                       f"ran classes assigned elsewhere: {report['foreign']}")

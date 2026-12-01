@@ -49,4 +49,6 @@ struct BookDetailDependencies {
     /// The app-wide executor the sign-in flow uses for the bearer-token
     /// exchange and the cache clear.
     let signInNetwork: SignInAppNetworking
+    /// Reports the open_book event when the patron opens a book.
+    let circulationAnalytics: CirculationAnalyticsSending
 }

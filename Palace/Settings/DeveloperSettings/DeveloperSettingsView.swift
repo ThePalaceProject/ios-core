@@ -145,7 +145,7 @@ struct DeveloperSettingsView: View {
             DevToggleRow(title: "Side Loading", isOn: $viewModel.sideLoadingEnabled)
             DevToggleRow(title: "MDM Library Pre-selection",
                          isOn: $viewModel.managedLibraryConfigurationEnabled)
-            DevToggleRow(title: "Force Rating Prompt Eligible", isOn: $viewModel.appRatingForceEligible)
+            DevToggleRow(title: "Bypass Rating Eligibility (UI testing only)", isOn: $viewModel.appRatingForceEligible)
             DevActionRow(title: "Trigger Rating Prompt Now", color: .blue) {
                 viewModel.triggerRatingPromptNow()
             }

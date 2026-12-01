@@ -67,6 +67,15 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidFinishLaunching(_ application: UIApplication) {
         #if DEBUG
+        // First, so it sees every launch request. On under XCTest too
+        // (`XCTestConfigurationFilePath`), so a unit-test run checks the
+        // requests the host app sends while launching. It never builds the
+        // container, so launch order is unchanged.
+        if EgressAuditing.isRequested(by: ProcessInfo.processInfo.arguments,
+                                      environment: ProcessInfo.processInfo.environment) {
+            EgressAuditing.install(EgressAuditor(knownAccounts: { EgressAuditing.currentKnownAccounts() }))
+        }
+
         // Must run before the first `AppContainer.production()` call so the
         // registry and every session start against the UI test's scenario.
         if ProcessInfo.processInfo.environment[MockBackendLaunchRequest.scenarioKey] != nil {
@@ -364,22 +373,6 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         return false
-    }
-
-    func applicationDidBecomeActive(_ application: UIApplication) {
-        // Resume Firebase operations when app becomes active
-        FirebaseManager.shared.applicationDidBecomeActive()
-
-        // Record an app-open for the rating-prompt engagement signals (PP-4087).
-        AppContainer.production().appRatingService.recordSession()
-
-        // Update feature flag cache after Remote Config is refreshed
-        Task {
-            // Small delay to let Remote Config fetch complete
-            try? await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
-            _ = AppContainer.production().featureFlags.isCarPlayEnabled
-        }
-
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {

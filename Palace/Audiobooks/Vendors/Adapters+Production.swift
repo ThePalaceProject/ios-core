@@ -70,16 +70,21 @@ final class ProductionAudiobookFileReader: AudiobookFileReading {
     }
 }
 
-/// Production conformance for `BearerTokenRefreshing`. Wraps the static
-/// `MyBooksSimplifiedBearerToken.refreshToken(from:completion:)` so the
-/// refresh seam is substitutable from the LocalFileAdapter test surface.
+/// Production conformance for `BearerTokenRefreshing`: the fulfill call goes
+/// through the executor, authorized as the library the book was opened from.
 final class ProductionBearerTokenRefresher: BearerTokenRefreshing {
+    private let executor: TPPNetworkExecutor
+    let accountId: String?
+
+    /// `accountId` is the library the audiobook is opened for; nil means the
+    /// library selected when the refresh is sent.
+    init(executor: TPPNetworkExecutor, accountId: String?) {
+        self.executor = executor
+        self.accountId = accountId
+    }
+
     func refreshToken(from fulfillURL: URL) async -> MyBooksSimplifiedBearerToken? {
-        await withCheckedContinuation { continuation in
-            MyBooksSimplifiedBearerToken.refreshToken(from: fulfillURL) { token in
-                continuation.resume(returning: token)
-            }
-        }
+        await MyBooksSimplifiedBearerToken.refreshToken(from: fulfillURL, executor: executor, accountId: accountId)
     }
 }
 

@@ -51,6 +51,21 @@ final class DownloadTaskPersistenceTests: XCTestCase {
         XCTAssertEqual(decoded.downloadURL, URL(string: "https://example.org/book-42")!)
     }
 
+    /// Records written before `startedURL` existed have no such key; they
+    /// still decode, with no started URL.
+    func testRecord_decodesPreStartedURLRecordWithNilStartedURL() throws {
+        let json = """
+        [{"bookID":"book-1","taskIdentifier":7,"downloadURL":"https://cm.example.test/fulfill/1",
+          "account":"lib-a","expectedBytes":null,"startedAt":700000000}]
+        """
+
+        let records = try JSONDecoder().decode([PersistedDownloadRecord].self, from: Data(json.utf8))
+
+        XCTAssertEqual(records.map(\.bookID), ["book-1"])
+        XCTAssertEqual(records.first?.account, "lib-a")
+        XCTAssertNil(records.first?.startedURL)
+    }
+
     func testRecord_nilExpectedBytes_roundTrips() throws {
         let original = PersistedDownloadRecord(
             bookID: "b", taskIdentifier: 1,

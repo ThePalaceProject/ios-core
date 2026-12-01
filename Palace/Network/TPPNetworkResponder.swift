@@ -79,7 +79,7 @@ class TPPNetworkResponder: NSObject, @unchecked Sendable {
     private var taskInfo: [TaskID: TPPNetworkTaskInfo]
     private let useFallbackCaching: Bool
     /// WEAK on purpose: the responder reads the provider ONCE per auth challenge
-    /// (with a `?? currentUserAccount` fallback — see `urlSession(_:task:didReceive:)`),
+    /// (falling back to the task's own account — see `challengeCredentialsProvider(for:)`),
     /// and never retains it beyond a method-local `TPPBasicAuth`. A strong
     /// reference here closed a retain cycle for any provider that also
     /// (transitively) owns the executor — the `AccountDetailViewModel` case:
@@ -93,14 +93,8 @@ class TPPNetworkResponder: NSObject, @unchecked Sendable {
     /// is now the SDK's `async` requirement, so the compiler-generated thunk hops
     /// to a Task before the body runs. If the VM is released inside that hop — or,
     /// as was already possible, before the challenge arrived at all — the weak
-    /// reference is nil and the fallback substitutes the CURRENT library's account.
-    /// On a credential-validation request aimed at a different library, that means
-    /// sending the wrong library's barcode. A nil provider is indistinguishable
-    /// from "no provider was ever supplied", which is the deliberate configuration
-    /// at every other call site, so the fallback cannot simply be removed. Tracked
-    /// separately (PP-4969) rather than fixed here: closing it means distinguishing
-    /// "died" from "never had one" and deciding to cancel instead of substitute,
-    /// which is a behavior change on a credential path and needs its own ticket.
+    /// reference is nil. PP-4969 records whether one was supplied, so a released
+    /// provider declines instead of substituting another account.
     private weak var credentialsProvider: NYPLBasicAuthCredentialsProvider?
 
     /// The executor that sends this responder's tasks. A 401 is refreshed and
@@ -168,8 +162,8 @@ class TPPNetworkResponder: NSObject, @unchecked Sendable {
     /// every call site but `AccountDetailViewModel`. Injectable so that path can
     /// be exercised without warming the production container (PP-4969).
     ///
-    /// `nil` (the default) means "resolve the current account", and that read
-    /// stays where it always was: inside the challenge callback.
+    /// `nil` (the default) means "the account the task was sent for", read
+    /// inside the challenge callback through the owning executor.
     ///
     /// The hazard being avoided, stated precisely because an earlier version of
     /// this comment stated it WRONGLY: `AppContainer._cachedValue()` holds an
@@ -425,6 +419,12 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
                     willCacheResponse proposedResponse: CachedURLResponse,
                     completionHandler: @escaping (CachedURLResponse?) -> Void) {
 
+        // A one-off request whose response is never read back (analytics) is
+        // not stored.
+        if TaskProvenance.skipsResponseCaching(dataTask) {
+            completionHandler(nil)
+            return
+        }
         guard let httpResponse = proposedResponse.response as? HTTPURLResponse else {
             completionHandler(proposedResponse)
             return
@@ -458,6 +458,7 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
         // retry a task whose completion that executor does not hold.
         if let http = task.response as? HTTPURLResponse,
            http.statusCode == 401,
+           !TaskProvenance.skipsAuthRecovery(task),
            canRetry(url: requestURL),
            let owner,
            handleExpiredTokenIfNeeded(for: http, with: task, networkExecutor: owner,
@@ -582,7 +583,10 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
                 // or other unauthenticated discovery calls.
                 let sentAuthHeader = (task.originalRequest?.value(forHTTPHeaderField: "Authorization") != nil)
                     || (task.currentRequest?.value(forHTTPHeaderField: "Authorization") != nil)
-                if sentAuthHeader, let accounts = owner?.accountsManager {
+                // A task sent without auth recovery leaves credential state
+                // alone in both directions.
+                if sentAuthHeader, !TaskProvenance.skipsAuthRecovery(task),
+                   let accounts = owner?.accountsManager {
                     // Heal the library the request was sent for; the patron
                     // may have switched libraries while it was in flight.
                     let user = accounts.userAccount(forRequestOf: task)
@@ -873,7 +877,63 @@ extension TPPNetworkResponder: URLSessionTaskDelegate {
         task: URLSessionTask,
         didReceive challenge: URLAuthenticationChallenge
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        return TPPBasicAuth(credentialsProvider: challengeCredentialsProvider()).response(to: challenge)
+        // Basic is answered only for a host of the library the task was sent
+        // for (PP-5639); a CDN or vendor challenge is cancelled.
+        let hosts = libraryServiceHosts(of: task)
+        BasicChallengeScope.warnIfDeclined(challenge, libraryServiceHosts: hosts, libraryId: TaskProvenance.account(of: task))
+        return TPPBasicAuth(credentialsProvider: challengeCredentialsProvider(for: task),
+                            libraryServiceHosts: hosts).response(to: challenge)
+    }
+
+    /// Follows every redirect, removing Authorization when the target is not
+    /// one of the sending library's own hosts (a CDN or vendor link). The async
+    /// spelling for the same reason as the challenge callback above (PP-4895).
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        Self.redirectRequest(request, from: response.url) { libraryServiceHosts(of: task) }
+    }
+
+    /// `request` with its Authorization removed unless the target is the host
+    /// that redirected, on the same scheme, or one of `libraryServiceHosts`,
+    /// which is read only for a cross-host hop that carries Authorization.
+    ///
+    /// A same-host hop keeps it, so a library reached before its account
+    /// details load still authenticates; any other host must be one of the
+    /// sending library's own, so another library's server gets no token either.
+    /// A hop from https to plain http never keeps it.
+    static func redirectRequest(_ request: URLRequest,
+                                from source: URL?,
+                                libraryServiceHosts: () -> Set<String>) -> URLRequest {
+        guard request.value(forHTTPHeaderField: "Authorization") != nil else { return request }
+        let scheme = request.url?.scheme?.lowercased()
+        let sourceScheme = source?.scheme?.lowercased()
+        let downgrades = sourceScheme == "https" && scheme != "https"
+        let target = request.url?.host?.lowercased()
+        if !downgrades, let target, target == source?.host?.lowercased(), scheme == sourceScheme {
+            return request
+        }
+        let hosts = libraryServiceHosts()
+        let classifier = EgressHostClassifier { hosts }
+        if !downgrades, classifier.role(for: request.url) == .libraryService {
+            return request
+        }
+        var stripped = request
+        stripped.setValue(nil, forHTTPHeaderField: "Authorization")
+        return stripped
+    }
+
+    /// The hosts of the library `task` was sent for; empty when the task names
+    /// no library or the executor is gone.
+    private func libraryServiceHosts(of task: URLSessionTask) -> Set<String> {
+        guard let accountId = TaskProvenance.account(of: task),
+              let account = owner?.accountsManager.account(accountId) else {
+            return []
+        }
+        return EgressHostClassifier.libraryServiceHosts(of: account)
     }
 
     /// Decides WHOSE credentials answer this challenge (PP-4969).
@@ -884,16 +944,16 @@ extension TPPNetworkResponder: URLSessionTaskDelegate {
     ///     credentials. Falling back here would hand the challenging library the
     ///     CURRENT library's barcode, which is the cross-account leak this
     ///     guards (same boundary as F-034 / PP-4020).
-    ///   * none was ever supplied — use the fallback. This is the deliberate
-    ///     configuration at every call site except `AccountDetailViewModel`, so
-    ///     the fallback must stay intact for them.
+    ///   * none was ever supplied — use the account the task was sent for,
+    ///     read through the owning executor, never the currently selected one
+    ///     (PP-5639). A task that names no library gets no credentials.
     ///
     /// The released case returns a credential-less PROVIDER rather than a
     /// hard-coded disposition on purpose: `TPPBasicAuth` then still answers each
     /// protection space correctly — basic auth is declined, server trust is left
     /// to the system (cancelling it would break every HTTPS request), and an
     /// unsupported method is still rejected. One decision point, no drift.
-    private func challengeCredentialsProvider() -> NYPLBasicAuthCredentialsProvider {
+    private func challengeCredentialsProvider(for task: URLSessionTask) -> NYPLBasicAuthCredentialsProvider {
         if let live = credentialsProvider {
             return live
         }
@@ -904,7 +964,11 @@ extension TPPNetworkResponder: URLSessionTaskDelegate {
         if let injected = fallbackCredentialsProvider {
             return injected()
         }
-        return AppContainer.production().accountsManager.currentUserAccount
+        guard let accountId = TaskProvenance.account(of: task),
+              let accountsManager = owner?.accountsManager else {
+            return NoCredentialsProvider()
+        }
+        return accountsManager.userAccount(for: accountId)
     }
 }
 

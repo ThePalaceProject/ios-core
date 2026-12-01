@@ -610,7 +610,8 @@ final class AudiobookLoader {
             chain.append(LocalFileAdapter(
                 downloadCenter: downloadCenter,
                 fileReader: ProductionAudiobookFileReader(),
-                tokenRefresher: ProductionBearerTokenRefresher()
+                tokenRefresher: makeBearerTokenRefresher(executor: networkExecutor,
+                                                         accountsManager: container.accountsManager)
             ))
         }
 
@@ -632,5 +633,12 @@ final class AudiobookLoader {
         ))
 
         return chain
+    }
+
+    /// The loader is built per open, so the library read here is the one the
+    /// book is opened from, even if the patron switches during the load.
+    static func makeBearerTokenRefresher(executor: TPPNetworkExecutor,
+                                         accountsManager: TPPLibraryAccountsProvider) -> ProductionBearerTokenRefresher {
+        ProductionBearerTokenRefresher(executor: executor, accountId: accountsManager.currentAccountId)
     }
 }

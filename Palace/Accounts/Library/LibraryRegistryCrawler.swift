@@ -24,10 +24,16 @@ protocol CrawlerNetworkFetching {
 }
 
 /// Default fetcher using URLSession directly — no auth tokens, no custom
-/// cache policies. Registry crawling is a public unauthenticated endpoint.
+/// cache policies. Registry crawling is a public unauthenticated endpoint,
+/// so requests carry the app User-Agent and never credentials.
 struct URLSessionCrawlerFetcher: CrawlerNetworkFetching {
+    var session: URLSession = .shared
+    var clientIdentity: ClientIdentity = .app
+
     func fetchData(from url: URL) async throws -> (Data, HTTPURLResponse?) {
-        let (data, response) = try await URLSession.shared.data(for: URLRequest.withoutHTTP3Assumption(url: url))
+        var request = URLRequest.withoutHTTP3Assumption(url: url)
+        request.applyCustomUserAgent(clientIdentity)
+        let (data, response) = try await session.data(for: request)
         return (data, response as? HTTPURLResponse)
     }
 }
