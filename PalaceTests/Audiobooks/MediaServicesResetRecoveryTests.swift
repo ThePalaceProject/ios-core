@@ -2,7 +2,7 @@
 //  MediaServicesResetRecoveryTests.swift
 //  PalaceTests
 //
-//  PP-5241: pins the media-services-reset recovery at four layers: the error
+//  Pins the media-services-reset recovery at four layers: the error
 //  classifier, the reducer's full states x events table, the coordinator's
 //  de-dup and bound (private NotificationCenter, spy host), and the session
 //  manager's "was playing" inputs. The manager's one-line hooks into
@@ -351,7 +351,7 @@ final class MediaServicesResetRecoveryCoordinatorTests: XCTestCase {
 
     // MARK: One crash report per reset episode
 
-    // PP-5242's deduplicator keys on the error's structure, so the two
+    // The crash-report deduplicator keys on the error's structure, so the two
     // encodings of one reset are two different keys to it. Episode identity
     // therefore comes from here: the first reset-shaped failure of an episode
     // is reported, and nothing else in that episode is.

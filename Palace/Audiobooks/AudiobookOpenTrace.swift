@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Where the current audiobook open has got to. iOS reports no app hang, so a
-//  patron left on the loading spinner leaves no crash report (PP-4973). Each
+//  patron left on the loading spinner leaves no crash report. Each
 //  step change logs one info line, which reaches Crashlytics breadcrumbs, and
 //  an open still running at the stall deadline is reported with its step.
 //

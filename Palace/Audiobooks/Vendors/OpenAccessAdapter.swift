@@ -3,7 +3,7 @@
 //
 //  Vendor adapter for the open-access network fetch (the fallback). It also
 //  follows a bearer-token wrapper in the fetched body, for loans whose
-//  bearer-token MIME is nested in the indirectAcquisition chain (PP-4631).
+//  bearer-token MIME is nested in the indirectAcquisition chain.
 //
 //  Failures: network error, empty data, or HTML (a login page) map to
 //  .manifestFetchFailed; non-dictionary JSON maps to .manifestParseFailed.
@@ -19,7 +19,7 @@ import PalaceBookModel
 ///
 /// `@MainActor` and `async` for the reason recorded on `AudiobookVendorAdapter`:
 /// a completion handler here could not say which executor it ran on, and the
-/// adapters that consumed it are main-actor types (PP-5301).
+/// adapters that consumed it are main-actor types.
 @MainActor
 protocol AudiobookManifestNetworkFetching: AnyObject {
     /// The response body and its `URLResponse`. Throws the transport error
@@ -34,7 +34,7 @@ final class OpenAccessAdapter: AudiobookVendorAdapter {
     private let network: AudiobookManifestNetworkFetching
 
     /// Second-leg fetcher for a bearer-token wrapper that `BearerTokenMIMEGate`
-    /// did not catch (PP-4631). When `nil`, wrapper detection is skipped.
+    /// did not catch. When `nil`, wrapper detection is skipped.
     private let bearerTokenManifestFetcher: BearerTokenManifestFetching?
 
     init(
@@ -85,7 +85,7 @@ final class OpenAccessAdapter: AudiobookVendorAdapter {
             return .failure(.manifestParseFailed)
         }
 
-        // PP-4631: some loans (OverDrive / Unlimited Listens) nest the
+        // Some loans (OverDrive / Unlimited Listens) nest the
         // bearer-token MIME in the indirectAcquisition chain, so
         // `BearerTokenMIMEGate` misses them. Follow the wrapper here rather
         // than decoding it as a manifest.

@@ -4,8 +4,7 @@
 //
 //  Who started an audiobook open. Each open carries exactly one origin, so the
 //  duplicate-open guard, the recovery bounds and the loader's source choice all
-//  read the same fact instead of separate flags a call site had to combine
-//  (PP-4973).
+//  read the same fact instead of separate flags a call site had to combine.
 //
 
 import PalaceBookModel
@@ -13,7 +12,7 @@ import PalaceLogging
 
 /// Why the session re-opened a book on its own.
 enum AudiobookReopenReason: Equatable {
-    /// A first play failed (PP-4542). Skips the upfront content gate: the
+    /// A first play failed. Skips the upfront content gate: the
     /// recovery has already waited for, or found, the content.
     case coldLoad
     /// The manifest on disk is stale, so the loader fetches a fresh one
@@ -64,7 +63,7 @@ extension AudiobookOpenOrigin: CustomStringConvertible {
 extension AudiobookSessionManager {
     /// Re-opens `book` for a recovery the session started. Every recovery
     /// re-opens here, so none can be refused as a repeated patron tap or re-arm
-    /// the recovery bounds (PP-4973).
+    /// the recovery bounds.
     @discardableResult
     func reopen(_ book: TPPBook, because reason: AudiobookReopenReason, startPlaying: Bool = true) async -> Result<Void, AudiobookSessionError> {
         let result = await openAudiobook(book, startPlaying: startPlaying, origin: .reopen(reason))

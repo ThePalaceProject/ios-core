@@ -3,7 +3,7 @@
 //  Palace
 //
 //  The "could not open this audiobook" alert shown after a loader failure, with
-//  its Retry (PP-3707) and the non-fatal report filed before it is shown.
+//  its Retry and the non-fatal report filed before it is shown.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
@@ -17,7 +17,7 @@ import PalaceDownloads
 /// Reports an audiobook open failure and offers the patron a bounded Retry.
 ///
 /// The report keeps a fixed domain and code so its Crashlytics issue groups the
-/// same way across releases; the cause travels in `failureMetadata` (PP-5242).
+/// same way across releases; the cause travels in `failureMetadata`.
 @MainActor
 struct AudiobookOpenFailureAlert {
     static let errorDomain = "AudiobookOpenError"

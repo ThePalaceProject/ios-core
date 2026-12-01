@@ -4,7 +4,7 @@
 //
 //  An open still running at its stall deadline is reported with the step it
 //  reached; iOS reports no hang, so this is the only trace of a patron left on
-//  the loading spinner (PP-4973).
+//  the loading spinner.
 //
 
 import XCTest

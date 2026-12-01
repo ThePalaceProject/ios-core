@@ -22,8 +22,7 @@ import PalaceBookModel
 /// `ProductionBearerTokenManifestFetcher`; the protocol lets adapter tests stub
 /// the recursion without spinning up URLSession or AppContainer.
 ///
-/// `@MainActor` and `async` for the reason recorded on `AudiobookVendorAdapter`
-/// (PP-5301).
+/// `@MainActor` and `async` for the reason recorded on `AudiobookVendorAdapter`.
 @MainActor
 protocol BearerTokenManifestFetching {
     func fetchManifest(

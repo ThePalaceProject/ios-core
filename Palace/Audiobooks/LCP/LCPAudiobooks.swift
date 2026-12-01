@@ -66,7 +66,7 @@ extension Notification.Name {
     private let storedArchiveOpener: (@Sendable (URL) async -> Publication?)?
     private var storedArchiveObserver: NSObjectProtocol?
     private let notificationCenter: NotificationCenter
-    /// Set once chapter loads read from the stored package (PP-5532).
+    /// Set once chapter loads read from the stored package.
     private var readsStoredArchive = false
     /// Track decryptions asked of a streaming session, held until the package
     /// is stored (then decrypted from it) or the session ends (then failed).
@@ -145,7 +145,7 @@ extension Notification.Name {
         // archive is refused and reads through for the rest of the session. The
         // service's ContentProtection retrieves the streamed publication through
         // this same client, and the container it returns is what every archive read
-        // for playback goes through (PP-5367).
+        // for playback goes through.
         let httpClient = lcpService.archiveReadClient
         // Retained so the open can report how many ranged requests it cost.
         // `PublicationOpener.open` is a single await, so the only way to tell
@@ -354,7 +354,7 @@ extension Notification.Name {
 
     /// Check if the book is LCP audiobook. Delegates to `hasLCPAcquisition(_:)`
     /// so all three OPDS feed shapes (`/loans/` XML, `/groups/` JSON, and the
-    /// OPDS-catalog wrapping shape) resolve correctly — PP-4407 / PP-4454.
+    /// OPDS-catalog wrapping shape) resolve correctly.
     /// - Parameter book: audiobook
     /// - Returns: `true` if the book is an LCP DRM protected audiobook, `false` otherwise
     @objc static func canOpenBook(_ book: TPPBook) -> Bool {
@@ -369,7 +369,7 @@ extension Notification.Name {
     /// `/groups/` JSON feed shape (top-level `application/opds-publication+json`
     /// with the LCP license nested one or more levels deep) is caught.
     ///
-    /// This is the load-bearing fix for the PP-4407 regression class. Ported
+    /// This is the load-bearing check for that nested-license shape. Ported
     /// from the 3.0.3 hotfix commit `ca2ff13b6`, which only landed on the
     /// 3.0.x release branch and was never forward-merged to develop. The
     /// `defaultBookContentType == .audiobook` clause is required so LCP-typed
@@ -703,7 +703,7 @@ extension LCPAudiobooks: LCPStreamingProvider {
     /// Gives the chapter the patron is waiting on the link to itself.
     ///
     /// The toolkit announces the start and end of a load the patron is waiting
-    /// on so a provider can hold its background package fetch (PP-5367). The
+    /// on so a provider can hold its background package fetch. The
     /// two are separate URLSessions over one link, and the sizes are not
     /// comparable: a chapter start moves about 6 MB, a whole-archive transfer
     /// 0.7-1.2 GB. Measured on device 2026-10-19, a cold chapter start took
@@ -876,7 +876,7 @@ extension LCPAudiobooks {
         }
         // Decrypting a track reads the whole track. Through a streamed
         // publication that is the whole track again from the content server,
-        // in byte ranges, on top of the package download (PP-5532). The
+        // in byte ranges, on top of the package download. The
         // request waits for the package instead; failing it would make the
         // toolkit retry it or report the track as failed.
         if storedArchiveURL != nil {
@@ -972,7 +972,7 @@ extension LCPAudiobooks {
     }
 }
 
-// MARK: - Moving a streamed session to the stored package (PP-5532)
+// MARK: - Moving a streamed session to the stored package
 
 extension LCPAudiobooks {
 
@@ -1134,7 +1134,7 @@ private extension Publication {
 }
 
 /// Writes a decrypted LCP track to disk without holding the whole track in
-/// memory (PP-5347: a full `read()` of a long track ran 3.3.1 out of memory).
+/// memory (a full `read()` of a long track runs out of memory).
 ///
 /// The track is streamed into a hidden sibling file and moved into place only
 /// once complete, because the toolkit treats any file at the destination as an
@@ -1168,7 +1168,7 @@ enum LCPTrackFileWriter {
                 var offset: UInt64 = 0
                 while true {
                     // A released session stops here rather than reading the rest
-                    // of the track (PP-5532).
+                    // of the track.
                     try Task.checkCancellation()
                     let chunk = try await resource.read(range: offset ..< offset + chunkSize).get()
                     try handle.write(contentsOf: chunk)

@@ -125,13 +125,13 @@ final class AudiobookSessionManagerPresenterMigrationTests: XCTestCase {
     }
 
     /// Test 6 — opening audiobook B while audiobook A is active swaps the
-    /// presenter's bound book to B (PP-3783 "switching books replaces"
+    /// presenter's bound book to B (the "switching books replaces"
     /// semantic, ported to the presenter).
     ///
     /// Drives the migrated `pushSessionToPresenter` twice — first for A,
     /// then for B. The spy records the FIFO order of `adoptSession` calls
     /// by book identity; the second open's identity must match B (proves
-    /// PP-3783's replace-not-stack invariant — A's identity was REPLACED
+    /// the replace-not-stack invariant — A's identity was REPLACED
     /// not preserved).
     ///
     /// Mutates: a regression that fails to overwrite the presenter on
@@ -150,7 +150,7 @@ final class AudiobookSessionManagerPresenterMigrationTests: XCTestCase {
         XCTAssertEqual(spyPresenter.adoptedBookIdentifiersInOrder, [bookA.identifier],
                        "PRECONDITION: spy FIFO list shows A was first adopted")
 
-        // Open B — drives the production seam again. PP-3783's semantic
+        // Open B — drives the production seam again. The replace semantic
         // says B REPLACES A; the presenter must adopt B's identity.
         sessionManager.pushSessionToPresenter(book: bookB, playbackModel: nil)
 
@@ -321,7 +321,7 @@ final class AudiobookSessionManagerPresenterMigrationTests: XCTestCase {
     /// Test 4 — pre-push a non-audio route (`.bookDetail`) onto the real
     /// coordinator. Drive the migrated open + dismiss. The pre-existing
     /// route must STILL be the last item in `path` — i.e. `popToRoot()`
-    /// did NOT fire. This is the PP-3783 / dismiss-back-stack preservation
+    /// did NOT fire. This is the dismiss-back-stack preservation
     /// pin.
     ///
     /// Mutates: leaving the legacy `coordinator.popToRoot()` in
