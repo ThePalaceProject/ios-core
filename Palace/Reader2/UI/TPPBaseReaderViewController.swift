@@ -52,7 +52,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     // Side margins for long labels
     static let overlayLabelMargin: CGFloat = 20
 
-    // TODO: SIMPLY-2656 See if we still need this.
+    // TODO: See if we still need this.
     weak var moduleDelegate: ModuleDelegate?
 
     // Models and business logic references
@@ -78,7 +78,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     private(set) lazy var positionLabel = UILabel()
     private(set) lazy var bookTitleLabel = UILabel()
 
-    /// PP-5006 prototype: the drag-to-navigate chapter scrubber. Nil unless the
+    /// Prototype: the drag-to-navigate chapter scrubber. Nil unless the
     /// Testing-menu flag is on, so with the flag off the reader's view
     /// hierarchy and layout are byte-for-byte what they were before.
     private(set) var chapterScrubber: ChapterScrubberView?
@@ -263,7 +263,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
         // it starts `fixedTopInset` below the container, so a tap in either
         // letterbox reached no handler at all — including the top strip the
         // toolbar occupies, which left the patron tapping a visible control
-        // with no effect (PP-5394). `shouldReceive` keeps this recognizer away
+        // with no effect. `shouldReceive` keeps this recognizer away
         // from the web view and the scrubber, so neither has to arbitrate.
         let letterboxTap = UITapGestureRecognizer(target: self,
                                                   action: #selector(handleLetterboxTap))
@@ -457,7 +457,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     }
 
     // ----------------------------------------------------------------------------
-    // MARK: - Chapter scrubber (PP-5006 prototype)
+    // MARK: - Chapter scrubber (prototype)
 
     /// Builds the scrubber and hangs it in the bottom letterbox, just above the
     /// position label. Does nothing at all when the Testing-menu flag is off.
@@ -603,7 +603,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
             voiceOverRunning: UIAccessibility.isVoiceOverRunning)
         let targetAlpha: CGFloat = hidden ? 0 : 1
 
-        // PP-5006: the scrubber is part of the same chrome, so it arrives and
+        // The scrubber is part of the same chrome, so it arrives and
         // leaves with the labels — the tap that reveals the navigation bar
         // reveals the scrubber too. Unlike the labels it stays visible under
         // VoiceOver, because it is the only one of the three a non-visual

@@ -3,7 +3,7 @@
 //  The Palace Project
 //
 //  Tests the REAL TPPReaderSectionResolver — the pure "which section am I in?"
-//  derivation behind the DAISY nav-310 "Where am I?" announcement (PP-4527).
+//  derivation behind the DAISY nav-310 "Where am I?" announcement.
 //
 //  Why this type exists: the shipped implementation read `locator.title`, which
 //  Readium populates ONLY when the locator came from a ToC/nav link. Reading

@@ -288,7 +288,7 @@ final class SyncConflictResolutionTests: XCTestCase {
     }
 }
 
-// MARK: - Sync Permission Tests (PP-3810)
+// MARK: - Sync Permission Tests
 
 /// Tests that sync preconditions correctly gate on AccountDetails.
 /// Regression: After background catalog refresh, AccountDetails became nil,
@@ -364,7 +364,7 @@ final class SyncPermissionTests: XCTestCase {
 
         let account = Account(publication: pub, imageCache: MockImageCache())
         // Without setting authenticationDocument, details is nil.
-        // This simulates the PP-3810 bug where details were lost after refresh.
+        // This simulates details being lost after an account refresh.
         XCTAssertNil(account.details)
         XCTAssertFalse(account.details?.supportsSimplyESync == true,
                        "nil details should make sync support false via optional chaining")
@@ -373,7 +373,7 @@ final class SyncPermissionTests: XCTestCase {
     }
 }
 
-// MARK: - ReaderService Sync Integration Tests (PP-3810)
+// MARK: - ReaderService Sync Integration Tests
 
 /// Tests that TPPLastReadPositionSynchronizer can be created and invoked
 /// from the same context as ReaderService.makeEPUBViewController.

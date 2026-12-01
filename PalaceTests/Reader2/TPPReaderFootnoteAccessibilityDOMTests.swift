@@ -1,6 +1,6 @@
 //  TPPReaderFootnoteAccessibilityDOMTests.swift
 //
-//  PP-4531. `TPPReaderFootnoteAccessibilityTests` checks the Swift classifier and
+//  `TPPReaderFootnoteAccessibilityTests` checks the Swift classifier and
 //  only the source text of `annotationJavaScript()`, so it cannot catch a DOM
 //  defect. Build 480 labelled zero elements: `[epub\:type]` matches only
 //  un-namespaced attributes, and Readium serves XHTML that WKWebView parses as

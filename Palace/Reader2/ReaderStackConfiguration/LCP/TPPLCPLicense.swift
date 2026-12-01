@@ -37,7 +37,7 @@ enum TPPLCPLicenseRel: String {
 
     /// When the licence was issued; nil when the field is absent or unreadable.
     /// Lenient on purpose: an open or fulfilment that reads a licence must not
-    /// start failing over a field only PP-5440 uses.
+    /// start failing over a field only the licence-predates-loan check uses.
     let issued: Date?
 
     private enum CodingKeys: String, CodingKey {

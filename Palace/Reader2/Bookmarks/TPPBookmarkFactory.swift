@@ -152,7 +152,7 @@ class TPPBookmarkFactory {
             return nil
         }
 
-        // PP-5138: a reading-progress annotation arrives in the Readium
+        // A reading-progress annotation arrives in the Readium
         // `Locator` dialect (that is what Palace POSTs), a bookmark in the flat
         // Palace dialect. Reading only the flat keys left every server-sourced
         // reading position with href "" and both progressions 0.0.

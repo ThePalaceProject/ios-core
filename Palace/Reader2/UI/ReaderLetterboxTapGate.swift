@@ -11,7 +11,7 @@ import UIKit
 /// The navigator's web view is inset by fixed letterboxes so page content does
 /// not shift when the navigation bar appears, and that web view owns every tap
 /// gesture the reader has. A tap in a letterbox therefore reached no handler and
-/// did nothing, including the strip the toolbar occupies (PP-5394).
+/// did nothing, including the strip the toolbar occupies.
 enum ReaderLetterboxTapGate {
 
     /// A letterbox tap is one that reached the container itself. Anything that

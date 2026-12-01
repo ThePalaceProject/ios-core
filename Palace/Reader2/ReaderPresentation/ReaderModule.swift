@@ -99,7 +99,7 @@ final class ReaderModule: ReaderModuleAPI, @unchecked Sendable {
             return
         }
 
-        // PP-5138: must be the SAME identity `TPPAnnotations.postReadingPosition`
+        // Must be the SAME identity `TPPAnnotations.postReadingPosition`
         // stamps on the annotation, or the "this position is already mine"
         // check compares two different namespaces and never matches. Reading
         // `userAccount.deviceID` here meant that on a library without Adobe DRM

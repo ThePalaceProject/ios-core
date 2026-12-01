@@ -106,7 +106,7 @@ final class TPPLastReadPositionSynchronizer: @unchecked Sendable {
     ///
     /// Treating any of them as an identity match suppresses the prompt for a
     /// patron whose other device genuinely holds a newer position — the
-    /// silent inverse of the over-prompting PP-5138 fixes, and harder to
+    /// silent inverse of prompting on a position the patron already has, and harder to
     /// notice. Found in review, not in the field.
     static func identifiesADevice(_ id: String?) -> Bool {
         guard let id, !id.isEmpty else { return false }
@@ -121,7 +121,7 @@ final class TPPLastReadPositionSynchronizer: @unchecked Sendable {
     /// to be inline, which left it reachable only through a network fetch and
     /// a UIKit alert — so the suite grew a hand-written copy of the rule
     /// beside it, and 23 green tests were asserting against the copy while the
-    /// shipped rule was wrong (PP-5138).
+    /// shipped rule was wrong.
     ///
     /// Returns `false` — no prompt — when either:
     ///   1. The server's position came from this same device — by an
@@ -145,7 +145,7 @@ final class TPPLastReadPositionSynchronizer: @unchecked Sendable {
             return false
         }
 
-        // PP-5138: this used to compare the two strings byte-for-byte. The
+        // This used to compare the two strings byte-for-byte. The
         // local registry holds the flat Palace dialect while the server holds
         // the Readium `Locator` dialect Palace POSTs, so the comparison could
         // never be true — the patron was prompted to sync even when both

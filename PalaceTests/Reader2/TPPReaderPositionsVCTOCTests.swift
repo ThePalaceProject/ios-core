@@ -2,7 +2,7 @@
 //  TPPReaderPositionsVCTOCTests.swift
 //  PalaceTests
 //
-//  PP-5128: the Contents tab rendered blank until the patron switched to
+//  The Contents tab rendered blank until the patron switched to
 //  Bookmarks and back. `TPPReaderTOCBusinessLogic` loads its elements in an
 //  `init`-spawned `Task`; since the class became `@MainActor`, that job cannot
 //  run until the main-actor turn that presented the positions VC finishes — and

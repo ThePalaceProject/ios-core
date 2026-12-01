@@ -2,8 +2,8 @@
 //  TPPReaderPositionReport.swift
 //  The Palace Project
 //
-//  Pure composer for the DAISY nav-310 "Where am I?" position announcement
-//  (PP-4527). Assembles a spoken VoiceOver string from the patron's current
+//  Pure composer for the DAISY nav-310 "Where am I?" position announcement.
+// Assembles a spoken VoiceOver string from the patron's current
 //  section, print page, and percentage read — omitting any component that is
 //  unavailable so a title with no page-list still reports section + percentage
 //  without erroring.
