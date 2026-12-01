@@ -2,7 +2,7 @@
 //  CountedCacheTests.swift
 //  PalaceTests
 //
-//  PP-5509: NSCache cannot report its size, so `CountedCache` keeps a byte
+//  NSCache cannot report its size, so `CountedCache` keeps a byte
 //  count that the memory event line reads. The count must follow every way an
 //  entry leaves the cache, or the device baseline is wrong.
 //

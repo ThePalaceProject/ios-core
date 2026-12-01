@@ -44,7 +44,7 @@ public final class GeneralCache<Key: Hashable & Codable & Sendable, Value: Codab
     /// run — which the system will not start while all the higher-priority
     /// pool threads count as busy, and they were busy waiting on this queue. On
     /// a full catalog screen that deadlocked the entire pool permanently, so
-    /// every async job in the app stopped, feed loads included (PP-5134).
+    /// every async job in the app stopped, feed loads included.
     ///
     /// A lock cannot do that: the thread releasing it wakes the next waiter
     /// directly, so no operation here ever needs a thread that is not already
@@ -81,7 +81,7 @@ public final class GeneralCache<Key: Hashable & Codable & Sendable, Value: Codab
         self.init(cacheName: cacheName, mode: mode, writeData: { try $0.write(to: $1) })
     }
 
-    /// `byteCounter` receives the memory layer's bytes (PP-5509).
+    /// `byteCounter` receives the memory layer's bytes.
     convenience init(cacheName: String, mode: CachingMode, byteCounter: CacheByteCounter) {
         self.init(cacheName: cacheName, mode: mode, writeData: { try $0.write(to: $1) }, byteCounter: byteCounter)
     }
@@ -346,7 +346,7 @@ public final class GeneralCache<Key: Hashable & Codable & Sendable, Value: Codab
         }
     }
 
-    /// Bytes the memory layer holds now (PP-5509).
+    /// Bytes the memory layer holds now.
     var memoryBytes: Int { memoryCache.byteCount }
 
     public func clearMemory() {

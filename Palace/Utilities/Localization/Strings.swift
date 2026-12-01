@@ -16,7 +16,7 @@ struct Strings {
         static let navigationTitle = "navigationTitle"
         static let librarySwitchButton = "librarySwitchButton"
         static let viewBookmarksAndTocButton = "viewBookmarksAndTocButton"
-        // PP-4326: VoiceOver hint announced after the book row's canonical
+        // VoiceOver hint announced after the book row's canonical
         // "Title, by Author" label so users hear what activating the row does.
         static let opensBookDetails = NSLocalizedString(
             "Opens book details",
@@ -25,7 +25,7 @@ struct Strings {
     }
 
     struct ReaderFontSize {
-        // PP-5094: these were `Text("IncreaseFontSize")` -- a SwiftUI
+        // These were `Text("IncreaseFontSize")` -- a SwiftUI
         // LocalizedStringKey with no `value:`, so VoiceOver announced the raw
         // identifier in every language, English included.
         static let decrease = NSLocalizedString(
@@ -193,7 +193,7 @@ struct Strings {
         static let pauseAudiobook = NSLocalizedString("Pause", comment: "VoiceOver: Pause audiobook")
         static let skipBack30 = NSLocalizedString("Skip back 30 seconds", comment: "VoiceOver: Rewind audiobook 30 seconds")
         static let skipForward30 = NSLocalizedString("Skip forward 30 seconds", comment: "VoiceOver: Skip audiobook forward 30 seconds")
-        // PP-4712: dynamic skip labels reflecting the patron's configured interval.
+        // Dynamic skip labels reflecting the patron's configured interval.
         static func skipBackSeconds(_ seconds: Int) -> String {
             String.localizedStringWithFormat(NSLocalizedString("Skip back %d seconds", comment: "VoiceOver: Rewind audiobook by the configured interval"), seconds)
         }
@@ -223,7 +223,7 @@ struct Strings {
             "Shows the full audiobook player controls",
             comment: "VoiceOver hint announced for the collapsed audiobook pill explaining that tapping restores the full mini-player"
         )
-        // Accessibility + copy - Audiobook mini-player close confirmation (PP-4910)
+        // Accessibility + copy - Audiobook mini-player close confirmation
         static let closeAudiobookPlayer = NSLocalizedString(
             "Close player",
             comment: "VoiceOver: Close (X) control on the audiobook mini-player. Presents a confirmation before stopping playback."
@@ -290,7 +290,7 @@ struct Strings {
         static let previousPage = NSLocalizedString("Previous page", comment: "Full Keyboard Access: Custom action to go to previous page (Tab-Z menu)")
         static let toggleToolbar = NSLocalizedString("Toggle toolbar", comment: "Full Keyboard Access: Custom action to show/hide reader toolbar (Tab-Z menu)")
 
-        // Accessibility - Book cell labels (PP-3968)
+        // Accessibility - Book cell labels
         static func bookByAuthor(title: String, author: String) -> String {
             String.localizedStringWithFormat(
                 NSLocalizedString("%1$@, by %2$@", comment: "VoiceOver: book cell label, e.g. 'The Great Gatsby, by F. Scott Fitzgerald'"),
@@ -425,7 +425,7 @@ struct Strings {
         }
     }
 
-    // MARK: - Search Announcements (PP-3673)
+    // MARK: - Search Announcements
 
     struct SearchAnnouncements {
         static func searchResultsFound(_ query: String, count: Int) -> String {
@@ -509,7 +509,7 @@ struct Strings {
         )
     }
 
-    // MARK: - Status Announcements (PP-3673)
+    // MARK: - Status Announcements
 
     struct StatusAnnouncements {
         static func errorOccurred(_ message: String) -> String {
@@ -639,17 +639,17 @@ struct Strings {
         static let whereAmI = NSLocalizedString("Where am I?", value: "Where am I?", comment: "VoiceOver custom action that announces the patron's current reading position without moving focus")
         static let percentRead = NSLocalizedString("%d%% read", value: "%d%% read", comment: "VoiceOver position component stating how far through the book the patron is, e.g. `45% read`")
         static let positionUnavailable = NSLocalizedString("Current position unavailable", value: "Current position unavailable", comment: "VoiceOver announcement when the current reading position cannot be determined")
-        // Footnotes (DAISY reading-420, PP-4531). VoiceOver speaks these labels on
+        // Footnotes (DAISY reading-420). VoiceOver speaks these labels on
         // the inline EPUB elements so a non-visual reader knows a link is a note
         // reference, hears the note, and can return to the reference.
         static let footnoteReferenceNumbered = NSLocalizedString("Footnote %@", value: "Footnote %@", comment: "VoiceOver label for an inline footnote reference link with a marker, e.g. `Footnote 3`. VoiceOver appends `link` itself.")
         static let footnoteReferenceGeneric = NSLocalizedString("Footnote reference", value: "Footnote reference", comment: "VoiceOver label for a footnote reference link with no readable marker")
         static let footnoteContent = NSLocalizedString("Footnote", value: "Footnote", comment: "VoiceOver label prefix announced when focus reaches footnote content")
         static let footnoteBacklink = NSLocalizedString("Back to reference", value: "Back to reference", comment: "VoiceOver label for the footnote return link (doc-backlink) that returns the reader to the reference")
-        // Block-by-block navigation (DAISY reading-810, PP-4533). The title of the
+        // Block-by-block navigation (DAISY reading-810). The title of the
         // VoiceOver custom rotor that steps through logical content blocks.
         static let blockRotorTitle = NSLocalizedString("Blocks", value: "Blocks", comment: "VoiceOver rotor title for block-by-block reader navigation")
-        // Chapter scrubber (PP-5006). VoiceOver name for the drag-to-navigate
+        // Chapter scrubber. VoiceOver name for the drag-to-navigate
         // track; its spoken VALUE is composed by TPPReaderPositionReport from
         // strings the reader already ships.
         static let readingPosition = NSLocalizedString("Reading position", value: "Reading position", comment: "VoiceOver label for the reader's drag-to-navigate position control")
@@ -671,7 +671,7 @@ struct Strings {
         static let pdfContentType = NSLocalizedString("PDF", comment: "PDF")
         static let audiobookContentType = NSLocalizedString("Audiobook", comment: "Audiobook")
         static let unsupportedContentType = NSLocalizedString("Unsupported format", comment: "Unsupported format")
-        /// PP-4161: format-row label for `text/html;profile=streaming-media`
+        /// Format-row label for `text/html;profile=streaming-media`
         /// titles. Shown in the BookDetail "Format" row alongside ePub / PDF /
         /// Audiobook.
         static let streamingHTMLContentType = NSLocalizedString("Web Article", comment: "Format label for streaming-media (text/html) titles.")
@@ -808,7 +808,7 @@ struct Strings {
         static let sortBy = NSLocalizedString("Sort By", comment: "Header label for sort options")
         static let showResults = NSLocalizedString("SHOW RESULTS", comment: "Button to apply filters and show results")
         static let applyingFilters = NSLocalizedString("Loading…", comment: "Shown on the catalog filters button while the filtered results load")
-        // Offline state (PP-4578). Copy pending final design sign-off.
+        // Offline state. Copy pending final design sign-off.
         static let offlineTitle = NSLocalizedString("You're Offline", comment: "Title of the catalog offline state shown when the device has no internet connection")
         static let offlineMessage = NSLocalizedString("The catalog isn't available without an internet connection, but your downloaded books are still here to read and listen to.", comment: "Explains that catalog browsing needs a connection while downloaded books remain available offline")
         static let offlineGoToMyBooks = NSLocalizedString("Go to My Books", comment: "Button on the catalog offline state that takes the patron to their downloaded books")
@@ -934,7 +934,7 @@ struct Strings {
         static let cancelHold = NSLocalizedString("Cancel Hold", comment: "")
         static let otherBooks = NSLocalizedString("Other books by this author", comment: "")
         static let close = NSLocalizedString("Close", comment: "")
-        /// PP-4161: terminal action label for streaming-HTML titles. Reuses
+        /// Terminal action label for streaming-HTML titles. Reuses
         /// the "Read" wording — the user-facing affordance is the same, only
         /// the underlying renderer differs (in-app WKWebView vs Reader2).
         static let readStreaming = NSLocalizedString("Read", comment: "Action button title to open a borrowed streaming-media (text/html) title in the in-app web reader.")
@@ -954,7 +954,7 @@ struct Strings {
         )
     }
 
-    // PP-4161: copy for the new streaming-media reader chrome. Online-only
+    // Copy for the new streaming-media reader chrome. Online-only
     // experience; the offline state surfaces `connectionRequired` plus a
     // Retry button per the reader's `.offline` state. Dismissal is via the
     // system back chevron from the NavigationStack push — no explicit close
@@ -974,7 +974,7 @@ struct Strings {
         )
     }
 
-    // Epic PP-4086: the app-rating sentiment gate. A lightweight pre-prompt
+    // The app-rating sentiment gate. A lightweight pre-prompt
     // asks how the patron feels before the native App Store review prompt;
     // a positive answer routes to the system prompt, a negative one to a
     // feedback email, and "Ask me later" defers.
