@@ -38,9 +38,10 @@ final class AppRatingService {
   ///   - tracker: persists/reads engagement signals.
   ///   - configProvider: supplies the (remote-tunable) thresholds on demand.
   ///   - promptEnabledProvider: remote master kill-switch for the whole feature.
-  ///   - forceEligibleProvider: QA/simdrive override that forces eligibility so
-  ///     the gate can be triggered on demand (bypasses thresholds, cooldown, and
-  ///     the master switch). Defaults to off.
+  ///   - forceEligibleProvider: testing override that bypasses every
+  ///     eligibility rule (thresholds, cooldown, the master switch) so the gate's
+  ///     screens can be shown on demand. It says nothing about whether patrons
+  ///     reach the prompt. Defaults to off.
   ///   - crashFreeProbe: best-effort "was the previous session crash-free?"
   ///     signal, evaluated once per session.
   ///   - now: injected clock for deterministic cooldown math.
@@ -63,7 +64,7 @@ final class AppRatingService {
   // MARK: - Recording
 
   /// Records an app open. Also captures whether the previous session was
-  /// crash-free (best-effort). Call once when the app becomes active.
+  /// crash-free (best-effort). Call once each time the app comes to the foreground.
   func recordSession() {
     tracker.recordSession(crashFreeLastSession: crashFreeProbe())
   }
@@ -96,7 +97,7 @@ final class AppRatingService {
   // MARK: - Eligibility
 
   /// Whether the prompt may be shown for the given trigger right now.
-  /// The force-eligible override (QA/simdrive) short-circuits to `true`.
+  /// The eligibility-bypass override (testing only) short-circuits to `true`.
   /// Otherwise returns `false` when the remote master switch is off, regardless
   /// of engagement state.
   func isEligible(for trigger: AppRatingTrigger) -> Bool {

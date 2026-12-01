@@ -287,6 +287,13 @@ final class FirebaseManager: @unchecked Sendable {
         remoteConfig.configValue(forKey: key.rawValue).source == .remote
     }
 
+    /// The server's raw string for `key`, or nil when the value is a registered
+    /// default or the key is unset.
+    func remoteStringValue(forKey key: RemoteConfigKey) -> String? {
+        let value = remoteConfig.configValue(forKey: key.rawValue)
+        return value.source == .remote ? value.stringValue : nil
+    }
+
     /// Best-effort "was the previous app session crash-free?" signal for the
     /// app-rating eligibility policy (PP-4088). Returns `true` when crash
     /// reporting is unavailable (non-production or `FEATURE_CRASH_REPORTING`
@@ -471,15 +478,5 @@ final class FirebaseManager: @unchecked Sendable {
     /// Called when the app enters background.
     func applicationDidEnterBackground() {
         Log.info(#file, "Firebase: App entering background")
-    }
-
-    /// Called when the app becomes active.
-    func applicationDidBecomeActive() {
-        Log.info(#file, "Firebase: App became active")
-
-        // RemoteConfig handles its own rate limiting via minimumFetchInterval
-        Task {
-            await fetchAndActivateRemoteConfig()
-        }
     }
 }

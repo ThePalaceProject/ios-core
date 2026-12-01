@@ -171,7 +171,7 @@ final class DeveloperSettingsViewModelOverrideTests: XCTestCase {
         vm.appRatingForceEligible = true
         XCTAssertEqual(
             testDefaults.object(forKey: RemoteFeatureFlags.appRatingForceEligibleLocalOverrideKey) as? Bool, true,
-            "Force Rating Prompt Eligible must persist to its local-override key")
+            "Bypass Rating Eligibility must persist to its local-override key")
     }
 
     // PP-2677: side loading shipped in 3.3.0 with NO writer for its local

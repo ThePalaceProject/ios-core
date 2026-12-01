@@ -517,4 +517,71 @@ final class RatingPromptPresenterTests: XCTestCase {
     XCTAssertEqual(feedback.presentCount, 0)
     XCTAssertEqual(presenter.step, .sentiment, "confirmFeedback on the sentiment step must not change state")
   }
+
+  // MARK: - Zero books threshold (PP-5654)
+
+  /// A presenter whose service runs the real eligibility policy against
+  /// `config`, with an engagement state that passes every rule except books.
+  private func makePresenter(config: RatingConfig, booksCompleted: Int = 0) -> RatingPromptPresenter {
+    settings.appRatingSessionCount = 5
+    settings.appRatingBooksCompleted = booksCompleted
+    settings.appRatingPromptDisplayCount = 0
+    settings.appRatingOptedOut = false
+    settings.appRatingCrashFreeLastSession = true
+    settings.appRatingLastPromptDate = nil
+    let service = AppRatingService(
+      tracker: RatingEngagementTracker(settings: settings),
+      configProvider: { config },
+      promptEnabledProvider: { true }
+    )
+    return RatingPromptPresenter(
+      service: service,
+      reviewRequester: requester,
+      feedbackPresenter: feedback,
+      triggerDelayNanoseconds: 0,
+      isModalPresented: {
+        self.modalChecks += 1
+        if let n = self.modalClearsAfterCheck, self.modalChecks > n { return false }
+        return self.modalIsUp
+      },
+      isForegroundActive: { self.foregroundActive }
+    )
+  }
+
+  private let zeroBooks = RatingConfig(minSessions: 5, minBooksCompleted: 0, cooldownDays: 90, lifetimePromptCap: 3)
+
+  func testBorrow_zeroBooksThreshold_noBooksFinished_showsGate() {
+    let presenter = makePresenter(config: zeroBooks)
+    presenter.handleTrigger(.borrowSucceeded)
+    XCTAssertEqual(presenter.step, .sentiment)
+  }
+
+  /// Control: with the default threshold of 1, the same patron gets no gate.
+  func testBorrow_defaultThreshold_noBooksFinished_showsNoGate() {
+    let presenter = makePresenter(config: .fallback)
+    presenter.handleTrigger(.borrowSucceeded)
+    XCTAssertNil(presenter.step)
+  }
+
+  func testBookCompleted_zeroBooksThreshold_showsGate() async {
+    let presenter = makePresenter(config: zeroBooks)
+    presenter.noteBookCompleted()
+    await waitUntil { presenter.step != nil }
+    XCTAssertEqual(presenter.step, .sentiment)
+  }
+
+  /// PP-5020 with the threshold at 0: a borrow sheet on screen defers the gate
+  /// without stamping it, and the gate shows once the sheet clears.
+  func testBorrow_zeroBooksThreshold_whileSheetPresented_defersUntilItClears() async {
+    let presenter = makePresenter(config: zeroBooks)
+    modalIsUp = true
+    modalClearsAfterCheck = 1
+
+    presenter.handleTrigger(.borrowSucceeded)
+    XCTAssertNil(presenter.step, "the gate showed under the borrow sheet")
+    XCTAssertNil(settings.appRatingLastPromptDate, "a deferred gate stamped the cooldown")
+
+    await waitUntil { presenter.step != nil }
+    XCTAssertEqual(presenter.step, .sentiment, "the deferred gate never showed after the sheet cleared")
+  }
 }
