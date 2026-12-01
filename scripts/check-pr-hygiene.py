@@ -7,7 +7,9 @@ Reads the pull_request event ($GITHUB_EVENT_PATH or --event), or --title and
 --changed-files (one path per line) and --diff-file (the PR's unified diff) let
 the check require the Evidence section when the PR changes Palace/ or
 PalaceTests/, and match `// Known:` markers the diff adds against the
-"Known behavior kept:" line. Without either, the section is optional.
+"Known behavior kept:" line. Without either, the section is optional. A PR
+that changes a path a patron can reach (UI_REACHABLE_*) must name in-app steps
+on its "Simulator:" line.
 
 Exit codes: 0 clean or exempt, 1 findings, 2 input error.
 """
@@ -27,6 +29,28 @@ BODY_MAX = 1500
 EVIDENCE_MAX = 600
 EVIDENCE_REQUIRED_ROOTS = ("Palace/", "PalaceTests/")
 EXEMPT_AUTHORS = {"dependabot[bot]"}
+
+# Paths a patron can see or reach: a PR that changes one names in-app steps on
+# its 'Simulator:' line. The list is a floor, and the check reads only what the
+# PR declares, not whether the steps were run.
+UI_REACHABLE_DIRS = (
+    "Palace/Accounts/", "Palace/AppRating/", "Palace/Audiobooks/", "Palace/Book/UI/",
+    "Palace/CarPlay/", "Palace/CatalogUI/", "Palace/Holds/", "Palace/MyBooks/", "Palace/PDF/",
+    "Palace/Reader2/", "Palace/ReaderStreaming/", "Palace/Settings/", "Palace/SignInLogic/",
+    "Palace/Utilities/SwiftUI/", "Palace/Views/",
+)
+UI_REACHABLE_FILES = (
+    "Palace/AppInfrastructure/SceneDelegate.swift", "Palace/AppInfrastructure/TPPAppDelegate.swift",
+    "ios-audiobooktoolkit",
+)
+_UI_NAME = re.compile(r"(View|ViewModel|ViewController|Cell|Sheet)(\+[^/]*)?\.swift$")
+_UI_APP_INFRA = re.compile(r"^Palace/AppInfrastructure/(Audiobook|Navigation)[^/]*\.swift$"
+                           r"|^Palace/AppInfrastructure/[^/]*Router\.swift$")
+_UI_STRINGS = re.compile(r"^Palace/.*Localizable\.strings(dict)?$")
+# A Simulator value that names no in-app check.
+_NOT_IN_APP = re.compile(
+    r"^(not[\s_-]*run|not[\s_-]*applicable|n/?a|none|skipped|skip)(\s*[:;,.(-]|\s*$)|^-+$", re.I)
+_MIN_STEP_WORDS = 4
 
 # Internal run / campaign identifiers. Not allowed in titles or bodies.
 RUN_IDS = [
@@ -119,7 +143,37 @@ def files_in_diff(diff_text: str) -> list[str]:
 
 
 def evidence_required(changed_files: list[str] | None) -> bool:
-    return bool(changed_files) and any(f.startswith(EVIDENCE_REQUIRED_ROOTS) for f in changed_files)
+    return bool(changed_files) and (any(f.startswith(EVIDENCE_REQUIRED_ROOTS) for f in changed_files)
+                                    or bool(ui_reachable_paths(changed_files)))
+
+
+def ui_reachable_paths(changed_files: list[str] | None) -> list[str]:
+    """The changed paths a patron can see or reach, in the PR's order."""
+    hits = []
+    for f in changed_files or []:
+        if not f.startswith("Palace/") and f not in UI_REACHABLE_FILES:
+            continue
+        if (f.startswith(UI_REACHABLE_DIRS) or f in UI_REACHABLE_FILES or _UI_NAME.search(f)
+                or _UI_APP_INFRA.search(f) or _UI_STRINGS.search(f)):
+            hits.append(f)
+    return hits
+
+
+def check_in_app_evidence(section: str | None, ui_paths: list[str]) -> list[str]:
+    """A UI-reachable change names in-app steps on 'Simulator:'; a skip or a
+    word or two is not a step. 'on device: <steps>' counts."""
+    if section is None or not ui_paths:
+        return []
+    values = [m.group(2).strip() for m in _KEY_LINE.finditer(countable_body(section))
+              if m.group(1).lower() == "simulator"]
+    if not values:
+        return []
+    value = values[0]
+    if _NOT_IN_APP.search(value) or len(value.split()) < _MIN_STEP_WORDS:
+        shown = ", ".join(ui_paths[:3]) + (f" and {len(ui_paths) - 3} more" if len(ui_paths) > 3 else "")
+        return [f"Evidence 'Simulator:' needs in-app steps and the result (in the simulator, or "
+                f"'on device: <steps>'): the PR changes {shown}, which a patron can reach"]
+    return []
 
 
 def check_evidence(section: str | None, required: bool, marker_keys: list[str]) -> list[str]:
@@ -128,7 +182,7 @@ def check_evidence(section: str | None, required: bool, marker_keys: list[str]) 
     if section is None:
         if required:
             return ["body has no '## Evidence' section; it is required when the PR changes "
-                    "Palace/ or PalaceTests/ (see .github/PULL_REQUEST_TEMPLATE.md)"]
+                    "Palace/, PalaceTests/ or the audiobook toolkit (see .github/PULL_REQUEST_TEMPLATE.md)"]
         if marker_keys:
             return [f"the diff adds Known markers for {', '.join(marker_keys)}; add an "
                     "'## Evidence' section with a 'Known behavior kept:' line naming them"]
@@ -215,6 +269,7 @@ def check(title: str, body: str, changed_files: list[str] | None = None,
         for _, _, keys, _ in _load_marker_parser()(diff_text):
             marker_keys += [k for k in keys if k not in marker_keys]
     findings += check_evidence(section, evidence_required(changed_files), marker_keys)
+    findings += check_in_app_evidence(section, ui_reachable_paths(changed_files))
     return findings
 
 
