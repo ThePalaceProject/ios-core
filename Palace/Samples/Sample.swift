@@ -31,7 +31,7 @@ protocol Sample {
 
     /// Fetch the sample bytes.
     ///
-    /// `async` (PP-5301): both consumers are `@MainActor`
+    /// `async`: both consumers are `@MainActor`
     /// (`AudiobookSamplePlayer`, and `EpubSampleFactory` on behalf of
     /// `BookCellModel`), so the completion they used to pass inherited
     /// main-actor isolation while the network layer delivered off it. Each had
