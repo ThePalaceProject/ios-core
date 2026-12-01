@@ -2,7 +2,7 @@
 //  MemoryEventRecorderTests.swift
 //  PalaceTests
 //
-//  PP-5509: the memory event line that device runs parse to set the budget.
+//  The memory event line that device runs parse to set the budget.
 //
 
 import XCTest

@@ -54,7 +54,7 @@ private final class RedownloadDownloadCenterSpy: MyBooksDownloadCenterProviding 
     func reset() {}
 }
 
-/// PP-5431 — what a failed book open does next. The first failure deletes the
+/// What a failed book open does next. The first failure deletes the
 /// local copy and re-downloads it, which needs the network; offline it must
 /// leave the copy and its state alone and say a connection is needed.
 @MainActor
@@ -169,7 +169,7 @@ final class ReaderServiceOpenFailureRecoveryTests: XCTestCase {
     #endif
 }
 
-/// PP-5494 — after the delete and re-download, the book reopens in the reader
+/// After the delete and re-download, the book reopens in the reader
 /// it failed in. An LCP PDF reopened through the EPUB path does not open.
 @MainActor
 final class ReaderServiceRedownloadReopenTests: XCTestCase {

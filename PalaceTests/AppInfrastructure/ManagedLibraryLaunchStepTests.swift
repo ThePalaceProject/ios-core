@@ -1,7 +1,7 @@
 //
 //  ManagedLibraryLaunchStepTests.swift
 //
-//  PP-5070. The cold-launch `bundled_registry.json` does not contain the
+//  The cold-launch `bundled_registry.json` does not contain the
 //  partner's libraries, so an unresolved configuration must wait (boundedly)
 //  rather than fall through to the picker. If the network feed also lacks the
 //  library, the registry's single-library endpoint is the fallback; the payload

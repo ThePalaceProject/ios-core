@@ -24,7 +24,7 @@ enum BookOpenDestination: Equatable {
     case epubReader
     case pdfReader
     case audiobookSession
-    /// PP-4161 streaming-media: the in-app WKWebView shell, reached through
+    /// Streaming media: the in-app WKWebView shell, reached through
     /// `NavigationCoordinator` rather than through a reader module.
     case streamingReader
     /// No reader can render this acquisition. The caller surfaces the
@@ -109,7 +109,7 @@ enum BookOpenRouter {
 
     /// - parameter onLoadingShellPresented: audiobook-only early hook — fired the
     ///   moment the morphing player's loading shell is presented (before the
-    ///   PP-4542 content-download wait) so a presenting caller can dismiss its
+    ///   content-download wait) so a presenting caller can dismiss its
     ///   transient UI (BookDetail half-sheet) immediately rather than after full
     ///   playback readiness. Nil for EPUB/PDF/streaming (they present promptly and
     ///   rely on `onFinish`). fix/audiobook-first-open-hang.
@@ -150,7 +150,7 @@ enum BookOpenRouter {
     /// the shell without going through the open lock.
     static func presentStreamingReader(_ book: TPPBook, navigationHub: NavigationCoordinatorHub) {
         guard let coordinator = navigationHub.coordinator else {
-            // PP-5022 — a warn line is not a patron-visible outcome.
+            // A warn line is not a patron-visible outcome.
             ReaderService.presentUnreachableReaderAlert(for: book, source: "BookOpenRouter.presentStreamingReader")
             return
         }
@@ -198,7 +198,7 @@ enum BookOpenRouter {
                 )
             }
         case .streamingReader:
-            // PP-4161: streaming-HTML titles route through NavigationCoordinator
+            // Streaming-HTML titles route through NavigationCoordinator
             // directly — no AudiobookSessionManager-style lifecycle owner,
             // no LCP / DRM grant, no on-disk asset.
             spawnOpenTask {

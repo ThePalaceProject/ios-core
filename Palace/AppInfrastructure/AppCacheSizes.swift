@@ -2,7 +2,7 @@
 //  AppCacheSizes.swift
 //  Palace
 //
-//  Registers every cache the app owns with the memory event line (PP-5509),
+//  Registers every cache the app owns with the memory event line,
 //  so device runs show where memory goes. Fields can overlap: `bookCovers`
 //  holds the same UIImage objects that `decodedImages` may also hold. The
 //  production sources read counters, not the caches, so a memory event never

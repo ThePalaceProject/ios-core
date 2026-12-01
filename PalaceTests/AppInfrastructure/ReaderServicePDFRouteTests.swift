@@ -102,8 +102,9 @@ final class ReaderServicePDFRouteTests: XCTestCase {
 
     /// Marketplace `/groups/` JSON shape — LCP MIME nested one level deep under
     /// `application/opds-publication+json`. MUST still route `.lcp` (mirrors the
-    /// PP-4454 nested-chain kill point). This proves the gate uses the recursive
-    /// `hasLCPAcquisition` predicate, not a shallow `defaultAcquisition.type`.
+    /// nested-chain row in `AudiobookLoaderOPDSShapeMatrixTests`). This proves
+    /// the gate uses the recursive `hasLCPAcquisition` predicate, not a shallow
+    /// `defaultAcquisition.type`.
     func testPDFOpenRoute_nestedMarketplaceLCPPDF_routesLCP() {
         let book = makeBook(acquisitions: [
             acquisition(

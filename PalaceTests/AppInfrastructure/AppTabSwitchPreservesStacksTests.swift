@@ -11,12 +11,12 @@ import SwiftUI
 
 /// What a tab switch does to the tabs' navigation stacks.
 ///
-/// PP-5022 made this deterministic: the reset had been aimed at whichever stack
+/// An earlier change made this deterministic: the reset had been aimed at whichever stack
 /// a global pointer happened to hold, so it hit the tab being left or the tab
 /// being entered depending on view-appearance ordering. This class pinned it to
 /// the outgoing tab.
 ///
-/// PP-5051 then removed the reset entirely — deliberately inverting the contract
+/// A later change then removed the reset entirely — deliberately inverting the contract
 /// these tests were written to hold. A tab switch must now leave BOTH stacks
 /// alone, so browsing deep into a lane and stepping over to My Books no longer
 /// costs you your place. The assertions below are the inversion, kept in place
@@ -83,7 +83,7 @@ final class AppTabSwitchPreservesStacksTests: XCTestCase {
     }
 
     /// A switch involving a tab with no registered stack must be a no-op rather
-    /// than reaching for some other tab's — the wrong-stack write PP-5022 fixed.
+    /// than reaching for some other tab's — a wrong-stack write.
     func testTabSelectionChange_UnregisteredTab_TouchesNothing() {
         let hub = testContainer.navigationCoordinatorHub
         let myBooks = NavigationCoordinator()

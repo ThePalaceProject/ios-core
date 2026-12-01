@@ -2,7 +2,7 @@
 //  MemoryReleaseCoordinator.swift
 //  Palace
 //
-//  The one place that reacts to a memory warning (PP-5580). Each cache
+//  The one place that reacts to a memory warning. Each cache
 //  registers a release step under a stage. On a warning the coordinator runs
 //  every step once, in stage order, starting with the memory event record.
 //  What each step releases is unchanged from the separate handlers it
@@ -94,7 +94,7 @@ final class MemoryReleaseCoordinator: @unchecked Sendable {
     }
 
     /// Adds the cover store's release step once. `BookCoverStore` lives in a
-    /// package that cannot see this type, so the app registers it (PP-5583).
+    /// package that cannot see this type, so the app registers it.
     /// Every container registers its store; a store already registered is
     /// skipped, so a shared store gets one step. `keeping` names covers the
     /// step never releases, such as the playing audiobook's; it is read when
@@ -113,7 +113,7 @@ final class MemoryReleaseCoordinator: @unchecked Sendable {
 
     /// Runs the live steps of `stages` once, in stage order and then
     /// registration order. A background trim names the stages that hold only
-    /// screen memory (PP-5581).
+    /// screen memory.
     func releaseAll(stages: Set<MemoryReleaseStage>) {
         let live: [(owner: AnyObject, step: Step)] = lock.withLock {
             steps.removeAll { $0.owner == nil }

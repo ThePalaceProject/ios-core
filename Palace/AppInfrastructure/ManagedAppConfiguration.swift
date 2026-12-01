@@ -2,7 +2,7 @@
 //  ManagedAppConfiguration.swift
 //  Palace
 //
-//  PP-5070 — reads a library pre-selection from Apple's Managed App
+//  Reads a library pre-selection from Apple's Managed App
 //  Configuration so an MDM can point a managed install at the right library.
 //  MDM writes a dictionary into the app's UserDefaults under
 //  `com.apple.configuration.managed`; no SDK or entitlement is involved. The

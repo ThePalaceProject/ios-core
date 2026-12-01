@@ -309,7 +309,7 @@ final class AudiobookMorphingPlayerViewTests: XCTestCase {
                           "Deeper upward pull must resist further (monotonic resistance)")
     }
 
-    // MARK: - Loading overlay state decision (PP-4542 skeleton-occlusion fix)
+    // MARK: - Loading overlay state decision (skeleton occlusion)
 
     /// A loaded player shows no overlay — regardless of the other flags.
     func testLoadingOverlayState_loadedIsHidden() {
@@ -462,7 +462,7 @@ final class AudiobookMorphingPlayerViewTests: XCTestCase {
                       "Over-unity progress clamps to 100%")
     }
 
-    // MARK: - PP-4971 — whole-book remaining is wall-clock, not book time
+    // MARK: - Whole-book remaining is wall-clock, not book time
 
     /// The baseline: at normal speed the figure is the book time unchanged, so
     /// the implementation cannot be "always divide by something".
@@ -491,7 +491,7 @@ final class AudiobookMorphingPlayerViewTests: XCTestCase {
     }
 
     /// Changing speed must change the answer at every step of the rail, not just
-    /// at the presets — the whole point of PP-4518 was the 0.05× steps.
+    /// at the presets — the rail exists for its 0.05× steps.
     func testWholeBookRemaining_everyRateOnTheRailProducesADistinctFigure() {
         // 10 hours of book: enough that adjacent 0.05x steps differ by minutes.
         let bookTime: TimeInterval = 36_000
@@ -526,7 +526,7 @@ final class AudiobookMorphingPlayerViewTests: XCTestCase {
         )
     }
 
-    // MARK: - PP-5205: a mid-session track change must not take over the screen
+    // MARK: - A mid-session track change must not take over the screen
 
     private typealias Overlay = V.LoadingOverlayState
 
@@ -700,7 +700,7 @@ final class AudiobookMorphingPlayerViewTests: XCTestCase {
 
     /// Every state is covered by the arming rule — a state added later without a
     /// decision here silently inherits `false` and takes its failure path with it.
-    /// PP-5205: `loadingTimedOut` is a LATCH, and nothing cleared it when the
+    /// `loadingTimedOut` is a LATCH, and nothing cleared it when the
     /// player recovered on its own — only arming and Retry did. A stall that fired the
     /// 30s timer and then came good left it true, and the mid-session arm reads it
     /// BEFORE `isDownloading` (unlike the pre-playback arm, where a healthy download
@@ -768,7 +768,7 @@ final class AudiobookMorphingPlayerViewTests: XCTestCase {
                        "arming set changed — confirm the new membership is deliberate, because this is the rule that keeps `.loadError` reachable")
     }
 
-    // MARK: - VoiceOver focus on open (PP-5450)
+    // MARK: - VoiceOver focus on open
 
     private typealias PlayerView = AudiobookMorphingPlayerView
 
@@ -807,7 +807,7 @@ final class AudiobookMorphingPlayerViewTests: XCTestCase {
     }
 }
 
-// MARK: - PP-5205 — the chapter name and the timecodes share one observed source
+// MARK: - The chapter name and the timecodes share one observed source
 
 /// The name between the two chapter timecodes now reads `progress.chapterTitle`,
 /// the same observed object the timecodes read, so the three cannot disagree about
@@ -1159,7 +1159,7 @@ final class AudiobookPlayerColumnLayoutTests: XCTestCase {
 /// control row off the screen, which `AudiobookCoverArtLayoutTests` pins. What
 /// the square must not do is eat the artwork: laying the cover out `.fill`
 /// inside it overflows the square, and the clip then removes the overhang, so
-/// a 2:3 cover loses its top and bottom (PP-5441).
+/// a 2:3 cover loses its top and bottom.
 ///
 /// Those layout tests cannot see this. They read `sizeThatFits` on the outer
 /// view, whose size comes from `Color.clear.aspectRatio(1, .fit)`; an overlay

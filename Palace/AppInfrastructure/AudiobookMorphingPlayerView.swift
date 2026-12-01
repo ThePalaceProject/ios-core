@@ -23,7 +23,7 @@ struct AudiobookMorphingPlayerView: View {
 
     @ObservedObject var presenter: AudiobookSessionPresenter
     /// Not observed here: it changes four times a second, so only the leaves
-    /// that show it observe it (`AudiobookPlayerProgressLeaves.swift`, PP-5505).
+    /// that show it observe it (`AudiobookPlayerProgressLeaves.swift`).
     let progress: AudiobookPlaybackProgress
     let audiobookSession: AudiobookSessionManaging
 
@@ -36,7 +36,7 @@ struct AudiobookMorphingPlayerView: View {
     @Environment(\.miniPlayerTabBarInset) private var injectedTabBarInset
     @Environment(\.appContainer) private var appContainer
 
-    /// PP-4712: the patron's configured skip intervals, read reactively from the
+    /// The patron's configured skip intervals, read reactively from the
     /// same UserDefaults keys the settings screen writes — so the transport
     /// glyphs (`gobackward.N` / `goforward.N`) and their VoiceOver labels reflect
     /// the current value and update live when it changes in Settings.
@@ -79,12 +79,10 @@ struct AudiobookMorphingPlayerView: View {
     /// and the `.onChange` of `loadingOverlayCurrentState` — the states that represent
     /// "player not usable yet" arm it, the rest cancel it. NOT by any hook on
     /// `isLoaded`.
-    /// This comment previously claimed "while `!isLoaded`, a 30s timer arms", which no
-    /// code implements: there is no `.onChange(of:)`/`.task`/`.onReceive` on `isLoaded`
-    /// anywhere in this file. That prose is what sent PP-5205's first analysis down the
-    /// wrong path, so it is corrected rather than deleted.
+    /// There is no `.onChange(of:)`/`.task`/`.onReceive` on `isLoaded` anywhere in this
+    /// file.
     @State private var loadingTimedOut = false
-    /// When the current wait for audio began, and how it is shown (PP-5399).
+    /// When the current wait for audio began, and how it is shown.
     @State private var audioWaitStartedAt: Date?
     @State private var audioWaitPhase: AudioWaitPhase = .none
     /// Latched once a download has been observed; the one-way rule and why it
@@ -93,7 +91,7 @@ struct AudiobookMorphingPlayerView: View {
     /// Last unpublished session state seen on a playback tick; see `sessionState`.
     @State private var polledSessionState: AudiobookPlayerSessionPoll?
 
-    /// PP-5205 (F13): the 30s timer, held so a re-arm can CANCEL the prior one.
+    /// The 30s timer, held so a re-arm can CANCEL the prior one.
     ///
     /// It used to be a bare `DispatchQueue.main.asyncAfter` with no handle, so every
     /// re-entry stacked another live timer — the "repeats every time" in the report.
@@ -109,7 +107,7 @@ struct AudiobookMorphingPlayerView: View {
     @State private var showToast = false
 
     /// Drives the "Stop Playback?" confirmation presented when the patron taps
-    /// the mini-player's close (✕) control (PP-4910). Closing the player stops
+    /// the mini-player's close (✕) control. Closing the player stops
     /// playback and tears the session down, so it is confirmed rather than
     /// instant. The alert takes VoiceOver focus when presented.
     @State private var showStopConfirmation = false
@@ -408,7 +406,7 @@ struct AudiobookMorphingPlayerView: View {
         // over a `Color(.systemBackground)` canvas, so it reads correctly in both
         // light and dark. Previously this forced `.preferredColorScheme(.dark)`,
         // which flipped a light-mode patron into a dark player the instant they
-        // tapped Continue/Listen — the jarring open flip removed in PP-4798.
+        // tapped Continue/Listen — a jarring flip on open.
     }
 
     private func fullContentPortrait(metrics: ControlMetrics) -> some View {
@@ -539,7 +537,7 @@ struct AudiobookMorphingPlayerView: View {
             .frame(width: 40, height: 5)
             // Wider invisible hit zone so the pull-down is easy to grab. The
             // shape reaches 8 pt past the 28 pt frame for a 44 pt target
-            // without changing the layout (PP-5294).
+            // without changing the layout.
             .frame(width: 140, height: 28)
             .contentShape(Rectangle().inset(by: -8))
             .gesture(minimizeDrag)
@@ -600,7 +598,7 @@ struct AudiobookMorphingPlayerView: View {
     /// `Color.primary.opacity(0.12)` circle with a `.primary` glyph (adapts to
     /// the system appearance).
     private func transportRow(metrics: ControlMetrics) -> some View {
-        // Alissa's revised transport (PP-4911): skip-back / skip-forward glyphs
+        // Alissa's revised transport: skip-back / skip-forward glyphs
         // (keeping the interval value INSIDE the arrow via `gobackward.N`) on
         // light-gray circles, flanking an emphasized play/pause circle. The skip
         // circles are a touch smaller than the play button so play reads as the
@@ -637,7 +635,7 @@ struct AudiobookMorphingPlayerView: View {
         .frame(height: metrics.transportHeight)
     }
 
-    /// Asset names for Alissa's revised audiobook icon set (PP-4911), vectorized
+    /// Asset names for Alissa's revised audiobook icon set, vectorized
     /// from her design exports into template imagesets so they tint by appearance
     /// and stay crisp at any size — replacing the SF Symbols that didn't match.
     static let icClose = "ABPlayerClose"
@@ -666,8 +664,8 @@ struct AudiobookMorphingPlayerView: View {
     }
 
     /// The mini-player skip control: Alissa's arrow glyph with the interval value
-    /// overlaid inside, on the same gray circle as the full player (PP-4911 —
-    /// the mini player uses the circular treatment too, just smaller).
+    /// overlaid inside, on the same gray circle as the full player (the
+    /// mini player uses the circular treatment too, just smaller).
     private func miniSkipGlyph(asset: String, interval: Int) -> some View {
         ZStack {
             Circle().fill(Color(.secondarySystemFill))
@@ -682,7 +680,7 @@ struct AudiobookMorphingPlayerView: View {
         .frame(width: 40, height: 40)
         .frame(width: 40, height: 44)
         // 2 pt past each side of the 40 pt layout width, into the row's
-        // spacing, for a 44 pt touch target (PP-5294).
+        // spacing, for a 44 pt touch target.
         .contentShape(Rectangle().inset(by: -2))
     }
 
@@ -694,7 +692,7 @@ struct AudiobookMorphingPlayerView: View {
     /// comes straight from the toolkit. Chips use `Color.primary.opacity(0.10)`
     /// with a `.primary.opacity(0.9)` foreground — adapts to the system appearance.
     private func bottomControls(metrics: ControlMetrics) -> some View {
-        // Alissa's revised bottom row (PP-4911): the speed control stays a text
+        // Alissa's revised bottom row: the speed control stays a text
         // PILL; AirPlay, sleep, and bookmark become gray circular buttons.
         // Semantic `secondarySystemFill` adapts light/dark automatically. The
         // sleep control expands from a circle to a capsule when a countdown is
@@ -847,7 +845,7 @@ struct AudiobookMorphingPlayerView: View {
     /// `.awaitingReload` cannot drift apart — the drift being that one of them stops
     /// arming and `.loadError` silently becomes unreachable from that state.
     ///
-    /// PP-5205 (F13): the prior timer is CANCELLED. This was a bare `asyncAfter` with
+    /// The prior timer is CANCELLED. This was a bare `asyncAfter` with
     /// no handle, so each re-entry stacked another live timer; with `.awaitingReload`
     /// arming on every mid-session track change, stacking would have become the
     /// dominant behaviour rather than an edge case.
@@ -884,13 +882,13 @@ struct AudiobookMorphingPlayerView: View {
     /// Whether the 30s load-error timer, once fired, should actually surface the
     /// error. A download in flight is healthy progress, not a load failure, so
     /// the timeout is suppressed while `isDownloading` — the download has its own
-    /// bound (the PP-4542 content wait, which ends when the transfer stops) and
+    /// bound (the content download wait, which ends when the transfer stops) and
     /// must not be short-circuited by the view's buffering-window timer.
     nonisolated static func shouldSurfaceLoadTimeout(isLoaded: Bool, isDownloading: Bool) -> Bool {
         !isLoaded && !isDownloading
     }
 
-    /// PP-5205 (A1): the state is bound ONCE and arming is keyed on it via
+    /// The state is bound ONCE and arming is keyed on it via
     /// `.onChange`, not scattered through the case bodies.
     ///
     /// Arming is a property of WHICH STATE we are in, not of which branch happened to
@@ -974,7 +972,7 @@ struct AudiobookMorphingPlayerView: View {
             case .skeleton:
             playerLoadingSkeleton
             case .awaitingReload:
-            // PP-5205: draw nothing. The player underneath stays on screen with its
+            // Draw nothing. The player underneath stays on screen with its
             // transport controls live, which is the whole point. A spinner was tried
             // on-device and read as unexplained chrome beside working controls.
             EmptyView()
@@ -1146,7 +1144,7 @@ struct AudiobookMorphingPlayerView: View {
         }
     }
 
-    /// A skip control (PP-4911): Alissa's circular-arrow glyph with the interval
+    /// A skip control: Alissa's circular-arrow glyph with the interval
     /// value overlaid INSIDE the arrow, centered on a light-gray
     /// (`secondarySystemFill`) circle. Both glyph + number use `.primary`, so the
     /// button inverts cleanly by appearance. Keeps the toolkit-parity skip haptic.
@@ -1176,7 +1174,7 @@ struct AudiobookMorphingPlayerView: View {
     // MARK: - Mini layout
 
     /// What VoiceOver reads for the mini-player's title/author zone: the book
-    /// alone. What activating it does is the `expandPlayerHint` (PP-5294).
+    /// alone. What activating it does is the `expandPlayerHint`.
     private var miniPlayerAccessibilityLabel: String {
         let title = presenter.currentBook?.title ?? ""
         if let authors = presenter.currentBook?.authors, !authors.isEmpty {
@@ -1186,7 +1184,7 @@ struct AudiobookMorphingPlayerView: View {
     }
 
     private var miniContent: some View {
-        // Revised layout (PP-4910): close (✕) at the LEADING edge, then the
+        // Revised layout: close (✕) at the LEADING edge, then the
         // cover, the marquee title/author, and the rewind / play-pause / forward
         // transport controls at the TRAILING edge. No progress bar.
         //
@@ -1227,7 +1225,7 @@ struct AudiobookMorphingPlayerView: View {
                 }
             }
             // Tap the cover/title zone to expand. The shape reaches 3 pt past
-            // the ~39.7 pt text block for a 44 pt target (PP-5294).
+            // the ~39.7 pt text block for a 44 pt target.
             .contentShape(Rectangle().inset(by: -3))
             .onTapGesture { expand() }
             // `onTapGesture` gives VoiceOver nothing to activate, so this zone
@@ -1471,7 +1469,7 @@ struct AudiobookMorphingPlayerView: View {
 /// player's cast control.
 private struct AirPlayRoutePicker: UIViewRepresentable {
     /// Glyph tint. Pass `.clear` to hide the system AirPlay glyph so a custom
-    /// glyph (Alissa's "source" icon, PP-4911) can be overlaid on top while this
+    /// glyph (Alissa's "source" icon) can be overlaid on top while this
     /// view still handles the route-selection tap underneath.
     var tint: UIColor = .label
     func makeUIView(context: Context) -> AVRoutePickerView {

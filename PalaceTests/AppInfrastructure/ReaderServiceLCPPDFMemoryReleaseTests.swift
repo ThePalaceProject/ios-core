@@ -2,7 +2,7 @@
 //
 //  Opening an LCP PDF releases decoded covers directly instead of posting an
 //  app-wide memory warning, which also paused downloads and cancelled queued
-//  cover writes (PP-5499).
+//  cover writes.
 
 import XCTest
 import UIKit
