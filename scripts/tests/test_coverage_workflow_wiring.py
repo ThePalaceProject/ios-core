@@ -119,11 +119,14 @@ def test_archive_and_publish_still_run_when_the_floors_fail():
 def _evaluate(tmp_path, **results):
     step = next(s for s in _jobs()["build-and-test"]["steps"] if s.get("id") == "eval")
     env_map = {"CHANGES": "changes", "RUN": "run", "BUILD": "build", "TEST": "test",
-               "REPORT": "report", "FLOORS": "floors", "FLOORS_STATUS": "floors_status"}
+               "REPORT": "report", "FLOORS": "floors", "FLOORS_STATUS": "floors_status",
+               "EVENT": "event"}
     assert set(step["env"]) == set(env_map)
+    assert step["env"]["EVENT"] == "${{ github.event_name }}"
     out = tmp_path / "out"
     out.write_text("")
     env = {"PATH": "/usr/bin:/bin", "GITHUB_OUTPUT": str(out)}
+    results = {"event": "pull_request", **results}
     env.update({k: results.get(v, "") for k, v in env_map.items()})
     r = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True)
     return r.returncode, out.read_text(), r.stdout
@@ -165,6 +168,29 @@ def test_gate_passes_a_docs_only_skip(tmp_path):
     rc, out, _ = _evaluate(tmp_path, changes="success", run="false", build="skipped",
                            test="skipped", report="skipped")
     assert rc == 0 and "verify=false" in out
+
+
+MERGE_GROUP = dict(event="merge_group", changes="success", run="true", build="success",
+                   test="skipped", report="skipped")
+
+
+def test_gate_passes_a_merge_group_on_a_green_build(tmp_path):
+    rc, out, _ = _evaluate(tmp_path, **MERGE_GROUP)
+    assert rc == 0 and "verify=false" in out
+
+
+@pytest.mark.parametrize("override", [
+    {"build": "failure"}, {"build": "cancelled"}, {"build": "skipped"},
+    {"changes": "failure"}, {"test": "failure"}, {"report": "failure"},
+])
+def test_gate_fails_a_merge_group_without_a_green_build_or_with_a_job_that_ran(tmp_path, override):
+    rc, out, _ = _evaluate(tmp_path, **{**MERGE_GROUP, **override})
+    assert rc == 1 and "verify=" not in out
+
+
+def test_gate_does_not_pass_a_pull_request_on_the_build_alone(tmp_path):
+    rc, _, _ = _evaluate(tmp_path, **{**MERGE_GROUP, "event": "pull_request"})
+    assert rc == 1
 
 
 def test_gate_rejects_a_skip_where_report_still_ran(tmp_path):
