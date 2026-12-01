@@ -229,7 +229,9 @@ EVIDENCE = """
 - Known behavior kept: none
 """
 
-PRODUCT_FILES = ["Palace/SignInLogic/ProblemDocument.swift", "PalaceTests/ProblemDocumentTests.swift"]
+# Product code no patron reaches directly, so a skipped Simulator line is allowed.
+PRODUCT_FILES = ["Palace/Network/TPPNetworkResponder.swift", "PalaceTests/ProblemDocumentTests.swift"]
+UI_FILES = ["Palace/SignInLogic/ProblemDocument.swift", "PalaceTests/ProblemDocumentTests.swift"]
 TOOLING_FILES = ["scripts/check-pr-hygiene.py", "docs/README.md", "CLAUDE.md"]
 
 MARKER_DIFF = """diff --git a/PalaceTests/BorrowTests.swift b/PalaceTests/BorrowTests.swift
@@ -516,3 +518,209 @@ def test_evidence_in_the_first_real_pr_passes(tmp_path):
     diff = MARKER_DIFF.replace("PP-1234", "PP-5565")
     r = run_ev(tmp_path, CLEAN_BODY + PR_1878_EVIDENCE, PRODUCT_FILES, diff)
     assert r.returncode == 0, r.stdout
+
+
+# --- In-app evidence for UI-reachable changes ---------------------------------
+
+_hygiene = None
+
+
+def _module():
+    global _hygiene
+    if _hygiene is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("check_pr_hygiene", _SCRIPT)
+        _hygiene = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_hygiene)
+    return _hygiene
+
+
+def _with_simulator(value: str) -> str:
+    return "\n".join(f"- Simulator: {value}" if ln.startswith("- Simulator:") else ln
+                     for ln in EVIDENCE.splitlines())
+
+
+@pytest.mark.parametrize("path", [
+    "Palace/SignInLogic/TPPSignInBusinessLogic.swift",
+    "Palace/CatalogUI/Views/CatalogView.swift",
+    "Palace/MyBooks/MyBooks/MyBooksViewModel.swift",
+    "Palace/Reader2/UI/ReaderView.swift",
+    "Palace/PDF/Views/TPPPDFReaderView.swift",
+    "Palace/Audiobooks/AudiobookSessionManager.swift",
+    "Palace/AppRating/AppRatingService.swift",
+    "Palace/Holds/HoldsView.swift",
+    "Palace/Settings/SettingsView.swift",
+    "Palace/Book/UI/BookDetail/BookDetailViewModel.swift",
+    "Palace/CarPlay/CarPlaySceneDelegate.swift",
+    "Palace/ReaderStreaming/StreamingReaderViewModel.swift",
+    "Palace/Views/LoadingView.swift",
+    "Palace/Utilities/SwiftUI/ToastModifier.swift",
+    "Palace/Accounts/Library/AccountsManager.swift",
+    "Palace/AppInfrastructure/SceneDelegate.swift",
+    "Palace/AppInfrastructure/TPPAppDelegate.swift",
+    "Palace/AppInfrastructure/AudiobookMorphingPlayerView.swift",
+    "Palace/AppInfrastructure/PlaybackSpeedSheet.swift",
+    "Palace/AppInfrastructure/BookOpenRouter.swift",
+    "Palace/AppInfrastructure/NavigationCoordinator.swift",
+    "Palace/Somewhere/BookCell.swift",
+    "Palace/Somewhere/ShelfView+Accessibility.swift",
+    "Palace/fr.lproj/Localizable.strings",
+    "Palace/en.lproj/Localizable.stringsdict",
+    "ios-audiobooktoolkit",
+    "ios-audiobook-overdrive",
+    "PalaceConfig/TPP_Launch_Screen.storyboard",
+    "PalaceConfig/Images.xcassets/AppIcon.appiconset/Contents.json",
+    "Palace/Reader2/UI/TPPReaderPositions.storyboard",
+])
+def test_ui_reachable_paths(path):
+    assert _module().ui_reachable_paths([path]) == [path]
+
+
+@pytest.mark.parametrize("path", [
+    "Palace/Network/TPPNetworkResponder.swift",
+    "Palace/AppInfrastructure/AppContainer.swift",
+    "Palace/OPDS2/OPDS2Feed.swift",
+    "PalaceTests/CatalogUI/CatalogViewTests.swift",
+    "PalaceTests/Mocks/MockSettingsView.swift",
+    "scripts/check-pr-hygiene.py",
+    "docs/architecture/reader.md",
+    "Palace.xcodeproj/project.pbxproj",
+    "Palace/Settings/Debug/MockBackend/MockBackendView.swift",
+    "PalaceConfig/Info.plist",
+])
+def test_paths_no_patron_reaches_are_not_ui(path):
+    assert _module().ui_reachable_paths([path]) == []
+
+
+def test_every_listed_ui_directory_and_file_exists():
+    mod = _module()
+    missing = [p for p in mod.UI_REACHABLE_DIRS + mod.UI_REACHABLE_FILES + mod.UI_EXCLUDED_DIRS
+               if not (_REPO / p).exists()]
+    assert missing == []
+
+
+@pytest.mark.parametrize("value", [
+    "not run: the wait cannot be reproduced on demand",
+    "not applicable: memory behaviour",
+    "none; no patron-visible change",
+    "n/a - logic only",
+    "N/A",
+    "skipped, covered by unit tests",
+    "not run - no simulator here",
+    "-",
+    "ok",
+    "verified",
+    "looks right",
+    "not run because no simulator was free",
+    "Did not run; tooling machine only",
+    "Not tested in app, unit tests cover it",
+    "no UI change in this PR at all",
+    "No patron-visible change; parser only",
+    "no change visible to patrons here",
+    "`not run`: reason here ok",
+    "*not run*: tooling only here",
+    "**N/A**",
+])
+def test_ui_change_with_a_skipped_or_empty_simulator_line_fails(tmp_path, value):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator(value), UI_FILES)
+    assert r.returncode == 1, (value, r.stdout)
+    assert "Simulator:' needs in-app steps" in r.stdout
+    assert "Palace/SignInLogic/ProblemDocument.swift" in r.stdout
+
+
+@pytest.mark.parametrize("value", [
+    "signed in to a blocked account; one heading shown",
+    "on device: iPhone SE, played 40 min in the background, memory stayed under 180 MB",
+    "None of the three borrows showed an alert after sign-in",
+    "Skip button on the onboarding sheet closes it and opens the catalog",
+    "No UI freeze when opening a 600-page EPUB after sign-in",
+    "No visible flicker on the catalog lane after pull to refresh",
+    "No user-facing alert after borrowing three books",
+])
+def test_ui_change_with_in_app_steps_passes(tmp_path, value):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator(value), UI_FILES)
+    assert r.returncode == 0, (value, r.stdout)
+
+
+def test_non_ui_product_change_may_skip_the_simulator(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator("not applicable: parser only"), PRODUCT_FILES)
+    assert r.returncode == 0, r.stdout
+
+
+def test_tests_only_change_may_skip_the_simulator(tmp_path):
+    files = ["PalaceTests/CatalogUI/CatalogViewTests.swift"]
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator("not applicable: tests only"), files)
+    assert r.returncode == 0, r.stdout
+
+
+def test_locale_only_change_needs_in_app_steps(tmp_path):
+    files = ["Palace/fr.lproj/Localizable.strings"]
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator("not run: translations only"), files)
+    assert r.returncode == 1, r.stdout
+    assert "Palace/fr.lproj/Localizable.strings" in r.stdout
+
+
+def test_deleted_or_renamed_ui_file_counts(tmp_path):
+    # The PR's file list names a deleted file and a rename's new path, neither in this tree.
+    files = ["Palace/CatalogUI/Views/RemovedOldView.swift"]
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator("none; view deleted"), files)
+    assert r.returncode == 1, r.stdout
+
+
+def test_ui_change_without_evidence_reports_only_the_missing_section(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY, UI_FILES)
+    assert r.returncode == 1
+    assert "no '## Evidence' section" in r.stdout
+    assert "needs in-app steps" not in r.stdout
+
+
+def test_finding_names_at_most_three_paths(tmp_path):
+    files = [f"Palace/CatalogUI/V{i}View.swift" for i in range(5)]
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator("not run: later"), files)
+    assert r.returncode == 1
+    assert "V2View.swift" in r.stdout and "V3View.swift" not in r.stdout
+    assert "and 2 more" in r.stdout
+
+
+def test_without_a_file_list_the_simulator_rule_cannot_apply(tmp_path):
+    # Local mode with no --changed-files: Evidence is optional and the UI rule is off.
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator("not run: later"))
+    assert r.returncode == 0, r.stdout
+
+
+def test_workflow_step_fails_ui_pr_with_a_skipped_simulator_line(tmp_path):
+    r = _run_step(tmp_path, CLEAN_BODY + _with_simulator("not run: no time"), UI_FILES, CLEAN_DIFF)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "needs in-app steps" in r.stdout
+
+
+def test_workflow_step_passes_ui_pr_with_in_app_steps(tmp_path):
+    r = _run_step(tmp_path, CLEAN_BODY + EVIDENCE, UI_FILES, CLEAN_DIFF)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_workflow_step_passes_tooling_pr_with_a_skipped_simulator_line(tmp_path):
+    r = _run_step(tmp_path, CLEAN_BODY + _with_simulator("not applicable: tooling"), TOOLING_FILES, "")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_toolkit_bump_without_evidence_fails(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY, ["ios-audiobooktoolkit"])
+    assert r.returncode == 1
+    assert "no '## Evidence' section" in r.stdout
+
+
+@pytest.mark.parametrize("value", ["not run", "not applicable:", "none"])
+def test_ui_change_skip_gets_one_message_not_two(tmp_path, value):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator(value), UI_FILES)
+    assert r.returncode == 1
+    assert "needs in-app steps" in r.stdout
+    assert "needs a reason after it" not in r.stdout
+
+
+def test_ui_change_empty_simulator_line_reports_only_empty(tmp_path):
+    lines = ["- Simulator:" if ln.startswith("- Simulator:") else ln for ln in EVIDENCE.splitlines()]
+    r = run_ev(tmp_path, CLEAN_BODY + "\n".join(lines), UI_FILES)
+    assert r.returncode == 1
+    assert "Evidence 'Simulator:' is empty" in r.stdout
+    assert "needs in-app steps" not in r.stdout
