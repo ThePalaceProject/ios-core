@@ -26,6 +26,9 @@ on:
       - 'scripts/xcode-build-nodrm.sh'
       - 'scripts/check-nodrm-app-excludes-audioengine.sh'
       - '.github/workflows/non-drm-build.yml'
+  # The merge queue takes no path filter, so every queued group builds noDRM.
+  merge_group:
+    types: [checks_requested]
 
 # Fork pull requests run unreviewed code; the token only needs to read.
 permissions:
