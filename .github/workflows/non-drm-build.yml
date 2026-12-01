@@ -3,7 +3,7 @@ name: NonDRM Build
 # Palace-noDRM is the build that runs the app without Adobe DRM — including on
 # a simulator, which is how most people first run it. It has its own inputs
 # (the --no-private dependency path, a subset of the Embed Frameworks phase),
-# so a PR that leaves the DRM build green can still break it. This job runs on
+# so a PR that leaves the DRM build green can still break it. The build runs on
 # every PR that touches those inputs; `workflow_dispatch` stays for ad-hoc runs.
 #
 # The wiring here is pinned by scripts/tests/test_nodrm_workflow_wiring.py.
@@ -14,19 +14,11 @@ on:
     # feature branch's own PR into develop runs it. Every other base still
     # runs it. See docs/architecture/feature-branch-workflow.md.
     branches-ignore: ['feature/**']
-    paths:
-      - 'Palace/**'
-      - 'Palace.xcodeproj/**'
-      - 'ios-audiobooktoolkit'
-      - 'scripts/setup-repo-nodrm.sh'
-      - 'scripts/fetch-nodrm-submodules.sh'
-      - 'scripts/build-3rd-party-dependencies.sh'
-      - 'scripts/build-carthage.sh'
-      - 'scripts/fetch-audioengine.sh'
-      - 'scripts/xcode-build-nodrm.sh'
-      - 'scripts/check-nodrm-app-excludes-audioengine.sh'
-      - '.github/workflows/non-drm-build.yml'
-  # The merge queue takes no path filter, so every queued group builds noDRM.
+    # No `paths:` filter. `build-nodrm` is a required check, and a workflow
+    # that a path filter skips reports no check, so the PR would wait forever.
+    # The `changes` job applies the path list instead, and a skipped job
+    # reports as passed.
+  # Every merge group builds noDRM.
   merge_group:
     types: [checks_requested]
 
@@ -43,7 +35,68 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decide whether this pull request changes an input of the noDRM build.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      # The pull_request checkout is the merge commit; its first parent is the base.
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide whether the noDRM build must run
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          # The noDRM build's inputs, as fnmatch patterns (`*` crosses `/`).
+          NODRM_PATHS: |
+            Palace/**
+            Palace.xcodeproj/**
+            ios-audiobooktoolkit
+            scripts/setup-repo-nodrm.sh
+            scripts/fetch-nodrm-submodules.sh
+            scripts/build-3rd-party-dependencies.sh
+            scripts/build-carthage.sh
+            scripts/fetch-audioengine.sh
+            scripts/xcode-build-nodrm.sh
+            scripts/check-nodrm-app-excludes-audioengine.sh
+            .github/workflows/non-drm-build.yml
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "Not a pull request ($EVENT); building."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git diff --name-only HEAD^1 HEAD > changed.txt; then
+            echo "::warning::could not list the PR's changed files; building"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import fnmatch, os
+          patterns = os.environ["NODRM_PATHS"].split()
+          files = open("changed.txt").read().split()
+          hits = [f for f in files if any(fnmatch.fnmatchcase(f, p) for p in patterns)]
+          print(f"{len(files)} changed file(s); {len(hits)} noDRM input(s): {hits[:10]}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"run={'true' if hits else 'false'}\n")
+          PY
+
   build:
+    needs: changes
+    # A failed `changes` job builds rather than skips: a skipped job reports as
+    # passed, so skipping on an error would pass the check without a build.
+    if: >-
+      !cancelled() && (needs.changes.result != 'success'
+      || needs.changes.outputs.run == 'true' || github.event_name != 'pull_request')
     # The check name differs from Unit Tests' `build`: required checks match by
     # name alone, so a shared name would let either job satisfy both.
     name: build-nodrm

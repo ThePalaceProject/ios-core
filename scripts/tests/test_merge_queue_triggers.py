@@ -69,6 +69,11 @@ def _exprs(value):
     return [m.group(1) for m in _EXPR.finditer(text)] or ([text] if _PR_REF in text else [])
 
 
+def _excludes_merge_group(cond: str) -> bool:
+    return ("github.event_name == 'pull_request'" in cond
+            or "github.event_name != 'merge_group'" in cond)
+
+
 def _unguarded(doc) -> list[str]:
     """Places in a workflow that read github.event.pull_request with no guard."""
     found = []
@@ -80,8 +85,8 @@ def _unguarded(doc) -> list[str]:
         job_if = str(job.get("if", ""))
         if _PR_REF in job_if and not _expr_is_guarded(job_if):
             found.append(f"{job_id}.if: {job_if}")
-        if "github.event_name" in job_if:
-            continue  # the job itself is scoped to an event
+        if _excludes_merge_group(job_if):
+            continue
         rest = {k: v for k, v in job.items() if k not in ("if", "steps")}
         for e in _exprs(rest):
             if not _expr_is_guarded(e):
@@ -89,7 +94,7 @@ def _unguarded(doc) -> list[str]:
         for step in job.get("steps") or []:
             label = f"{job_id}/{step.get('name', step.get('uses', '?'))}"
             step_if = str(step.get("if", ""))
-            if "github.event_name" in step_if:
+            if _excludes_merge_group(step_if):
                 continue
             if _PR_REF in step_if:
                 found.append(f"{label}.if: {step_if}")
@@ -115,6 +120,14 @@ def test_merge_group_runs_exactly_the_required_check_workflows():
     assert set(_merge_group_workflows()) == set(REQUIRED), (
         "Only workflows holding a merge-queue required check may run on merge_group; "
         "update REQUIRED (and the branch ruleset) to add one on purpose.")
+
+
+@pytest.mark.parametrize("name", sorted(REQUIRED))
+def test_required_check_workflow_is_never_path_filtered(name):
+    """A workflow a path filter skips reports no check, and the PR waits for it."""
+    for event, cfg in _triggers(_load(name)).items():
+        cfg = cfg or {}
+        assert "paths" not in cfg and "paths-ignore" not in cfg, f"{name}: {event} {cfg}"
 
 
 @pytest.mark.parametrize("name", sorted(REQUIRED))
