@@ -8,6 +8,7 @@
 //  runtime (device VoiceOver / simdrive host-AX), not here.
 //
 
+import WebKit
 import XCTest
 @testable import Palace
 
@@ -103,5 +104,114 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     // Localized templates are interpolated into the DOM walker.
     XCTAssertTrue(js.contains("Footnote"))
     XCTAssertTrue(js.contains("Back to reference"))
+  }
+
+  // MARK: - userScript()
+
+  /// Readium builds a new web view on every spread load and reload; the label
+  /// pass has to run in each one at load, in the frame that holds the chapter.
+  func testUserScript_runsTheAnnotationAtDocumentEndInEveryFrame() {
+    let script = FA.userScript()
+
+    XCTAssertEqual(script.source, FA.annotationJavaScript())
+    XCTAssertEqual(script.injectionTime, .atDocumentEnd)
+    XCTAssertFalse(script.isForMainFrameOnly, "fixed-layout spreads render chapters in iframes")
+  }
+
+  // MARK: - LinkFocus
+
+  /// Following an in-page link with VoiceOver on moves focus to the link target.
+  func testLinkFocus_inPageLinkWithVoiceOver_focusesItsFragmentAfterTheJump() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2f", voiceOverRunning: true)
+
+    XCTAssertEqual(focus.fragmentToFocus(afterJumpTo: ["ft2f"]), "ft2f")
+  }
+
+  func testLinkFocus_whenVoiceOverIsOff_doesNotFocus() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2f", voiceOverRunning: false)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["ft2f"]))
+  }
+
+  func testLinkFocus_linkWithoutFragment_doesNotFocus() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/chapter2.xhtml", voiceOverRunning: true)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: []))
+  }
+
+  func testLinkFocus_linkWithEmptyFragment_doesNotFocus() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/chapter2.xhtml#", voiceOverRunning: true)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: [""]))
+  }
+
+  /// Table-of-contents jumps and the reading-position restore also report a
+  /// jump; only a followed link may move VoiceOver focus.
+  func testLinkFocus_jumpWithoutAFollowedLink_doesNotFocus() {
+    var focus = FA.LinkFocus()
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["reading-420"]))
+  }
+
+  func testLinkFocus_jumpToAnotherFragment_doesNotFocusAndDropsThePendingTarget() {
+    var focus = FA.LinkFocus()
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2f", voiceOverRunning: true)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["reading-420"]))
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["ft2f"]),
+                 "a later jump must not inherit a target from an earlier link")
+  }
+
+  func testLinkFocus_isConsumedByTheFirstMatchingJump() {
+    var focus = FA.LinkFocus()
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2f", voiceOverRunning: true)
+
+    XCTAssertEqual(focus.fragmentToFocus(afterJumpTo: ["ft2f"]), "ft2f")
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["ft2f"]))
+  }
+
+  func testLinkFocus_percentEncodedFragment_isMatchedDecoded() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/tests.xhtml#note%201", voiceOverRunning: true)
+
+    XCTAssertEqual(focus.fragmentToFocus(afterJumpTo: ["note 1"]), "note 1")
+  }
+
+  /// A later link replaces an earlier one that never produced a jump.
+  func testLinkFocus_secondLinkBeforeAnyJump_targetsTheSecondLink() {
+    var focus = FA.LinkFocus()
+    focus.linkActivated(href: "OPS/tests.xhtml#ft1", voiceOverRunning: true)
+
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2", voiceOverRunning: true)
+
+    XCTAssertEqual(focus.fragmentToFocus(afterJumpTo: ["ft2"]), "ft2")
+  }
+
+  func testLinkFocus_linkWithVoiceOverOffAfterOneWithItOn_clearsThePendingTarget() {
+    var focus = FA.LinkFocus()
+    focus.linkActivated(href: "OPS/tests.xhtml#ft1", voiceOverRunning: true)
+
+    focus.linkActivated(href: "OPS/tests.xhtml#ft1", voiceOverRunning: false)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["ft1"]))
+  }
+
+  // MARK: - focusTargetJavaScript(elementID:)
+
+  /// The element id is passed as a JSON string literal, so an id holding a
+  /// quote cannot end the string and run as script.
+  func testFocusTargetJS_quotesTheElementIDAsAJSONString() {
+    let js = FA.focusTargetJavaScript(elementID: "a\"b")
+
+    XCTAssertTrue(js.contains("\"a\\\"b\""))
   }
 }

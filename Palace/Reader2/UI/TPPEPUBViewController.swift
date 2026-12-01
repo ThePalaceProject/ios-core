@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import SwiftUI
 @preconcurrency import ReadiumShared
 @preconcurrency import ReadiumNavigator
@@ -41,6 +42,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     private var isShiftPressed = false
     private lazy var keyboardNavigationHandler = KeyboardNavigationHandler(navigable: self)
     private var lastChapterHREF: String?
+    private var footnoteLinkFocus = TPPReaderFootnoteAccessibility.LinkFocus()
 
     /// App-rating (PP-4088): guards the end-of-book completion trigger so it
     /// fires at most once per reader session, even as locator changes keep
@@ -428,29 +430,21 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     }
 
 
-    /// Annotate inline EPUB footnote elements (`doc-noteref` / `doc-footnote` /
-    /// `doc-backlink`) in the rendered WKWebView with VoiceOver `aria-label`s so a
-    /// non-visual reader knows a link is a note reference, hears the note, and can
-    /// return to the reference (DAISY reading-420, PP-4531). Additive and
-    /// idempotent; runs after the chapter has had a moment to render and bails if
-    /// the chapter changed again in the meantime.
-    private func annotateFootnotesForVoiceOver() {
-        let href = lastChapterHREF
+    override func willFollowLink(_ link: ReadiumShared.Link) {
+        footnoteLinkFocus.linkActivated(href: link.href, voiceOverRunning: UIAccessibility.isVoiceOverRunning)
+    }
+
+    /// After a followed in-page link lands, move VoiceOver focus to its target
+    /// (DAISY reading-420, PP-5669). Readium only scrolls, which leaves focus on
+    /// the link.
+    override func didJump(to locator: Locator) {
+        guard let elementID = footnoteLinkFocus.fragmentToFocus(afterJumpTo: locator.locations.fragments) else { return }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 600_000_000)
-            guard self.lastChapterHREF == href else { return }
             let result = await self.epubNavigator.evaluateJavaScript(
-                TPPReaderFootnoteAccessibility.annotationJavaScript()
+                TPPReaderFootnoteAccessibility.focusTargetJavaScript(elementID: elementID)
             )
-            // PP-4531 observability: the injected aria-labels live in the Readium
-            // WKWebView's web-AX, which host-AX / simdrive CANNOT inspect on the
-            // simulator (verified 2026-06-23). Emit a log of the labelled-element
-            // count + the VoiceOver state so the injection is verifiable
-            // end-to-end via log capture (CI / host-AX), since neither the DOM
-            // labels nor VoiceOver focus-speech surface to the host AX bridge.
-            let value = try? result.get()
-            let labelled = (value as? Int) ?? (value as? NSNumber)?.intValue ?? -1
-            Log.info(#file, "PP-4531 injected aria-labels on \(labelled) noteref/footnote/backlink elements, VoiceOver=\(UIAccessibility.isVoiceOverRunning)")
+            let kind = (try? result.get()) as? String ?? "none"
+            Log.info(#file, "PP-5669 link target focus: \(kind)")
         }
     }
 
@@ -459,7 +453,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// can step through content one block at a time via the "Blocks" rotor (DAISY
     /// reading-810, PP-4533). Additive and idempotent; runs after the chapter has
     /// had a moment to render and bails if the chapter changed again in the
-    /// meantime. Mirrors `annotateFootnotesForVoiceOver()` from PP-4531.
+    /// meantime.
     private func annotateBlocksForVoiceOver() {
         let href = lastChapterHREF
         Task { @MainActor in
@@ -591,10 +585,6 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         let status = locator.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Page changed"
         UIAccessibility.post(notification: .pageScrolled, argument: status)
 
-        // Label inline footnotes (doc-noteref/doc-footnote/doc-backlink) for
-        // VoiceOver on every chapter render — manual turns AND Read-All — so a
-        // non-visual reader hits semantic note references throughout (PP-4531).
-        annotateFootnotesForVoiceOver()
         // Mark logical content blocks for VoiceOver on every chapter render —
         // manual turns AND Read-All — so the "Blocks" rotor can step through the
         // whole chapter (DAISY reading-810, PP-4533).
@@ -996,6 +986,12 @@ extension TPPEPUBViewController: @preconcurrency TPPReaderSettingsDelegate {
 extension TPPEPUBViewController: EPUBNavigatorDelegate {
     func navigator(_ navigator: Navigator, didFailWithError error: NavigatorError) {
         log(.error, "Navigator error: \(error.localizedDescription)")
+    }
+
+    /// Labels footnote references, notes and return links in every spread web
+    /// view as it loads, including the ones Readium rebuilds (PP-5669).
+    func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {
+        userContentController.addUserScript(TPPReaderFootnoteAccessibility.userScript())
     }
 }
 

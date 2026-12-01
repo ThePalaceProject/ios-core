@@ -22,7 +22,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
   /// `readium-sdk/TestData/moby-dick-preview-collection.epub` `OPS/preface_001.xhtml`,
   /// which is the book QA reported against. Extended with a backlink, a
   /// `role`-only reference, and a mixed `epub:type` + `role` element that the
-  /// pre-fix `||` chain classified as nothing.
+  /// pre-fix `||` chain classified as nothing, and a `role`-only endnote.
   private static let fixture = """
   <?xml version="1.0" encoding="UTF-8"?>
   <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
@@ -35,6 +35,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
   <aside epub:type="footnote" id="n1">
   <p>The note body.<a epub:type="doc-backlink" href="#r1">back</a></p>
   </aside>
+  <aside role="doc-endnote" id="e1"><p>An endnote.</p></aside>
   </section>
   </body>
   </html>
@@ -205,7 +206,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     // The fixture must have parsed, or a "0 labelled" result below would be
     // meaningless rather than a finding.
     let truth = try await evalInt(webView, Self.groundTruthJS)
-    XCTAssertEqual(truth, 5,
+    XCTAssertEqual(truth, 6,
                    "fixture did not parse as \(mimeType) — 0 labels would be vacuous, not a defect",
                    file: file, line: line)
 
@@ -238,7 +239,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
   func testAnnotate_whenParsedAsXHTML_labelsNamespacedEpubTypeElements() async throws {
     let (webView, labelled) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
 
-    XCTAssertEqual(labelled, 5,
+    XCTAssertEqual(labelled, 6,
                    "namespaced epub:type went unlabelled — VoiceOver reads raw link text")
     let ref = try await label(webView, "a[href='#n1']")
     XCTAssertEqual(ref, "Footnote 1", "noteref must announce its marker, not just 'link'")
@@ -254,7 +255,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
   func testAnnotate_whenParsedAsHTML_stillLabelsEpubTypeElements() async throws {
     let (webView, labelled) = try await loadAndAnnotate(mimeType: "text/html")
 
-    XCTAssertEqual(labelled, 5)
+    XCTAssertEqual(labelled, 6)
     let ref = try await label(webView, "a[href='#n1']")
     XCTAssertEqual(ref, "Footnote 1")
     let back = try await label(webView, "a[href='#r1']")
@@ -297,6 +298,116 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(ref, "Footnote 1")
   }
 
+  // MARK: - Labels in every new web view (PP-5669)
+
+  /// Readium rebuilds its web views when VoiceOver turns on (it forces scroll
+  /// mode), when reading settings change and when WebContent restarts, and the
+  /// chapter address stays the same. The labels must come from the web view's
+  /// own load, not from a chapter-change callback. The script is added after
+  /// `load` starts, the order Readium's `setupUserScripts` hook runs in.
+  func testUserScript_addedAfterLoadStarts_labelsTheDocumentWithNoFurtherCall() async throws {
+    let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    let waiter = LoadWaiter()
+    webView.navigationDelegate = waiter
+    defer { webView.navigationDelegate = nil }
+
+    webView.load(Data(Self.fixture.utf8),
+                 mimeType: "application/xhtml+xml",
+                 characterEncodingName: "utf-8",
+                 baseURL: URL(fileURLWithPath: NSTemporaryDirectory()))
+    webView.configuration.userContentController.addUserScript(FA.userScript())
+
+    let outcome = await waiter.awaitLoad(within: Self.loadBound)
+    guard outcome == .finished else {
+      throw XCTSkip("WebContent load ended as \(outcome); runner, not a labelling result")
+    }
+    let ref = try await label(webView, "a[href='#n1']")
+    XCTAssertEqual(ref, "Footnote 1", "a rebuilt web view read the reference as a plain link")
+    let back = try await label(webView, "a[href='#r1']")
+    XCTAssertEqual(back, "Back to reference")
+  }
+
+  // MARK: - Focus after following a link (PP-5669)
+
+  /// What `document.activeElement` is: its tag, id, text, parent id, and
+  /// whether it is the parent's first element child.
+  private static let activeElementJS = """
+  (function() {
+    var el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) { return "none"; }
+    var p = el.parentNode;
+    return [el.localName, el.id || "", (el.textContent || "").trim(),
+            (p && p.id) || "", String(p && p.firstElementChild === el)].join("|");
+  })()
+  """
+
+  private func activeElement(_ webView: WKWebView) async throws -> String {
+    let value = try await webView.evaluateJavaScript(Self.activeElementJS)
+    return (value as? String) ?? "<<not a string>>"
+  }
+
+  private func focus(_ webView: WKWebView, _ id: String) async throws -> String? {
+    let value = try await webView.evaluateJavaScript(FA.focusTargetJavaScript(elementID: id))
+    return value as? String
+  }
+
+  /// Following a note reference puts VoiceOver on a "Footnote" label at the
+  /// start of the note, so the note is announced and the next swipe reads it.
+  func testFocusTarget_note_focusesAFootnoteLabelAtTheStartOfTheNote() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    let kind = try await focus(webView, "n1")
+
+    XCTAssertEqual(kind, "note")
+    let active = try await activeElement(webView)
+    XCTAssertEqual(active, "span||Footnote|n1|true")
+  }
+
+  /// The return link targets the reference's paragraph; focus goes there.
+  func testFocusTarget_ordinaryElement_focusesTheElementItself() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    let kind = try await focus(webView, "r1")
+
+    XCTAssertEqual(kind, "target")
+    let active = try await activeElement(webView)
+    XCTAssertEqual(active, "p|r1|A sentence with a note.1||true")
+  }
+
+  /// Endnotes and rear notes are notes too (`doc-endnote`).
+  func testFocusTarget_endnote_isAnnouncedLikeAFootnote() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    let kind = try await focus(webView, "e1")
+
+    XCTAssertEqual(kind, "note")
+    let active = try await activeElement(webView)
+    XCTAssertEqual(active, "span||Footnote|e1|true")
+  }
+
+  /// Following the same reference again must not stack a second label.
+  func testFocusTarget_note_repeated_keepsOneLabel() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+    _ = try await focus(webView, "n1")
+
+    _ = try await focus(webView, "n1")
+
+    let count = try await evalInt(webView,
+      "document.querySelectorAll('[data-pp-footnote-label]').length")
+    XCTAssertEqual(count, 1)
+  }
+
+  /// A link whose target is not in this document leaves focus where it was.
+  func testFocusTarget_missingElement_returnsNilAndDoesNotMoveFocus() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    let kind = try await focus(webView, "no-such-id")
+
+    XCTAssertNil(kind)
+    let active = try await activeElement(webView)
+    XCTAssertEqual(active, "none")
+  }
+
   // MARK: - The load harness fails instead of hanging
 
   /// A WebContent launch slower than the bound says nothing about labelling: the
@@ -312,7 +423,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     let (webView, labelled) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
 
     XCTAssertTrue(webView === viewAfterSkip, "the next load must reuse the launching view")
-    XCTAssertEqual(labelled, 5)
+    XCTAssertEqual(labelled, 6)
   }
 
   /// The CI hang: WebKit never reports the navigation. The waiter must return

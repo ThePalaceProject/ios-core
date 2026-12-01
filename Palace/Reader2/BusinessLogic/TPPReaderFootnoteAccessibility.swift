@@ -15,6 +15,7 @@
 //
 
 import Foundation
+import WebKit
 
 enum TPPReaderFootnoteAccessibility {
 
@@ -108,20 +109,7 @@ enum TPPReaderFootnoteAccessibility {
     return """
     (function() {
       var NUMBERED = \(numbered), GENERIC = \(generic), NOTE = \(note), BACKLINK = \(backlink);
-      var OPS = \(jsString(epubOPSNamespace));
-      function roleOf(el) {
-        // getAttributeNS finds the XML-parsed (namespaced) attribute; the
-        // getAttribute fallback covers HTML-parsed resources, where the literal
-        // attribute name is 'epub:type' and getAttributeNS returns null.
-        var et = el.getAttributeNS(OPS, 'type') || el.getAttribute('epub:type') || '';
-        var t = (et + ' ' + (el.getAttribute('role') || '')).toLowerCase();
-        if (!t.trim()) return null;
-        var toks = t.split(/\\s+/).map(function(x){ return x.indexOf('doc-') === 0 ? x.slice(4) : x; });
-        if (toks.indexOf('noteref') >= 0) return 'reference';
-        if (toks.indexOf('backlink') >= 0) return 'backlink';
-        if (toks.indexOf('footnote') >= 0 || toks.indexOf('endnote') >= 0 || toks.indexOf('rearnote') >= 0) return 'note';
-        return null;
-      }
+      \(roleOfJavaScript)
       var nodes = document.querySelectorAll('*');
       var n = 0;
       for (var i = 0; i < nodes.length; i++) {
@@ -142,6 +130,108 @@ enum TPPReaderFootnoteAccessibility {
       return n;
     })()
     """
+  }
+
+  /// JS `roleOf(el)`: the footnote role of a DOM element, mirroring
+  /// `role(forEPUBType:)`. `getAttributeNS` finds the XML-parsed (namespaced)
+  /// attribute; the `getAttribute` fallback covers HTML-parsed resources, where
+  /// the literal attribute name is `epub:type` and `getAttributeNS` returns null.
+  private static var roleOfJavaScript: String {
+    """
+    var OPS = \(jsString(epubOPSNamespace));
+    function roleOf(el) {
+      var et = el.getAttributeNS(OPS, 'type') || el.getAttribute('epub:type') || '';
+      var t = (et + ' ' + (el.getAttribute('role') || '')).toLowerCase();
+      if (!t.trim()) return null;
+      var toks = t.split(/\\s+/).map(function(x){ return x.indexOf('doc-') === 0 ? x.slice(4) : x; });
+      if (toks.indexOf('noteref') >= 0) return 'reference';
+      if (toks.indexOf('backlink') >= 0) return 'backlink';
+      if (toks.indexOf('footnote') >= 0 || toks.indexOf('endnote') >= 0 || toks.indexOf('rearnote') >= 0) return 'note';
+      return null;
+    }
+    """
+  }
+
+  /// The annotation as a user script, added to every Readium spread web view
+  /// through `EPUBNavigatorDelegate.navigator(_:setupUserScripts:)`.
+  ///
+  /// Readium builds a new web view whenever it reloads its spreads: when
+  /// VoiceOver turns on (it forces scroll mode), when reading settings change,
+  /// and when the WebContent process restarts. The chapter address does not
+  /// change, so a chapter-change callback never labels the new document
+  /// (PP-5669). A user script runs in each document as it loads.
+  static func userScript() -> WKUserScript {
+    WKUserScript(source: annotationJavaScript(), injectionTime: .atDocumentEnd, forMainFrameOnly: false)
+  }
+
+  /// JavaScript that moves focus, and so VoiceOver focus, to the element a
+  /// followed in-page link points at. Readium scrolls to the target but leaves
+  /// VoiceOver on the link, so the next swipe reads on past the reference.
+  ///
+  /// For a note (`doc-footnote` / `doc-endnote` / `doc-rearnote`) it focuses a
+  /// visually hidden "Footnote" label inserted as the note's first child, so
+  /// VoiceOver announces the note on arrival and the next swipe reads its
+  /// content. Any other target is focused itself. `preventScroll` keeps the
+  /// position Readium scrolled to.
+  ///
+  /// Returns `"note"`, `"target"`, or null when no element has the id.
+  static func focusTargetJavaScript(elementID: String) -> String {
+    let note = jsString(Strings.TPPBaseReaderViewController.footnoteContent)
+    return """
+    (function() {
+      var ID = \(jsString(elementID)), NOTE = \(note);
+      var XHTML = 'http://www.w3.org/1999/xhtml';
+      \(roleOfJavaScript)
+      var target = document.getElementById(ID);
+      if (!target) return null;
+      var kind = 'target', el = target;
+      if (roleOf(target) === 'note') {
+        kind = 'note';
+        var label = null;
+        for (var c = target.firstElementChild; c; c = c.nextElementSibling) {
+          if (c.hasAttribute('data-pp-footnote-label')) { label = c; break; }
+        }
+        if (!label) {
+          label = document.createElementNS(XHTML, 'span');
+          label.setAttribute('data-pp-footnote-label', '');
+          label.setAttribute('style', 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;');
+          label.textContent = NOTE;
+          target.insertBefore(label, target.firstChild);
+        }
+        el = label;
+      }
+      var natively = (el.localName === 'a' && el.hasAttribute('href'));
+      if (!natively && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      el.focus({ preventScroll: true });
+      return kind;
+    })()
+    """
+  }
+
+  /// Decides which element, if any, gets focus after a navigator jump.
+  ///
+  /// Readium reports the link a patron follows (`shouldNavigateToLink`) and
+  /// then the jump it makes (`didJumpTo`). Table-of-contents jumps and the
+  /// reading-position restore report a jump with no followed link, so only a
+  /// jump that lands on the fragment of the link just followed, with VoiceOver
+  /// on, moves focus.
+  struct LinkFocus: Equatable {
+    private var pendingFragment: String?
+
+    mutating func linkActivated(href: String, voiceOverRunning: Bool) {
+      pendingFragment = nil
+      guard voiceOverRunning, let hash = href.firstIndex(of: "#") else { return }
+      let raw = String(href[href.index(after: hash)...])
+      let fragment = raw.removingPercentEncoding ?? raw
+      pendingFragment = fragment.isEmpty ? nil : fragment
+    }
+
+    /// The element id to focus after a jump to `fragments`, consumed once.
+    mutating func fragmentToFocus(afterJumpTo fragments: [String]) -> String? {
+      defer { pendingFragment = nil }
+      guard let pendingFragment, fragments.contains(pendingFragment) else { return nil }
+      return pendingFragment
+    }
   }
 
   /// JSON-encode a Swift string into a JS string literal (safe interpolation).
