@@ -65,6 +65,14 @@ final class LoanTimeRemainingTests: XCTestCase {
     XCTAssertEqual(remaining(due: local(2026, 12, 22, 10), now: local(2026, 12, 22, 10)), .expired)
   }
 
+  /// A loan due at local midnight ends as that date starts, so the day before
+  /// shows "1 day" and there is no "Due today".
+  func testDueAtLocalMidnight_dayBeforeShowsOneDay_thenExpired() {
+    let due = local(2026, 12, 22, 0)
+    XCTAssertEqual(remaining(due: due, now: local(2026, 12, 21, 23, 59)), .days(1))
+    XCTAssertEqual(remaining(due: due, now: due), .expired)
+  }
+
   func testPastDueTime_staysExpired() {
     XCTAssertEqual(remaining(due: local(2026, 12, 22, 10), now: local(2026, 12, 22, 10, 1)), .expired)
     XCTAssertEqual(remaining(due: local(2026, 12, 22, 10), now: local(2026, 12, 25, 9)), .expired)
