@@ -73,6 +73,14 @@ if ! SIMULATOR_ID=$(python3 "$HERE/reference_toolchain.py" select-sim --profile 
 fi
 python3 "$HERE/reference_toolchain.py" report --profile reference \
     --udid "$SIMULATOR_ID" --configuration Debug --strict
+# xcodebuild starts in the background (see run_xcodebuild), where a
+# non-interactive bash leaves SIGINT ignored; perl restores the default so the
+# budget's SIGINT reaches it. No perl, no interrupt: refuse to run blind.
+PERL="${SHARD_PERL:-/usr/bin/perl}"   # by absolute path; the override is for this script's tests
+if [ ! -x "$PERL" ]; then
+    echo "🔴 ERROR: $PERL is missing on this runner; the shard budget could not interrupt xcodebuild"
+    exit 1
+fi
 WORKERS="${CI_TEST_WORKERS:-2}"
 echo "Shard $SHARD on simulator $SIMULATOR_ID, $WORKERS parallel worker(s)"
 
@@ -215,7 +223,7 @@ XCB_RUN_FINISHED="^Test Suite '(Selected tests|All tests)' (passed|failed) at "
   until_epoch "$SHARD_HARD_STOP"
   : > "$HARD_STOP_MARK"
   if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
-      echo "🔴 shard $SHARD: xcodebuild still running at the hard stop, $(( SHARD_STEP_SECONDS - SHARD_REPORT_RESERVE_SECONDS ))s into the ${SHARD_STEP_SECONDS}s step; stopping it so the shard can write its report"
+      echo "🔴 shard $SHARD: xcodebuild still running at the hard stop, $(( SHARD_STEP_SECONDS - SHARD_REPORT_RESERVE_SECONDS - SHARD_INT_GRACE_SECONDS - SHARD_TERM_GRACE_SECONDS ))s into the ${SHARD_STEP_SECONDS}s step; stopping it so the shard can write its report"
       pkill -INT -f "$XCB_PATTERN" || true
       nap "$SHARD_INT_GRACE_SECONDS"
       if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
@@ -227,6 +235,13 @@ XCB_RUN_FINISHED="^Test Suite '(Selected tests|All tests)' (passed|failed) at "
           echo "🔴 shard $SHARD: xcodebuild ignored SIGTERM for ${SHARD_TERM_GRACE_SECONDS}s; sending SIGKILL"
           pkill -KILL -f "$XCB_PATTERN" || true
       fi
+  fi
+  # A pass that checked for the mark just before it was written can start just
+  # after it; it is already past the hard stop, so a second look kills it.
+  nap 2
+  if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
+      echo "🔴 shard $SHARD: a pass started as the hard stop fell; sending SIGKILL"
+      pkill -KILL -f "$XCB_PATTERN" || true
   fi ) &
 WATCHDOG=$!
 # A crashed pass leaves a bundle that may not be finalized, and a failing shard
@@ -270,10 +285,19 @@ cleanup() {
     # them. Written from whatever results exist: with no tests.json the report
     # lists every assigned class as missing, which is what happened.
     if [ ! -f "$OUT/shard-report.json" ]; then
-        [ -f "$OUT/tests.json" ] || echo '{"testNodes": []}' > "$OUT/tests.json"
+        # A bundle SIGKILLed at the hard stop cannot be read, and the read that
+        # failed may have left tests.json empty: that is no results, not a
+        # reason to write no report.
+        if ! python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$OUT/tests.json" 2>/dev/null; then
+            echo '{"testNodes": []}' > "$OUT/tests.json"
+        fi
         python3 "$SHARDS_PY" verify-shard --plan "$PLAN" --shard "$SHARD" \
             --tests-json "$OUT/tests.json" --out "$OUT/shard-report.json" || true
-        echo "Shard $SHARD: wrote shard-report.json from the results it had when it stopped"
+        if [ -f "$OUT/shard-report.json" ]; then
+            echo "Shard $SHARD: wrote shard-report.json from the results it had when it stopped"
+        else
+            echo "🔴 shard $SHARD: could not write shard-report.json"
+        fi
     fi
     # The build-input manifest (scripts/build_manifest.py) ties the report to
     # the commit, pinned inputs, toolchain and runner image it ran on. A pass
@@ -342,8 +366,12 @@ run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
     # Into the log file, with a follower echoing it, rather than through a pipe
     # to tee: a SIGKILLed xcodebuild can leave children holding a pipe open,
     # and the pipeline would then never end. The script waits on xcodebuild only.
+    # Started in the background, it would inherit SIGINT (and SIGQUIT) ignored,
+    # and the budget's interrupt would do nothing; perl resets both to the
+    # default before it execs xcodebuild, in the same process.
     set +e
-    xcodebuild test-without-building \
+    "$PERL" -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n"' \
+        xcodebuild test-without-building \
         -xctestrun "$XCTESTRUN" \
         -destination "id=$SIMULATOR_ID" \
         -resultBundlePath "$bundle" \
