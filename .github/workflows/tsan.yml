@@ -149,7 +149,7 @@ jobs:
           # With 0 the run completes, every race is logged, and the log check
           # below fails the job.
           TEST_RUNNER_TSAN_OPTIONS: 'ignore_interceptors_accesses=1:color=never:halt_on_error=0'
-          # Same as scripts/xcode-test-optimized.sh (PP-5273): os_log mirrors
+          # Same as scripts/xcode-test-optimized.sh: os_log mirrors
           # to a blocking stderr pipe that can stall the test host. TSan writes
           # its reports to stderr directly, so they are unaffected.
           TEST_RUNNER_OS_ACTIVITY_MODE: disable

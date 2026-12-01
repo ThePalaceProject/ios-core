@@ -86,7 +86,7 @@ SERIAL = re.compile(
 # its own. On 2026-09-29 almost every CI run lost a DIFFERENT test that way, and
 # the spindumps showed the named test was usually not the cause (a log pipe that
 # stopped draining, a clone's app suspended at launch). Label those iterations
-# `killed` so they are not read as the test's own failure (PP-5273).
+# `killed` so they are not read as the test's own failure.
 ALLOWANCE_MIN_SECONDS = 120.0
 
 

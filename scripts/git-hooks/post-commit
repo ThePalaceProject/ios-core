@@ -37,8 +37,8 @@ PROJECT_KEY="${JIRA_PROJECT_KEY:-PP}"
 # explicit claiming trailers (Fixes/Closes/Ticket/Tickets) — NOT every key the
 # message happens to name.
 #
-# Grepping the whole body treated "that belongs to PP-5005" as work on PP-5005
-# and posted a machine comment on a design ticket owned by someone else. The
+# A whole-body grep reads "that belongs to <key>" as work on that key and
+# posts a machine comment on someone else's ticket. The
 # extraction lives in the tracked script so every checkout gets the same rule.
 TICKETS=$("$JIRA_SCRIPT" extract-worked-tickets "$COMMIT_MSG" 2>/dev/null)
 

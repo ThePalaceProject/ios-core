@@ -104,9 +104,8 @@ _INIT_RE = re.compile(r"^\s*(?:public\s+|internal\s+)?(?:convenience\s+)?init\s*
 # rationale lives in the comment + the audit trail; this check just
 # confirms the author thought about it. Pattern accepts `///` or `//`
 # style comments and any case-insensitive `PUBLIC_INTENT[:|—|-] <text>`.
-# Lineage: derived from PP-4161 swarm wall-failure entry where every
-# intentional SPM public addition forced `--no-verify` because no
-# annotation mechanism existed.
+# Without the annotation, every intentional SPM public addition would
+# need `--no-verify`.
 _PUBLIC_INTENT_RE = re.compile(
     r"//+\s*PUBLIC_INTENT\s*[:\-—]\s*\S",
     re.IGNORECASE,

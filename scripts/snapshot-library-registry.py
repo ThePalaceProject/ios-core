@@ -249,8 +249,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         feed = snapshot(args.url, timeout=args.timeout, user_agent=args.user_agent)
     except RegistrySnapshotError as exc:
         # The refresh is opportunistic: on first launch the app seeds its picker
-        # from the committed snapshot and then reconciles via incremental refresh
-        # (PP-4259), so a stale snapshot is recoverable but a BLOCKED RELEASE is
+        # from the committed snapshot and then reconciles via incremental refresh,
+        # so a stale snapshot is recoverable but a BLOCKED RELEASE is
         # not. Unless --strict, fall back to the committed snapshot and succeed.
         have_fallback = _existing_snapshot_ok(args.out)
         if not args.strict and have_fallback:
