@@ -178,6 +178,47 @@ final class DownloadStartCredentialsSnapshotTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: starting.path))
     }
 
+    /// A record restamped for another library does not lend that library's
+    /// snapshot to a task that started elsewhere and carries no snapshot.
+    func testMoveFile_recordForAnotherLibrary_doesNotSupplyTheSnapshot() throws {
+        let starting = stageStartingLibrary(signedIn: false)
+        recordStart(account: "lib-b", startedWithCredentials: false)
+        let task = MockURLSessionDownloadTask(taskIdentifier: 1)
+        TaskProvenance.setAccount("lib-a", on: task)
+        let source = try downloadedFile()
+
+        let moved = handler.moveFile(at: source, toDestinationForBook: book, forDownloadTask: task)
+
+        XCTAssertTrue(moved, "a deliberate discard is not a failure")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: starting.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+    }
+
+    /// With no snapshot, a library that reports it needs no sign-in still gets
+    /// the download, and one whose details are not loaded does not.
+    func testMoveFile_noSnapshot_libraryNeedingNoSignIn_filesUnderIt() throws {
+        let starting = stageStartingLibrary(signedIn: false)
+        delegate.librariesNeedingSignIn["lib-a"] = false
+        recordStart(startedWithCredentials: nil)
+
+        let moved = handler.moveFile(at: try downloadedFile(), toDestinationForBook: book,
+                                     forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertTrue(moved)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: starting.path))
+    }
+
+    func testStoreBook_noSnapshot_detailsNotLoaded_discards() throws {
+        let starting = stageStartingLibrary(signedIn: false)
+        recordStart(startedWithCredentials: nil)
+
+        let outcome = handler.storeBook(book, withFileAtURL: try downloadedFile(),
+                                        forDownloadTask: MockURLSessionDownloadTask(taskIdentifier: 1))
+
+        XCTAssertEqual(outcome, .discardedNotHeld)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: starting.path))
+    }
+
     // MARK: - Where the snapshot is kept
 
     func testPersistStartedTask_recordsTheSnapshot_andStampsTheTask() {
@@ -215,14 +256,16 @@ final class DownloadStartCredentialsSnapshotTests: XCTestCase {
     /// A re-issue (acquisition follow-up, bearer hop, transfer retry) keeps the
     /// snapshot of the download it replaces, on the record and the new task.
     func testPersistReissuedTask_carriesTheSnapshotForward() {
-        recordStart(startedWithCredentials: false)
-        let reissued = MockURLSessionDownloadTask(taskIdentifier: 2)
+        for held in [false, true] {
+            recordStart(startedWithCredentials: held)
+            let reissued = MockURLSessionDownloadTask(taskIdentifier: 2)
 
-        stateManager.persistReissuedTask(
-            bookID: book.identifier, taskIdentifier: 2, downloadURL: downloadURL, stampingAccountOn: reissued)
+            stateManager.persistReissuedTask(
+                bookID: book.identifier, taskIdentifier: 2, downloadURL: downloadURL, stampingAccountOn: reissued)
 
-        XCTAssertEqual(stateManager.persistedRecords().first?.startedWithCredentials, false)
-        XCTAssertEqual(TaskProvenance.startedWithCredentials(of: reissued), false)
+            XCTAssertEqual(stateManager.persistedRecords().first?.startedWithCredentials, held, "held=\(held)")
+            XCTAssertEqual(TaskProvenance.startedWithCredentials(of: reissued), held, "held=\(held)")
+        }
     }
 
     // MARK: - The start path takes the snapshot
