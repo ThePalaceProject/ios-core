@@ -443,6 +443,12 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
     /// Whether the library a download started under still has a patron signed
     /// in, or needs none. After a sign-out its content was deleted, and writing
     /// the download back would hand it to whoever signs into that library next.
+    static func startingLibraryKeepsDownload(
+        startedWithCredentials: Bool?, hasCredentialsNow: Bool, libraryNeedsSignIn: Bool?
+    ) -> Bool {
+        hasCredentialsNow || libraryNeedsSignIn == false
+    }
+
     static func startingLibraryIsSignedIn(_ accountID: String?, delegate: BackgroundDownloadHandlerDelegate) -> Bool {
         guard let accountID, !accountID.isEmpty else { return false }
         // The library-level answer: a patron's stored or first auth method can

@@ -95,6 +95,10 @@ enum TaskProvenance {
         parse(task.taskDescription)[accountKey]
     }
 
+    static func setStartedWithCredentials(_ held: Bool?, on task: URLSessionTask) {}
+
+    static func startedWithCredentials(of task: URLSessionTask) -> Bool? { nil }
+
     /// The co-tenant entry point. `DownloadTaskPersistence` instructs a future
     /// book-id author to add their key *through here* rather than assigning
     /// `taskDescription` directly — but that instruction was unfollowable until

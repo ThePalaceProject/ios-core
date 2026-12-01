@@ -126,6 +126,7 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
         downloadURL: URL,
         account: String,
         expectedBytes: Int64?,
+        startedWithCredentials: Bool? = nil,
         stampingAccountOn task: URLSessionDownloadTask? = nil,
         libraryHosts: Set<String> = []
     ) {

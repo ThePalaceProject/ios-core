@@ -32,6 +32,7 @@ struct PersistedDownloadRecord: Codable, Sendable, Equatable {
     /// The link the download started from, from the library's own feed.
     /// Carried forward on a re-issue; nil in records written before it existed.
     var startedURL: URL?
+    var startedWithCredentials: Bool? = nil
 }
 
 /// The decision the launch reconciler makes for a single persisted record.
