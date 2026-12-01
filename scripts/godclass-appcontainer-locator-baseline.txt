@@ -78,4 +78,6 @@
 #   book registry instead of four AppContainer.production() reads in the re-download.
 # 194 -> 193: PP-5639 answers auth challenges and marks stale credentials
 #   with the task's own library instead of the current account read.
-193
+# 193 -> 191: removing the Firebase Dynamic Links navigator drops its two
+#   AppContainer.production() reads.
+191
