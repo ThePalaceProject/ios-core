@@ -38,7 +38,9 @@ final class OfflineQueueServiceTests: XCTestCase {
         service = OfflineQueueService(
             userDefaults: UserDefaults(suiteName: "OfflineQueueServiceTests")!,
             backoffSleep: { _ in },
-            currentLibraryID: { OfflineAction.testLibraryID }
+            currentLibraryID: { OfflineAction.testLibraryID },
+            // Off: a late path update could drain the queue after a test went offline.
+            monitorsNetwork: false
         )
         cancellables = Set<AnyCancellable>()
         executedActions.value = []
@@ -324,7 +326,8 @@ final class OfflineQueueServiceTests: XCTestCase {
         await service.enqueue(action)
 
         let newService = OfflineQueueService(userDefaults: UserDefaults(suiteName: "OfflineQueueServiceTests")!,
-                                             currentLibraryID: { OfflineAction.testLibraryID })
+                                             currentLibraryID: { OfflineAction.testLibraryID },
+                                             monitorsNetwork: false)
         let status = await newService.currentStatus()
         XCTAssertEqual(status.pendingCount, 1)
     }
@@ -336,7 +339,8 @@ final class OfflineQueueServiceTests: XCTestCase {
         await service.enqueue(action)
 
         let newService = OfflineQueueService(userDefaults: UserDefaults(suiteName: "OfflineQueueServiceTests")!,
-                                             currentLibraryID: { OfflineAction.testLibraryID })
+                                             currentLibraryID: { OfflineAction.testLibraryID },
+                                             monitorsNetwork: false)
         let pending = await newService.actions(withState: .pending)
         let processing = await newService.actions(withState: .processing)
 
