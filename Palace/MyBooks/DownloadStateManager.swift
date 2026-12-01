@@ -132,6 +132,7 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
     ) {
         if let task {
             TaskProvenance.setAccount(account, on: task)
+            TaskProvenance.setStartedWithCredentials(startedWithCredentials, on: task)
         }
         // `startedURL` is kept only for one of the library's own hosts, and a
         // later persist for the same library (a transfer retry) never replaces it.
@@ -144,7 +145,8 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
                 account: account,
                 expectedBytes: expectedBytes,
                 startedAt: Date(),
-                startedURL: (existing?.account == account ? existing?.startedURL : nil) ?? ownLink
+                startedURL: (existing?.account == account ? existing?.startedURL : nil) ?? ownLink,
+                startedWithCredentials: startedWithCredentials
             )
         }
     }
@@ -195,6 +197,7 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
             // the retry rebuild and `startedForAccount` cannot diverge.
             if let task {
                 TaskProvenance.setAccount(inheritedAccount, on: task)
+                TaskProvenance.setStartedWithCredentials(existing?.startedWithCredentials, on: task)
             }
             return PersistedDownloadRecord(
                 bookID: bookID,
@@ -203,7 +206,8 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
                 account: inheritedAccount,
                 expectedBytes: existing?.expectedBytes,
                 startedAt: existing?.startedAt ?? Date(),
-                startedURL: existing?.startedURL
+                startedURL: existing?.startedURL,
+                startedWithCredentials: existing?.startedWithCredentials
             )
         }
     }

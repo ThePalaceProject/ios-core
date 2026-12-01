@@ -95,9 +95,22 @@ enum TaskProvenance {
         parse(task.taskDescription)[accountKey]
     }
 
-    static func setStartedWithCredentials(_ held: Bool?, on task: URLSessionTask) {}
+    /// Whether the download's starting library held credentials when it
+    /// started; see `BackgroundDownloadHandler.startingLibraryKeepsDownload`.
+    private static let startedWithCredentialsKey = "cred"
 
-    static func startedWithCredentials(of task: URLSessionTask) -> Bool? { nil }
+    static func setStartedWithCredentials(_ held: Bool?, on task: URLSessionTask) {
+        guard let held else { return }
+        set(held ? "1" : "0", forKey: startedWithCredentialsKey, on: task)
+    }
+
+    static func startedWithCredentials(of task: URLSessionTask) -> Bool? {
+        switch value(forKey: startedWithCredentialsKey, of: task) {
+        case "1": return true
+        case "0": return false
+        default: return nil
+        }
+    }
 
     /// The co-tenant entry point. `DownloadTaskPersistence` instructs a future
     /// book-id author to add their key *through here* rather than assigning

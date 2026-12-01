@@ -440,21 +440,56 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
         return startedAccountID(forBookID: bookID, in: delegate.stateManager.persistedRecords())
     }
 
-    /// Whether the library a download started under still has a patron signed
-    /// in, or needs none. After a sign-out its content was deleted, and writing
-    /// the download back would hand it to whoever signs into that library next.
+    /// Whether a download that finished after a switch is still written under
+    /// the library it started in. Only a sign-out since the start discards it:
+    /// that library's content was deleted, and writing the download back would
+    /// hand it to whoever signs in there next. A library that held no
+    /// credentials at the start keeps it, whatever the load state of its details.
+    /// A record written before the snapshot existed falls back to the
+    /// library-level answer.
     static func startingLibraryKeepsDownload(
         startedWithCredentials: Bool?, hasCredentialsNow: Bool, libraryNeedsSignIn: Bool?
     ) -> Bool {
-        hasCredentialsNow || libraryNeedsSignIn == false
+        switch startedWithCredentials {
+        case .some(true):
+            return hasCredentialsNow
+        case .some(false):
+            return true
+        case .none:
+            // A patron's stored or first auth method can be anonymous while the
+            // library also offers a sign-in method, so ask the library.
+            return hasCredentialsNow || libraryNeedsSignIn == false
+        }
     }
 
-    static func startingLibraryIsSignedIn(_ accountID: String?, delegate: BackgroundDownloadHandlerDelegate) -> Bool {
+    /// The start-time snapshot for `task`: its own stamp, else the book's record
+    /// when that record names the same starting library.
+    static func startedWithCredentials(
+        of task: URLSessionDownloadTask,
+        forBookID bookID: String,
+        startedAccountID: String,
+        delegate: BackgroundDownloadHandlerDelegate
+    ) -> Bool? {
+        if let stamped = TaskProvenance.startedWithCredentials(of: task) {
+            return stamped
+        }
+        guard let record = delegate.stateManager.persistedRecords().first(where: { $0.bookID == bookID }),
+              record.account == startedAccountID else { return nil }
+        return record.startedWithCredentials
+    }
+
+    static func startingLibraryMayReceiveDownload(
+        _ accountID: String?,
+        task: URLSessionDownloadTask,
+        bookID: String,
+        delegate: BackgroundDownloadHandlerDelegate
+    ) -> Bool {
         guard let accountID, !accountID.isEmpty else { return false }
-        // The library-level answer: a patron's stored or first auth method can
-        // be anonymous while the library also offers a sign-in method.
-        return delegate.userAccount(forCapturedId: accountID).hasCredentials()
-            || delegate.libraryNeedsSignIn(accountID) == false
+        return startingLibraryKeepsDownload(
+            startedWithCredentials: startedWithCredentials(
+                of: task, forBookID: bookID, startedAccountID: accountID, delegate: delegate),
+            hasCredentialsNow: delegate.userAccount(forCapturedId: accountID).hasCredentials(),
+            libraryNeedsSignIn: delegate.libraryNeedsSignIn(accountID))
     }
 
     /// A download that started under another library is filed under that
@@ -484,7 +519,9 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
             for: book, startedAccountID: startedAccountID, currentAccountID: currentAccountID, delegate: delegate
         ) else { return false }
         let finalFileURL = destination.url
-        guard destination.marksCurrentShelf || Self.startingLibraryIsSignedIn(startedAccountID, delegate: delegate) else {
+        guard destination.marksCurrentShelf
+              || Self.startingLibraryMayReceiveDownload(
+                  startedAccountID, task: downloadTask, bookID: book.identifier, delegate: delegate) else {
             Log.info(#file, "'\(book.title)' started under a library that is no longer signed in — discarding the download")
             try? FileManager.default.removeItem(at: sourceLocation)
             return true
@@ -587,7 +624,9 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
             for: book, startedAccountID: startedAccountID, currentAccountID: currentAccountID, delegate: delegate
         ) else { return .failed }
         let destURL = destination.url
-        guard destination.marksCurrentShelf || Self.startingLibraryIsSignedIn(startedAccountID, delegate: delegate) else {
+        guard destination.marksCurrentShelf
+              || Self.startingLibraryMayReceiveDownload(
+                  startedAccountID, task: downloadTask, bookID: book.identifier, delegate: delegate) else {
             Log.info(#file, "'\(book.title)' started under a library that is no longer signed in — discarding the download")
             try? FileManager.default.removeItem(at: sourceLocation)
             return .discardedNotHeld
