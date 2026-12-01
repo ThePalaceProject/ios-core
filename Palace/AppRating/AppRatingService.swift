@@ -63,7 +63,7 @@ final class AppRatingService {
   // MARK: - Recording
 
   /// Records an app open. Also captures whether the previous session was
-  /// crash-free (best-effort). Call once when the app becomes active.
+  /// crash-free (best-effort). Call once each time the app comes to the foreground.
   func recordSession() {
     tracker.recordSession(crashFreeLastSession: crashFreeProbe())
   }
