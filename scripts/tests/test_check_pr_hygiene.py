@@ -567,6 +567,10 @@ def _with_simulator(value: str) -> str:
     "Palace/fr.lproj/Localizable.strings",
     "Palace/en.lproj/Localizable.stringsdict",
     "ios-audiobooktoolkit",
+    "ios-audiobook-overdrive",
+    "PalaceConfig/TPP_Launch_Screen.storyboard",
+    "PalaceConfig/Images.xcassets/AppIcon.appiconset/Contents.json",
+    "Palace/Reader2/UI/TPPReaderPositions.storyboard",
 ])
 def test_ui_reachable_paths(path):
     assert _module().ui_reachable_paths([path]) == [path]
@@ -581,6 +585,8 @@ def test_ui_reachable_paths(path):
     "scripts/check-pr-hygiene.py",
     "docs/architecture/reader.md",
     "Palace.xcodeproj/project.pbxproj",
+    "Palace/Settings/Debug/MockBackend/MockBackendView.swift",
+    "PalaceConfig/Info.plist",
 ])
 def test_paths_no_patron_reaches_are_not_ui(path):
     assert _module().ui_reachable_paths([path]) == []
@@ -588,7 +594,8 @@ def test_paths_no_patron_reaches_are_not_ui(path):
 
 def test_every_listed_ui_directory_and_file_exists():
     mod = _module()
-    missing = [p for p in mod.UI_REACHABLE_DIRS + mod.UI_REACHABLE_FILES if not (_REPO / p).exists()]
+    missing = [p for p in mod.UI_REACHABLE_DIRS + mod.UI_REACHABLE_FILES + mod.UI_EXCLUDED_DIRS
+               if not (_REPO / p).exists()]
     assert missing == []
 
 
@@ -604,6 +611,15 @@ def test_every_listed_ui_directory_and_file_exists():
     "ok",
     "verified",
     "looks right",
+    "not run because no simulator was free",
+    "Did not run; tooling machine only",
+    "Not tested in app, unit tests cover it",
+    "no UI change in this PR at all",
+    "No patron-visible change; parser only",
+    "no change visible to patrons here",
+    "`not run`: reason here ok",
+    "*not run*: tooling only here",
+    "**N/A**",
 ])
 def test_ui_change_with_a_skipped_or_empty_simulator_line_fails(tmp_path, value):
     r = run_ev(tmp_path, CLEAN_BODY + _with_simulator(value), UI_FILES)
@@ -617,6 +633,9 @@ def test_ui_change_with_a_skipped_or_empty_simulator_line_fails(tmp_path, value)
     "on device: iPhone SE, played 40 min in the background, memory stayed under 180 MB",
     "None of the three borrows showed an alert after sign-in",
     "Skip button on the onboarding sheet closes it and opens the catalog",
+    "No UI freeze when opening a 600-page EPUB after sign-in",
+    "No visible flicker on the catalog lane after pull to refresh",
+    "No user-facing alert after borrowing three books",
 ])
 def test_ui_change_with_in_app_steps_passes(tmp_path, value):
     r = run_ev(tmp_path, CLEAN_BODY + _with_simulator(value), UI_FILES)
@@ -689,3 +708,19 @@ def test_toolkit_bump_without_evidence_fails(tmp_path):
     r = run_ev(tmp_path, CLEAN_BODY, ["ios-audiobooktoolkit"])
     assert r.returncode == 1
     assert "no '## Evidence' section" in r.stdout
+
+
+@pytest.mark.parametrize("value", ["not run", "not applicable:", "none"])
+def test_ui_change_skip_gets_one_message_not_two(tmp_path, value):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_simulator(value), UI_FILES)
+    assert r.returncode == 1
+    assert "needs in-app steps" in r.stdout
+    assert "needs a reason after it" not in r.stdout
+
+
+def test_ui_change_empty_simulator_line_reports_only_empty(tmp_path):
+    lines = ["- Simulator:" if ln.startswith("- Simulator:") else ln for ln in EVIDENCE.splitlines()]
+    r = run_ev(tmp_path, CLEAN_BODY + "\n".join(lines), UI_FILES)
+    assert r.returncode == 1
+    assert "Evidence 'Simulator:' is empty" in r.stdout
+    assert "needs in-app steps" not in r.stdout

@@ -41,15 +41,21 @@ UI_REACHABLE_DIRS = (
 )
 UI_REACHABLE_FILES = (
     "Palace/AppInfrastructure/SceneDelegate.swift", "Palace/AppInfrastructure/TPPAppDelegate.swift",
-    "ios-audiobooktoolkit",
+    "ios-audiobooktoolkit", "ios-audiobook-overdrive",
 )
+# Debug-only screens a patron cannot open.
+UI_EXCLUDED_DIRS = ("Palace/Settings/Debug/",)
 _UI_NAME = re.compile(r"(View|ViewModel|ViewController|Cell|Sheet)(\+[^/]*)?\.swift$")
 _UI_APP_INFRA = re.compile(r"^Palace/AppInfrastructure/(Audiobook|Navigation)[^/]*\.swift$"
                            r"|^Palace/AppInfrastructure/[^/]*Router\.swift$")
 _UI_STRINGS = re.compile(r"^Palace/.*Localizable\.strings(dict)?$")
+# The launch screen, storyboards and the app's colors and images.
+_UI_RESOURCES = re.compile(r"^(Palace|PalaceConfig)/.*\.(storyboard|xib)$|^PalaceConfig/[^/]+\.xcassets/")
 # A Simulator value that names no in-app check.
 _NOT_IN_APP = re.compile(
-    r"^(not[\s_-]*run|not[\s_-]*applicable|n/?a|none|skipped|skip)(\s*[:;,.(-]|\s*$)|^-+$", re.I)
+    r"^(did\s+)?not[\s_-]*(run|tested|applicable|verified|checked)\b"
+    r"|^(n/?a|none|skipped|skip)(\s*[:;,.(-]|\s*$)"
+    r"|^no\s+((ui|visible|in-app|(patron|user)[\s-](visible|facing))\s+)?changes?\b|^-+$", re.I)
 _MIN_STEP_WORDS = 4
 
 # Internal run / campaign identifiers. Not allowed in titles or bodies.
@@ -151,9 +157,14 @@ def ui_reachable_paths(changed_files: list[str] | None) -> list[str]:
     """The changed paths a patron can see or reach, in the PR's order."""
     hits = []
     for f in changed_files or []:
-        if not f.startswith("Palace/") and f not in UI_REACHABLE_FILES:
+        if f.startswith(UI_EXCLUDED_DIRS):
             continue
-        if (f.startswith(UI_REACHABLE_DIRS) or f in UI_REACHABLE_FILES or _UI_NAME.search(f)
+        if _UI_RESOURCES.search(f) or f in UI_REACHABLE_FILES:
+            hits.append(f)
+            continue
+        if not f.startswith("Palace/"):
+            continue
+        if (f.startswith(UI_REACHABLE_DIRS) or _UI_NAME.search(f)
                 or _UI_APP_INFRA.search(f) or _UI_STRINGS.search(f)):
             hits.append(f)
     return hits
@@ -168,7 +179,10 @@ def check_in_app_evidence(section: str | None, ui_paths: list[str]) -> list[str]
               if m.group(1).lower() == "simulator"]
     if not values:
         return []
-    value = values[0]
+    # Markup around a skip ("`not run`", "*n/a*") does not make it a step.
+    value = values[0].lstrip("`*_ ").replace("`", "").replace("*", "")
+    if not value:
+        return []  # check_evidence reports the empty line
     if _NOT_IN_APP.search(value) or len(value.split()) < _MIN_STEP_WORDS:
         shown = ", ".join(ui_paths[:3]) + (f" and {len(ui_paths) - 3} more" if len(ui_paths) > 3 else "")
         return [f"Evidence 'Simulator:' needs in-app steps and the result (in the simulator, or "
@@ -176,7 +190,8 @@ def check_in_app_evidence(section: str | None, ui_paths: list[str]) -> list[str]
     return []
 
 
-def check_evidence(section: str | None, required: bool, marker_keys: list[str]) -> list[str]:
+def check_evidence(section: str | None, required: bool, marker_keys: list[str],
+                   ui_change: bool = False) -> list[str]:
     """Findings for the Evidence section. Every key is required, and must be
     non-empty, when the PR changes product or test code."""
     if section is None:
@@ -208,6 +223,8 @@ def check_evidence(section: str | None, required: bool, marker_keys: list[str]) 
             continue
         skip = _SKIP.match(value)
         bare = value.lower().strip(" .;:") in _BARE_SKIPS
+        if (skip or bare) and key == "Simulator" and ui_change:
+            continue  # check_in_app_evidence reports it, with what to write instead
         if (skip or bare) and key not in ("Reviews", "Known behavior kept"):
             if bare or not skip.group(2).strip(" .;"):
                 findings.append(f"Evidence '{key}: {value}' needs a reason after it, "
@@ -268,8 +285,9 @@ def check(title: str, body: str, changed_files: list[str] | None = None,
     if diff_text:
         for _, _, keys, _ in _load_marker_parser()(diff_text):
             marker_keys += [k for k in keys if k not in marker_keys]
-    findings += check_evidence(section, evidence_required(changed_files), marker_keys)
-    findings += check_in_app_evidence(section, ui_reachable_paths(changed_files))
+    ui_paths = ui_reachable_paths(changed_files)
+    findings += check_evidence(section, evidence_required(changed_files), marker_keys, bool(ui_paths))
+    findings += check_in_app_evidence(section, ui_paths)
     return findings
 
 
