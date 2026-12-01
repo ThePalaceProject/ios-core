@@ -2,7 +2,7 @@
 //  BookRegistryStoreWriteContextTests.swift
 //  PalaceTests
 //
-//  PP-5274: a synchronous write may run inline only inside a write of the same
+//  A synchronous write may run inline only inside a write of the same
 //  store. Started inside a read, it would run while other reads continue, so
 //  the store reports it and skips the write instead.
 //

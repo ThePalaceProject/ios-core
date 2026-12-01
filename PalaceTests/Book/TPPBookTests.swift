@@ -161,9 +161,9 @@ final class TPPBookTests: XCTestCase {
         XCTAssertEqual(restored?.summary, "An epic tale")
     }
 
-    // MARK: - Series Metadata (PP-4463)
+    // MARK: - Series Metadata
 
-    /// PP-4463: the Book Detail SERIES row is gated on both `seriesName` and
+    /// The Book Detail SERIES row is gated on both `seriesName` and
     /// `seriesURL`. Persistence must round-trip both — a registry reload that
     /// dropped one but kept the other would hide the row on subsequent
     /// app launches even though the catalog feed delivered it.
@@ -492,9 +492,9 @@ final class TPPBookTests: XCTestCase {
         XCTAssertEqual(book.bookDuration, "", "bookDuration must store empty string as empty string")
     }
 
-    // MARK: - PP-4161: isStreamingHTML
+    // MARK: - isStreamingHTML
 
-    /// PP-4161: a book whose ONLY acquisition is a streaming-HTML leaf
+    /// A book whose ONLY acquisition is a streaming-HTML leaf
     /// must report `isStreamingHTML == true`. Drives the Book Detail
     /// "Read" button routing to the new streaming reader.
     func testTPPBook_isStreamingHTML_streamingMediaOnly_returnsTrue() {
@@ -523,8 +523,8 @@ final class TPPBookTests: XCTestCase {
     /// the downloadable EPUB must win — regardless of OPDS feed order.
     /// `supportedAcquisitionPaths` preserves feed order, so a feed listing the
     /// streaming-HTML acquisition FIRST previously misrouted EPUBs into the
-    /// WKWebView streaming reader (PP-4161 added streaming-HTML support without
-    /// a format preference).
+    /// WKWebView streaming reader (streaming-HTML support had no format
+    /// preference).
     func testTPPBook_mixedStreamingAndEpub_streamingFirst_prefersEpub() {
         let streamingLeaf = TPPOPDSIndirectAcquisition(type: ContentTypeStreamingHTML, indirectAcquisitions: [])
         let epubLeaf = TPPOPDSIndirectAcquisition(type: ContentTypeEpubZip, indirectAcquisitions: [])
@@ -618,7 +618,7 @@ final class TPPBookTests: XCTestCase {
         XCTAssertTrue(book.isStreamingHTML)
     }
 
-    /// PP-4161: a plain EPUB book must NOT report isStreamingHTML.
+    /// A plain EPUB book must NOT report isStreamingHTML.
     /// Catches a regression that flipped the predicate to always-true.
     func testTPPBook_isStreamingHTML_epubOnly_returnsFalse() {
         let book = makeBook()
@@ -627,7 +627,7 @@ final class TPPBookTests: XCTestCase {
         XCTAssertEqual(book.defaultBookContentType, .epub)
     }
 
-    /// PP-4161: a book with NO acquisitions (unsupported content type)
+    /// A book with NO acquisitions (unsupported content type)
     /// must NOT report isStreamingHTML. Catches a regression that returned
     /// `defaultBookContentType != .epub` style negation.
     func testTPPBook_isStreamingHTML_unsupported_returnsFalse() {

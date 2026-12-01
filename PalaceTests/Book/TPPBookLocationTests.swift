@@ -175,7 +175,7 @@ final class TPPBookContentTypeConverterTests: XCTestCase {
     }
 
     // SRS: TPPBookContentTypeConverter unsupported string — all five type strings are unique
-    // (PP-4161: `.streamingHTML` joined the enum; the test set grew from 4 to 5).
+    // `.streamingHTML` joined the enum; the test set grew from 4 to 5).
     func testStringValue_unsupported() {
         let types: [TPPBookContentType] = [.epub, .audiobook, .pdf, .unsupported, .streamingHTML]
         let strings = types.map { TPPBookContentTypeConverter.stringValue(of: $0) }

@@ -16,7 +16,7 @@ enum BookDetailErrorAdmission {
     /// rendering, and so should both alert and resync it.
     ///
     /// `.borrow` admits `.holding` and `.reserve` as well as `.get` and
-    /// `.unregistered`: the PP-4178 Loan→Hold race registers the hold and only
+    /// `.unregistered`: the Loan→Hold race registers the hold and only
     /// then throws, so by the time the error arrives `BorrowReducer` has
     /// cleared `.get` and moved the state to `.holding`. Place Hold is the same
     /// shape with `.reserve`. `BookCellModel` reaches the same conclusion for

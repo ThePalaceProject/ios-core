@@ -21,7 +21,7 @@ import PalaceBookModel
 /// from the loans feed (authoritative for availability and acquisitions)",
 /// which is true for the sync path it was written for. The catalog-render path
 /// reuses it with a catalog entry, where that precondition does not hold
-/// (PP-5400): for a book on loan the catalog's link is less capable, and for an
+/// For a book on loan the catalog's link is less capable, and for an
 /// LCP audiobook it erases the only signal that the book IS an LCP audiobook,
 /// so the shelf offers Download instead of Listen.
 final class AcquisitionProvenanceMergeTests: XCTestCase {

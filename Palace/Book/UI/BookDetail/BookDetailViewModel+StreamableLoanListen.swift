@@ -2,7 +2,7 @@
 //  BookDetailViewModel+StreamableLoanListen.swift
 //  Palace
 //
-//  Opening the reader or player from the detail screen, and (PP-5402) the
+//  Opening the reader or player from the detail screen, and the
 //  Listen tap on a loan whose license has not been fetched yet.
 //
 
@@ -20,14 +20,14 @@ extension BookDetailViewModel {
     }
 
     func openForReading(_ button: BookButtonType) {
-        // PP-4633: dismiss the half-sheet so it does not linger over the
+        // Dismiss the half-sheet so it does not linger over the
         // reader/player (on iPad it is a floating form-sheet). Dismiss only
         // AFTER the reader/player is presented: dismissing while the player
         // is presenting races the two modal transitions on iPad and freezes
         // the screen.
         //
         // Audiobooks dismiss early via `onLoadingShellPresented`, because the
-        // open completion waits for the content download (PP-4542). The
+        // open completion waits for the content download. The
         // completion dismissal stays as an idempotent backstop for EPUB and
         // for opens that fail before a shell is shown.
         didSelectRead(for: book, completion: {
@@ -35,7 +35,7 @@ extension BookDetailViewModel {
             self.showHalfSheet = false
         }, onLoadingShellPresented: { [weak self] in
             // Defer one runloop tick so the player's present commits first;
-            // same-tick dismissal is the PP-4633 iPad modal race.
+            // a same-tick dismissal races the modal presentation on iPad.
             DispatchQueue.main.async { self?.showHalfSheet = false }
         })
     }
@@ -86,7 +86,7 @@ extension BookDetailViewModel {
         case .audiobookSession:
             openAudiobook(resolvedBook, completion: finishOnMain, onLoadingShellPresented: onLoadingShellPresented)
         case .streamingReader:
-            // PP-4161: `handleAction(.readStreaming)` is the canonical entry
+            // `handleAction(.readStreaming)` is the canonical entry
             // point; this arm covers the rare path where another call site
             // funnels a streamingHTML book through `openBook` (a
             // coordinator-level resume, say).
