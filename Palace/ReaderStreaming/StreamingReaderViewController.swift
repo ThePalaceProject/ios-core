@@ -2,7 +2,7 @@
 //  StreamingReaderViewController.swift
 //  Palace
 //
-//  PP-4161: UIKit shell hosting a WKWebView for streaming-media (text/html)
+//  UIKit shell hosting a WKWebView for streaming-media (text/html)
 //  OPDS titles. No JS bridge, no annotation layer, no TOC/font/theme/print
 //  /share — Close + scroll only per the intent file anti-claims.
 //
@@ -275,7 +275,7 @@ extension StreamingReaderViewController: WKNavigationDelegate {
     /// Drives `window.scrollTo(0, targetY)` then reads back `window.scrollY`
     /// to verify the page actually landed there. Pages whose layout is
     /// still settling (BiblioBoard's PINPOINT MY LOCATION reflow being the
-    /// canonical PP-4161 case) will return a smaller `actual` than
+    /// canonical case) will return a smaller `actual` than
     /// requested; we retry with backoff up to `scrollRestoreMaxAttempts`.
     ///
     /// Internal-not-private so the test target can drive it directly via
