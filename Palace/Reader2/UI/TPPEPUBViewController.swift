@@ -46,6 +46,18 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// Read when a link is followed; tests replace it because
     /// `UIAccessibility.isVoiceOverRunning` cannot be set.
     var isVoiceOverRunningNow: () -> Bool = { UIAccessibility.isVoiceOverRunning }
+    /// Moves focus to the element with the given id in the current spread;
+    /// tests replace it to observe the call.
+    lazy var focusLinkTarget: (String) -> Void = { [weak self] elementID in
+        Task { @MainActor in
+            guard let self else { return }
+            let result = await self.epubNavigator.evaluateJavaScript(
+                TPPReaderFootnoteAccessibility.focusTargetJavaScript(elementID: elementID)
+            )
+            let kind = (try? result.get()) as? String ?? "none"
+            Log.info(#file, "PP-5669 link target focus: \(kind)")
+        }
+    }
 
     /// App-rating (PP-4088): guards the end-of-book completion trigger so it
     /// fires at most once per reader session, even as locator changes keep
@@ -439,17 +451,12 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
 
     /// After a followed in-page link lands, move VoiceOver focus to its target
     /// (DAISY reading-420, PP-5669). Readium only scrolls, which leaves focus on
-    /// the link. Fixed-layout spreads run the script in the wrapper document,
-    /// where the target is not found, so focus does not move there.
+    /// the link. In fixed-layout spreads Readium runs the script in every page
+    /// frame and returns no value, so the log reads "none" there; fixed layout
+    /// has not been checked with VoiceOver.
     override func didJump(to locator: Locator) {
         guard let elementID = footnoteLinkFocus.fragmentToFocus(afterJumpTo: locator.locations.fragments) else { return }
-        Task { @MainActor in
-            let result = await self.epubNavigator.evaluateJavaScript(
-                TPPReaderFootnoteAccessibility.focusTargetJavaScript(elementID: elementID)
-            )
-            let kind = (try? result.get()) as? String ?? "none"
-            Log.info(#file, "PP-5669 link target focus: \(kind)")
-        }
+        focusLinkTarget(elementID)
     }
 
     /// Mark the logical block elements (paragraphs, headings, list items, quotes …)

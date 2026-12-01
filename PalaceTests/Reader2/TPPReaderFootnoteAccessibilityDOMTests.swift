@@ -422,6 +422,17 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(note, "The note body.back")
   }
 
+  /// Ids come from the book; quotes and `${` must reach `getElementById` as text.
+  func testFocusTarget_idWithQuoteAndDollarBrace_findsTheElement() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+    _ = try await webView.evaluateJavaScript(
+      "document.getElementById('r1').setAttribute('id', 'a\"${b}'); true")
+
+    let kind = try await focus(webView, "a\"${b}")
+
+    XCTAssertEqual(kind, "target")
+  }
+
   /// A link whose target is not in this document leaves focus where it was.
   func testFocusTarget_missingElement_returnsNilAndDoesNotMoveFocus() async throws {
     let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")

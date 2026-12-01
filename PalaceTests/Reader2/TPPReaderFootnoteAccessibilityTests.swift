@@ -230,6 +230,7 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
       publication: publication,
       book: TPPBookMocker.snapshotEPUB(),
       initialLocation: nil,
+      preferences: EPUBPreferences(),
       navigationHub: NavigationCoordinatorHub(tabRouterHub: nil)
     )
   }
@@ -243,36 +244,49 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     XCTAssertEqual(controller.userScripts.map(\.source), [FA.annotationJavaScript()])
   }
 
-  func testReader_followedLinkWithVoiceOver_isFocusedAfterTheMatchingJump() throws {
-    let reader = try makeReader()
-    reader.isVoiceOverRunningNow = { true }
-    let link = Link(href: "chapter1.xhtml#ft2f")
-
-    let allowed = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator, shouldNavigateToLink: link)
-
-    XCTAssertTrue(allowed, "following a link must not be blocked")
-    var expected = FA.LinkFocus()
-    expected.linkActivated(href: "chapter1.xhtml#ft2f", voiceOverRunning: true)
-    XCTAssertEqual(reader.footnoteLinkFocus, expected)
-
+  private func jump(_ reader: TPPEPUBViewController, toFragment fragment: String) {
     let target = Locator(href: AnyURL(string: "chapter1.xhtml")!, mediaType: .xhtml,
-                         locations: Locator.Locations(fragments: ["ft2f"]))
+                         locations: Locator.Locations(fragments: [fragment]))
     (reader as NavigatorDelegate).navigator(reader.epubNavigator, didJumpTo: target)
-
-    XCTAssertEqual(reader.footnoteLinkFocus, FA.LinkFocus(), "the jump must consume the pending target")
   }
 
-  func testReader_followedLinkAfterVoiceOverTurnsOff_dropsTheTarget() throws {
+  func testReader_followedLinkWithVoiceOver_focusesItsTargetAfterTheMatchingJump() throws {
     let reader = try makeReader()
-    var voiceOver = true
-    reader.isVoiceOverRunningNow = { voiceOver }
-    let delegate = reader as VisualNavigatorDelegate
-    _ = delegate.navigator(reader.epubNavigator, shouldNavigateToLink: Link(href: "chapter1.xhtml#ft1"))
-    XCTAssertNotEqual(reader.footnoteLinkFocus, FA.LinkFocus(), "precondition: a target is pending")
-    voiceOver = false
+    reader.isVoiceOverRunningNow = { true }
+    var focused: [String] = []
+    reader.focusLinkTarget = { focused.append($0) }
 
-    _ = delegate.navigator(reader.epubNavigator, shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2"))
+    let allowed = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                               shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
+    jump(reader, toFragment: "ft2f")
 
-    XCTAssertEqual(reader.footnoteLinkFocus, FA.LinkFocus())
+    XCTAssertTrue(allowed, "following a link must not be blocked")
+    XCTAssertEqual(focused, ["ft2f"])
+  }
+
+  func testReader_followedLinkWithVoiceOver_jumpElsewhere_focusesNothing() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    var focused: [String] = []
+    reader.focusLinkTarget = { focused.append($0) }
+
+    _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                      shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
+    jump(reader, toFragment: "reading-420")
+
+    XCTAssertEqual(focused, [])
+  }
+
+  func testReader_followedLinkWithoutVoiceOver_focusesNothing() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { false }
+    var focused: [String] = []
+    reader.focusLinkTarget = { focused.append($0) }
+
+    _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                      shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
+    jump(reader, toFragment: "ft2f")
+
+    XCTAssertEqual(focused, [])
   }
 }

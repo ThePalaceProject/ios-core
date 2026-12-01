@@ -240,8 +240,11 @@ enum TPPReaderFootnoteAccessibility {
   }
 
   /// JSON-encode a Swift string into a JS string literal (safe interpolation).
+  /// `$` is written as `\u0024` because Readium wraps fixed-layout scripts in a
+  /// template literal, where `${` would start an interpolation.
   private static func jsString(_ s: String) -> String {
     let data = (try? JSONEncoder().encode(s)) ?? Data()
-    return String(data: data, encoding: .utf8) ?? "\"\""
+    let literal = String(data: data, encoding: .utf8) ?? "\"\""
+    return literal.replacingOccurrences(of: "$", with: "\\u0024")
   }
 }
