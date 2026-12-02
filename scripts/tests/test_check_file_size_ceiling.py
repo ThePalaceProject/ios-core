@@ -411,7 +411,7 @@ def test_live_allowlist_pins_the_critical_paths(tmp_path):
         "Palace/AppInfrastructure/AudiobookMorphingPlayerView.swift": 898,
         "Palace/Book/UI/BookDetail/BookDetailViewModel.swift": 807,
         "Palace/Utilities/Localization/Strings.swift": 834,
-        "Palace/Accounts/Library/AccountsManager.swift": 348,
+        "Palace/Accounts/Library/AccountsManager.swift": 347,
         "Palace/SignInLogic/TPPSignInBusinessLogic.swift": 559,
         "Palace/MyBooks/BorrowOperation.swift": 411,
         "Palace/Packages/PalaceTriageBot/Sources/TriageBotCore/Reducer/"

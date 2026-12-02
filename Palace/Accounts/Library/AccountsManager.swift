@@ -169,15 +169,11 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
     }
 
     /// Test-only read of whether a UUID currently occupies the loader's single-flight map.
-    func _inflightAuthDocContainsForTesting(uuid: String) -> Bool {
-        authDocLoader._inflightAuthDocContainsForTesting(uuid: uuid)
-    }
+    func _inflightAuthDocContainsForTesting(uuid: String) -> Bool { authDocLoader._inflightAuthDocContainsForTesting(uuid: uuid) }
 
     /// Test-only: holds the library-switch flag so callers that skip work
     /// during a switch can be driven without running a switch.
-    func _setAccountSwitchingForTesting(_ switching: Bool) {
-        isAccountSwitching = switching
-    }
+    func _setAccountSwitchingForTesting(_ switching: Bool) { isAccountSwitching = switching }
 
     /// The loader's `isTornDown` binding; release binds `{ false }` (the flag is DEBUG-only).
     static func tornDownProbe(_ owner: AccountsManagerOwnerRef) -> @Sendable () -> Bool {
