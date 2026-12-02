@@ -30,6 +30,9 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gh_expr import evaluate  # noqa: E402
+
 _REPO = Path(__file__).resolve().parents[2]
 _SCRIPT = _REPO / "scripts" / "tsan-lane.py"
 _WORKFLOW = _REPO / ".github" / "workflows" / "tsan.yml"
@@ -401,23 +404,19 @@ def _jobs() -> dict:
     return jobs
 
 
-def _evaluate(condition: str, actor: str, event: str, head_repo: str | None) -> bool:
-    """Evaluate a job `if:` for one run shape, over the contexts it may use."""
-    expr = " ".join(condition.split())
-    if expr.startswith("${{") and expr.endswith("}}"):
-        expr = expr[3:-2]
-    contexts = {
-        "github.event.pull_request.head.repo.full_name": repr(head_repo),
-        "github.event_name": repr(event),
-        "github.repository": repr(_REPO_NAME),
-        "github.actor": repr(actor),
-    }
-    for name, value in contexts.items():
-        expr = expr.replace(name, value)
-    expr = expr.replace("||", " or ").replace("&&", " and ")
-    leftover = re.sub(r"'[^']*'|None|==|!=|\bor\b|\band\b|[()\s]", "", expr)
-    assert not leftover, f"condition uses something this test cannot evaluate: {leftover!r}"
-    return bool(eval(expr, {"__builtins__": {}}))  # noqa: S307 - vetted above
+def _evaluate(condition: str, actor: str, event: str, head_repo: str | None,
+              base: str = "develop", labels: tuple = ("full-ci",)) -> bool:
+    """Evaluate a job `if:` for one run shape (scripts/tests/gh_expr.py). The
+    lane also runs only for a pull request into develop with the full-ci
+    label; the secrets rows below carry it, so they test the token alone."""
+    return evaluate(condition, {
+        "github.event.pull_request.head.repo.full_name": head_repo,
+        "github.event_name": event,
+        "github.repository": _REPO_NAME,
+        "github.actor": actor,
+        "github.base_ref": base if event == "pull_request" else "",
+        "github.event.pull_request.labels.*.name": list(labels),
+    })
 
 
 # (actor, event, head repo of the PR or None, can this run read the secrets)
@@ -469,11 +468,22 @@ def test_workflow_theTwoConditionsAreEachOthersNegation():
     actors = [_DEPENDABOT, "some-maintainer"]
     events = ["pull_request", "workflow_dispatch"]
     head_repos = [_REPO_NAME, "someone/ios-core", None]
-    for actor, event, head_repo in itertools.product(actors, events, head_repos):
-        shape = (actor, event, head_repo)
+    bases = ["develop", "main", "release/2.4.0"]
+    label_sets = [(), ("full-ci",), ("bug",)]
+    for actor, event, head_repo, base, labels in itertools.product(actors, events, head_repos, bases, label_sets):
+        shape = (actor, event, head_repo, base, labels)
         ran = _evaluate(real, *shape)
         skipped = _evaluate(skip, *shape)
         assert ran != skipped, f"{shape} satisfies {'both' if ran else 'neither'} condition"
+
+
+def test_workflow_aDevelopPullRequestRunsTheLaneOnlyWithTheFullCiLabel():
+    real = str(_jobs()[_REAL_JOB]["if"])
+    skip = str(_jobs()[_SKIP_JOB]["if"])
+    same = ("some-maintainer", "pull_request", _REPO_NAME)
+    assert not _evaluate(real, *same, "develop", ()) and _evaluate(skip, *same, "develop", ())
+    assert _evaluate(real, *same, "develop", ("full-ci",))
+    assert _evaluate(real, *same, "main", ())
 
 
 def test_workflow_skipJobCannotBeMistakenForTheLane():

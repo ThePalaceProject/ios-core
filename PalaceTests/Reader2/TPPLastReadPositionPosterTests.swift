@@ -403,6 +403,59 @@ final class TPPLastReadPositionPosterTests: XCTestCase {
         XCTAssertEqual(events, ["save", "save", "flush:\(testBook.identifier)"])
     }
 
+    // MARK: - A late server answer after a library switch
+
+    /// The reader hides the tab bar, so it closes before another library can be
+    /// selected. A post made while reading is still unanswered when the patron
+    /// closes the book in library A and then selects library B. When that
+    /// answer arrives, library A keeps the final position and B gets nothing.
+    func testLateAnswerToAnEarlierPost_afterCloseThenSwitchToB_keepsTheFinalPositionInLibraryA() async throws {
+        let accountA = "epub-A-\(UUID().uuidString)"
+        let accountB = "epub-B-\(UUID().uuidString)"
+        let fixture = PositionRegistryFixture(account: accountA)
+        defer { fixture.removeFiles() }
+        await fixture.load(accountA)
+        fixture.registry.addBook(testBook, location: nil, state: .downloadSuccessful, fulfillmentId: nil,
+                                 readiumBookmarks: nil, genericBookmarks: nil)
+        await fixture.awaitPersistence()
+        let writer = HeldFirstAnswerWriter(firstAnswer: "earlier-annotation")
+        let poster = TPPLastReadPositionPoster(
+            book: testBook,
+            publication: publication,
+            bookRegistryProvider: fixture.registry,
+            positionWriter: writer
+        )
+        let id = testBook.identifier
+
+        poster.storeReadPosition(locator: createLocator(
+            href: "/chapter1.xhtml", progression: 0.5, totalProgression: 0.25))
+        await writer.untilFirstSent()
+        poster.storeFinalPositionAndFlush(locator: createLocator(
+            href: "/chapter3.xhtml", progression: 0.5, totalProgression: 0.9))
+        await fixture.awaitPersistence()
+        XCTAssertTrue(fixture.persistedLocations(accountA)?[id]?.contains("chapter3.xhtml") == true,
+                      "premise: the close saved the final position in library A")
+        let switched = await fixture.select(accountB)
+        XCTAssertTrue(switched, "premise: library B loaded")
+
+        await writer.releaseFirstAnswer()
+        for task in poster.pendingWriteTasksForTesting() { await task.value }
+        await fixture.awaitPersistence()
+
+        let events = await writer.events
+        XCTAssertEqual(events.sorted(), ["answer:first", "flush:\(id)", "save", "send:first"],
+                       "both posts and one flush, and a close does not cancel")
+        XCTAssertEqual(events.last, "flush:\(id)", "the flush waits for the earlier post")
+        XCTAssertTrue(fixture.persistedLocations(accountA)?[id]?.contains("chapter3.xhtml") == true,
+                      "the earlier answer must not roll library A back on disk")
+        XCTAssertNil(fixture.registry.location(forIdentifier: id), "library B's shelf gets no book of A")
+        XCTAssertNil(fixture.persistedLocations(accountB)?[id], "library B's file gets no book of A")
+        let reselected = await fixture.select(accountA)
+        XCTAssertTrue(reselected, "premise: library A loaded again")
+        XCTAssertTrue(fixture.registry.location(forIdentifier: id)?.locationString.contains("chapter3.xhtml") == true,
+                      "reopening in library A, offline, starts from the final position")
+    }
+
     /// A close with no usable locator still sends the position queued earlier.
     func testStoreFinalPositionAndFlush_withoutLocator_stillFlushesTheWriter() async throws {
         poster.storeFinalPositionAndFlush(locator: nil)

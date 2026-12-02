@@ -174,6 +174,10 @@ final class EgressRecorder: URLProtocol {
         }
         if canned.challengesBasicAuth, record.header("Authorization") == nil {
             pending = (canned, path, RunLoop.current)
+            // Recorded as declined before the client sees the challenge: a
+            // cancel completes the task without calling the sender, and
+            // stopLoading() can run after the caller's completion handler.
+            Self.state.withValue { $0.challengeAnswers.append((path, .noCredential)) }
             let space = URLProtectionSpace(host: request.url?.host ?? "", port: 443, protocol: "https",
                                            realm: "Library card", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
             let challenge = URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil,
@@ -186,12 +190,11 @@ final class EgressRecorder: URLProtocol {
         finish(with: canned)
     }
 
-    /// A cancelled challenge cancels the task without calling the sender, so
-    /// a challenge still pending here was declined.
+    /// A challenge still pending here was cancelled, which startLoading()
+    /// already recorded as declined.
     override func stopLoading() {
-        guard let pending else { return }
-        self.pending = nil
-        Self.state.withValue { $0.challengeAnswers.append((pending.path, .noCredential)) }
+        guard pending != nil else { return }
+        pending = nil
     }
 
     /// The challenge in flight; the client must be called back on the thread
@@ -210,7 +213,14 @@ final class EgressRecorder: URLProtocol {
     private func resolveChallenge(_ answer: ChallengeAnswer) {
         guard let pending else { return }
         self.pending = nil
-        Self.state.withValue { $0.challengeAnswers.append((pending.path, answer)) }
+        // Replaces the provisional answer before any response reaches the client.
+        Self.state.withValue { s in
+            if let index = s.challengeAnswers.lastIndex(where: { $0.path == pending.path }) {
+                s.challengeAnswers[index].answer = answer
+            } else {
+                s.challengeAnswers.append((pending.path, answer))
+            }
+        }
         var canned = pending.response
         if answer == .noCredential {
             canned.status = 401

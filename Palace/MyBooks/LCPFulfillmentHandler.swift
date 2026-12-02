@@ -278,6 +278,13 @@ final class LCPFulfillmentHandler: @unchecked Sendable {
                 Log.info(#file, "Content arrived after the loan ended — not marking download successful: \(book.identifier)")
                 return
             }
+            if outcome == .storedUnderStartingLibrary {
+                // Filed under the library the download started in; the current
+                // shelf does not hold this loan, so it is not marked here. That
+                // library's shelf marks it when it next loads.
+                Log.info(#file, "Content filed under the library the download started in — not marking the current shelf: \(book.identifier)")
+                return
+            }
             if outcome == .failed {
                 // Storing the content failed, so there is no playable audio on
                 // disk and (with streaming broken) nothing to fall back to.
