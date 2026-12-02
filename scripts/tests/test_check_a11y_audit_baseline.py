@@ -445,3 +445,11 @@ def test_records_from_two_devices_give_no_verdict(tmp_path):
 def test_device_of_a_screen_not_expected_is_ignored(tmp_path):
     r = run(tmp_path, [record(), record(screen="foo", device="iPhone18,2")], baseline())
     assert r.returncode == 0, r.stdout
+
+
+def test_records_without_a_device_still_get_a_verdict(tmp_path):
+    rec = record(passes=[[CONTRAST, CLIPPED]] * 3)
+    del rec["device"]
+    r = run(tmp_path, [rec], baseline())
+    assert r.returncode == 1
+    assert "new finding" in r.stdout
