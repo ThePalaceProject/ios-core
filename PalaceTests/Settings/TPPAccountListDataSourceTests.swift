@@ -477,9 +477,9 @@ class TPPAccountListDataSourceTests: XCTestCase {
 
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
     center.post(name: UserDefaults.didChangeNotification, object: NSObject())
+    XCTAssertEqual(scheduler.pendingCount, 0)
     scheduler.runPending()
 
-    XCTAssertEqual(scheduler.pendingCount, 0)
     XCTAssertEqual(spy.refreshes, 0)
     XCTAssertEqual(allNames(from: dataSource).count, 3)
   }
@@ -575,6 +575,34 @@ class TPPAccountListDataSourceTests: XCTestCase {
 
     XCTAssertEqual(spy.refreshes, 1)
     XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
+  }
+
+  /// The production scheduler must hand the reload to another queue: the
+  /// poster is not blocked and the reload does not run on the posting thread.
+  func testConfigurationChange_WithTheDefaultScheduler_DoesNotReloadOnThePostingThread() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId]
+    let center = NotificationCenter()
+    let accounts = schoolAccounts()
+    let dataSource = TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: [],
+      allowlistProvider: { source.allowlist() },
+      configurationChanges: center
+    )
+    let spy = RefreshSpy()
+    dataSource.delegate = spy
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+
+    let posted = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+      center.post(name: UserDefaults.didChangeNotification, object: nil)
+      posted.signal()
+    }
+    let postResult = posted.wait(timeout: .now() + 2)
+
+    XCTAssertEqual(postResult, .success)
+    XCTAssertEqual(spy.refreshes, 0)
   }
 
   /// The Add Library list built for the app applies the managed restriction
