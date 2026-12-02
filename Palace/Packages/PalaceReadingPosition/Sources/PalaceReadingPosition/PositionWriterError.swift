@@ -27,6 +27,10 @@ public enum PositionWriterError: Error, Equatable, Sendable {
     /// logging; do not parse without checking the status code first.
     case serverError(statusCode: Int, body: String?)
 
+    /// The request timed out before the server answered. The writer backs off
+    /// after it, as after a 5xx.
+    case timedOut
+
     /// The snapshot's `payload` failed to encode/decode against the
     /// server contract.
     case malformedSnapshot

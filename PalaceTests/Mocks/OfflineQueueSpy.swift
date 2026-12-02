@@ -9,7 +9,7 @@
 import Foundation
 @testable import Palace
 
-final class OfflineQueueSpy: AnnotationOfflineQueueing {
+final class OfflineQueueSpy: AnnotationOfflineQueueing, @unchecked Sendable {
 
     struct Enqueued {
         let libraryID: String
@@ -38,6 +38,28 @@ final class OfflineQueueSpy: AnnotationOfflineQueueing {
     /// updateID overwrite each other — which is correct for reading positions
     /// and data loss for bookmarks.
     var updateIDs: [String?] { lock.withLock { _enqueued.map(\.updateID) } }
+
+    /// A (library, update ID) key the queue was asked to act on.
+    struct Key: Equatable {
+        let libraryID: String
+        let updateID: String
+    }
+
+    private var _retried: [Key] = []
+    private var _removed: [Key] = []
+
+    /// Rows the queue was asked to send again, in order.
+    var retried: [Key] { lock.withLock { _retried } }
+    /// Rows the queue was asked to drop, in order.
+    var removed: [Key] { lock.withLock { _removed } }
+
+    func retryRequest(_ libraryID: String, _ updateID: String) {
+        lock.withLock { _retried.append(Key(libraryID: libraryID, updateID: updateID)) }
+    }
+
+    func removeRequest(_ libraryID: String, _ updateID: String) {
+        lock.withLock { _removed.append(Key(libraryID: libraryID, updateID: updateID)) }
+    }
 
     func addRequest(_ libraryID: String,
                     _ updateID: String?,

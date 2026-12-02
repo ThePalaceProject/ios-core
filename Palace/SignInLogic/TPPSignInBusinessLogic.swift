@@ -103,6 +103,15 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
         TPPPresentationUtils.safelyPresent(alert, animated: true)
     }
 
+    /// Files a sign-in failure as a Crashlytics non-fatal. Replaceable so tests
+    /// can observe what reaches the error channel.
+    var loginErrorLogger: (NSError?, Account?, URLResponse?, TPPProblemDocument?, [String: Any]?) -> Void = {
+        TPPErrorLogger.logLoginError($0, library: $1, response: $2, problemDocument: $3, metadata: $4)
+    }
+
+    /// Records expected sign-in outcomes outside the error channel.
+    var outcomeRecorder: any OutcomeEventRecording = FirebaseOutcomeEventRecorder()
+
     /// Makes a business logic object with a network request executor that
     /// performs no persistent storage for caching.
     convenience init(libraryAccountID: String,
@@ -589,11 +598,16 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
         // TPPNetworkExecutor already logged the error, but this is more
         // informative
-        TPPErrorLogger.logLoginError(error,
-                                     library: libraryAccount,
-                                     response: response,
-                                     problemDocument: problemDoc,
-                                     metadata: loggingContext)
+        if let problemDoc, Self.isInvalidCredentialsRefusal(problemDoc) {
+            // A wrong barcode or PIN is the patron's input, not an app failure.
+            outcomeRecorder.record(OutcomeEvent(name: "signin_rejected", parameters: [
+                "problem_type": problemDoc.type ?? "",
+                "status": problemDoc.status.map(String.init) ?? "",
+                "library_uuid": libraryAccountID
+            ]))
+        } else {
+            loginErrorLogger(error, libraryAccount, response, problemDoc, loggingContext)
+        }
 
         let (title, message) = Self.userFacingSignInError(for: error, problemDocument: problemDoc)
         dispatch(.credentialsValidationFailed(title: title, message: message))
@@ -603,75 +617,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
                                            didEncounterValidationError: error,
                                            userFriendlyErrorTitle: title,
                                            andMessage: message)
-        }
-    }
-
-    /// Classifies a sign-in failure into a user-facing (title, message) pair.
-    /// Precedence: server-supplied problem document > network-connectivity
-    /// error > default "invalid credentials". Without the connectivity check,
-    /// a dropped Wi-Fi or LTE during sign-in was misreported as bad creds.
-    ///
-    /// A returned title of `""` means the server asked for no title at all
-    /// (`show_title: false`); `nil` means it supplied none and the caller may
-    /// substitute its own. Callers must keep those two cases distinct.
-    // `nonisolated`: pure error classifier over an `NSError` + optional
-    // problem document, no actor state. Kept off `@MainActor` so nonisolated
-    // callers (and the PalaceAuth `AuthReducer` mirror) can invoke it directly.
-    nonisolated static func userFacingSignInError(
-        for error: NSError,
-        problemDocument: TPPProblemDocument?
-    ) -> (title: String?, message: String?) {
-        if let problemDocument {
-            // `show_title: false` marks a `detail` that should stand on its own
-            // — a library's patron-blocking-rule message, where the standard
-            // "Blocked by library policy." title is framing the library asked
-            // us to drop. Empty rather than nil: nil means "the server gave us
-            // no title" and the display layer substitutes its own
-            // ("Login Failed"), which is exactly what suppression must avoid.
-            return (problemDocument.shouldShowTitle ? problemDocument.title : TPPProblemDocument.suppressedTitle, problemDocument.detail)
-        }
-        if isNetworkConnectivityError(error) {
-            return (Strings.Error.networkUnavailableErrorTitle,
-                    Strings.Error.networkUnavailableErrorMessage)
-        }
-        // A transient server hiccup surfaced by TokenRequest after retries were
-        // exhausted (5xx / 429 / 408) is NOT bad credentials — show the
-        // "try again" message rather than misreporting it as invalid creds
-        // (HelpSpot 18046). Reuses the existing network-unavailable copy.
-        if isTransientServerError(error) {
-            return (Strings.Error.networkUnavailableErrorTitle,
-                    Strings.Error.networkUnavailableErrorMessage)
-        }
-        return (Strings.Error.invalidCredentialsErrorTitle,
-                Strings.Error.invalidCredentialsErrorMessage)
-    }
-
-    /// True when the error is a transient HTTP failure surfaced by
-    /// `TokenRequest` after its bounded retry was exhausted (5xx / 429 / 408).
-    /// A genuine 401/403 has a different code and is NOT matched here, so it
-    /// still falls through to the "Invalid Credentials" message.
-    nonisolated static func isTransientServerError(_ error: NSError) -> Bool {
-        guard error.domain == TokenRequest.httpErrorDomain else { return false }
-        return error.code == 408 || error.code == 429 || (500...599).contains(error.code)
-    }
-
-    /// True when the error is from URLSession indicating the request never
-    /// reached the server (lost connection, DNS failure, TLS handshake, etc).
-    nonisolated static func isNetworkConnectivityError(_ error: NSError) -> Bool {
-        guard error.domain == NSURLErrorDomain else { return false }
-        switch error.code {
-        case NSURLErrorNotConnectedToInternet,
-             NSURLErrorTimedOut,
-             NSURLErrorNetworkConnectionLost,
-             NSURLErrorCannotFindHost,
-             NSURLErrorCannotConnectToHost,
-             NSURLErrorDNSLookupFailed,
-             NSURLErrorDataNotAllowed,
-             NSURLErrorInternationalRoamingOff,
-             NSURLErrorSecureConnectionFailed:
-            return true
-        default:
-            return false
         }
     }
 
