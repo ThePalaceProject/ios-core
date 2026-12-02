@@ -1047,6 +1047,24 @@ else
   record "comment_hygiene" "skip" "check-comment-hygiene.py not found"
 fi
 
+# 3b2-ter. Fixed font sizes — no NEW `.system(size:)`, `UIFont(name:size:)` or
+# `systemFont(ofSize:)` in Palace/ on lines changed since the merge-base with
+# $BASE. The sizes already in the tree are the baseline.
+echo "--- Fixed font sizes ---"
+if [ "$MUTATION_ONLY" = "true" ]; then
+  record "fixed_font_size" "skip" "Skipped (--mutation-only)"
+elif [ -f scripts/check-fixed-font-size.py ]; then
+  FF_OUT=$(python3 scripts/check-fixed-font-size.py --base "$BASE" --quiet 2>&1)
+  FF_RC=$?
+  if [ "$FF_RC" -eq 0 ]; then
+    record "fixed_font_size" "pass" "No new fixed font sizes on changed lines"
+  else
+    record "fixed_font_size" "fail" "$(printf '%s\n' "$FF_OUT" | sed -n '1p')"
+  fi
+else
+  record "fixed_font_size" "skip" "check-fixed-font-size.py not found"
+fi
+
 # 3b2a. Doc references resolve — every script, workflow, and source path a doc
 # names must exist. Whole-tree (NOT diff-based): a doc goes stale when the CODE
 # moves, and that commit touches no docs at all, so a diff-scoped check would
