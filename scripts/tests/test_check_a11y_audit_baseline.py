@@ -339,3 +339,23 @@ def test_update_refuses_mixed_runtimes_even_with_allow_new(tmp_path):
     r = run(tmp_path, records, baseline(expected=expected), "--update", "--allow-new")
     assert r.returncode == 1
     assert "more than one iOS version" in r.stdout
+
+
+def test_update_ignores_records_for_screens_not_expected(tmp_path):
+    records = [record(), record(screen="foo", passes=[[CLIPPED]] * 3)]
+    r = run(tmp_path, records, baseline(), "--update", "--allow-new")
+    assert r.returncode == 0, r.stdout
+    assert all(f["screen"] != "foo" for f in json.loads((tmp_path / "baseline.json").read_text())["findings"])
+
+
+def test_element_count_equal_to_the_minimum_passes(tmp_path):
+    expected = [{"screen": "settings", "textSize": "default", "minElements": 40}]
+    r = run(tmp_path, [record()], baseline(expected=expected))
+    assert r.returncode == 0, r.stdout
+
+
+def test_update_records_a_new_finding_from_a_one_pass_record(tmp_path):
+    r = run(tmp_path, [record(passes=[[CONTRAST, CLIPPED]])], baseline(), "--update", "--allow-new")
+    assert r.returncode == 0, r.stdout
+    out = json.loads((tmp_path / "baseline.json").read_text())
+    assert "Libraries" in {f["element"] for f in out["findings"]}

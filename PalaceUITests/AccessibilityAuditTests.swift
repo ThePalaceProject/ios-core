@@ -89,10 +89,14 @@ class AccessibilityAuditTestCase: JourneyTestCase {
             let shelf = waitFor(app.descendants(matching: .any)[AccessibilityID.MyBooks.gridView], "My Books shows no shelf")
             waitFor(shelf.buttons.matching(identifier: AccessibilityID.BookDetail.readButton).firstMatch,
                     "the shelf offers no Read button").tap()
-            waitFor(app.webViews.firstMatch, "the reader shows no page")
+            waitFor(app.webViews.staticTexts["Chapter One: The Breakwater"].firstMatch, "the reader shows no page")
+            // The reader hides its controls while reading; a tap in the middle
+            // shows them, and a tap that lands while the page settles is lost.
             let toc = app.buttons["Table of contents"]
-            if !toc.isHittable {
+            let deadline = Date().addingTimeInterval(Self.defaultTimeout)
+            while !(toc.exists && toc.isHittable), Date() < deadline {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                _ = toc.waitForExistence(timeout: 3)
             }
         }
         audit(screen: "epub_reader", anchor: app.buttons["Table of contents"])
