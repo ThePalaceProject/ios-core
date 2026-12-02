@@ -1,0 +1,373 @@
+{
+  "expected": [
+    {
+      "screen": "settings",
+      "textSize": "default"
+    },
+    {
+      "screen": "add_library",
+      "textSize": "default"
+    },
+    {
+      "screen": "sign_in",
+      "textSize": "default"
+    },
+    {
+      "screen": "catalog",
+      "textSize": "default"
+    },
+    {
+      "screen": "book_detail",
+      "textSize": "default"
+    },
+    {
+      "screen": "my_books",
+      "textSize": "default"
+    },
+    {
+      "screen": "epub_reader",
+      "textSize": "default"
+    },
+    {
+      "screen": "settings",
+      "textSize": "largest"
+    },
+    {
+      "screen": "add_library",
+      "textSize": "largest"
+    },
+    {
+      "screen": "sign_in",
+      "textSize": "largest"
+    },
+    {
+      "screen": "catalog",
+      "textSize": "largest"
+    },
+    {
+      "screen": "book_detail",
+      "textSize": "largest"
+    },
+    {
+      "screen": "my_books",
+      "textSize": "largest"
+    },
+    {
+      "screen": "epub_reader",
+      "textSize": "largest"
+    }
+  ],
+  "findings": [
+    {
+      "description": "Element has no description",
+      "element": "<none>",
+      "elementType": "searchField",
+      "screen": "add_library",
+      "textSize": "default",
+      "type": "sufficientElementDescription"
+    },
+    {
+      "description": "Element has no description",
+      "element": "<none>",
+      "elementType": "searchField",
+      "screen": "add_library",
+      "textSize": "largest",
+      "type": "sufficientElementDescription"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "A Field Guide to Quiet Harbors",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "Back",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "Borrow",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "December 31, 2025",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "June Calloway",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "PUBLISHED",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "Palace Fixtures",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "bookDetail.author",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Dynamic Type font sizes are partially unsupported",
+      "element": "Back",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "dynamicType"
+    },
+    {
+      "description": "Text clipped",
+      "element": "A Field Guide to Quiet Harbors",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "textClipped"
+    },
+    {
+      "description": "Text clipped",
+      "element": "June Calloway",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "textClipped"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "A Field Guide to Quiet Harbors",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "largest",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "A short open-licence book written for the Palace UI journeys.",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "largest",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "Back",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "largest",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "June Calloway",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "largest",
+      "type": "contrast"
+    },
+    {
+      "description": "Dynamic Type font sizes are partially unsupported",
+      "element": "Back",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "largest",
+      "type": "dynamicType"
+    },
+    {
+      "description": "Dynamic Type font sizes are partially unsupported",
+      "element": "Fixture Public Library",
+      "elementType": "staticText",
+      "screen": "catalog",
+      "textSize": "default",
+      "type": "dynamicType"
+    },
+    {
+      "description": "Dynamic Type font sizes are partially unsupported",
+      "element": "Fixture Public Library",
+      "elementType": "staticText",
+      "screen": "catalog",
+      "textSize": "largest",
+      "type": "dynamicType"
+    },
+    {
+      "description": "Text clipped",
+      "element": "A Field Guide to Quiet Harbors",
+      "elementType": "staticText",
+      "screen": "epub_reader",
+      "textSize": "default",
+      "type": "textClipped"
+    },
+    {
+      "description": "Text clipped",
+      "element": "A Field Guide to Quiet Harbors",
+      "elementType": "staticText",
+      "screen": "epub_reader",
+      "textSize": "largest",
+      "type": "textClipped"
+    },
+    {
+      "description": "Dynamic Type font sizes are partially unsupported",
+      "element": "Fixture Public Library",
+      "elementType": "staticText",
+      "screen": "my_books",
+      "textSize": "default",
+      "type": "dynamicType"
+    },
+    {
+      "description": "Hit area is too small",
+      "element": "myBooks.sortButton",
+      "elementType": "button",
+      "screen": "my_books",
+      "textSize": "default",
+      "type": "hitRegion"
+    },
+    {
+      "description": "Dynamic Type font sizes are partially unsupported",
+      "element": "Fixture Public Library",
+      "elementType": "staticText",
+      "screen": "my_books",
+      "textSize": "largest",
+      "type": "dynamicType"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "ABOUT AND LEGAL",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "About App",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast nearly passed",
+      "element": "Add, remove, or configure libraries",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast nearly passed",
+      "element": "DOWNLOADS",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast nearly passed",
+      "element": "How far the audiobook skip buttons jump. Set each direction independently; applies to all audiobooks.",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast nearly passed",
+      "element": "PLAYBACK",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast nearly passed",
+      "element": "SUPPORT",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast nearly passed",
+      "element": "When enabled, books and audiobooks will only download over Wi-Fi. Downloads will be blocked on cellular data.",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast nearly passed",
+      "element": "When on, a support ticket includes your app and device version, network state, and a short tail of recent activity so support can solve problems faster. Turn it off to send only your app and device version.",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Dynamic Type font sizes are partially unsupported",
+      "element": "Get Help",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "dynamicType"
+    },
+    {
+      "description": "Dynamic Type font sizes are partially unsupported",
+      "element": "Include diagnostics",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "dynamicType"
+    },
+    {
+      "description": "Dynamic Type font sizes are partially unsupported",
+      "element": "When on, a support ticket includes your app and device version, network state, and a short tail of recent activity so support can solve problems faster. Turn it off to send only your app and device version.",
+      "elementType": "staticText",
+      "screen": "settings",
+      "textSize": "default",
+      "type": "dynamicType"
+    },
+    {
+      "description": "Contrast nearly passed",
+      "element": "Fixture Public Library",
+      "elementType": "staticText",
+      "screen": "sign_in",
+      "textSize": "default",
+      "type": "contrast"
+    }
+  ],
+  "ignore": [],
+  "runtime": {
+    "device": "iPhone18,2",
+    "iosVersion": "26.5"
+  },
+  "version": 1,
+  "volatile": []
+}
