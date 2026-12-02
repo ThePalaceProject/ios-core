@@ -111,11 +111,26 @@ import PalaceUtilities
         self.registry = registry
         self.annotationsManager = annotationsManager
         // Default wraps the same `AnnotationsManager` the rest of this class uses.
-        self.positionWriter = positionWriter ?? RemotePositionWriter(
-            network: AudiobookPositionAdapter(annotations: annotationsManager)
-        )
+        self.positionWriter = positionWriter ?? Self.makeRemotePositionWriter(annotations: annotationsManager)
         super.init()
         queue.setSpecific(key: queueKey, value: ())
+    }
+
+    /// Seconds between periodic listening-position posts. The local save
+    /// keeps the toolkit's 15 s cadence; pause, chapter end, background and
+    /// close post at once through `flush`.
+    static let remotePositionPostInterval: TimeInterval = 60
+
+    /// The writer that sends this book's listening position to the server.
+    static func makeRemotePositionWriter(
+        annotations: AnnotationsManager,
+        clock: @escaping @Sendable () -> Date = { Date() }
+    ) -> RemotePositionWriter {
+        RemotePositionWriter(
+            network: AudiobookPositionAdapter(annotations: annotations),
+            throttle: remotePositionPostInterval,
+            clock: clock
+        )
     }
 
     /// Serializes access to the mutable sync state (`isSyncing`,
