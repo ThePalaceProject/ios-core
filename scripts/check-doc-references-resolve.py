@@ -1034,10 +1034,10 @@ def _rename_in_doc(text: str, old: str, new: str, owner: str) -> str:
         return re.sub(word, repl, block.group(0))
 
     def in_span(span):
-        inner = span.group(1)
-        if owner and inner == old:
-            return f"`{new}`"
-        return "`" + re.sub(word, repl, inner) + "`"
+        # A bare `member` span may name something else (a server field, a
+        # variable), so only `Owner.member` is rewritten; the caller lists the
+        # bare ones for a person to check.
+        return "`" + re.sub(word, repl, span.group(1)) + "`"
 
     text = ANCHOR_BLOCK_RE.sub(in_block, text)
     parts = re.split(r"(```.*?```)", text, flags=re.S)
@@ -1071,6 +1071,9 @@ def fix_renames(root: str, base: str, index) -> list[str]:
                 if new and new != old:
                     fixed = _rename_in_doc(fixed, old, new, owner)
                     changes.append(f"renamed {name} to {new} in {rel}")
+                    if owner and f"`{old}`" in ANCHOR_BLOCK_RE.sub("", fixed):
+                        changes.append(f"left `{old}` in {rel} unchanged: check whether "
+                                       f"it means {owner}.{old} and edit it by hand")
         if fixed != text:
             with open(os.path.join(root, rel), "w", encoding="utf-8") as fh:
                 fh.write(fixed)

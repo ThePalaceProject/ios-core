@@ -1320,12 +1320,14 @@ def test_rename_leaves_prose_and_front_matter_alone(tmp_path):
                       commit=True)
     (root / "Palace/Model/Shelf.swift").write_text(
         "final class Shelf {\n    func moveState() {}\n}\n")
-    _fix(root)
+    r = _fix(root)
     text = (root / "docs/architecture/domain-model.md").read_text()
     assert "member: Shelf.moveState" in text
     assert "Call `Shelf.moveState` to move it." in text
     assert "We setState rarely." in text
-    assert "`moveState` is the seam." in text
+    # A bare `setState` may name something else; it is listed, not rewritten.
+    assert "`setState` is the seam." in text
+    assert "left `setState` in docs/architecture/domain-model.md unchanged" in r.stdout
     assert "related: [setState-notes.md]" in text
 
 
