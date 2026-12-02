@@ -433,6 +433,9 @@ _IMPORT = re.compile(r"^\s*(?:@testable\s+|@_exported\s+|@preconcurrency\s+)*imp
 _TYPE_DECL = re.compile(r"^(?:@[A-Za-z]+(?:\([^)]*\))?\s+)*(?:(?:public|internal|open|final|private|"
                         r"fileprivate|nonisolated|indirect)\s+)*(?:class|struct|enum|actor|protocol|typealias)"
                         r"\s+(?!(?:func|var|let|init|subscript|class|static)\b)(?P<name>[A-Za-z_][A-Za-z0-9_]*)", re.M)
+# A file that only extends a type still changes what a test of that type runs.
+_APP_EXT = re.compile(r"^(?:@[A-Za-z]+\s+)*(?:(?:public|internal|private|fileprivate)\s+)?extension\s+"
+                      r"(?P<name>[A-Za-z_][A-Za-z0-9_.]*)", re.M)
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Packages whose `swift test` step the workflow runs (the `packages` extra).
 WIRED_PACKAGE_TESTS = REPO / ".github" / "workflows" / "unit-testing.yml"
@@ -491,7 +494,8 @@ def read_sources(root: Path, repo: Path = REPO, skip: str | None = None) -> dict
             continue
         text = f.read_text(encoding="utf-8", errors="replace")
         out[rel] = SourceFile({m.group("mod") for m in _IMPORT.finditer(text)},
-                              {m.group("name") for m in _TYPE_DECL.finditer(text)},
+                              {m.group("name") for m in _TYPE_DECL.finditer(text)}
+                              | {m.group("name").split(".")[0] for m in _APP_EXT.finditer(text)},
                               set(_WORD.findall(text)), bool(FLAG_READ.search(text)))
     return out
 

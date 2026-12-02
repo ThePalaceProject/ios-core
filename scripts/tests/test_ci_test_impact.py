@@ -419,3 +419,34 @@ def test_propose_ABrokenSafetySetFailsTheSelector(tree):
     changes = imp.classify(["PalaceTests/BookTests.swift"], project_diff=None, repo=tree, relevant=set())
     with pytest.raises(imp.SafetySetError):
         imp.propose("package", changes, repo=tree)
+
+
+def _graph(deps, wired=()):
+    return imp.PackageGraph({p: set(d) for p, d in deps.items()}, {p: {p} for p in deps}, set(wired))
+
+
+def test_package_selection_ATestableImportSelects(tree):
+    (tree / "PalaceTests/TestableTests.swift").write_text(
+        "@testable import PalaceCatalog\nfinal class TestableTests: XCTestCase {\n    func testA() {}\n}\n")
+    classes, _, _ = _sel(tree, {"PalaceCatalog"})
+    assert classes["TestableTests"] == "imports PalaceCatalog"
+
+
+def test_package_selection_RunsThePackageLegWhenAWiredUserIsAffected():
+    """A change to an unwired package still reaches the tests of a wired package above it."""
+    g = _graph({"PalaceNetwork": [], "PalaceAuth": ["PalaceNetwork"]}, wired=["PalaceAuth"])
+    _, extras, _ = imp.package_selection({"PalaceNetwork"}, g, {}, {}, imp.TestIndex({}, set(), {}))
+    assert extras == ["packages"]
+
+
+def test_package_selection_AFeatureFlagChangeRunsTheFlagOnLeg():
+    g = _graph({"PalaceFeatureFlags": [], "PalaceCatalog": ["PalaceFeatureFlags"]})
+    _, extras, _ = imp.package_selection({"PalaceFeatureFlags"}, g, {}, {}, imp.TestIndex({}, set(), {}))
+    assert extras == ["streaming-on"]
+
+
+def test_package_selection_AnExtensionOnlyAppFileSelectsTestsOfTheExtendedType(tree):
+    (tree / "Palace/Book/Book+Catalog.swift").write_text(
+        "import PalaceCatalog\nextension Book {\n    func catalogEntry() {}\n}\n")
+    classes, _, _ = _sel(tree, {"PalaceCatalog"})
+    assert "BookTests" in classes

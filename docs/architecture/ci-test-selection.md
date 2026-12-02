@@ -133,7 +133,7 @@ project-file diff that only adds Swift files, the proposal is the union of:
 2. for each changed package and every package that depends on it (the
    `.package(path:)` edges in each `Package.swift`): the test classes in files
    that import one of their modules, and the test classes in files that name a
-   top-level type declared in an app file importing one of them (the app is one
+   top-level type declared or extended in an app file importing one of them (the app is one
    module, so a test reaches a package through `@testable import Palace`
    without importing it; the name match over-selects on purpose);
 3. the safety set.
@@ -144,10 +144,11 @@ flag-ON leg runs when `PalaceFeatureFlags` is among them or an app file using
 them reads the streaming flag. An app source change makes the proposal `full`
 until the impact stage exists.
 
-Measured on develop at 2026-12-02 (safety set included): TriageBot 514 of
-1,285 classes, ReadingPosition 544, Keychain 591, Accounts 593, Downloads 603,
-Auth 752. Preferences, Utilities, BookRegistry, BookModel, Catalog,
-FeatureFlags, Network and Logging select more than 60% and run full.
+Measured on develop at 2026-12-02 (safety set included): TriageBot 557 of
+1,285 classes, ReadingPosition 645, Downloads 683. Every other package selects
+more than 60% and runs full: the safety set is 553 classes, and an app file
+that extends a widely used type (for example `TPPUserAccount`) pulls in every
+test naming that type.
 
 `scripts/ci-test-selection-replay.py` replays the selector over merged pull
 requests (the merge commit's tree, the pull request's file list) and, with

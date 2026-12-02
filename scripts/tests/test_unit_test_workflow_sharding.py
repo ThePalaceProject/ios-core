@@ -83,6 +83,8 @@ def test_changes_job_reads_the_switch_the_labels_and_the_base():
     # failed read leaves no file behind (written to .tmp, moved on success).
     assert "/issues/$PR/labels" in listing and "mv labels.tmp labels.txt" in listing
     assert "/pulls/$PR/files" in listing and "mv changed.tmp changed.txt" in listing
+    # A renamed file's old path is a changed path too.
+    assert ".previous_filename // empty" in listing
 
 
 def test_the_selector_runs_only_when_a_stage_is_switched_on_and_cannot_fail_the_job():
@@ -93,7 +95,7 @@ def test_the_selector_runs_only_when_a_stage_is_switched_on_and_cannot_fail_the_
     assert "scripts/ci-test-impact.py propose" in run
     assert "--out selection/proposal-impact.json" in run
     # The merge commit's own diff joins the API list, and the project diff is taken.
-    assert "git diff --name-only HEAD^1 HEAD" in run
+    assert "git diff --name-only --no-renames HEAD^1 HEAD" in run
     assert "git diff HEAD^1 HEAD -- Palace.xcodeproj/project.pbxproj" in run
     full = _changes_step("Checkout for the selector")
     assert full["if"] == "${{ " + SELECTOR_ON + " }}" and full["with"]["fetch-depth"] == 2
