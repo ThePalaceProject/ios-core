@@ -107,6 +107,20 @@ kind `full` makes the proposal `full`, with the path and the reason:
 `PalaceUITests/` Swift files are kind `build`: every selected run still builds
 them, and they hold no unit-test class.
 
+## The safety set
+
+`scripts/ci-test-safety-set.txt` names the classes every selected run adds,
+whatever changed: the sign-in, borrow, return, download, DRM fulfillment,
+audiobook playback and migration suites (by class name), everything in
+`PalaceTests/Contract/`, the two accessibility audits, the lint tests, and every
+test that reads source files through `#filePath`. A pytest fails when a rule
+matches no class, so a rename cannot drop a suite from the set unseen.
+
+On develop at 2026-12-02 the set holds 510 of 1,285 `PalaceTests` classes and
+367 of 730 class-seconds in `scripts/ci-test-timings.json`. Most of that is
+the name rules (`Audiobook` 113 classes, `Download` 68, `Auth` 55). With the
+60% limit, a selected run has room for about 260 more classes.
+
 ## Switches
 
 - `CI_TEST_SELECTION`: `off` (or unset) < `lint-only` < `package` < `impact`.
