@@ -42,10 +42,6 @@ env:
 
 jobs:
 
-  # NOTE: Standalone QAAtlas and AccessLint jobs have been consolidated into
-  # the Ledger Analysis workflow (ledger.yml) which now integrates both tools.
-  # See: https://github.com/mauricecarrier7/ledger-dist
-
   # Decide whether this PR can change the unit-test result at all. Everything
   # runs unless every changed path is on the skippable list in
   # scripts/ci-unit-test-relevance.py (other workflows, tooling pytests, docs,

@@ -3,8 +3,8 @@
  "class_scale": 1.235,
  "classes": {
   "AIFallbackTests": 0.022,
-  "AccessLintComplianceTests": 0.153,
   "AccessibilityAnnouncementCenterTests": 1.694,
+  "AccessibilityComplianceTests": 0.153,
   "AccessibilityLabelTests": 0.098,
   "AccessibilityPreferencesTests": 0.184,
   "AccessibilityServiceTests": 0.146,

@@ -443,12 +443,29 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
+        AppTerminationSequence.run(
+            clearCleanExitMarker: { AppContainer.production().cleanExitMarker.markInactive() },
+            cleanUp: terminationCleanUp,
+            exitIfNeeded: {
+                // iPad-on-Mac only: bypass C++ static destructors on normal (Cmd-Q)
+                // termination. exit()'s static-destructor pass faults in Adobe RMSDK's
+                // static recursive_mutex destructor (Crashlytics 9a91840677, all events
+                // iOS_ON_MAC). _exit(0) terminates immediately, skipping atexit handlers
+                // and static destructors. It runs last; never on real iOS devices.
+                if shouldSkipStaticDestructorsOnExit(isiOSAppOnMac: ProcessInfo.processInfo.isiOSAppOnMac) {
+                    _exit(0)
+                }
+            }
+        )
+    }
+
+    private func terminationCleanUp() {
         // Non-Mac Adobe DRM cleanup: clear our cached NYPLADEPT delegate/ref so
         // we don't touch RMSDK during teardown. NOTE: this is a NO-OP on
         // iPad-on-Mac — `isDRMAvailable` is false there, so this branch is
         // skipped. It does NOT protect the iPad-on-Mac recursive_mutex crash
         // (it never destroyed the C++ object anyway). The actual iPad-on-Mac
-        // protection is the `_exit(0)` at the END of this method (Cmd-Q path)
+        // protection is the `_exit(0)` that `applicationWillTerminate` runs last (Cmd-Q path)
         // plus the background-installed atexit interceptor (watchdog path).
         #if FEATURE_DRM_CONNECTOR
         if AdobeCertificate.isDRMAvailable {
@@ -460,16 +477,6 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         AppContainer.production().bookRegistry.flushPendingPositions()
         NotificationCenter.default.removeObserver(self)
         AppContainer.production().reachability.stopMonitoring()
-
-        // iPad-on-Mac only: bypass C++ static destructors on normal (Cmd-Q)
-        // termination. exit()'s static-destructor pass faults in Adobe RMSDK's
-        // static recursive_mutex destructor (Crashlytics 9a91840677, all events
-        // iOS_ON_MAC). _exit(0) terminates immediately, skipping atexit handlers
-        // and static destructors. MUST be the last statement; never runs on real
-        // iOS devices.
-        if shouldSkipStaticDestructorsOnExit(isiOSAppOnMac: ProcessInfo.processInfo.isiOSAppOnMac) {
-            _exit(0)
-        }
     }
 
     internal func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
