@@ -83,9 +83,11 @@ def observed(records: dict[tuple, dict], ignore: list[dict],
     """Findings by key, and in how many passes each key was seen.
 
     The audit sometimes reports an issue whose element is gone by the time it
-    is read, so the finding has no element. Such a finding stands for any
-    known finding of the same screen, size and type in that pass; it is new
-    only when there is none."""
+    is read, so the finding has no element. In a pass, such findings stand for
+    the known findings of the same screen, size and type that the pass did not
+    see by element, but only when there are at least as many of them; one
+    unresolved finding cannot hide several fixes. An unresolved finding is new
+    only when no finding of its type is known."""
     found: dict[tuple, dict] = {}
     seen: Counter = Counter()
     for (screen, size), data in records.items():
@@ -95,16 +97,20 @@ def observed(records: dict[tuple, dict], ignore: list[dict],
                 same_type.setdefault(k[2], []).append(k)
         for issues in data.get("passes") or []:
             keys_this_pass = set()
+            unresolved: Counter = Counter()
             for issue in issues:
                 f = finding(screen, size, issue)
                 if any(matches(r, f) for r in ignore):
                     continue
-                unresolved = f["element"] == "<none>" and f["elementType"] == "<none>"
-                if unresolved and same_type.get(f["type"]):
-                    keys_this_pass.update(same_type[f["type"]])
+                if f["element"] == "<none>" and f["elementType"] == "<none>" and same_type.get(f["type"]):
+                    unresolved[f["type"]] += 1
                     continue
                 found.setdefault(key(f), {**f, "description": issue.get("description", "")})
                 keys_this_pass.add(key(f))
+            for type_name, count in unresolved.items():
+                missing = [k for k in same_type[type_name] if k not in keys_this_pass]
+                if len(missing) <= count:
+                    keys_this_pass.update(missing)
             seen.update(keys_this_pass)
     return found, seen
 
@@ -231,6 +237,8 @@ def report(records: dict[tuple, dict], baseline: dict) -> str:
         lines.append(f"| {screen} | {types} |")
     total = Counter(f["type"] for f in found.values())
     lines.append(f"| **All** | {', '.join(f'{t} {n}' for t, n in sorted(total.items()))} |")
+    timeouts = sum(int(d.get("auditTimeouts") or 0) for d in records.values())
+    lines.append(f"\nAudit passes repeated after a timeout: {timeouts}")
     return "\n".join(lines)
 
 

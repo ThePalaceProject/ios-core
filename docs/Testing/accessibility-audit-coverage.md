@@ -39,7 +39,9 @@ compares the records with `PalaceUITests/AccessibilityAudit/baseline.json`:
 - A finding seen in at least two of the three passes and not in the baseline is
   new and fails.
 - A baseline finding seen in no pass is fixed and fails until it is removed with
-  `--update`, so the baseline only shrinks. `--update` refuses to add findings
+  `--update`, so the baseline only shrinks. The audit sometimes reports an issue
+  whose element is gone when it is read; in that pass such issues stand for
+  unseen known findings of the same type, one for one. `--update` refuses to add findings
   unless `--allow-new` is passed.
 - An expected screen with no record, an incomplete record, or fewer elements
   than its `minElements` fails: the audit did not run on a loaded screen.

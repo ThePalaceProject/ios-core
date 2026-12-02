@@ -374,3 +374,22 @@ def test_finding_whose_element_is_gone_is_new_when_no_finding_of_its_type_is_kno
     r = run(tmp_path, [record(passes=[[CONTRAST, {**UNRESOLVED_CONTRAST, "type": "hitRegion"}]] * 3)], baseline())
     assert r.returncode == 1
     assert "new finding: settings (default text): hitRegion on <none> '<none>'" in r.stdout
+
+
+def test_one_unresolved_finding_cannot_hide_a_fix_among_several(tmp_path):
+    def contrast(name):
+        return {**CONTRAST, "identifier": name}
+    known = [{"screen": "settings", "textSize": "default", "type": "contrast", "elementType": "staticText",
+              "element": n} for n in ("a", "b", "c")]
+    passes = [[contrast("a"), contrast("b"), UNRESOLVED_CONTRAST]] * 3
+    r = run(tmp_path, [record(passes=passes)], baseline(findings=known))
+    assert r.returncode == 0, r.stdout
+    passes = [[contrast("a"), UNRESOLVED_CONTRAST]] * 3
+    r = run(tmp_path, [record(passes=passes)], baseline(findings=known))
+    assert r.returncode == 1
+    assert "fixed, remove it from the baseline" in r.stdout
+
+
+def test_report_counts_repeated_audit_passes(tmp_path):
+    r = run(tmp_path, [record(auditTimeouts=2)], baseline(), "--report")
+    assert "Audit passes repeated after a timeout: 2" in r.stdout
