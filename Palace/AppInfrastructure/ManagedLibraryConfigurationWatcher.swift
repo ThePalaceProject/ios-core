@@ -54,12 +54,20 @@ final class ManagedLibraryConfigurationWatcher {
     /// Idempotent: calling twice does not stack observers.
     func start(onDecision: @escaping (ManagedLibraryDecision) -> Void) {
         guard token == nil else { return }
+        // The block runs on the posting thread and only schedules the work on
+        // main. With `queue: .main` a background defaults writer would wait for
+        // the main thread, which deadlocks when main is waiting synchronously on
+        // that writer. `lastSeenIdentity` and `onDecision` stay main-only.
         token = notificationCenter.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: defaults,
-            queue: .main
+            queue: nil
         ) { [weak self] _ in
-            self?.reevaluate(onDecision: onDecision)
+            DispatchQueue.main.async {
+                // A change scheduled before `stop()` must not act after it.
+                guard let self, self.token != nil else { return }
+                self.reevaluate(onDecision: onDecision)
+            }
         }
     }
 
