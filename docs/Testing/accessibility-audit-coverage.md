@@ -15,7 +15,7 @@ accessibility going forward and what (if anything) to rebuild.
 | Capability | Tool | Status |
 |---|---|---|
 | Missing `.accessibilityLabel` / `.accessibilityIdentifier` on changed UI files (static) | `scripts/verify-pr.sh` a11y gate (§6) | **active** — blocks PRs that add UI without labels |
-| Static WCAG 2.1 AA analysis of Swift sources, 21 rules (AccessLint, via `ledger.yml`) | AccessLint | **restored 2026-09-29** — the 0.9.6 and 0.9.7 ledger releases ship no accesslint asset and the fallback URL 404s, so from the 0.9.6 bump until that date it reported "0 issues" having scanned 0 files with 0 rules |
+| Static WCAG 2.1 AA analysis of Swift sources | (none) | **GAP** — the CI lane that ran an external static analyzer was removed from this repository on 2026-12-02 |
 | Contrast / white-on-white, light **and** dark | simdrive `visual_checks` (vision review, both appearances) | **active** — caught the PP-4168 dark-mode contrast bug |
 | VoiceOver announcements + rotor custom actions (dynamic) | simdrive `get_announcements`, `perform_accessibility_action` | **capability, not a standing suite** — driven on demand. No journey files exist in this repo: `.simdrive/` is absent and nothing under it is tracked. An earlier revision cited `.simdrive/journeys/PP-4529-print-page-navigation-voiceover.yaml`, which is not present. |
 | Element-level runtime audit: contrast ratios, hit-region ≥44pt, clipped/truncated text, element-with-no-label, trait mismatches | `XCUIApplication.performAccessibilityAudit` | **GAP** — no runner since the orphan bundle went |

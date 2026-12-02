@@ -117,7 +117,7 @@ DELIBERATELY_UNTRACKED = (
 # DELIBERATELY A PREFIX, NOT A `git check-ignore` QUERY. "Is it gitignored" is the
 # wrong question and answering it switches this detector off: the scripts that
 # were extracted to the maintainer-local harness — regression-report.sh,
-# generate-regression-report.py, tools/ledger/codeatlas.yml — are ALSO gitignored,
+# generate-regression-report.py — are ALSO gitignored,
 # and a doc still pointing at those is precisely the rot this gate was built to
 # catch. Ignored means "not tracked here", which covers both the artifact written
 # tomorrow and the script deleted yesterday. Only the first is compliance.
@@ -154,7 +154,7 @@ PLACEHOLDER_PATHS = frozenset({
 # instructions — so it is scanned. (Verified against the real tree: unskipping
 # adds zero findings.) `.claude/worktrees/` is excluded separately: those are
 # sibling checkouts, not this repo's content.
-SKIP_PREFIXES = (".forgeos/", ".claude/worktrees/", "tools/ledger/vendor/",
+SKIP_PREFIXES = (".forgeos/", ".claude/worktrees/",
                  # Detector INPUT fixtures: deliberately-fake paths are the point.
                  "scripts/_fixtures/")
 

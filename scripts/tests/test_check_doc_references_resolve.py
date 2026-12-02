@@ -548,12 +548,12 @@ def test_gitignored_but_EXTRACTED_workflow_still_blocks(tmp_path):
     """Same trap on the workflow arm, where the first cut also applied it."""
     root = make_repo(
         tmp_path,
-        docs={"docs/a.md": "The atlas runs from `tools/ledger/codeatlas.yml`.\n"},
-        baseline=[], gitignore=["tools/ledger/codeatlas.yml", ".forgeos/swarms/"],
+        docs={"docs/a.md": "The atlas runs from `tools/ci/atlas.yml`.\n"},
+        baseline=[], gitignore=["tools/ci/atlas.yml", ".forgeos/swarms/"],
     )
     r = run(root)
     assert r.returncode == 1, "an extracted-but-gitignored workflow must still block"
-    assert "codeatlas.yml" in r.stdout
+    assert "atlas.yml" in r.stdout
 
 
 # --- Line-citation ratchet -------------------------------------------------

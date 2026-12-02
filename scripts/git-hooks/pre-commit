@@ -101,8 +101,9 @@ if ! run_m1_check "comment_hygiene" "scripts/check-comment-hygiene.py"; then
   M1_FAIL=$((M1_FAIL + 1))
 fi
 
-# Text must grow with the patron's text-size setting: no NEW fixed font sizes
-# in app code. Added lines only; the sizes already in the tree are the baseline.
+# Accessibility diff check on app code: no NEW fixed font sizes, screens
+# without a navigation title, or animations that ignore Reduce Motion. Added
+# lines only; cases already in the tree are the baseline.
 if ! run_m1_check "fixed_font_size" "scripts/check-fixed-font-size.py"; then
   M1_FAIL=$((M1_FAIL + 1))
 fi
