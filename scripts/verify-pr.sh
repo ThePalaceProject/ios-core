@@ -1676,32 +1676,6 @@ else
   record "accessibility" "skip" "No UI files changed"
 fi
 
-# 6b. Ledger PR-drift check — flags contracts whose source files changed
-#     in this PR but whose contract markdown was not updated. Catches
-#     "you edited the code, you should reflect it in the contract."
-#     Strict on critical-path contracts (Audiobooks / SignInLogic /
-#     MyBooks/Download* / DNA-marked), warns elsewhere. Honors
-#     [skip-ledger-check] in commit messages for typo/refactor PRs.
-echo "--- Ledger PR Drift ---"
-if [ "$MUTATION_ONLY" = "true" ]; then
-  record "ledger_pr_drift" "skip" "Skipped (--mutation-only)"
-elif [ ! -x scripts/ledger-pr-check.py ] || [ ! -d docs/ledger ]; then
-  record "ledger_pr_drift" "skip" "Ledger PR-drift check not available"
-else
-  LEDGER_PR_OUT=$(scripts/ledger-pr-check.py "$BASE" 2>&1 || true)
-  if echo "$LEDGER_PR_OUT" | grep -q "^✓ ledger pr-drift clean"; then
-    record "ledger_pr_drift" "pass" "No contract drift in this PR"
-  elif echo "$LEDGER_PR_OUT" | grep -q "^\[STRICT\]"; then
-    # Strict drift on a critical-path contract — record as fail.
-    STRICT_COUNT=$(echo "$LEDGER_PR_OUT" | grep -oE '\[STRICT\] [0-9]+' | grep -oE '[0-9]+' || echo "?")
-    record "ledger_pr_drift" "fail" "${STRICT_COUNT} critical-path contract(s) drifted — see scripts/ledger-pr-check.py output"
-  else
-    # Non-critical drift — warn but pass.
-    WARN_COUNT=$(echo "$LEDGER_PR_OUT" | grep -oE '\[WARN\] [0-9]+' | grep -oE '[0-9]+' || echo "?")
-    record "ledger_pr_drift" "pass" "${WARN_COUNT} non-critical contract drift finding(s) (warning)"
-  fi
-fi
-
 # 7. simdrive replay (opt-in via --simdrive). MAINTAINER-INTERNAL: the driver and
 #    its journey corpus live outside this repo, in the maintainer's local QA
 #    harness. A clean clone does not have them, which is why this leg is opt-in

@@ -43,6 +43,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ? nil
         : { AppContainer.production().appRatingService.recordSession() }
 
+    /// Set while this main window scene is active, for the rating prompt's
+    /// crash check (PP-5693). Only this delegate touches it: CarPlay scenes use
+    /// `CarPlaySceneDelegate`. Nil in the unit-test host.
+    lazy var cleanExitMarker: CleanExitMarker? = Self.isRunningUnderXCTest
+        ? nil
+        : AppContainer.production().cleanExitMarker
+
     /// Work done each time the scene becomes active (PP-5690). Nil in the
     /// unit-test host, so a test launch does not fetch Remote Config.
     lazy var activationDuties: SceneActivationDuties? = Self.isRunningUnderXCTest
@@ -140,11 +147,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         activityPolicy.setScene(.active)
+        cleanExitMarker?.markActive()
         activationDuties?.run()
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
         activityPolicy.setScene(.inactive)
+        cleanExitMarker?.markInactive()
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {
@@ -154,6 +163,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
+        cleanExitMarker?.markInactive()
         // A suspended app can be ended without `applicationWillTerminate`, so
         // write positions still inside their 15 s interval now.
         positionRegistry().flushPendingPositions()

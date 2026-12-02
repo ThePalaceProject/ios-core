@@ -90,6 +90,54 @@ if python3 "$DETECTOR" --root "$SCRATCH" >/dev/null 2>&1; then
 fi
 pass "scratch fixture: new dangling reference blocks (exit 1)"
 
+# 4b. CI runs the check read-only; the pre-commit hook runs it with --fix.
+case "$INVOCATION" in
+  *--fix*|*--allow-stubs*|*--stage*) fail "CI must not repair or accept stubs: $INVOCATION" ;;
+esac
+VERIFY_PR="$REPO/scripts/verify-pr.sh"
+VP_INVOCATION="$(grep -o 'python3 scripts/check-doc-references-resolve\.py[^)|&;]*' "$VERIFY_PR" | head -1)"
+[ -n "$VP_INVOCATION" ] || fail "verify-pr.sh no longer invokes the detector"
+case "$VP_INVOCATION" in
+  *--fix*|*--allow-stubs*|*--stage*) fail "verify-pr.sh must not repair or accept stubs: $VP_INVOCATION" ;;
+esac
+pass "CI invocation is read-only (workflow and verify-pr.sh)"
+
+HOOK="$REPO/scripts/git-hooks/pre-commit"
+grep -q 'check-doc-references-resolve.py --fix --allow-stubs --stage' "$HOOK" \
+  || fail "scripts/git-hooks/pre-commit does not run the check with --fix --allow-stubs --stage"
+pass "pre-commit hook runs --fix --stage"
+
+# 4c. End to end through the real hook, in a scratch copy: a staged new reducer
+#     gets a stub entry in the domain model, staged in the same commit; the
+#     read-only check then rejects the stub, as CI would.
+HOOKREPO="$(mktemp -d)"
+cleanup_hook() { rm -rf "$HOOKREPO"; }
+trap 'cleanup; cleanup_hook' EXIT
+cp -R "$REPO/scripts" "$HOOKREPO/scripts"
+mkdir -p "$HOOKREPO/docs/architecture" "$HOOKREPO/Palace/Cart"
+printf '{"known_dangling": [], "line_citations": {}, "unmodelled_types": []}\n' \
+  > "$HOOKREPO/scripts/doc-references-baseline.json"
+printf -- '---\npurpose: Model.\nread_when: Always.\n---\n\n# Model\n\n<!-- anchors\ntype: CartReducer\n-->\n' \
+  > "$HOOKREPO/docs/architecture/domain-model.md"
+printf '# Index\n\n| [`domain-model.md`](./domain-model.md) | Model. |\n' > "$HOOKREPO/docs/architecture/README.md"
+printf 'enum CartReducer {}\n' > "$HOOKREPO/Palace/Cart/CartReducer.swift"
+git -C "$HOOKREPO" init -q
+git -C "$HOOKREPO" add -A >/dev/null 2>&1
+git -C "$HOOKREPO" -c user.email=t@t -c user.name=t commit -qm base --no-verify
+printf 'enum TillReducer {}\n' > "$HOOKREPO/Palace/Cart/TillReducer.swift"
+git -C "$HOOKREPO" add Palace/Cart/TillReducer.swift
+(cd "$HOOKREPO" && bash scripts/git-hooks/pre-commit) >/dev/null 2>&1 \
+  || { cleanup_hook; fail "the pre-commit hook blocked a commit that --fix can repair"; }
+git -C "$HOOKREPO" diff --cached --name-only | grep -qx 'docs/architecture/domain-model.md' \
+  || { cleanup_hook; fail "the hook did not stage the domain model it repaired"; }
+grep -q 'STUB: `TillReducer`' "$HOOKREPO/docs/architecture/domain-model.md" \
+  || { cleanup_hook; fail "the hook did not add a stub for the new reducer"; }
+if python3 "$HOOKREPO/scripts/check-doc-references-resolve.py" --root "$HOOKREPO" >/dev/null 2>&1; then
+  cleanup_hook; fail "the read-only check accepted a stub entry"
+fi
+cleanup_hook
+pass "hook end to end: new reducer -> stub staged; read-only check rejects the stub"
+
 # 5. And this repository was never touched by any of the above.
 #
 #    Compare against a snapshot taken at start-up, NOT against "clean". The
