@@ -78,6 +78,6 @@
 #   book registry instead of four AppContainer.production() reads in the re-download.
 # 194 -> 193: PP-5639 answers auth challenges and marks stale credentials
 #   with the task's own library instead of the current account read.
-# 193 -> 191: PP-5707 removes the unused loans-feed helpers on OPDSFeedService
+# 193 -> 191: removes the unused loans-feed helpers on OPDSFeedService
 #   and UnifiedOPDSService, each with an AppContainer.production() default.
 191
