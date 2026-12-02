@@ -136,7 +136,7 @@ A problem document served during SAML sign-in reaches the user through `SignInWe
 | `PalaceTests/SignInLogic/SignInWebSheetIntegrationTests.swift` | 2 | Universal-link completion with cookies; cookie injection before the first load. |
 | `PalaceTests/SignInLogic/LegacySAMLProblemDocumentPropagationTests.swift` | 7 | Web sheet → adapter → business logic problem-document propagation. |
 
-**End-to-end driving:** `ASWebAuthenticationSession` and the browser are out of process, and XCTest accessibility does not see them. Check SAML and OIDC modal flows end to end on a simulator with a UI driver (the maintainers use simdrive), not with XCTest UI tests.
+**End-to-end driving:** `ASWebAuthenticationSession` and the browser are out of process, and XCTest accessibility does not see them. Check SAML and OIDC modal flows end to end on a simulator with an out-of-process UI driver, not with XCTest UI tests.
 
 **Tests that test behaviour (must survive any refactor):**
 - The invariants in Section 4.

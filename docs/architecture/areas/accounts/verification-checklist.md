@@ -43,20 +43,20 @@ authentication document fetch. The anchors block at the end lists the symbols th
 | `Palace/Accounts/Library/AccountsManager.swift` | `AccountsManager._seedAccountForTesting` | DEBUG-only seam for integration tests. Not compiled into release. | Test-only. |
 | `Palace/Accounts/User/TPPUserAccount.swift` | `TPPUserAccount` | `@objcMembers class TPPUserAccount: NSObject, TPPUserAccountProvider` — per-library credential store. Keychain keys derived from `libraryUUID`. | **CANONICAL** |
 | `Palace/Accounts/User/TPPUserAccount.swift` | `TPPUserAccount.credentials` | Getter and setter run on `accountInfoQueue`. | Never read through `sharedAccount()` in new code. |
-| `Palace/Accounts/User/TPPUserAccount.swift` | `TPPUserAccount.sharedAccount` | Deprecated class-level delegates kept for legacy and Obj-C test call sites; route through `AppContainer.production().accountsManager`. | **Do not extend** (PR #822). |
+| `Palace/Accounts/User/TPPUserAccount.swift` | `TPPUserAccount.sharedAccount` | Deprecated class-level delegates; route through `AppContainer.production().accountsManager`. Known debt: three production Swift callers remain (`Account.fetchProfileDocument`, `AccountsManagerAccountScopeAdapter.hasCredentials`, `TriageBotFactory.currentPalaceFields`) and no Obj-C callers. | **Do not extend** (PR #822). |
 | `Palace/Accounts/User/TPPUserAccount.swift` | `TPPUserAccount.CredentialSnapshot`, `TPPUserAccount.credentialSnapshot` | Snapshot read under `accountInfoQueue.sync`. It does not invalidate the keychain caches on each read; caches are invalidated on sign-out (`removeAll()`) and on account switch (`invalidateCredentialCaches()`). The class method `credentialSnapshot(for:)` returns a no-credentials snapshot for an empty UUID. | **CANONICAL** — read sites in Section 5. |
 | `Palace/Accounts/User/UserAccountAuthState.swift` | `UserAccountAuthHelper` | Pure static helpers for token and credential predicates (`isTokenExpired`, `isTokenNearExpiry`, `hasCredentials`, `resolveAuthState`, `needsAuth`, etc.). | Pure; safe to extend. |
 | `Palace/Accounts/User/UserAccountPublisher.swift` | `UserAccountPublisher` | `UserAccountPublisher.shared` — Combine bridge for SwiftUI auth-state observation: `updateState(from:)`, `markCredentialsStale()`, `markLoggedIn()`, `signOut()`. The view modifiers in `UserAccountPublisher+Extensions.swift` read it. | Observer only; does not own state. |
 | `Palace/Accounts/AgeCheck/TPPAgeCheck.swift` | `TPPAgeCheck.verifyCurrentAccountAgeRequirement` | Age-check flow. Called from `AccountRegistryLoader.loadAccountSetsAndAuthDoc` after the current account's auth document loads, from `TPPUserAccount`, and from `AccountDetailViewModel`. | Reached through `AccountsManager.ageCheck`. |
 
-> **Decomposition note (Wave 3 / 3a, 2026-07-31):** the `currentAccount` switch pipeline is the
+> **Decomposition note (2026-07-31):** the `currentAccount` switch pipeline is the
 > composition-root orchestration spine and is deliberately not extracted into a `CurrentAccountStore`
 > (about 61 executable lines, almost no state, a fan-out of 11-13 closures that would keep the coupling,
 > and `@objc` witnesses that cannot move). The five state and I/O clusters (cache, store, auth-doc,
 > loader, credentials) were extracted; the switch sequencing stays on `AccountsManager`.
 
 **`currentAccount` setter call sites** (production code that picks a new library; each runs the switch pipeline in the `AccountsManager.currentAccount` setter). Found with `grep -rnE "currentAccount\s*=[^=]" Palace/ --include='*.swift'`:
-- `LibrariesSectionViewModel.switchToAccount` (`Palace/Settings/NewSettings/LibrariesSectionViewModel.swift`) — Settings → Libraries. It replaced the removed `TPPSettingsAccountsList` screen (PR #1033).
+- `ProductionLibrariesSectionEnvironment.switchToAccount` (`Palace/Settings/NewSettings/LibrariesSectionViewModel.swift`) — Settings → Libraries, reached from `LibrariesSectionViewModel.switchToAccount` through `environment.switchToAccount`. It replaced the removed `TPPSettingsAccountsList` screen (PR #1033).
 - `ManagedLibraryApplyDependencies.production` (`Palace/AppInfrastructure/ManagedLibraryPreconfigurator.swift`) — the `selectLibrary` closure.
 - `TPPAppDelegate.presentLibraryPicker` (`Palace/AppInfrastructure/TPPAppDelegate.swift`)
 - `HoldsViewModel.updateFeed` (`Palace/Holds/HoldsViewModel.swift`)
@@ -137,7 +137,7 @@ The eviction marker and the "unknown UUID" error are separate cases (PR #1022):
 |----------|--------|-----------|
 | Per-library instance factory | `AccountCredentialResolver.userAccount` | One cached `TPPUserAccount` per UUID; keys derived from `libraryUUID` and fixed for that instance's lifetime. |
 | Current-account resolver | `AccountCredentialResolver.currentUserAccount` | Returns `lastKnownCurrentUserAccount` while `currentAccountId` is nil during a switch, so consumers do not see a signed-in account as signed out (the spurious sign-in modal). Falls back to `noAccountPlaceholder` (`noAccountSentinelUUID`) only on a fresh install. |
-| Legacy delegate | `TPPUserAccount.sharedAccount` | Deprecated; routes through the per-account path. Kept only for Obj-C and legacy test call sites (PR #822). |
+| Legacy delegate | `TPPUserAccount.sharedAccount` | Deprecated; routes through the per-account path (PR #822). Known debt: three production callers (`Account.fetchProfileDocument`, `AccountsManagerAccountScopeAdapter.hasCredentials`, `TriageBotFactory.currentPalaceFields`); no new ones. |
 | Snapshot | `TPPUserAccount.credentialSnapshot` | Reads under `accountInfoQueue.sync` from the write-through keychain cache. Caches are invalidated on events, not on each read. |
 | Snapshot class delegate | `TPPUserAccount.credentialSnapshot(for:)` | Forwards to `accountsManager.userAccount(for: id).credentialSnapshot()`. An empty UUID returns a no-credentials snapshot instead of touching shared state. |
 | Cache invalidation on switch | `AccountsManager.currentAccount` setter | Calls `invalidateCredentialCaches()` on the newly current account when the UUID changes, so its first snapshot reads the keychain. |
@@ -207,7 +207,7 @@ Before any non-trivial change in this area:
 4. **Run the state-machine wiring tests alone** — `AccountsManagerStateMachineWiringTests` (see Section 7), in particular the three round-trip tests named in Section 3.
 5. **Run the credential-isolation tests** — `TPPCredentialIsolationE2ETests` (5 tests) and `TPPPerAccountIsolationTests` (8 tests). The 500-iteration rapid-switch test is the stress case.
 6. **Check eviction write sites** — `grep -rn "detailsEvicted" Palace/`. Today the only production write is the `AccountsManager.currentAccount` setter (the other write is the DEBUG test reset in `AccountStateStore`). A new write site needs a re-entry test (Section 4).
-7. **Confirm `sharedAccount()` call sites have not grown** — `grep -rn "TPPUserAccount.sharedAccount" Palace/`. Test and Obj-C legacy only.
+7. **Confirm `sharedAccount()` call sites have not grown** — `grep -rn "TPPUserAccount.sharedAccount" Palace/`. No new callers beyond the three listed in Section 1 (`Account+profileDocument.swift`, `AccountsManagerAccountScopeAdapter.swift`, `Support/TriageBotFactory.swift`).
 8. **Run the must-survive behaviour tests against current `develop`** before the change starts, so later regressions are attributable.
 9. **Add a row to Section 9.**
 
@@ -236,7 +236,7 @@ member: AccountRegistryLoader.preloadAccountsFromDiskCacheSync AccountRegistryLo
 member: AccountCredentialResolver.userAccount AccountCredentialResolver.currentUserAccount AccountCredentialResolver.lastKnownCurrentUserAccount AccountCredentialResolver.noAccountPlaceholder
 member: Account.awaitReady Account._setState Account.loadState Account.stateStream AccountStateStore.state AccountStateStore.stateStream AccountStateStore.setState
 member: TPPUserAccount.credentials TPPUserAccount.sharedAccount TPPUserAccount.credentialSnapshot TPPUserAccount.CredentialSnapshot TPPUserAccount.invalidateCredentialCaches
-member: TPPAgeCheck.verifyCurrentAccountAgeRequirement LibrariesSectionViewModel.switchToAccount TPPNetworkExecutor.refreshTokenAndResume
+member: TPPAgeCheck.verifyCurrentAccountAgeRequirement LibrariesSectionViewModel.switchToAccount ProductionLibrariesSectionEnvironment.switchToAccount Account.fetchProfileDocument AccountsManagerAccountScopeAdapter.hasCredentials TriageBotFactory.currentPalaceFields TPPNetworkExecutor.refreshTokenAndResume
 cases: Account.LoadState = notLoaded basicInfoLoaded detailsLoading detailsLoaded detailsFailed detailsEvicted
 cases: AccountLoadError = authDocumentFetchFailed malformedAuthDocument accountNotFound evicted readinessTimedOut
 cases: AccountEvictionReason = libraryDeselected

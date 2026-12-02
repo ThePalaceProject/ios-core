@@ -49,7 +49,7 @@ symbols this page names.
 
 | Module | Owner | Public surface (what changes here is a contract break) |
 |--------|-------|---------------------------------------------------------|
-| `Palace/Network/` | Main target — network layer for the app | `TPPNetworkResponder` (per-URL budget, 401 routing, challenge and redirect scoping), `TPPNetworkExecutor` (request building, `refreshTokenAndResume`, per-library credential snapshots), `NetworkQueue` (SQLite offline queue), `TPPRequestExecuting`, `TPPUserFriendlyError` |
+| `Palace/Network/` | Main target — network layer for the app | `TPPNetworkResponder` (per-URL budget, 401 routing, challenge scoping, and redirect scoping that keeps `Authorization` only for same-host same-scheme hops and the sending library's hosts, never across an https → http downgrade), `TPPNetworkExecutor` (request building, `refreshTokenAndResume`, per-library credential snapshots), `NetworkQueue` (SQLite offline queue), `TPPRequestExecuting`, `TPPUserFriendlyError` |
 | `Palace/Packages/PalaceNetwork/` and `Palace/Network/Core/` | Swift package (transport); main-target adapter | `NetworkTransport` (owns the `URLSession` and `ActiveTasksStore`) and the `NetworkClient` protocol live in the package. `URLSessionNetworkClient` is in the main target; its `init` takes the executor with no default, and `AppContainer.catalogAPI` passes its container's `networkExecutor`. |
 | `Palace/Packages/PalaceAuth/` | Swift package — auth boundary | `AuthErrorClassifier`, `AuthCoordinator`, `AuthOutcome`, `URLResponse+TPPAuthentication`. PalaceAuth does not import Firebase; it records through `AuthDecisionRecording`. |
 | `PalaceTests/HTTPStubURLProtocol.swift` | Test infrastructure | `HTTPStubURLProtocol` and `URLSession.stubbedSession()`. The preferred stubbing seam for new tests, though many other `URLProtocol` subclasses exist under `PalaceTests/` (for example `NoNetworkURLProtocol`, `MockAnnotationsURLProtocol`, `ChaosURLProtocol`). Prefer `HTTPStubURLProtocol` over adding another. |
@@ -94,7 +94,7 @@ Notes:
 5. **HTTP/3 opt-out** in `TPPNetworkExecutor.request(for:useTokenIfAvailable:accountId:)`.
 6. **Offline retry queue** — `NetworkQueue` handles its own 401 and challenges for the row's library (Section 3). It does not call `AuthErrorClassifier`.
 7. **Active-task bookkeeping for cancellation** — `NetworkTransport.activeTasksStore` registers each task as it starts and removes it when it finishes, so `cancelNonEssentialTasks()` on a library switch acts on in-flight tasks only (#1660). The executor exposes `liveTaskCount`, `registeredTaskCount` and `heldTaskCount` for tests.
-8. **Challenge and redirect scoping** — the responder answers Basic only for a host of the library the task was sent for, and strips `Authorization` on a redirect to another host (`redirectRequest(_:from:libraryServiceHosts:)`). A task with no library stamp gets no credentials; the selected library is never used as a fallback (PP-5639).
+8. **Challenge and redirect scoping** — the responder answers Basic only for a host of the library the task was sent for. On a redirect, `redirectRequest(_:from:libraryServiceHosts:)` keeps `Authorization` for a same-host, same-scheme hop and for any host of the sending library, and strips it for any other host and for any https → http downgrade. A task with no library stamp gets no credentials; the selected library is never used as a fallback (PP-5639).
 
 **Delegated to PalaceAuth:**
 
@@ -151,9 +151,9 @@ Domain / contract:
 - `Palace/Packages/PalaceUtilities/Tests/PalaceUtilitiesTests/URLExtensionsTests.swift`
 
 **Stubbing pattern for a new network test:**
-- `URLSession.stubbedSession()` and `HTTPStubURLProtocol.setHandler { request in (Data, HTTPURLResponse) }` per test (`PalaceTests/HTTPStubURLProtocol.swift`).
+- `URLSession.stubbedSession()` and `HTTPStubURLProtocol.register { request in … }` per test, where the handler returns a `StubbedResponse?` (`nil` passes the request to the next handler) (`PalaceTests/HTTPStubURLProtocol.swift`).
 - Never hit a real `URLSession`; never use `URLSession.shared`.
-- Reset the handler in `tearDown`.
+- Call `HTTPStubURLProtocol.reset()` in `tearDown` (`removeAllHandlers()` also exists).
 - For per-library credential tests, inject an `AccountsManager` through `AppContainer` rather than `.shared`.
 
 **Tests that test behaviour (must survive any refactor):**
@@ -337,9 +337,10 @@ which is the part reading gets wrong.
   finding candidates; switching it on in CI means finishing the parameter migration
   everywhere first. It is not on today.
 
-In place instead: the request requirement on `TPPRequestExecuting` is the async
-`execute`, so the completion shape is not reachable through the protocol for requests
-(`executeTokenRefresh` still takes a completion). Where a completion-handler entry point
+In place instead: `TPPRequestExecuting` has no completion-handler requirement left (its one
+requirement is the async `execute`), so the completion shape is not reachable through that
+protocol. `executeTokenRefresh(…completion:)` is the requirement of the separate
+`TokenRefreshing` protocol in the same file. Where a completion-handler entry point
 survives on the concrete executor, the callers that reach main-actor work were converted.
 
 ### Still completion-shaped, and why that is safe
@@ -443,7 +444,7 @@ Before any non-trivial change in this area:
 **This file is owned by the network area.** If you change anything in `Palace/Network/`, in `URLResponse+TPPAuthentication`, or in the two consumer-side predicate callers, update the relevant section here before you commit. Paired with the auth checklist: auth decisions and network routing meet at the classifier.
 
 <!-- anchors
-type: TPPNetworkExecutor TPPNetworkResponder NetworkQueue RowChallengeResponder URLSessionNetworkClient TPPRequestExecuting BasicChallengeScope ActiveTasksStore NetworkTransport
+type: TPPNetworkExecutor TPPNetworkResponder NetworkQueue RowChallengeResponder URLSessionNetworkClient TPPRequestExecuting TokenRefreshing BasicChallengeScope ActiveTasksStore NetworkTransport
 type: AuthErrorClassifier AuthCoordinator AuthDecisionRecorder NullAuthDecisionRecorder TPPAnnotations TPPCirculationAnalytics OfflineQueueService OfflineAction TPPProblemDocument
 member: TPPNetworkExecutor.refreshTokenAndResume TPPNetworkExecutor.preflight TPPNetworkExecutor.execute TPPNetworkExecutor.executeWithoutAuthRecovery TPPNetworkExecutor.performDataTask
 member: TPPNetworkExecutor.request TPPNetworkExecutor.bearerAuthorized TPPNetworkExecutor.presentSignInAfterRefusedRefresh TPPNetworkExecutor.refreshInProgressKey TPPNetworkExecutor.defaultTokenRefreshWatchdogSeconds
