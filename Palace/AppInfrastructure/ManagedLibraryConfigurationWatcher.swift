@@ -30,8 +30,8 @@ final class ManagedLibraryConfigurationWatcher {
 
     private var token: NSObjectProtocol?
 
-    /// Bumped by every `start` and `stop`, so a change queued for main under an
-    /// earlier watch is dropped instead of reaching a stopped or newer callback.
+    /// Bumped by every `stop`, so a change queued for main under an earlier
+    /// watch is dropped instead of reaching a stopped or newer callback.
     private var generation = 0
 
     init(
@@ -58,7 +58,6 @@ final class ManagedLibraryConfigurationWatcher {
     /// Idempotent: calling twice does not stack observers.
     func start(onDecision: @escaping (ManagedLibraryDecision) -> Void) {
         guard token == nil else { return }
-        generation += 1
         let delivery = MainQueueDelivery(watcher: self, generation: generation, onDecision: onDecision)
         // The block runs on the posting thread and only schedules the work on
         // main. With `queue: .main` a background defaults writer would wait for
