@@ -53,12 +53,18 @@ class TPPAccountListDataSource: NSObject {
     loadData()
     // An MDM writes its configuration into UserDefaults, which posts this
     // notification; so does every other defaults write, hence the comparison.
+    // The block runs on the posting thread and only schedules the reload: with
+    // `queue: .main` a background writer would wait for the main thread, which
+    // deadlocks when the main thread is waiting synchronously on that writer.
+    let reference = WeakReference(self)
     configurationObserver = configurationChanges?.addObserver(
       forName: UserDefaults.didChangeNotification,
       object: configurationSender,
-      queue: .main
-    ) { [weak self] _ in
-      self?.reloadIfRestrictionChanged()
+      queue: nil
+    ) { _ in
+      DispatchQueue.main.async {
+        reference.value?.reloadIfRestrictionChanged()
+      }
     }
   }
 
@@ -141,4 +147,11 @@ extension TPPAccountListDataSource: UISearchBarDelegate {
     setFilter(nil)
     searchBar.resignFirstResponder()
   }
+}
+
+/// Lets the observer block reach the data source on the main queue without
+/// keeping it alive. Read only on the main queue.
+private final class WeakReference: @unchecked Sendable {
+  weak var value: TPPAccountListDataSource?
+  init(_ value: TPPAccountListDataSource) { self.value = value }
 }

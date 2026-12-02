@@ -520,4 +520,30 @@ class TPPAccountListDataSourceTests: XCTestCase {
 
     XCTAssertEqual(center.removedObservers, 1)
   }
+
+  /// Defaults are written from background queues that the main thread may be
+  /// waiting on synchronously; the observer must not make that writer wait for
+  /// the main thread.
+  func testConfigurationChange_PostedOffMainWhileMainIsBusy_DoesNotBlockThePoster() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId]
+    let center = NotificationCenter()
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+    let spy = RefreshSpy()
+    dataSource.delegate = spy
+    let reloaded = expectation(description: "list reloaded")
+    spy.onRefresh = { reloaded.fulfill() }
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+
+    let posted = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+      center.post(name: UserDefaults.didChangeNotification, object: nil)
+      posted.signal()
+    }
+    let postResult = posted.wait(timeout: .now() + 2)
+
+    XCTAssertEqual(postResult, .success)
+    wait(for: [reloaded], timeout: 2)
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
+  }
 }
