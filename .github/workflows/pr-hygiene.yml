@@ -29,6 +29,9 @@ jobs:
       # The changed-file list decides whether the Evidence section is required;
       # the diff supplies the `// Known:` markers the PR adds. GitHub refuses the
       # full diff for very large PRs; the check then runs without the marker match.
+      # The commit list (sha, parents, then each non-merge commit's paths) lets
+      # the check match the commits Evidence names against the PR's own. The
+      # commits endpoint stops at 250, so a longer PR skips that match.
       - name: PR title and body follow the writing conventions
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,5 +46,23 @@ jobs:
           else
             echo "::warning::gh pr diff failed; Known markers are not matched against the Evidence section."
           fi
+          commit_args=()
+          list_commits() {
+            gh api --paginate "repos/$REPO/pulls/$PR/commits" \
+              --jq '.[] | "\(.sha) \([.parents[].sha] | join(" "))"' > "$RUNNER_TEMP/pr-commit-shas.txt" || return 1
+            [ "$(wc -l < "$RUNNER_TEMP/pr-commit-shas.txt")" -lt 250 ] || return 1
+            while read -r sha parents; do
+              echo "$sha $parents"
+              if [ "$(wc -w <<< "$parents")" -eq 1 ]; then
+                gh api --paginate "repos/$REPO/commits/$sha" --jq '.files[].filename' | sed 's/^/  /' || return 1
+              fi
+            done < "$RUNNER_TEMP/pr-commit-shas.txt"
+          }
+          if list_commits > "$RUNNER_TEMP/pr-commits.txt"; then
+            commit_args=(--commits "$RUNNER_TEMP/pr-commits.txt")
+          else
+            echo "::warning::could not list the PR's commits; commits named in Evidence are not checked."
+          fi
           python3 scripts/check-pr-hygiene.py --event "$GITHUB_EVENT_PATH" \
-            --changed-files "$RUNNER_TEMP/pr-files.txt" ${diff_args[@]+"${diff_args[@]}"}
+            --changed-files "$RUNNER_TEMP/pr-files.txt" ${diff_args[@]+"${diff_args[@]}"} \
+            ${commit_args[@]+"${commit_args[@]}"}
