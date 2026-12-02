@@ -95,7 +95,12 @@ jobs:
   # artifact that every shard downloads, so a re-run shard does not rebuild.
   build:
     needs: changes
-    if: needs.changes.outputs.run == 'true'
+    # Not in the merge queue: a pull request enters it only with build-and-test
+    # green, which this build and the shards already proved. A macOS job here
+    # waited behind the pull request queue past the queue's 60-minute check
+    # timeout and dropped pull requests with nothing red. The queue re-runs only
+    # the Ubuntu checks; the nightly full run builds and tests the combined tree.
+    if: needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
     runs-on: macos-26
     timeout-minutes: 60
     outputs:
@@ -725,12 +730,14 @@ jobs:
             echo "::error::could not decide whether the tests must run (changes job: $CHANGES)"; exit 1
           fi
           if [ "$EVENT" = "merge_group" ]; then
-            if [ "$BUILD" = "success" ] && [ "$TEST" = "skipped" ] && [ "$REPORT" = "skipped" ]; then
-              echo "Merge queue: the build passed; the test shards ran on the pull request."
+            # The pull request's own build-and-test passed to enter the queue;
+            # the nightly full run covers the combined tree. Nothing here may run.
+            if [ "$BUILD" = "skipped" ] && [ "$TEST" = "skipped" ] && [ "$REPORT" = "skipped" ]; then
+              echo "Merge queue: the build and shards ran on the pull request; the nightly full run builds and tests the combined tree."
               echo "verify=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "::error::merge queue: build=$BUILD test=$TEST report=$REPORT"; exit 1
+            echo "::error::merge queue: build=$BUILD test=$TEST report=$REPORT (none should run in the queue)"; exit 1
           fi
           if [ "$RUN" = "false" ]; then
             if [ "$BUILD" = "skipped" ] && [ "$TEST" = "skipped" ] && [ "$REPORT" = "skipped" ]; then

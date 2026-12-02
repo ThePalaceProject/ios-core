@@ -2,9 +2,9 @@
 //  AudiobookSessionManager+RemotePosition.swift
 //  Palace
 //
-//  What stopping playback and returning a loan do to the queued remote
-//  listening position. Split out of AudiobookSessionManager.swift to keep that
-//  file under its size cap.
+//  When the listening position goes to the server outside the periodic post:
+//  pause, chapter end, background, close and loan return. Split out of
+//  AudiobookSessionManager.swift to keep that file under its size cap.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
@@ -12,6 +12,36 @@
 import PalaceAudiobookToolkit
 
 extension AudiobookSessionManager {
+
+    /// Force-persists the current playback position IF a session is active.
+    /// Called from the background / terminate observers wired in
+    /// `subscribeToAppLifecyclePositionPersistence`. Best-effort and
+    /// non-destructive: when no session is bound it is a pure no-op, so a
+    /// background/terminate during a cold launch (nothing playing) never
+    /// writes a stale position.
+    func persistActivePositionForLifecycleEvent() {
+        guard Self.shouldPersistLifecyclePosition(
+            hasManager: manager != nil,
+            hasBook: currentBook != nil,
+            hasModel: playbackModel != nil
+        ) else { return }
+        // `persistLocation()` force-saves the model's current location,
+        // bypassing the autosave suppression window — identical to the path
+        // the deleted toolkit keeper invoked on background/terminate. The
+        // server then gets it now rather than at the next 60 s post.
+        Self.persistAndPostLifecyclePosition(
+            logic: Self.positionLogic(manager?.bookmarkDelegate, bookId: currentBook?.identifier)
+        ) {
+            playbackModel?.persistLocation()
+        }
+    }
+
+    /// After a pause or a chapter end, sends the position the toolkit just
+    /// saved instead of waiting for the next periodic post.
+    func postRemotePositionIfSettled(after managerState: AudiobookManagerState, bookId: String) {
+        guard Self.postsRemotePositionNow(after: managerState) else { return }
+        Self.postRemotePositionNow(logic: Self.positionLogic(manager?.bookmarkDelegate, bookId: bookId))
+    }
 
     /// Cancels any pending throttled remote
     /// listening-position write for `bookId` by routing to the live bookmark
@@ -59,5 +89,36 @@ extension AudiobookSessionManager {
         saveFinalPosition()
         guard let logic else { return nil }
         return Task { await logic.flushPendingRemotePositionWrite() }
+    }
+
+    /// Manager states after which the listening position goes to the server
+    /// at once: a pause and a chapter end. The toolkit saves the position
+    /// before it publishes either state.
+    static func postsRemotePositionNow(after managerState: AudiobookManagerState) -> Bool {
+        switch managerState {
+        case .playbackStopped, .playbackCompleted:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Sends the book's newest listening position now instead of at the next
+    /// periodic post. The returned Task keeps the logic and its writer alive;
+    /// the post runs in a background task.
+    @discardableResult
+    static func postRemotePositionNow(logic: AudiobookBookmarkBusinessLogic?) -> Task<Void, Never>? {
+        guard let logic else { return nil }
+        return Task { await logic.flushPendingRemotePositionWrite() }
+    }
+
+    /// Entering the background: save the live position, then send it now.
+    @discardableResult
+    static func persistAndPostLifecyclePosition(
+        logic: AudiobookBookmarkBusinessLogic?,
+        persist: () -> Void
+    ) -> Task<Void, Never>? {
+        persist()
+        return postRemotePositionNow(logic: logic)
     }
 }

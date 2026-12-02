@@ -98,7 +98,7 @@ enum EgressAuditAllowlist {
         Entry(.authorizationToThirdPartyHost, host: "b.example.org", path: "/annotations",
               reason: "PP-5639: NetworkQueueTests' second fixture library"),
         Entry(.authorizationToThirdPartyHost, host: "api.example.com",
-              path: "/\(uuid)/(protected|resource|feed|annotations/42)|/protected/(probe|second)",
+              path: "/\(uuid)/(protected(/audiobook/position)?|resource|feed|annotations/42)|/protected/(probe|second)",
               reason: "PP-5639: executor, token-refresh and audiobook sync tests' fixture library"),
         Entry(.authorizationToThirdPartyHost, host: "api.librarya.example.com", path: "/protected",
               reason: "PP-5639: AccountAwareNetworkTests' first fixture library"),

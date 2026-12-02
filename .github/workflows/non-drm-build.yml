@@ -94,8 +94,13 @@ jobs:
     needs: changes
     # A failed `changes` job builds rather than skips: a skipped job reports as
     # passed, so skipping on an error would pass the check without a build.
+    # Not in the merge queue: a pull request enters it only with this check
+    # green, and a queue entry waiting for a macOS runner past the queue's
+    # 60-minute timeout was dropped with nothing red. The nightly full run
+    # builds the combined tree; the queue re-runs only the Ubuntu checks.
     if: >-
-      !cancelled() && (needs.changes.result != 'success'
+      github.event_name != 'merge_group'
+      && !cancelled() && (needs.changes.result != 'success'
       || needs.changes.outputs.run == 'true' || github.event_name != 'pull_request')
     # The check name differs from Unit Tests' `build`: required checks match by
     # name alone, so a shared name would let either job satisfy both.
