@@ -15,15 +15,26 @@ mode change, a submodule, a file that is not Swift. The caller then runs the
 normal suite.
 
     ci-comment-only.py --base SHA --head SHA --tool PATH [--github-output]
+                       [--proposal FILE]
 
 Prints a JSON report and, with --github-output, writes `comment_only=true` or
-`comment_only=false` to $GITHUB_OUTPUT. Exits 0 whenever it wrote a verdict.
+`comment_only=false` to $GITHUB_OUTPUT. With --proposal it writes a proposal
+for scripts/ci-test-selection.py: `lint-only` with the classes that read
+source files (lint_classes), or `full` with the reason. Exits 0 whenever it
+wrote a verdict.
+
+A comment can still change what a test sees when the test reads source text,
+so a comment-only change runs those classes: every XCTestCase subclass in a
+PalaceTests file that uses `#filePath` or `#file`, and every one under
+PalaceTests/MetaTests (the lint tests, some of which read sources through a
+helper). Test bodies elsewhere cannot see comments.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -142,6 +153,122 @@ def classify(repo: str, base: str, head: str, tool: str) -> dict:
     return {"comment_only": True, "reason": f"{len(files)} Swift file(s), comments only", "files": files}
 
 
+SOURCE_READER = re.compile(r"#filePath\b|#file\b")
+LINT_DIR = "PalaceTests/MetaTests/"
+CLASS_DECL = re.compile(
+    r"^[ \t]*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:final|open|public|internal|private|fileprivate)\s+)*"
+    r"class\s+(\w+)\s*(?:<[^>{]*>)?\s*:\s*([\w.]+)", re.M)
+TEST_ROOT_CLASS = "XCTestCase"
+TEST_METHOD = re.compile(r"\bfunc\s+test\w*\s*\(")
+
+
+def code_only(text: str) -> str:
+    """`text` with comments and string-literal contents replaced by spaces, so
+    a class declared inside a lint test's fixture string is not read as code.
+    Newlines are kept. Raw strings and interpolation are treated as plain
+    strings; a mistake here can only add or drop a lint class, and a class the
+    test bundle does not have makes the planner run the full suite."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j, depth = i + 2, 1
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif text.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+        elif text.startswith('"""', i):
+            j = text.find('"""', i + 3)
+            j = n if j < 0 else j + 3
+        elif text[i] == '"':
+            j = i + 1
+            while j < n and text[j] not in '"\n':
+                j += 2 if text[j] == "\\" else 1
+            j = min(j + 1, n)
+        else:
+            out.append(text[i])
+            i += 1
+            continue
+        out.append("".join(c if c == "\n" else " " for c in text[i:j]))
+        i = j
+    return "".join(out)
+
+
+def class_body(code: str, start: int) -> str:
+    """The brace-balanced body after the declaration at `start`."""
+    open_at = code.find("{", start)
+    if open_at < 0:
+        return ""
+    depth = 0
+    for j in range(open_at, len(code)):
+        depth += {"{": 1, "}": -1}.get(code[j], 0)
+        if depth == 0:
+            return code[open_at:j + 1]
+    return code[open_at:]
+
+
+def lint_classes(root: str) -> dict[str, str]:
+    """Test classes that read source text, as {"PalaceTests/Name": reason}.
+
+    A class counts when it is declared in a file under PalaceTests that uses
+    `#filePath` or `#file`, or under PalaceTests/MetaTests, its own body
+    declares a `test...()` method, and its superclass chain (resolved over
+    every PalaceTests file) reaches XCTestCase."""
+    base = Path(root)
+    files = sorted((base / "PalaceTests").rglob("*.swift"))
+    if not files:
+        raise RuntimeError(f"no Swift files under {base / 'PalaceTests'}")
+    parent: dict[str, str] = {}
+    declared: dict[str, list[str]] = {}
+    for f in files:
+        rel = f.relative_to(base).as_posix()
+        text = f.read_text(encoding="utf-8", errors="replace")
+        reads = rel.startswith(LINT_DIR) or SOURCE_READER.search(text) is not None
+        code = code_only(text)
+        for m in CLASS_DECL.finditer(code):
+            name, sup = m.group(1), m.group(2)
+            parent.setdefault(name, sup.split(".")[-1])
+            if reads and TEST_METHOD.search(class_body(code, m.end())):
+                declared.setdefault(name, []).append(rel)
+
+    def is_test(name: str) -> bool:
+        seen = set()
+        while name in parent and name not in seen:
+            seen.add(name)
+            name = parent[name]
+        return name == TEST_ROOT_CLASS
+
+    out = {}
+    for name, paths in sorted(declared.items()):
+        if is_test(name):
+            why = "lint test" if paths[0].startswith(LINT_DIR) else "reads source files"
+            out[f"PalaceTests/{name}"] = f"{why} ({paths[0]})"
+    return out
+
+
+def proposal(report: dict, root: str) -> dict:
+    """The selection proposal for this verdict; any doubt proposes the full suite."""
+    if not report["comment_only"]:
+        return {"stage": "lint-only", "mode": "full", "reasons": [report["reason"]]}
+    try:
+        classes = lint_classes(root)
+    except (OSError, RuntimeError) as exc:
+        return {"stage": "lint-only", "mode": "full",
+                "reasons": [f"could not list the source-reading classes: {exc}"]}
+    if not classes:
+        return {"stage": "lint-only", "mode": "full",
+                "reasons": ["no source-reading class found"]}
+    packages = any(f["path"].startswith("Palace/Packages/") for f in report["files"])
+    return {"stage": "lint-only", "mode": "lint-only", "classes": classes,
+            "extras": ["packages"] if packages else [],
+            "reasons": [report["reason"]]}
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Decide whether a change touches only Swift comments.")
     p.add_argument("--base", required=True)
@@ -149,12 +276,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tool", default="")
     p.add_argument("--repo", default=".")
     p.add_argument("--github-output", action="store_true")
+    p.add_argument("--proposal", help="write a selection proposal to this file")
     a = p.parse_args(argv)
     try:
         report = classify(a.repo, a.base, a.head, a.tool)
     except Exception as exc:  # noqa: BLE001 - any failure means the normal run
         report = {"comment_only": False, "reason": f"classifier error: {exc!r}", "files": []}
     print(json.dumps(report, indent=2))
+    if a.proposal:
+        try:
+            doc = proposal(report, a.repo)
+        except Exception as exc:  # noqa: BLE001 - any failure means the full suite
+            doc = {"stage": "lint-only", "mode": "full", "reasons": [f"proposal error: {exc!r}"]}
+        Path(a.proposal).write_text(json.dumps(doc, indent=2) + "\n")
+        print(f"proposal: mode {doc['mode']}, {len(doc.get('classes') or {})} class(es)")
     if a.github_output:
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             out.write(f"comment_only={'true' if report['comment_only'] else 'false'}\n")

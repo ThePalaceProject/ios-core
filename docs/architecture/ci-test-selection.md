@@ -48,6 +48,29 @@ planner uses fewer shards rather than plan an empty one.
    plan must hold every enumerated class. Then `verify-union` proves every
    planned class ran in exactly one shard.
 
+## The lint-only stage
+
+`scripts/ci-comment-only.py` proposes `lint-only` when every changed path is a
+Swift file under `Palace/`, `PalaceTests/` or `PalaceUITests/` (not a
+`Package.swift`) that exists on both sides with mode 100644, and its token
+stream is unchanged. The tokens come from `scripts/swift-token-dump`, built on
+swift-syntax 603.0.2: comments and whitespace are dropped; token kinds (`a -b`
+against `a - b`), line breaks between tokens and whitespace inside string
+literals are kept. A parse error, unusual trivia, a byte-order mark, a tool
+failure or timeout, or any other changed file proposes `full`.
+
+The run still builds both app targets (the noDRM build runs because `Palace/`
+changed) and runs the classes that can see a comment: every XCTestCase subclass
+with a test method in a `PalaceTests` file that uses `#filePath` or `#file`,
+and every one under `PalaceTests/MetaTests`, plus the package tests when a
+changed file is under `Palace/Packages/`. `#line` values move when lines are
+added; no gate depends on them, and the nightly full run covers the rest.
+
+`scripts/ci-comment-only-validate.py` checks the classifier offline: comments
+stripped from tracked files must be accepted, `scripts/palace_mutate.py`
+mutants must be refused, and every pair accepted in a replay of merged pull
+requests is listed for review.
+
 ## Switches
 
 - `CI_TEST_SELECTION`: `off` (or unset) < `lint-only` < `package` < `impact`.

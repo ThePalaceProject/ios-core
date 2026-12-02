@@ -295,3 +295,154 @@ def test_the_swift_syntax_version_is_pinned_exactly():
     resolved = json.loads((REPO / "scripts/swift-token-dump/Package.resolved").read_text())
     pins = {p["identity"]: p["state"].get("version") for p in resolved["pins"]}
     assert pins == {"swift-syntax": "603.0.2"}
+
+
+# --- the lint-only proposal ----------------------------------------------------
+
+def _tree(tmp_path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    return tmp_path
+
+
+READER = "let here = URL(fileURLWithPath: #filePath)\n"
+
+
+def test_lint_classes_are_the_test_classes_that_read_sources(tmp_path):
+    root = _tree(tmp_path, {
+        "PalaceTests/Support/Base.swift":
+            "class PalaceTestCase: XCTestCase {\n  func helper() {}\n}\n",
+        "PalaceTests/A/ReaderTests.swift": READER +
+            "final class ReaderTests: XCTestCase {\n  func testA() {}\n}\n"
+            "@MainActor class DerivedTests: PalaceTestCase {\n  func testB() {}\n}\n"
+            "class NoTestsHere: XCTestCase {\n  func helper() {}\n}\n"
+            "class NotATest: NSObject {\n  func testLooksLikeOne() {}\n}\n",
+        "PalaceTests/MetaTests/SomeLintTests.swift":
+            "class SomeLintTests: XCTestCase {\n  func testLint() {}\n}\n"
+            'let fixture = """\nclass FixtureTests: XCTestCase {\n  func testX() {}\n}\n"""\n'
+            "// class CommentedTests: XCTestCase { func testY() {} }\n",
+        "PalaceTests/B/PlainTests.swift":
+            "class PlainTests: XCTestCase {\n  func testC() {}\n}\n",
+    })
+    assert sorted(co.lint_classes(str(root))) == [
+        "PalaceTests/DerivedTests", "PalaceTests/ReaderTests", "PalaceTests/SomeLintTests"]
+
+
+def test_lint_classes_needs_test_sources(tmp_path):
+    with pytest.raises(RuntimeError):
+        co.lint_classes(str(tmp_path))
+
+
+def test_the_real_tree_selects_lint_and_source_reading_classes():
+    classes = co.lint_classes(str(REPO))
+    meta = [c for c, why in classes.items() if why.startswith("lint test")]
+    readers = [c for c, why in classes.items() if why.startswith("reads source files")]
+    assert meta and readers
+    assert "PalaceTests/PalaceTestCase" not in classes
+
+
+def _report(comment_only, paths=("Palace/A/One.swift",)):
+    return {"comment_only": comment_only, "reason": "why",
+            "files": [{"path": p, "verdict": "comment-only"} for p in paths]}
+
+
+def test_a_code_change_proposes_the_full_suite(tmp_path):
+    doc = co.proposal(_report(False), str(tmp_path))
+    assert doc == {"stage": "lint-only", "mode": "full", "reasons": ["why"]}
+
+
+def test_a_comment_only_change_proposes_the_lint_classes(tmp_path):
+    root = _tree(tmp_path, {"PalaceTests/MetaTests/L.swift":
+                            "class LTests: XCTestCase {\n  func testL() {}\n}\n"})
+    doc = co.proposal(_report(True), str(root))
+    assert doc["mode"] == "lint-only" and doc["stage"] == "lint-only"
+    assert list(doc["classes"]) == ["PalaceTests/LTests"]
+    assert doc["extras"] == []
+
+
+def test_a_package_file_adds_the_package_tests(tmp_path):
+    root = _tree(tmp_path, {"PalaceTests/MetaTests/L.swift":
+                            "class LTests: XCTestCase {\n  func testL() {}\n}\n"})
+    doc = co.proposal(_report(True, ("Palace/Packages/P/Sources/P/X.swift",)), str(root))
+    assert doc["extras"] == ["packages"]
+
+
+@pytest.mark.parametrize("files", [{}, {"PalaceTests/A.swift": "let a = 1\n"}])
+def test_no_lint_classes_proposes_the_full_suite(tmp_path, files):
+    doc = co.proposal(_report(True), str(_tree(tmp_path, files)))
+    assert doc["mode"] == "full"
+
+
+def _selection():
+    spec = importlib.util.spec_from_file_location("ci_test_selection",
+                                                  REPO / "scripts/ci-test-selection.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("switch,mode", [("off", "full"), ("lint-only", "lint-only"),
+                                         ("impact", "lint-only")])
+def test_the_selection_step_accepts_the_proposal_only_when_switched_on(tmp_path, switch, mode):
+    sel = _selection()
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(co.proposal(_report(True), str(REPO))))
+    doc, problem = sel.read_proposal(str(path))
+    assert doc is not None, problem
+    out = sel.decide(["Palace/A/One.swift"], event="pull_request", base_ref="develop",
+                     head_ref="topic", switch=switch, labels=[], proposals=[str(path)],
+                     relevant=set())
+    assert out["mode"] == mode, out
+
+
+def test_cli_writes_a_full_proposal_when_the_tool_is_missing(repo, tmp_path):
+    (repo / "Palace/A/One.swift").write_text("// note\nlet a = 1\n")
+    _commit(repo)
+    prop = tmp_path / "prop.json"
+    r = subprocess.run([sys.executable, str(REPO / "scripts/ci-comment-only.py"), "--repo", str(repo),
+                        "--base", "HEAD~1", "--head", "HEAD", "--tool", str(tmp_path / "absent"),
+                        "--proposal", str(prop)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(prop.read_text())["mode"] == "full"
+
+
+# --- the Unit Tests wiring ------------------------------------------------------
+
+def _changes_steps():
+    import yaml
+    return yaml.safe_load((REPO / ".github/workflows/unit-testing.yml").read_text())[
+        "jobs"]["changes"]["steps"]
+
+
+def _step(name):
+    return next(s for s in _changes_steps() if s.get("name") == name)
+
+
+@pytest.mark.parametrize("event,switch,runs", [
+    ("pull_request", "lint-only", True), ("pull_request", "package", True),
+    ("pull_request", "impact", True), ("pull_request", "off", False),
+    ("pull_request", "", False), ("pull_request", "bogus", False),
+    ("merge_group", "impact", False), ("workflow_dispatch", "lint-only", False),
+])
+def test_the_comment_only_check_runs_only_on_switched_on_pull_requests(tmp_path, event, switch, runs):
+    out = tmp_path / "out"
+    out.write_text("")
+    subprocess.run(["bash", "-c", _step("Check whether a comment-only proposal can apply")["run"]],
+                   check=True, capture_output=True,
+                   env={**os.environ, "GITHUB_OUTPUT": str(out), "EVENT": event, "SWITCH": switch})
+    assert ("run=true" in out.read_text()) is runs
+
+
+def test_the_proposal_reaches_the_decide_step_and_failures_do_not_fail_the_job():
+    names = [s.get("name") for s in _changes_steps()]
+    assert names.index("Classify a comment-only change") < names.index("Decide which tests run")
+    classify = _step("Classify a comment-only change")
+    build = _step("Build the token dumper")
+    assert classify["continue-on-error"] is True and build["continue-on-error"] is True
+    assert "--proposal selection/comment-only-proposal.json" in classify["run"]
+    assert "--base HEAD^1 --head HEAD" in classify["run"]
+    assert "--proposal selection/comment-only-proposal.json" in _step("Decide which tests run")["run"]
+    checkout = _step("Checkout")["with"]
+    assert checkout["fetch-depth"] == 2 and "PalaceTests" in checkout["sparse-checkout"]
