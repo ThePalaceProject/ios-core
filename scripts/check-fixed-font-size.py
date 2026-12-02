@@ -167,10 +167,21 @@ def blank(text: str) -> str:
     def string_end(i: int) -> int:
         """Index just past the string literal whose opening quote(s) start at i."""
         multi = text.startswith('"""', i)
+        hashes = 0  # raw string #"..."#: only \#( interpolates
+        while i - hashes > 0 and text[i - hashes - 1] == "#":
+            hashes += 1
+        close = ('"""' if multi else '"') + "#" * hashes
         j = i + (3 if multi else 1)
         while j < n:
-            if text.startswith("\\(", j):
-                depth, j = 1, j + 2
+            if hashes and text.startswith(close, j):
+                return j + len(close)
+            if hashes and not text.startswith("\\" + "#" * hashes, j):
+                if text[j] == "\n" and not multi:
+                    return j + 1
+                j += 1
+                continue
+            if text.startswith("\\" + "#" * hashes + "(", j):
+                depth, j = 1, j + 2 + hashes
                 while j < n and depth:
                     if text[j] == '"':
                         j = string_end(j)
@@ -328,7 +339,8 @@ def destination_regions(src: Source) -> list[tuple[int, int]]:
             arg = re.search(r"\bdestination\s*:", src.code[open_at:close])
             if not arg:  # NavigationLink("Title") { destination }
                 after = re.match(r"\s*\{", src.code[close + 1:])
-                if after:
+                # With a labeled argument (value:) the closure is the label.
+                if after and not re.search(r"\b\w+\s*:", src.code[open_at + 1:close]):
                     brace = close + after.end()
                     regions.append((brace, src.match.get(brace, brace)))
                 continue

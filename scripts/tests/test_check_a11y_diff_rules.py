@@ -434,10 +434,11 @@ def test_children_of_a_titled_destination_container_are_not_screens(tmp_path):
     assert r.returncode == 0, r.stdout
 
 
-def test_a_title_two_views_down_titles_the_screen(tmp_path):
+def test_a_title_three_views_down_titles_the_screen(tmp_path):
     repo = _repo(tmp_path)
     write(repo, "Palace/Leaf.swift", view("Leaf", 'Text("x").navigationTitle("Pushed")'))
-    write(repo, "Palace/Middle.swift", view("Middle", "Leaf()"))
+    write(repo, "Palace/Inner.swift", view("Inner", "Leaf()"))
+    write(repo, "Palace/Middle.swift", view("Middle", "Inner()"))
     write(repo, "Palace/PushedView.swift", view("PushedView", "Middle()"))
     r = check(repo)
     assert r.returncode == 0, r.stdout
@@ -503,3 +504,23 @@ def test_a_brace_or_slashes_inside_string_interpolation_do_not_break_scopes(tmp_
     r = check(repo)
     assert r.returncode == 1, r.stdout
     assert "Palace/Badge.swift:10: reduce motion: .animation(_:) with no Reduce Motion check in Spinner" in r.stdout
+
+
+def test_a_value_navigation_link_label_is_not_a_screen(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/List.swift", view(
+        "ShelfScreen", 'List { NavigationLink(value: 1) { ShelfRow(id: 1) } }.navigationTitle("Shelf")'))
+    write(repo, "Palace/ShelfRow.swift", view("ShelfRow"))
+    r = check(repo)
+    assert r.returncode == 0, r.stdout
+
+
+def test_a_raw_string_with_a_literal_interpolation_marker_does_not_hide_code(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Fade.swift",
+          'import SwiftUI\nlet pattern = #"\\("#\n'
+          "struct Fade: View {\n    @State var on = false\n"
+          "    var body: some View { Text(\"x\").animation(.easeIn, value: on) }\n}\n")
+    r = check(repo)
+    assert r.returncode == 1, r.stdout
+    assert "Palace/Fade.swift:5: reduce motion" in r.stdout
