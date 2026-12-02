@@ -244,6 +244,26 @@ final class AdobeRunLoopWaitTests: XCTestCase {
     func testPump_whenDone_returnsTrue() {
         XCTAssertTrue(AdobeRunLoopWait.pump(until: { true }, timeout: 10))
     }
+
+    /// A read that finishes before the deadline returns true.
+    func testPump_whenDoneBeforeTheDeadline_returnsTrue() {
+        var checks = 0
+        var clock = Date(timeIntervalSince1970: 0)
+        let finished = AdobeRunLoopWait.pump(until: { checks += 1; return checks >= 3 }, timeout: 10,
+                                             now: { defer { clock.addTimeInterval(1) }; return clock },
+                                             slice: 0.001)
+        XCTAssertTrue(finished)
+    }
+
+    /// Reaching the deadline exactly ends the wait; it does not run one more slice.
+    func testPump_atExactlyTheDeadline_returnsFalse() {
+        var checks = 0
+        var times = [Date(timeIntervalSince1970: 0), Date(timeIntervalSince1970: 10)]
+        let finished = AdobeRunLoopWait.pump(until: { checks += 1; return checks >= 2 }, timeout: 10,
+                                             now: { times.count > 1 ? times.removeFirst() : times[0] },
+                                             slice: 0.001)
+        XCTAssertFalse(finished)
+    }
 }
 #endif
 
