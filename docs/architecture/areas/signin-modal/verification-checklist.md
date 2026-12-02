@@ -74,7 +74,7 @@ PR #907 (`da9875e28`) converted the SAML web view, the last `UIViewController` i
 | Module / file | Owner | Public surface (changes break callers) |
 |---------------|-------|---------------------------------------|
 | `Palace/SignInLogic/SignInModalView.swift` | Main target | `SignInModalView`; `SignInModalPresenter` (`@MainActor @objcMembers`, static `presentSignInModal`, `presentSignInModalForCurrentAccount`, `makeSignInModalController`); `SignInModalDismisser`. `@objcMembers`: search `*.m`/`*.mm` before deleting a member. |
-| `Palace/SignInLogic/SignInModalSheetPresenter.swift` | Main target | `SignInModalSheetPresenting`, `SignInModalSheetPresenter` (`@Published presentationState`, `inFlight` guard, `productionDriver`), `SignInPresentationState`. Held by `AppContainer.signInModalSheetPresenter`. |
+| `Palace/SignInLogic/SignInModalSheetPresenter.swift` | Main target | `SignInModalSheetPresenting`, `SignInModalSheetPresenter` (`@Published presentationState`, a `SignInModalRequestGate`, `productionDriver`), `SignInPresentationState`. Held by `AppContainer.signInModalSheetPresenter`. |
 | `Palace/SignInLogic/SignInModalPresenter+SignInModalPresenting.swift` | Main target | `CoordinatorSignInModalPresenter`, the `SignInModalPresenting` adapter that `AppContainer` injects into the PalaceAuth `AuthCoordinator`. |
 | `Palace/SignInLogic/SignInWebSheet*.swift` (4 files) | Main target | `SignInWebSheet`, `SignInWebSheetViewModel` (built by 3 callers), `SignInWebSheetPresenter` static API, `SignInWebViewCoordinator`. |
 
@@ -103,11 +103,11 @@ Completion runs after dismissal on success and on cancel alike; callers decide b
 
 ## 4. Presentation lifecycle invariants (do not regress)
 
-1. **Duplicate suppression, two layers:** `SignInModalSheetPresenter.inFlight` suppresses a second presentation through the container's presenter, and the static `SignInModalPresenter.isPresenting` flag suppresses a second UIKit presentation. Concurrent 401s from catalog refresh, bookmark sync and profile fetch must not stack modals. A suppressed call does not fire its completion. Tests: `SignInModalLifecycleTests.testPresenter_singleFlight_secondPresentationBeforeFirstDismisses_isNoOp`.
+1. **One modal at a time, two layers, no dropped request:** `SignInModalSheetPresenter` and the static `SignInModalPresenter` each hold a `SignInModalRequestGate`. Concurrent 401s from catalog refresh, bookmark sync and profile fetch must not stack modals. A request that arrives while a modal is up joins it: `SignInModalRequestGate.admit` keeps its completion, and `SignInModalRequestGate.close` runs it after the first one when the modal closes. Callers such as the auth coordinator's credential refresh wait on that completion, so a dropped one stalls them for the session. Tests: `SignInModalLifecycleTests.testPresenter_singleFlight_secondPresentationBeforeFirstDismisses_joinsAndCompletesWithIt`, `SignInModalRequestGateTests`.
 2. **No-form skip:** when `needsAuth` is false, fire the completion and do not present or publish state (SQ-005). Test: `SignInModalLifecycleTests.testPresenter_currentAccountNeedsNoAuth_shortCircuitsWithoutPublishingState`.
-3. **Account-switch suppression:** a 401 that arrives during a library switch does not prompt for the old library (F-032), in `SignInModalPresenter.presentSignInModal`.
+3. **Account-switch suppression:** a 401 that arrives during a library switch does not prompt for the old library (F-032), in `SignInModalPresenter.presentSignInModal`. The request completes at once, and its caller re-checks credentials. Test: `SignInModalRequestCompletionTests`.
 4. **Completion fires after dismissal:** `SignInModalDismissalHosting.viewDidDisappear` (fired once, `presentingViewController == nil`) is the only place the caller's completion runs. `SignInModalView` passes `completion: nil` and never calls it inline. This is the PP-4114 fix (commit `8ed7451c1`); do not add an inline completion to the view body.
-5. **Clear the guards before the completion:** `SignInModalPresenter` clears `isPresenting`, and `SignInModalSheetPresenter` clears `presentationState` and `inFlight`, before the caller's completion runs. The completion may present a half sheet (BookDetail does). Test: `SignInModalLifecycleTests.testPresenter_presentingToDismissed_clearsPresentationStateOnDriverCompletion`.
+5. **Clear the guards before the completion:** `SignInModalRequestGate.close` opens the gate, and `SignInModalSheetPresenter` clears `presentationState`, before the caller's completion runs. The completion may present a half sheet (BookDetail does). Test: `SignInModalLifecycleTests.testPresenter_presentingToDismissed_clearsPresentationStateOnDriverCompletion`.
 6. **Dismiss only once the chain is settled:** `SignInModalDismisser.dismissWhenSettled`. Tests: `SignInModalAutoDismissTests`.
 7. **`forceReauthMode` is `true`** in the wrapped `AccountDetailView`. A caller that wants the non-force path is a separate decision and needs the cancel semantics re-evaluated.
 
@@ -156,7 +156,7 @@ A problem document served during SAML sign-in reaches the user through `SignInWe
 - **`SignInWebSheetPresenter` is static.** `LegacySAMLWebViewPresenter` and the two `Palace/MyBooks/` callers use it. Do not add new static-API callers; an instance-based presenter would need the same treatment `CoordinatorSignInModalPresenter` gives the sign-in modal.
 - **The modal is still presented imperatively.** `SignInModalSheetPresenter` publishes `presentationState` for SwiftUI observers, but the presentation itself goes through `SignInModalPresenter.presentSignInModal` and `TPPPresentationUtils.safelyPresent` into a `UIHostingController`. A caller that presents another sheet synchronously in the completion is exposed to the PP-4114 race; drive the next sheet from published state instead.
 - **A full-SwiftUI modal would need to buffer early requests.** `DLNavigator.login` can ask for the modal from a deep link; a `.sheet`-based modal would have to hold that request until its root view appears.
-- **Fire-and-forget callers** — `TPPNetworkExecutor.presentSignInAfterRefusedRefresh` and `MyBooksViewModel.reloadData` pass `completion: nil`. A suppressed duplicate presentation also never fires its completion. Do not assume a completion runs.
+- **Fire-and-forget callers** — `TPPNetworkExecutor.presentSignInAfterRefusedRefresh` and `MyBooksViewModel.reloadData` pass `completion: nil`. Every request with a completion gets it: when its modal closes, when the modal it joined closes, or at once when no modal is shown.
 
 ---
 
@@ -185,10 +185,11 @@ Before any non-trivial change in this area:
 **This file is owned by the sign-in modal area.** If you change anything in the files listed in Section 2, update the relevant section here before you commit. Changes that touch both this surface and the auth-flow business logic update both checklists.
 
 <!-- anchors
-type: SignInModalView SignInModalPresenter SignInModalSheetPresenter SignInModalSheetPresenting SignInPresentationState SignInModalDismisser SignInModalDismissalHosting CoordinatorSignInModalPresenter
+type: SignInModalView SignInModalPresenter SignInModalRequestGate SignInModalSheetPresenter SignInModalSheetPresenting SignInPresentationState SignInModalDismisser SignInModalDismissalHosting CoordinatorSignInModalPresenter
 type: SignInWebSheet SignInWebSheetPresenter SignInWebSheetViewModel SignInWebViewCoordinator LegacySAMLWebViewPresenter DownloadCenterSignInRoute UserAccountAuthHelper
-member: SignInModalView.shouldAutoDismiss SignInModalPresenter.presentSignInModal SignInModalPresenter.presentSignInModalForCurrentAccount SignInModalPresenter.makeSignInModalController SignInModalPresenter.isPresenting
-member: SignInModalSheetPresenter.presentSignInModalForCurrentAccount SignInModalSheetPresenter.presentationState SignInModalSheetPresenter.inFlight SignInModalSheetPresenter.productionDriver
+member: SignInModalView.shouldAutoDismiss SignInModalPresenter.presentSignInModal SignInModalPresenter.presentSignInModalForCurrentAccount SignInModalPresenter.makeSignInModalController
+member: SignInModalSheetPresenter.presentSignInModalForCurrentAccount SignInModalSheetPresenter.presentationState SignInModalSheetPresenter.productionDriver
+member: SignInModalRequestGate.admit SignInModalRequestGate.close SignInModalRequestGate.isPresenting
 member: SignInModalDismisser.dismissWhenSettled SignInModalDismisser.maxChecks SignInModalDismissalHosting.viewDidDisappear CoordinatorSignInModalPresenter.presentSignInModalForCurrentAccount
 member: SignInWebSheetPresenter.present SignInWebSheetPresenter.presentOnTop SignInWebSheetPresenter.dismissTop SignInWebSheetViewModel.recordProblem SignInWebSheetViewModel.recordCancel
 member: LegacySAMLWebViewPresenter.presentSAMLWebView LegacySAMLWebViewPresenter.dismissSAMLWebView UserAccountAuthHelper.needsAuth AppContainer.signInModalSheetPresenter AppContainer.routeDownloadCenterSignIn
@@ -198,7 +199,8 @@ member: TPPSignInBusinessLogic.oauthLogIn TPPSignInBusinessLogic.oidcLogIn Accou
 cases: AccountDetails.AuthType = basic coppa anonymous oauthIntermediary saml token oidc none
 cases: SignInPresentationState = forCurrentAccount forSpecificAccount
 test: SignInModalPredicateTests SignInModalAutoDismissTests SignInModalSAMLOIDCTests SignInWebSheetViewModelTests SignInWebSheetIntegrationTests LegacySAMLProblemDocumentPropagationTests
-test: SignInModalLifecycleTests.testPresenter_singleFlight_secondPresentationBeforeFirstDismisses_isNoOp
+test: SignInModalLifecycleTests.testPresenter_singleFlight_secondPresentationBeforeFirstDismisses_joinsAndCompletesWithIt
+test: SignInModalRequestGateTests SignInModalRequestCompletionTests
 test: SignInModalLifecycleTests.testPresenter_currentAccountNeedsNoAuth_shortCircuitsWithoutPublishingState
 test: SignInModalLifecycleTests.testPresenter_presentingToDismissed_clearsPresentationStateOnDriverCompletion
 -->
