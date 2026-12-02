@@ -9,6 +9,12 @@ name: Cleanup PR caches
 #
 # Delete-only + best-effort — this workflow can never fail a build; a delete that
 # 404s (already evicted) is ignored.
+#
+# It also cancels the closed PR's unfinished macOS runs (Unit Tests, Thread
+# Sanitizer, UI Journeys, NonDRM Build, Ledger Analysis, Audiobook Toolkit
+# Tests) for its head commit: they would otherwise hold runners from a pool of
+# about five for up to an hour. Palace Build and the Jira workflows are left
+# alone, and so are a merge's own runs, which are on the merge commit.
 
 on:
   pull_request:
@@ -43,3 +49,18 @@ jobs:
               echo "could not delete $id (already evicted?) — ignoring"
             fi
           done
+
+  cancel-macos-runs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-cancel-pr-runs.py
+          sparse-checkout-cone-mode: false
+      - name: Cancel this PR's unfinished macOS runs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci-cancel-pr-runs.py --repo "$REPO" --sha "$HEAD_SHA"

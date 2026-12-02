@@ -11,25 +11,18 @@ jobs:
   check-version:
     # Only when the PR actually merged — skip the macos-26 version probe on closed-but-unmerged PRs.
     if: github.event.pull_request.merged == true
-    # Use macos-26 for Xcode 26 / iOS 26 SDK (required for App Store starting April 2026)
-    # See: https://github.blog/changelog/2025-09-11-actions-macos-26-image-now-in-public-preview/
-    runs-on: macos-26
+    # Reads the version from the project file (scripts/palace-version.py), so it
+    # needs no Xcode and no macOS runner; only upload-build below does.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-
-      
-      - name: Checkout main repo and submodules
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true
-          token: ${{ secrets.CI_GITHUB_ACCESS_TOKEN }}
-
-      - name: Set up Xcode 26
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: '26.6'
-
-      - name: Verify Xcode Version
-        run: xcodebuild -version
+          sparse-checkout: |
+            scripts
+            Palace.xcodeproj/project.pbxproj
+          sparse-checkout-cone-mode: false
 
       - id: checkVersion
         name: Check Build Version
