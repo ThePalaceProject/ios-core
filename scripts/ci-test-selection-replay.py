@@ -124,9 +124,17 @@ def first_attempt_failures(pr: dict) -> list[dict]:
         if not history.log_is_readable(log):
             continue
         for test, verdicts in history.scan_log(log).items():
-            if verdicts and all(v in ("failed", "killed") for v in verdicts):
-                out.append({"run": r["databaseId"], "test": test, "verdicts": verdicts})
+            out.append({"run": r["databaseId"], "test": test, "verdicts": verdicts,
+                        "counted": counts_as_failure(verdicts)})
     return out
+
+
+# A regression fails every iteration the run gives it. A test killed at the
+# time allowance in every iteration is a runner stall as often as a hang, so
+# a kill-only record is listed, not counted, unless an assertion also failed.
+def counts_as_failure(verdicts: list[str]) -> bool:
+    return (bool(verdicts) and all(v in ("failed", "killed") for v in verdicts)
+            and "failed" in verdicts)
 
 
 def main(argv: list[str]) -> int:
@@ -148,16 +156,20 @@ def main(argv: list[str]) -> int:
         if args.failures:
             rec["failures"] = first_attempt_failures(pr)
             selected = set(rec.get("selected_classes", []))
-            rec["misses"] = [x for x in rec["failures"] if rec["mode"] == "selected"
-                             and f"PalaceTests/{x['test'].split('.')[0]}" not in selected]
+            outside = [x for x in rec["failures"] if rec["mode"] == "selected"
+                       and f"PalaceTests/{x['test'].split('.')[0]}" not in selected]
+            rec["misses"] = [x for x in outside if x["counted"]]
+            rec["listed"] = [x for x in outside if not x["counted"]]
         results.append(rec)
         print(f"#{rec['number']}: {rec['mode']} {rec.get('selected', '')}", flush=True)
     Path(args.out).write_text(json.dumps(results, indent=1) + "\n")
     modes = Counter(r["mode"] for r in results)
     print(f"modes: {dict(modes)}")
     if args.failures:
-        print(f"failures: {sum(len(r.get('failures', [])) for r in results)}; "
-              f"misses: {sum(len(r.get('misses', [])) for r in results)}")
+        print(f"failures counted: {sum(1 for r in results for f in r.get('failures', []) if f['counted'])}; "
+              f"listed only: {sum(1 for r in results for f in r.get('failures', []) if not f['counted'])}; "
+              f"misses: {sum(len(r.get('misses', [])) for r in results)}; "
+              f"listed outside a selection: {sum(len(r.get('listed', [])) for r in results)}")
     return 0
 
 
