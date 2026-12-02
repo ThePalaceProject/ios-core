@@ -8,7 +8,10 @@
 //  runtime (device VoiceOver / simdrive host-AX), not here.
 //
 
+import WebKit
 import XCTest
+import ReadiumNavigator
+import ReadiumShared
 @testable import Palace
 
 @MainActor
@@ -103,5 +106,196 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     // Localized templates are interpolated into the DOM walker.
     XCTAssertTrue(js.contains("Footnote"))
     XCTAssertTrue(js.contains("Back to reference"))
+  }
+
+  // MARK: - userScript()
+
+  /// Readium builds a new web view on every spread load and reload; the label
+  /// pass has to run in each one at load, in the frame that holds the chapter.
+  func testUserScript_runsTheAnnotationAtDocumentEndInEveryFrame() {
+    let script = FA.userScript()
+
+    XCTAssertEqual(script.source, FA.annotationJavaScript())
+    XCTAssertEqual(script.injectionTime, .atDocumentEnd)
+    XCTAssertFalse(script.isForMainFrameOnly, "fixed-layout spreads render chapters in iframes")
+  }
+
+  // MARK: - LinkFocus
+
+  /// Following an in-page link with VoiceOver on moves focus to the link target.
+  func testLinkFocus_inPageLinkWithVoiceOver_focusesItsFragmentAfterTheJump() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2f", voiceOverRunning: true)
+
+    XCTAssertEqual(focus.fragmentToFocus(afterJumpTo: ["ft2f"]), "ft2f")
+  }
+
+  func testLinkFocus_whenVoiceOverIsOff_doesNotFocus() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2f", voiceOverRunning: false)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["ft2f"]))
+  }
+
+  func testLinkFocus_linkWithoutFragment_doesNotFocus() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/chapter2.xhtml", voiceOverRunning: true)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: []))
+  }
+
+  func testLinkFocus_linkWithEmptyFragment_doesNotFocus() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/chapter2.xhtml#", voiceOverRunning: true)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: [""]))
+  }
+
+  /// Table-of-contents jumps and the reading-position restore also report a
+  /// jump; only a followed link may move VoiceOver focus.
+  func testLinkFocus_jumpWithoutAFollowedLink_doesNotFocus() {
+    var focus = FA.LinkFocus()
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["reading-420"]))
+  }
+
+  func testLinkFocus_jumpToAnotherFragment_doesNotFocusAndDropsThePendingTarget() {
+    var focus = FA.LinkFocus()
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2f", voiceOverRunning: true)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["reading-420"]))
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["ft2f"]),
+                 "a later jump must not inherit a target from an earlier link")
+  }
+
+  func testLinkFocus_isConsumedByTheFirstMatchingJump() {
+    var focus = FA.LinkFocus()
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2f", voiceOverRunning: true)
+
+    XCTAssertEqual(focus.fragmentToFocus(afterJumpTo: ["ft2f"]), "ft2f")
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["ft2f"]))
+  }
+
+  func testLinkFocus_percentEncodedFragment_isMatchedDecoded() {
+    var focus = FA.LinkFocus()
+
+    focus.linkActivated(href: "OPS/tests.xhtml#note%201", voiceOverRunning: true)
+
+    XCTAssertEqual(focus.fragmentToFocus(afterJumpTo: ["note 1"]), "note 1")
+  }
+
+  /// A later link replaces an earlier one that never produced a jump.
+  func testLinkFocus_secondLinkBeforeAnyJump_targetsTheSecondLink() {
+    var focus = FA.LinkFocus()
+    focus.linkActivated(href: "OPS/tests.xhtml#ft1", voiceOverRunning: true)
+
+    focus.linkActivated(href: "OPS/tests.xhtml#ft2", voiceOverRunning: true)
+
+    XCTAssertEqual(focus.fragmentToFocus(afterJumpTo: ["ft2"]), "ft2")
+  }
+
+  func testLinkFocus_linkWithVoiceOverOffAfterOneWithItOn_clearsThePendingTarget() {
+    var focus = FA.LinkFocus()
+    focus.linkActivated(href: "OPS/tests.xhtml#ft1", voiceOverRunning: true)
+
+    focus.linkActivated(href: "OPS/tests.xhtml#ft1", voiceOverRunning: false)
+
+    XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["ft1"]))
+  }
+
+  // MARK: - focusTargetJavaScript(elementID:)
+
+  /// The element id is passed as a JSON string literal, so an id holding a
+  /// quote cannot end the string and run as script.
+  /// Readium wraps fixed-layout scripts in a template literal, where `${` in a
+  /// book's id would be evaluated.
+  func testFocusTargetJS_idWithDollarBrace_carriesNoTemplateInterpolation() {
+    let js = FA.focusTargetJavaScript(elementID: "a${alert(1)}")
+
+    XCTAssertFalse(js.contains("${"))
+    XCTAssertTrue(js.contains("a\\u0024{alert(1)}"))
+  }
+
+  func testFocusTargetJS_quotesTheElementIDAsAJSONString() {
+    let js = FA.focusTargetJavaScript(elementID: "a\"b")
+
+    XCTAssertTrue(js.contains("\"a\\\"b\""))
+  }
+
+  // MARK: - Reader wiring
+
+  /// Readium calls these through its delegate protocols; a signature that only
+  /// nearly matches would leave Readium's default in place with no error.
+  private func makeReader() throws -> TPPEPUBViewController {
+    let publication = Publication(manifest: Manifest(
+      metadata: Metadata(title: "Footnote Fixture", languages: ["en"]),
+      readingOrder: [Link(href: "chapter1.xhtml", mediaType: .xhtml)]
+    ))
+    return try TPPEPUBViewController(
+      publication: publication,
+      book: TPPBookMocker.snapshotEPUB(),
+      initialLocation: nil,
+      preferences: EPUBPreferences(),
+      navigationHub: NavigationCoordinatorHub(tabRouterHub: nil)
+    )
+  }
+
+  func testReader_setupUserScripts_addsTheFootnoteLabelScript() throws {
+    let reader = try makeReader()
+    let controller = WKUserContentController()
+
+    (reader as EPUBNavigatorDelegate).navigator(reader.epubNavigator, setupUserScripts: controller)
+
+    XCTAssertEqual(controller.userScripts.map(\.source), [FA.annotationJavaScript()])
+  }
+
+  private func jump(_ reader: TPPEPUBViewController, toFragment fragment: String) {
+    let target = Locator(href: AnyURL(string: "chapter1.xhtml")!, mediaType: .xhtml,
+                         locations: Locator.Locations(fragments: [fragment]))
+    (reader as NavigatorDelegate).navigator(reader.epubNavigator, didJumpTo: target)
+  }
+
+  func testReader_followedLinkWithVoiceOver_focusesItsTargetAfterTheMatchingJump() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    var focused: [String] = []
+    reader.focusLinkTarget = { focused.append($0) }
+
+    let allowed = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                               shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
+    jump(reader, toFragment: "ft2f")
+
+    XCTAssertTrue(allowed, "following a link must not be blocked")
+    XCTAssertEqual(focused, ["ft2f"])
+  }
+
+  func testReader_followedLinkWithVoiceOver_jumpElsewhere_focusesNothing() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    var focused: [String] = []
+    reader.focusLinkTarget = { focused.append($0) }
+
+    _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                      shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
+    jump(reader, toFragment: "reading-420")
+
+    XCTAssertEqual(focused, [])
+  }
+
+  func testReader_followedLinkWithoutVoiceOver_focusesNothing() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { false }
+    var focused: [String] = []
+    reader.focusLinkTarget = { focused.append($0) }
+
+    _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                      shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
+    jump(reader, toFragment: "ft2f")
+
+    XCTAssertEqual(focused, [])
   }
 }

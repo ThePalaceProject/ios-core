@@ -79,7 +79,11 @@ comment (`ledger.yml`).
 The authored body may state a result only if it names where CI (or an attached artifact)
 reproduces it. `swift test 258/258` is trust-me until the package suite runs in CI and
 comments the number back. Enforced by: the `## Evidence` section of the body
-(`PULL_REQUEST_TEMPLATE.md`) and, over time, package-suite CI jobs. The honest interim
+(`PULL_REQUEST_TEMPLATE.md`) and, over time, package-suite CI jobs. `pr-hygiene.yml`
+passes the PR's commits to `scripts/check-pr-hygiene.py`, which fails a body whose
+Evidence names a commit that is not in the PR (a superseded push, or another PR's text)
+and warns when commits after the reviewed commit change files other than through a
+merge of the base branch. The honest interim
 state — "reproduced by CI job X" vs. "self-attested, not yet CI-reproduced" — is stated,
 not hidden.
 

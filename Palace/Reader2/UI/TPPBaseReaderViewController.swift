@@ -935,6 +935,14 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     /// Subclasses can override to react to page changes.
     func didChangeLocation(_ locator: Locator) {}
 
+    /// Called when the patron follows a link in the publication content,
+    /// before the navigator jumps to it.
+    func willFollowLink(_ link: ReadiumShared.Link) {}
+
+    /// Called after the navigator jumps to a location (a followed link, the
+    /// table of contents, or a restore).
+    func didJump(to locator: Locator) {}
+
     // MARK: - Keyboard Handling
 
     @MainActor
@@ -1017,6 +1025,12 @@ extension TPPBaseReaderViewController: NavigatorDelegate {
         }
     }
 
+    // Declared here, not in a subclass: the protocol conformance belongs to
+    // this class, so a subclass method would not replace the default witness.
+    func navigator(_ navigator: Navigator, didJumpTo locator: Locator) {
+        didJump(to: locator)
+    }
+
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
         // SFSafariViewController crashes when given an URL without an HTTP scheme.
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
@@ -1038,6 +1052,11 @@ extension TPPBaseReaderViewController: NavigatorDelegate {
 // MARK: - VisualNavigatorDelegate
 
 extension TPPBaseReaderViewController: VisualNavigatorDelegate {
+
+    func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
+        willFollowLink(link)
+        return true
+    }
 
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
         // Subclasses using Readium's input observer system handle taps there.
