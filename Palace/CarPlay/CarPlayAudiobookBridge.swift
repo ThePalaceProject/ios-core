@@ -87,7 +87,7 @@ enum CarPlayAuthHelper {
 
         let details: AccountDetails
         do {
-            details = try await account.awaitReady()
+            details = try await account.awaitReady(timeout: readinessTimeout)
         } catch {
             Log.warn(#file, "CarPlayAuthHelper.isAuthenticated: awaitReady failed — surfacing as unauthenticated: \(error)")
             return false

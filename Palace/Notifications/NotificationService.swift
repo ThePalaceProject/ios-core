@@ -997,7 +997,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         }
         let details: AccountDetails
         do {
-            details = try await currentAccount.awaitReady()
+            details = try await currentAccount.awaitReady(timeout: readinessTimeout)
         } catch {
             return .skipDetailsFailed
         }

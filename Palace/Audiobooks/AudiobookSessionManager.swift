@@ -204,7 +204,7 @@ public final class AudiobookSessionManager: ObservableObject {
     /// they drove them when this code was inline here.
     let positionResolver: AudiobookPositionResolver
 
-    private let accountsManager: AccountsManager
+    let accountsManager: AccountsManager
     private let settings: TPPSettings
     /// Reachability is resolved on demand because it's a process-wide
     /// network monitor singleton; the closure makes it overridable in tests
@@ -280,7 +280,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
     /// Bound on the account-readiness wait in `isUserAuthenticated()`. Nothing
     /// else bounds that wait: the open monitor only reports a stalled open.
-    private let accountReadinessTimeout: TimeInterval
+    let accountReadinessTimeout: TimeInterval
 
     /// PP-5241: recovers the session after iOS resets its media services
     /// (AVError -11819 / `mediaServicesWereResetNotification`). Observes the
@@ -1589,42 +1589,6 @@ public final class AudiobookSessionManager: ObservableObject {
             isOnWiFi: reachability.isOnWiFi,
             downloadOnlyOnWiFi: settings.downloadOnlyOnWiFi
         )
-    }
-
-    /// Awaits account readiness so nil `Account.details` during cold launch is
-    /// not read as "no auth required" (see
-    /// docs/architecture/account-state-machine.md). The wait is bounded by
-    /// `accountReadinessTimeout`; a timeout takes the stored-credentials
-    /// fallback below, like any other readiness failure.
-    // `internal` for AudiobookPositionRestoreTests.
-    func isUserAuthenticated() async -> Bool {
-        guard let account = accountsManager.currentAccount else {
-            return Self.missingRegistryRowAuthFallback(libraryID: accountsManager.currentAccountId, hasStoredCredentials: accountsManager.currentUserAccount.hasCredentials())
-        }
-
-        let details: AccountDetails
-        do {
-            details = try await account.awaitReady()
-        } catch {
-            // PP-5135: readiness usually fails because the device is offline.
-            // Fall back to stored credentials (keychain, no network) so a
-            // signed-in patron can play a downloaded book; see
-            // `offlineAuthFallback`.
-            let hasCredentials = accountsManager.userAccount(for: account.uuid).hasCredentials()
-            let authed = Self.offlineAuthFallback(error: error, hasStoredCredentials: hasCredentials)
-            Log.warn(#file, "isUserAuthenticated: awaitReady failed (\(error)) — falling back to stored credentials: hasCredentials=\(hasCredentials) authed=\(authed)")
-            return authed
-        }
-
-        guard let defaultAuth = details.defaultAuth else {
-            return true // No auth required
-        }
-
-        if !defaultAuth.needsAuth {
-            return true
-        }
-
-        return accountsManager.currentUserAccount.hasCredentials()
     }
 
     /// Internal rather than `private` as a test seam; no test drives it yet

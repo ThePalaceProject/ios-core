@@ -145,7 +145,7 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
             guard let self else { return }
             let details: AccountDetails
             do {
-                details = try await currentAccount.awaitReady()
+                details = try await currentAccount.awaitReady(timeout: self.readinessTimeout)
             } catch {
                 Log.warn(#file, "postBookmark: awaitReady failed for \(currentAccount.uuid): \(error) — local-only persistence")
                 await MainActor.run {
@@ -217,7 +217,7 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
             guard let self else { return }
             let details: AccountDetails
             do {
-                details = try await currentAccount.awaitReady()
+                details = try await currentAccount.awaitReady(timeout: self.readinessTimeout)
             } catch {
                 Log.warn(#file, "didDeleteBookmark: awaitReady failed for \(currentAccount.uuid): \(error) — skipping server delete")
                 return

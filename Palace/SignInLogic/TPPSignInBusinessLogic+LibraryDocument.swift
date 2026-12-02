@@ -10,6 +10,7 @@
 //
 
 import Foundation
+import PalaceLogging
 
 extension TPPSignInBusinessLogic {
 
@@ -92,6 +93,93 @@ extension TPPSignInBusinessLogic {
            let idps = samlAuth.samlIdps,
            idps.count == 1 {
             selectedIDP = idps.first
+        }
+    }
+}
+
+extension TPPSignInBusinessLogic {
+
+    /// Awaits the library account's readiness gate, then re-invokes
+    /// `logIn(with:)` once details are loaded so a sign-in tap that raced the
+    /// `authentication_document` fetch is honored instead of silently dropped.
+    ///
+    /// This is the user-initiated entry point the `Account.LoadState` /
+    /// `awaitReady()` machine was designed to gate (per
+    /// `docs/architecture/account-state-machine.md`); the sync read sites keep
+    /// their nil-tolerance, but the *action* of signing in waits for readiness.
+    ///
+    /// - Fast path: when details are already `.detailsLoaded`, `awaitReady()`
+    ///   returns immediately and we re-enter `logIn` on the same run loop turn,
+    ///   so manual sign-in (where details have long since loaded) is unchanged.
+    /// - Failure path: if readiness resolves to `.detailsFailed` /
+    ///   `.detailsEvicted`, or does not resolve within `accountReadinessTimeout`,
+    ///   the patron sees the sign-in error and can tap again. If
+    ///   `selectedAuthentication` is still nil after a successful load (e.g. a
+    ///   genuinely auth-less library), we clear the "signing in" state so the
+    ///   UI is not left spinning. The re-entrancy guard makes this
+    ///   await-then-retry happen at most once per tap.
+    func awaitReadyThenRetryLogIn(with tokenURL: URL?) {
+        guard !isAwaitingReadinessForLogIn else { return }
+        guard let account = libraryAccount else { return }
+        isAwaitingReadinessForLogIn = true
+
+        // The post-`awaitReady()` work touches main-actor-only state
+        // (`selectedAuthentication`, `logIn`, the sign-in progress report) on a
+        // class that is NOT `@MainActor`. Hopping back via `await MainActor.run {
+        // … self … }` captures non-Sendable `self` in that `@Sendable` body and
+        // trips the `targeted` "capture of 'self' in @Sendable closure"
+        // diagnostic. Use the file's existing `TPPMainThreadRun.asyncIfNeeded`
+        // main-thread hop (a plain, non-`@Sendable` closure) instead. The
+        // re-entrancy guard (`isAwaitingReadinessForLogIn`) is cleared at the END
+        // of the main-thread work on both paths — preserving the "at most once
+        // per tap" window the `defer` previously provided.
+        //
+        // FLAGGED (shared-type dependency): the residual `complete`-mode warning
+        // "passing closure as a 'sending' parameter" on this `Task` fires
+        // because the body captures non-Sendable `account` (`Account`, owned by
+        // the Accounts module) and non-Sendable `self` (`TPPSignInBusinessLogic`).
+        // Closing it requires either `Account: Sendable` or
+        // `TPPSignInBusinessLogic: @MainActor`. Runtime is
+        // correct: `awaitReady()` is awaited, then all state mutation hops to the
+        // main thread via the non-`@Sendable` `asyncIfNeeded`.
+        // `progressReporter` is held strongly so the finished report still goes
+        // out if this object is released while readiness is awaited.
+        let readinessTimeout = accountReadinessTimeout
+        readinessRetryTask = Task { [weak self, progressReporter = libraryAccountsProvider] in
+            do {
+                _ = try await account.awaitReady(timeout: readinessTimeout)
+            } catch {
+                Log.warn(#file, "Sign-in awaited readiness but the auth document did not load: \(error)")
+                progressReporter.reportSignInProgress(.finished)
+                self?.isAwaitingReadinessForLogIn = false
+                if let self {
+                    self.uiDelegate?.businessLogic(self,
+                                                   didEncounterValidationError: error,
+                                                   userFriendlyErrorTitle: Strings.Error.loginErrorTitle,
+                                                   andMessage: Strings.MyDownloadCenter.libraryLoadError)
+                }
+                return
+            }
+
+            // Both arms previously hopped through `TPPMainThreadRun`. That hop
+            // was redundant: this `Task` is formed in a `@MainActor` type, so it
+            // inherits that isolation and its body already runs there. Removing
+            // it is also what lets the re-entry below be awaited (PP-5301).
+            do {
+                guard let self else { return }
+                // Details are loaded now; `selectedAuthentication` resolves via
+                // `loadedAccountDetails?.auths`. Re-enter the normal path. If it
+                // is STILL nil (auth-less library / single-auth edge), clear the
+                // signing-in state rather than recurse — the guard already
+                // prevents a second await, so a nil here falls through to the
+                // (now harmless) silent return on the recursive call.
+                if self.selectedAuthentication != nil {
+                    await self.logIn(with: tokenURL)
+                } else {
+                    progressReporter.reportSignInProgress(.finished)
+                }
+                self.isAwaitingReadinessForLogIn = false
+            }
         }
     }
 }

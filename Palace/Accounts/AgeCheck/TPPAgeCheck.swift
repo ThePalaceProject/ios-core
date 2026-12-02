@@ -113,7 +113,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
             Task { [weak self] in
                 let accountDetails: AccountDetails
                 do {
-                    accountDetails = try await accountBox.account.awaitReady()
+                    accountDetails = try await accountBox.account.awaitReady(timeout: readinessTimeout)
                 } catch {
                     self?.serialQueue.async { callbacks.completion?(false) }
                     return

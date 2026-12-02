@@ -50,7 +50,7 @@ extension TPPSignInBusinessLogic: @preconcurrency CLLocationManagerDelegate {
         Task {
             let details: AccountDetails
             do {
-                details = try await account.awaitReady()
+                details = try await account.awaitReady(timeout: self.accountReadinessTimeout)
             } catch {
                 Log.warn(#file, "Card creation: account not ready: \(error)")
                 let notReady = NSError(

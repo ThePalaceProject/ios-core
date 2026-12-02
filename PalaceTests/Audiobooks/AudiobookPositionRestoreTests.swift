@@ -373,7 +373,7 @@ final class AudiobookPositionRestoreTests: XCTestCase {
             ("authDocumentFetchFailed", AccountLoadError.authDocumentFetchFailed(underlyingDescription: "offline")),
             ("malformedAuthDocument", AccountLoadError.malformedAuthDocument(reason: "schema")),
             ("accountNotFound", AccountLoadError.accountNotFound(uuid: "gone-from-catalog")),
-            ("readinessTimedOut", AccountLoadError.readinessTimedOut(timeout: 30)),
+            ("readinessTimedOut", AccountLoadError.readinessTimedOut(timeout: Account.defaultReadinessTimeout)),
             ("evicted", AccountLoadError.evicted(reason: .libraryDeselected(uuid: "switched-away"))),
             ("cancellation", CancellationError()),
             ("unrelated", NSError(domain: "Test", code: 1)),

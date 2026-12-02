@@ -46,7 +46,7 @@ final class LCPPassphraseAuthenticationService: LCPAuthenticating, @unchecked Se
             return nil
         }
         do {
-            return try await currentAccount.awaitReady().loansUrl
+            return try await currentAccount.awaitReady(timeout: readinessTimeout).loansUrl
         } catch {
             Log.warn(#file, "LCP passphrase: account not ready (\(error)); the open fails and can be retried")
             return nil
