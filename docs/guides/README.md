@@ -1,3 +1,9 @@
+---
+purpose: Index of the task guides, step-by-step help for changes that come up often.
+read_when: Your change matches a common task (a book state, a sign-in method, a reducer action).
+related: [../README.md, ../architecture/domain-model.md]
+---
+
 # Task guides
 
 Step-by-step guides for changes that come up often. Each names the real types,
