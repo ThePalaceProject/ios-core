@@ -31,6 +31,20 @@ import Combine
             .sink { [weak self] in self?.catalogDidLoad() }
     }
 
+    /// The Add Library list, without the libraries in `addedAccountUUIDs` (PP-5591).
+    convenience init(
+        addedAccountUUIDs: Set<String>,
+        accountsManager: AccountsManager,
+        completion: @escaping (Account) -> Void
+    ) {
+        self.init(completion: completion, accountsManager: accountsManager)
+        datasource = TPPAccountListDataSource(
+            accountsProvider: { accountsManager.accounts() },
+            nationalAccountUUIDs: AccountsManager.TPPNationalAccountUUIDs,
+            addedAccountUUIDs: { addedAccountUUIDs }
+        )
+    }
+
     @available(*, unavailable)
     required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
