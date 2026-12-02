@@ -223,3 +223,103 @@ def test_the_changes_job_hands_the_audit_state_to_the_decision():
     assert "ci-test-selection-audit.py state" in read["run"]
     decide = next(s for s in steps if s.get("id") == "decide")
     assert '--audit-state "$(cut -f1 audit-state.txt)"' in decide["run"]
+    # Listed with a limit, and the limit is handed to `state` so a cut list is caught.
+    assert "--limit 1000" in read["run"] and "state --runs audit-runs.json --limit 1000" in read["run"]
+
+
+# --------------------------------------------------------------------------
+# Review gaps: lists cut at their limit, the audit step's exit, the default state
+# --------------------------------------------------------------------------
+
+def test_collect_SearchesByMergeDateAndRefusesAListAtItsLimit(tmp_path, monkeypatch):
+    calls = []
+    nightly = {"databaseId": 9, "conclusion": "success", "createdAt": NOW.isoformat()}
+
+    def fake(args):
+        calls.append(args)
+        if args[:2] == ["run", "list"] and "--event" in args:
+            return [nightly]
+        if args[:2] == ["pr", "list"]:
+            return [{"number": i, "mergedAt": NOW.isoformat(), "headRefOid": "x"}
+                    for i in range(aud.PR_LIMIT)]
+        return []
+    monkeypatch.setattr(aud, "_gh_json", fake)
+    with pytest.raises(aud.IncompleteListError):
+        aud.collect("o/r", 9, tmp_path / "sel")
+    pr_call = next(a for a in calls if a[:2] == ["pr", "list"])
+    assert any(a.startswith("merged:>=") for a in pr_call)
+
+
+def test_check_complete_PassesBelowTheLimit():
+    aud.check_complete([1, 2], 3)
+    with pytest.raises(aud.IncompleteListError):
+        aud.check_complete([1, 2, 3], 3)
+
+
+@pytest.mark.parametrize("runs,truncated,expected", [
+    ([_run(2, 1), _run(1, 20)], True, "missing"),
+    ([_run(2, 1), _run(1, 20)], False, "ok"),
+    ([_run(2, 1), _run(1, 20, title=aud.REVIEWED_TITLE)], True, "ok"),
+])
+def test_state_ATruncatedListMustReachAReviewedRun(runs, truncated, expected):
+    assert aud.state(runs, NOW, truncated=truncated)[0] == expected
+
+
+def test_state_cli_UsesTheLimitToDetectTruncation(tmp_path):
+    runs = tmp_path / "runs.json"
+    runs.write_text(json.dumps([_run(2, 1), _run(1, 20)]))
+    args = [sys.executable, str(SCRIPT), "state", "--runs", str(runs), "--now", NOW.isoformat()]
+    assert subprocess.run(args + ["--limit", "2"], capture_output=True, text=True).stdout.startswith("missing")
+    assert subprocess.run(args + ["--limit", "3"], capture_output=True, text=True).stdout.startswith("ok")
+
+
+def test_audit_ATestKilledInEveryIteration_IsAMiss():
+    killed = {"test": "HangTests.testA", "verdicts": ["killed"]}
+    assert aud.audit([killed], {"1": _selected("OtherTests")})["misses"]
+
+
+def test_audit_cli_AnUnreadableSelectionFile_IsUnproven(tmp_path):
+    failures = tmp_path / "f.json"
+    failures.write_text("[]")
+    sels = tmp_path / "s"
+    sels.mkdir()
+    (sels / "1905.json").write_text("{not json")
+    r = subprocess.run([sys.executable, str(SCRIPT), "audit", "--failures", str(failures),
+                        "--selections", str(sels)], capture_output=True, text=True)
+    assert r.returncode == 1 and "#1905" in r.stdout
+
+
+def _audit_step(tmp_path, rc, reviewed):
+    step = next(s for s in AUDIT_WF["jobs"]["audit"]["steps"] if s.get("name") == "Audit")
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "python3").write_text(f"#!/bin/sh\necho audit output\nexit {rc}\n")
+    (stub / "python3").chmod(0o755)
+    summary = tmp_path / "summary"
+    summary.write_text("")
+    env = {"PATH": f"{stub}:/usr/bin:/bin", "REVIEWED": reviewed, "GITHUB_STEP_SUMMARY": str(summary)}
+    return subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True).returncode
+
+
+@pytest.mark.parametrize("rc,reviewed,expected", [
+    (1, "false", 1), (1, "", 1), (1, "true", 0), (0, "false", 0), (0, "true", 0), (2, "false", 2),
+])
+def test_the_audit_step_passes_a_red_audit_only_when_reviewed(tmp_path, rc, reviewed, expected):
+    assert _audit_step(tmp_path, rc, reviewed) == expected
+
+
+def test_decide_cli_WithoutAnAuditState_RunsTheFullSuite(tmp_path):
+    changed = tmp_path / "c.txt"
+    changed.write_text("Palace/Packages/PalaceAuth/Sources/PalaceAuth/X.swift\n")
+    labels = tmp_path / "l.txt"
+    labels.write_text("")
+    prop = tmp_path / "p.json"
+    prop.write_text(json.dumps({"stage": "package", "mode": "selected",
+                                "classes": {"PalaceTests/OtherTests": "r"}}))
+    out = tmp_path / "s.json"
+    subprocess.run([sys.executable, str(REPO / "scripts/ci-test-selection.py"), "decide",
+                    "--event", "pull_request", "--base-ref", "develop", "--head-ref", "fix/x",
+                    "--switch", "package", "--changed", str(changed), "--labels", str(labels),
+                    "--proposal", str(prop), "--out", str(out)], check=True, capture_output=True)
+    doc = json.loads(out.read_text())
+    assert doc["mode"] == "full" and "audit is unknown" in doc["reasons"][0]

@@ -187,9 +187,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          gh run list --repo "${{ github.repository }}" --workflow test-selection-audit.yml --limit 30 \
+          gh run list --repo "${{ github.repository }}" --workflow test-selection-audit.yml --limit 1000 \
             --json databaseId,conclusion,status,createdAt,displayTitle > audit-runs.json || rm -f audit-runs.json
-          python3 scripts/ci-test-selection-audit.py state --runs audit-runs.json | tee audit-state.txt
+          python3 scripts/ci-test-selection-audit.py state --runs audit-runs.json --limit 1000 | tee audit-state.txt
 
       - name: Decide which tests run
         id: decide

@@ -111,6 +111,19 @@ def selection_run(runs: list[dict]) -> dict | None:
     return max(prs, key=lambda r: _time(r["createdAt"]), default=None)
 
 
+PR_LIMIT = 500
+
+
+class IncompleteListError(Exception):
+    """A list came back at its limit, so it may be cut short."""
+
+
+def check_complete(items: list, limit: int) -> None:
+    if len(items) >= limit:
+        raise IncompleteListError(f"the list returned {len(items)} entries, its limit; "
+                                  "it may be cut short, so the audit cannot prove it saw every one")
+
+
 def _gh_json(args: list[str]):
     out = subprocess.run(["gh", *args], capture_output=True, text=True, check=True).stdout
     return json.loads(out or "null")
@@ -130,8 +143,12 @@ def collect(repo: str, nightly_id: int, out_dir: Path) -> list[str]:
     prev = previous_green_nightly(runs, nightly)
     end = _time(nightly["createdAt"])
     start = _time(prev["createdAt"]) if prev else end - MAX_AGE
+    # Searched by merge date: `gh pr list` alone orders by creation, so a pull
+    # request open for weeks would fall outside a fixed-size list.
     prs = _gh_json(["pr", "list", "--repo", repo, "--base", "develop", "--state", "merged",
-                    "--limit", "100", "--json", "number,mergedAt,headRefOid"])
+                    "--search", f"merged:>={start.strftime('%Y-%m-%dT%H:%M:%SZ')}",
+                    "--limit", str(PR_LIMIT), "--json", "number,mergedAt,headRefOid"])
+    check_complete(prs, PR_LIMIT)
     names = []
     for pr in merged_between(prs, start, end):
         n = str(pr["number"])
@@ -162,9 +179,11 @@ def _time(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
-def state(runs: list[dict], now: datetime) -> tuple[str, str]:
+def state(runs: list[dict], now: datetime, truncated: bool = False) -> tuple[str, str]:
     """-> (ok | missing | stale | red, reason). `runs` as `gh run list --json
-    conclusion,status,createdAt,displayTitle,databaseId`, any order."""
+    conclusion,status,createdAt,displayTitle,databaseId`, any order. With
+    `truncated` (the list came back at its limit), a list with neither a red
+    nor a reviewed run cannot prove no older red run exists: missing."""
     done = sorted((r for r in runs if r.get("status") == "completed"
                    and r.get("conclusion") in ("success", "failure")),
                   key=lambda r: _time(r["createdAt"]), reverse=True)
@@ -179,6 +198,10 @@ def state(runs: list[dict], now: datetime) -> tuple[str, str]:
                            "selection; a person must dispatch the audit with reviewed=true")
         if r.get("displayTitle") == REVIEWED_TITLE:
             break
+    else:
+        if truncated:
+            return "missing", ("the audit run list reached its limit with no reviewed run; an "
+                               "older red run cannot be ruled out")
     return "ok", f"selection audit {newest['databaseId']} passed"
 
 
@@ -197,6 +220,7 @@ def main(argv: list[str]) -> int:
     s = sub.add_parser("state")
     s.add_argument("--runs", required=True)
     s.add_argument("--now")
+    s.add_argument("--limit", type=int, help="the --limit the runs were listed with")
     c = sub.add_parser("collect")
     c.add_argument("--run", type=int, required=True, help="the nightly Unit Tests run")
     c.add_argument("--repo", default="ThePalaceProject/ios-core")
@@ -214,12 +238,16 @@ def main(argv: list[str]) -> int:
             print(f"missing\tthe audit runs could not be read: {exc}")
             return 0
         now = _time(args.now) if args.now else datetime.now(timezone.utc)
-        st, why = state(runs, now)
+        st, why = state(runs, now, truncated=args.limit is not None and len(runs) >= args.limit)
         print(f"{st}\t{why}")
         return 0
 
     if args.cmd == "collect":
-        collect(args.repo, args.run, Path(args.out_dir))
+        try:
+            collect(args.repo, args.run, Path(args.out_dir))
+        except IncompleteListError as exc:
+            print(f"::error::{exc}")
+            return 1
         return 0
 
     if args.cmd == "nightly-failures":
