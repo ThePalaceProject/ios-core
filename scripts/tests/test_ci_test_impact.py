@@ -168,7 +168,8 @@ def test_project_diff_AnUnrecognisedLine_IsRejected():
 
 
 def test_classify_UsesTheProjectDiff():
-    good = _one("Palace.xcodeproj/project.pbxproj", _diff(BUILD, REF, GROUP_ENTRY, PHASE_ENTRY))
+    good = _classify(["Palace.xcodeproj/project.pbxproj", "Palace/Book/New.swift"],
+                     _diff(BUILD, REF, GROUP_ENTRY, PHASE_ENTRY))[0]
     assert good.kind == "project"
     bad = _one("Palace.xcodeproj/project.pbxproj", _diff(BUILD))
     assert bad.kind == "full" and "existing file" in bad.detail
@@ -244,3 +245,56 @@ def test_build_test_index_InheritedTestsMakeATestClass(tmp_path):
     assert ix.classes_by_file == {"PalaceTests/Base.swift": ["SharedTests"],
                                   "PalaceTests/Sub.swift": ["OnTests", "OwnTests"]}
     assert ix.bases == {"SharedTests"}
+
+
+def test_classify_AProjectReferenceToAFileTheChangeDoesNotAdd_IsFull():
+    """Adding a reference to an existing source compiles it into a target; only
+    a reference to a file this change adds is a new file."""
+    diff = _diff(BUILD, REF, GROUP_ENTRY, PHASE_ENTRY)
+    alone = imp.classify(["Palace.xcodeproj/project.pbxproj"], project_diff=diff, index=INDEX, relevant=set())
+    assert alone[0].kind == "full" and "does not add" in alone[0].detail
+    paired = imp.classify(["Palace.xcodeproj/project.pbxproj", "Palace/Book/New.swift"],
+                          project_diff=diff, index=INDEX, relevant=set())
+    assert paired[0].kind == "project"
+
+
+def _test_tree(tmp_path, files):
+    for rel, text in files.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    return imp.build_test_index(tmp_path)
+
+
+T = "final class {c}: XCTestCase {{\n    func testA() {{ {body} }}\n}}\n"
+
+
+def test_a_test_file_whose_helper_another_test_uses_is_shared(tmp_path):
+    ix = _test_tree(tmp_path, {
+        "PalaceTests/ATests.swift": T.format(c="ATests", body="") + "final class MockThing {}\n",
+        "PalaceTests/BTests.swift": T.format(c="BTests", body="_ = MockThing()"),
+    })
+    assert "MockThing" in ix.shared["PalaceTests/ATests.swift"]
+    assert "PalaceTests/BTests.swift" not in ix.shared
+    a, b = imp.classify(["PalaceTests/ATests.swift", "PalaceTests/BTests.swift"], project_diff=None,
+                        index=ix, relevant=set())
+    assert a.kind == "full" and "other tests depend on" in a.detail
+    assert b.kind == "test"
+
+
+def test_a_private_helper_with_the_same_name_elsewhere_is_not_shared(tmp_path):
+    ix = _test_tree(tmp_path, {
+        "PalaceTests/ATests.swift": T.format(c="ATests", body="") + "private final class SpyDelegate {}\n",
+        "PalaceTests/BTests.swift": T.format(c="BTests", body="") + "private final class SpyDelegate {}\n",
+    })
+    assert ix.shared == {}
+
+
+@pytest.mark.parametrize("extension,shared", [
+    ("extension XCTestCase {\n    func wait() {}\n}\n", True),
+    ("extension TPPBook {\n    static func fixture() {}\n}\n", True),
+    ("extension ATests {\n    func helper() {}\n}\n", False),
+])
+def test_an_extension_of_a_type_the_file_does_not_declare_is_shared(tmp_path, extension, shared):
+    ix = _test_tree(tmp_path, {"PalaceTests/ATests.swift": T.format(c="ATests", body="") + extension})
+    assert ("PalaceTests/ATests.swift" in ix.shared) == shared

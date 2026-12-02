@@ -87,7 +87,8 @@ kind `full` makes the proposal `full`, with the path and the reason:
   added lines may be a `PBXBuildFile` in a Sources phase, a `PBXFileReference`
   of type `sourcecode.swift`, an entry for one of those, or a whole new
   `PBXGroup`. Every entry must name an object the same diff creates, so adding
-  an existing file to another target is `full`. Any removed line is `full`.
+  an existing file to another target is `full`. Any removed line is `full`,
+  and so is a new file reference whose file is not among the changed paths.
   Over the 200 pull requests merged into develop from 2026-10-14 to 2026-12-02,
   86 changed the project file and 76 of those diffs only added Swift files.
 - Any other file under `Palace.xcodeproj/` (schemes, `Package.resolved`), any
@@ -95,6 +96,10 @@ kind `full` makes the proposal `full`, with the path and the reason:
 - The workflow, its composite actions, and the scripts they run.
 - `PalaceTests/Mocks/`, a test file that declares no test class, a file that
   declares a test base class, and any non-Swift file under `PalaceTests/`.
+- A test file other test files depend on: it declares a non-private top-level
+  name (a mock, fixture or helper) that another test file names, or it extends
+  a type it does not declare. On develop at 2026-12-02 that is 36 of 915 test
+  files.
 - Any other non-Swift file that can affect the tests: resources, `.strings`,
   plists, xcconfig, Objective-C sources and headers.
 - A path the selector does not know.

@@ -184,6 +184,11 @@ _CLASS_DECL = re.compile(
     r"^(?:@[A-Za-z]+(?:\([^)]*\))?\s+)*(?:(?:final|open|public|internal|private|fileprivate)\s+)*"
     r"class\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*:\s*(?P<base>[A-Za-z_][A-Za-z0-9_.]*)",
     re.M)
+_TOP_DECL = re.compile(
+    r"^(?:@[A-Za-z]+(?:\([^)]*\))?\s+)*(?:(?:final|open|public|internal|private|fileprivate|nonisolated|static)\s+)*"
+    r"(?:class|struct|enum|actor|protocol|typealias|func|let|var)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)", re.M)
+_TOP_EXT = re.compile(r"^(?:@[A-Za-z]+\s+)*(?:(?:public|internal|private|fileprivate)\s+)?extension\s+(?P<name>[A-Za-z_][A-Za-z0-9_.]*)", re.M)
+_WORDS = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TEST_FUNC = re.compile(r"^\s+(?:@[A-Za-z]+\s+)*(?:(?:override|public|internal|open|final)\s+)*func\s+test[A-Za-z0-9_]*\s*\(", re.M)
 
 
@@ -193,6 +198,11 @@ class TestIndex:
     classes_by_file: dict[str, list[str]]
     bases: set[str]               # classes a test class inherits from (not XCTestCase)
     declared_in: dict[str, str]   # every class declared in the test sources -> its file
+    # file -> why another test file can depend on it: a top-level name it
+    # declares besides its test classes that another test file names, or an
+    # extension of a type it does not declare (its members are visible to the
+    # whole bundle and cannot be traced by name).
+    shared: dict[str, str] = field(default_factory=dict)
 
 
 def build_test_index(repo: Path = REPO) -> TestIndex:
@@ -202,9 +212,11 @@ def build_test_index(repo: Path = REPO) -> TestIndex:
     falls back to the full suite when a selected name is not in the bundles,
     and a changed file whose class this misses reads as test support (full)."""
     decls: dict[str, tuple[str, str, bool]] = {}   # name -> (base, file, has tests)
+    texts: dict[str, str] = {}
     for f in sorted((repo / TEST_ROOT).rglob("*.swift")):
         rel = str(f.relative_to(repo))
         text = f.read_text(encoding="utf-8", errors="replace")
+        texts[rel] = text
         matches = list(_CLASS_DECL.finditer(text))
         for k, m in enumerate(matches):
             end = matches[k + 1].start() if k + 1 < len(matches) else len(text)
@@ -229,7 +241,35 @@ def build_test_index(repo: Path = REPO) -> TestIndex:
     by_file: dict[str, list[str]] = {}
     for n in sorted(tests):
         by_file.setdefault(decls[n][1], []).append(n)
-    return TestIndex(by_file, bases, {n: d[1] for n, d in decls.items()})
+    words = {f: set(_WORDS.findall(t)) for f, t in texts.items()}
+    users: dict[str, set[str]] = {}
+    for f, ws in words.items():
+        for w in ws:
+            users.setdefault(w, set()).add(f)
+    shared: dict[str, str] = {}
+    for f, text in texts.items():
+        own_tests = set(by_file.get(f, []))
+        # A private or fileprivate top-level declaration is invisible to other
+        # files; a same-named private type elsewhere is not a use of this one.
+        visible = {m.group("name") for m in _TOP_DECL.finditer(text)
+                   if not re.search(r"\b(?:private|fileprivate)\b", m.group(0))}
+        declared_here = {n for n, d in decls.items() if d[1] == f}
+        own = visible | declared_here | {m.group("name") for m in _TOP_DECL.finditer(text)}
+        for m in _TOP_EXT.finditer(text):
+            ext = m.group("name").split(".")[0]
+            if ext not in own:
+                shared[f] = f"it extends {ext}, which it does not declare"
+                break
+        if f in shared:
+            continue
+        private_classes = {n for n in declared_here if re.search(
+            rf"^(?:@[A-Za-z]+\s+)*(?:final\s+)?(?:private|fileprivate)\s+(?:final\s+)?class\s+{n}\b", text, re.M)}
+        for name in sorted((visible | declared_here) - own_tests - private_classes):
+            elsewhere = sorted(users.get(name, set()) - {f})
+            if elsewhere:
+                shared[f] = f"{name} is used by {elsewhere[0]}"
+                break
+    return TestIndex(by_file, bases, {n: d[1] for n, d in decls.items()}, shared)
 
 
 # --------------------------------------------------------------------------
@@ -252,7 +292,8 @@ def submodule_paths(repo: Path = REPO) -> list[str]:
 
 
 def classify_path(path: str, *, relevant: set[str], rel_mod, submodules: list[str],
-                  index: TestIndex, project: ProjectDiff | None) -> Change:
+                  index: TestIndex, project: ProjectDiff | None,
+                  changed: frozenset[str] = frozenset()) -> Change:
     if not rel_mod.classify([path], relevant)[0]:
         return Change(path, "ignored")
     if any(path == s or path.startswith(s + "/") for s in submodules):
@@ -265,6 +306,11 @@ def classify_path(path: str, *, relevant: set[str], rel_mod, submodules: list[st
             return Change(path, "full", "the project file changed and its diff is not available")
         if not project.ok:
             return Change(path, "full", project.reason)
+        names = {p.rsplit("/", 1)[-1] for p in changed}
+        absent = sorted(n for n in (x.rsplit("/", 1)[-1] for x in project.new_swift) if n not in names)
+        if absent:
+            return Change(path, "full", f"the project file references {absent[0]}, "
+                                        "which this change does not add")
         return Change(path, "project", f"adds {len(project.new_swift)} Swift file(s)")
     if path.startswith("Palace.xcodeproj/"):
         return Change(path, "full", "a project setting, scheme or package pin changed")
@@ -288,6 +334,8 @@ def classify_path(path: str, *, relevant: set[str], rel_mod, submodules: list[st
             return Change(path, "full", f"a test base class changed ({bases[0]})")
         if not classes:
             return Change(path, "full", "a test support file with no test class changed")
+        if path in index.shared:
+            return Change(path, "full", f"a test file other tests depend on changed: {index.shared[path]}")
         return Change(path, "test", ",".join(classes))
     if path.startswith("Palace/"):
         return Change(path, "app")
@@ -303,9 +351,11 @@ def classify(paths: list[str], *, project_diff: str | None, repo: Path = REPO,
         index = build_test_index(repo)
     project = parse_project_diff(project_diff) if project_diff is not None else None
     subs = submodule_paths(repo)
+    clean = [p for p in (x.strip() for x in paths) if p]
+    changed = frozenset(clean)
     return [classify_path(p, relevant=relevant, rel_mod=rel_mod, submodules=subs,
-                          index=index, project=project)
-            for p in (x.strip() for x in paths) if p]
+                          index=index, project=project, changed=changed)
+            for p in clean]
 
 
 # --------------------------------------------------------------------------
