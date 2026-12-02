@@ -125,6 +125,24 @@ final class EmailTicketGatewayPresenterTests: XCTestCase {
 
         XCTAssertEqual(ticket, "fallback", "nil means the submit was still waiting on a composer that was never shown")
     }
+
+    /// Without a mail account and without a fallback, the submit reports that mail is unavailable.
+    func testSubmit_whenMailUnavailableWithoutFallback_throwsMailUnavailable() async {
+        let gateway = EmailTicketGateway(supportEmail: "support@example.org",
+                                         fallback: nil,
+                                         presenter: { BusyViewController() },
+                                         canSendMail: { false })
+        let draft = TicketDraft(userDescription: "it spins", category: .audiobook, matchedEntryId: nil,
+                                context: ContextSnapshot(appVersion: "1", appBuild: "1", osVersion: "26", deviceModel: "sim"),
+                                helpspotTags: [], priority: .normal)
+        let submit = Task { @MainActor () -> String in
+            do { _ = try await gateway.submit(draft); return "sent" } catch { return "\(error)" }
+        }
+
+        let outcome = await valueWithinNet(submit)
+
+        XCTAssertEqual(outcome, "\(EmailGatewayError.mailUnavailable)")
+    }
 }
 
 private final class BusyViewController: UIViewController {
