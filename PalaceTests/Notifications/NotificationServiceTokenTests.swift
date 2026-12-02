@@ -219,8 +219,10 @@ final class NotificationServiceTokenTests: XCTestCase {
                        "a library switch is a normal user action and IS re-driven — reporting it files false failures")
     }
 
-    func testReadinessFailure_fetchFailed_isReported() {
-        XCTAssertEqual(NotificationService.disposition(forReadinessFailure: .authDocumentFetchFailed(underlyingDescription: "500")), .report)
+    /// The fetch failure is filed as 700 where it happens and registration
+    /// retries on the next trigger, so here it counts toward the deferral limit.
+    func testReadinessFailure_fetchFailed_isDeferred() {
+        XCTAssertEqual(NotificationService.disposition(forReadinessFailure: .authDocumentFetchFailed(underlyingDescription: "500")), .deferred)
     }
 
     func testReadinessFailure_malformed_isReported() {

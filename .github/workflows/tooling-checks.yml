@@ -10,7 +10,12 @@ name: Tooling Checks
 # A second job (flake-lint) fetches the PR's base branch and runs the diff-scoped
 # gates against it: STARVE-001 (no NEW parallel-clone-starvation deadline-polls),
 # the Readium money-path gate, and doc-hygiene over the PR's added files.
-on: [ pull_request, workflow_dispatch ]
+on:
+  pull_request:
+  workflow_dispatch:
+  # Both jobs are required checks in the develop merge queue.
+  merge_group:
+    types: [checks_requested]
 concurrency:
   group: tooling-checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -444,7 +449,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # PR target branch (develop for the overwhelming majority); default to
-      # develop for a manual workflow_dispatch run that has no base_ref.
+      # develop for a workflow_dispatch or merge_group run, which has no base_ref.
       BASE: ${{ github.base_ref || 'develop' }}
     steps:
       - name: Checkout (full history so the base merge-base is reachable)

@@ -58,7 +58,8 @@ XCODEBUILD = textwrap.dedent("""\
     # as its watchdog does before it sends SIGINT. STUB_OUTLAST_BUDGET=<kind>
     # ends the same way after sleeping past the budget, without writing the
     # marker, so only the shard's own watchdog can; it waits for that marker
-    # (up to 30 s) rather than for a fixed time. STUB_INTERRUPT_NO_MARK keeps
+    # (up to 30 s) rather than for a fixed time, after logging one finished
+    # class suite, which is not the end of the run. STUB_INTERRUPT_NO_MARK keeps
     # STUB_INTERRUPT from writing the marker, leaving only the log line.
     # STUB_INTERRUPT_IN_FLIGHT logs the first class's test as failed in 0.000 s
     # after the INTERRUPTED line, as Xcode does for the test it cuts off (run
@@ -68,6 +69,20 @@ XCODEBUILD = textwrap.dedent("""\
     # =nobundle the bundle holds nothing readable, and with =loggedfail the log
     # shows a failed test the bundle records as passed; =noresult leaves a
     # readable bundle that records none of the re-run tests and logs no failure.
+    # STUB_FINISH_THEN_SAVE=<seconds>: a serial pass runs its tests, logs its
+    # last suite ("Test Suite 'Selected tests' passed|failed"), then spends up
+    # to that long saving its bundle, as on #1922 and #1918. If the budget
+    # marker appears meanwhile it ends the way an interrupt during the save
+    # does: no coverage, the INTERRUPTED marker, exit 73.
+    # STUB_IGNORE_SIGNALS=parallel|serial: that pass records its pid, ignores
+    # SIGINT and SIGTERM and never ends, as xcodebuild did on #1923 shard 2;
+    # only SIGKILL stops it, and a child of it keeps its output open for 45 s
+    # after. Its bundle holds nothing readable.
+    # STUB_DEFAULT_SIGINT=parallel|serial: the first pass of that kind records
+    # its pid and runs until SIGINT, which it handles the way xcodebuild does
+    # (the INTERRUPTED marker, exit 73, a bundle holding the runner failure).
+    # Bash cannot trap a signal it inherited ignored, so a launch that leaves
+    # SIGINT ignored leaves this pass running until the hard stop's SIGTERM.
     # The toolchain report reads the version; it is not a test pass, so it is
     # not logged with them.
     [ "$1" = "-version" ] && { printf 'Xcode 26.3\\nBuild version 17C529\\n'; exit 0; }
@@ -93,6 +108,24 @@ XCODEBUILD = textwrap.dedent("""\
       exit "${STUB_CRASH_EXIT:-134}"
     fi
     kind=serial; case "$*" in *"-parallel-testing-enabled YES"*) kind=parallel;; esac
+    if [ "${STUB_DEFAULT_SIGINT:-}" = "$kind" ] && [ ! -e "$STUB_LOG.defint" ]; then
+      touch "$STUB_LOG.defint"
+      echo $$ > "$STUB_LOG.pid"
+      mkdir -p "$bundle"; touch "$bundle/nocoverage"
+      echo "PalaceTests|System Failures|Palace (6129) encountered an error|Failed|The test runner hung before establishing connection." > "$bundle/cases"
+      trap 'rm -f "$STUB_LOG.pid"; echo "** TEST EXECUTE INTERRUPTED **"; exit 73' INT
+      while :; do sleep 0.2; done
+    fi
+    if [ "${STUB_IGNORE_SIGNALS:-}" = "$kind" ]; then
+      trap '' INT TERM
+      echo $$ > "$STUB_LOG.pid"
+      mkdir -p "$bundle"; touch "$bundle/nocoverage"
+      echo "Test Suite 'Selected tests' started at 2026-12-01 04:15:07.000."
+      # A child that outlives the SIGKILL with the pass's output still open, as
+      # xcodebuild's children did on #1923 (orphans terminated after the step).
+      ( trap '' INT TERM; sleep 45 ) &
+      while :; do sleep 0.2; done
+    fi
     stage=""; case "$(basename "$bundle")" in relaunch-*) stage=relaunch;; rerun*) stage=rerun;; esac
     interrupted="$STUB_LOG.interrupted"
     if { [ "${STUB_INTERRUPT:-}" = "$kind" ] || { [ -n "$stage" ] && [ "${STUB_INTERRUPT:-}" = "$stage" ]; }; } && [ ! -e "$interrupted" ]; then
@@ -130,6 +163,8 @@ XCODEBUILD = textwrap.dedent("""\
     mkdir -p "$bundle"; : > "$bundle/cases"
     if [ "${STUB_OUTLAST_BUDGET:-}" = "$kind" ] && [ ! -e "$interrupted" ]; then
       touch "$interrupted" "$bundle/nocoverage"
+      # Mid-pass output: a class suite has finished, the run has not.
+      echo "Test Suite 'Iso' passed at 2026-12-01 02:37:31.233."
       for _ in $(seq 300); do [ -e "$(dirname "$bundle")/budget-exceeded" ] && break; sleep 0.1; done
       late=1
     fi
@@ -161,6 +196,16 @@ XCODEBUILD = textwrap.dedent("""\
       echo "$b|$c|$m|$result|$msg" >> "$bundle/cases"
     done
     [ -n "${late:-}" ] && [ $failed -eq 0 ] && echo "** TEST EXECUTE SUCCEEDED **"
+    if [ -n "${STUB_FINISH_THEN_SAVE:-}" ] && [ "$kind" = serial ] && [ -z "$stage" ]; then
+      verdict=passed; [ $failed -eq 1 ] && verdict=failed
+      echo "Test Suite 'Selected tests' $verdict at 2026-12-01 02:37:43.654."
+      for _ in $(seq $(( STUB_FINISH_THEN_SAVE * 10 ))); do
+        if [ -e "$(dirname "$bundle")/budget-exceeded" ]; then
+          touch "$bundle/nocoverage"; echo "** TEST EXECUTE INTERRUPTED **"; exit 73
+        fi
+        sleep 0.1
+      done
+    fi
     if [ -n "${STUB_RERUN_SAVE_FAIL:-}" ] && [ -n "${any_rerun:-}" ]; then
       touch "$bundle/nocoverage"
       [ "$STUB_RERUN_SAVE_FAIL" = "nobundle" ] && rm -f "$bundle/cases"
@@ -234,7 +279,17 @@ XCRUN = textwrap.dedent("""\
 # xcodebuild run elsewhere on the machine.
 PKILL = textwrap.dedent("""\
     #!/bin/bash
-    echo "$*" >> "$STUB_LOG.pkill"
+    echo "$* $(perl -MTime::HiRes=time -e 'printf "%.2f", time')" >> "$STUB_LOG.pkill"
+    # Signals reach only the stub that recorded its pid (STUB_IGNORE_SIGNALS).
+    [ -f "$STUB_LOG.pid" ] && kill "$1" "$(cat "$STUB_LOG.pid")" 2>/dev/null
+    exit 0
+    """)
+
+# "Is xcodebuild still running?" answers for the stub that recorded its pid only.
+PGREP = textwrap.dedent("""\
+    #!/bin/bash
+    echo "$*" >> "$STUB_LOG.pgrep"
+    [ -f "$STUB_LOG.pid" ] && kill -0 "$(cat "$STUB_LOG.pid")" 2>/dev/null
     """)
 
 
@@ -250,6 +305,7 @@ def env(tmp_path):
     _exe(bin_dir / "xcodebuild", XCODEBUILD)
     _exe(bin_dir / "xcrun", XCRUN)
     _exe(bin_dir / "pkill", PKILL)
+    _exe(bin_dir / "pgrep", PGREP)
     plan = {
         "shards": 2,
         "classes": {"PalaceTests/A": 0, "PalaceTests/Iso": 0, "TenPrintCoverTests/T": 0,
@@ -743,6 +799,178 @@ def test_the_watchdog_marks_the_pass_it_interrupts(env):
     assert "-INT -f" in (tmp_path / "xcodebuild.log.pkill").read_text()
     assert not _results_lack_coverage(tmp_path)
     assert "parallel-interrupted.xcresult" in _partial(tmp_path)
+
+
+# --------------------------------------------------------------------------
+# The budget and a pass that already finished; the hard stop
+# --------------------------------------------------------------------------
+
+def test_a_pass_that_logged_its_last_suite_is_not_interrupted_while_it_saves(env):
+    """#1922 shard 2 and #1918: the serial pass logged 'Selected tests' passed,
+    then the budget fired while it saved, and every class it ran was set aside.
+    Now the budget waits for it, so its bundle keeps its coverage and is merged."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="6", STUB_FINISH_THEN_SAVE="14")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "logged its last suite; giving it up to 120s" in r.stdout, \
+        "the budget must have been reached during the save, or this proves nothing"
+    assert "interrupting xcodebuild" not in r.stdout
+    assert not (tmp_path / "out/budget-exceeded").exists()
+    assert len(_calls(tmp_path)) == 2, "parallel and serial; no relaunch"
+    assert _partial(tmp_path) == []
+    assert not _results_lack_coverage(tmp_path)
+    report = json.loads((tmp_path / "out/shard-report.json").read_text())
+    assert report["missing"] == [] and "PalaceTests/Iso" in report["executed"]
+
+
+def test_a_pass_whose_last_suite_failed_fails_the_shard_and_nothing_is_set_aside(env):
+    """Waiting for a finished pass must not soften its verdict."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="6", STUB_FINISH_THEN_SAVE="14",
+             STUB_FAIL="PalaceTests/Iso")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "logged its last suite" in r.stdout
+    assert "interrupting xcodebuild" not in r.stdout
+    assert "Shard 0 passed" not in r.stdout
+    assert not any(n.endswith("-interrupted.xcresult") for n in _partial(tmp_path))
+    tests = json.loads((tmp_path / "out/tests.json").read_text())
+    assert '"result": "Failed"' in json.dumps(tests), "the failure is in the shard results"
+
+
+def test_a_pass_cut_mid_run_still_reports_its_classes_missing_and_fails(env):
+    """No last-suite line: the budget interrupts as before. With no time for the
+    relaunch, the classes it was given are missing and the shard is red."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="8", STUB_OUTLAST_BUDGET="serial",
+             RELAUNCH_NEED_SECONDS="99999")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "exceeded 8s; interrupting" in r.stdout
+    assert "logged its last suite" not in r.stdout
+    assert "serial-interrupted.xcresult" in _partial(tmp_path)
+    report = json.loads((tmp_path / "out/shard-report.json").read_text())
+    assert report["missing"] == ["PalaceTests/Iso"]
+
+
+def test_a_finished_pass_that_does_not_end_within_the_grace_is_interrupted(env):
+    """The wait for a finished pass is bounded."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="6", STUB_FINISH_THEN_SAVE="30",
+             SHARD_FINISH_GRACE_SECONDS="2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "giving it up to 2s" in r.stdout and "exceeded 6s; interrupting" in r.stdout
+    assert "serial-interrupted.xcresult" in _partial(tmp_path)
+    assert _selection(_calls(tmp_path)[-1]) == ["-only-testing:PalaceTests/Iso"]
+    assert not _results_lack_coverage(tmp_path)
+
+
+def test_an_xcodebuild_that_ignores_sigint_and_sigterm_is_killed_and_the_report_lands_in_the_step(env):
+    """#1923 shard 2: xcodebuild kept testing after the budget's SIGINT and the
+    step timeout took the report with it. Scaled down: a 30 s step with a 10 s
+    report reserve and 2 s per escalation step puts the hard stop at 16 s and the
+    SIGKILL at 20 s. The script must end, report written, before the step would."""
+    import time
+    tmp_path, e = env
+    step, reserve, grace = 30, 10, 2
+    started = time.monotonic()
+    t0 = time.time()
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="6", STUB_IGNORE_SIGNALS="parallel",
+             SHARD_STEP_SECONDS=str(step), SHARD_REPORT_RESERVE_SECONDS=str(reserve),
+             SHARD_INT_GRACE_SECONDS=str(grace), SHARD_TERM_GRACE_SECONDS=str(grace))
+    elapsed = time.monotonic() - started
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "ignored SIGINT" in r.stdout and "ignored SIGTERM" in r.stdout
+    signals = (tmp_path / "xcodebuild.log.pkill").read_text().split("\n")
+    assert [l.split()[0] for l in signals if l] == ["-INT", "-INT", "-TERM", "-KILL"]
+    kill_at = float(signals[3].split()[-1]) - t0
+    # The SIGKILL lands at the deadline (step - reserve), not later: the
+    # reserve is the report's time.
+    assert step - reserve - 1.5 <= kill_at <= step - reserve + 1.5, f"SIGKILL at {kill_at:.1f}s"
+    assert elapsed >= step - reserve - 2 * grace, "the hard stop came early"
+    assert elapsed < step - reserve + 5, f"{elapsed:.1f}s: the report must land well inside the {step}s step"
+    report = json.loads((tmp_path / "out/shard-report.json").read_text())
+    assert set(report["missing"]) == {"PalaceTests/A", "PalaceTests/Iso", "TenPrintCoverTests/T"}
+    assert len(_calls(tmp_path)) == 1, "no pass starts after the hard stop"
+    assert "::error title=No time left for another pass::" in r.stdout
+
+
+def test_the_budget_sigint_reaches_xcodebuild(env):
+    """xcodebuild runs in the background, where bash starts it with SIGINT
+    ignored. The budget's SIGINT must still stop it at the budget, not leave it
+    running to the hard stop."""
+    import time
+    tmp_path, e = env
+    started = time.monotonic()
+    r = _run(tmp_path, e, shard=1, SHARD_BUDGET_SECONDS="6", STUB_DEFAULT_SIGINT="parallel",
+             RELAUNCH_NEED_SECONDS="5", SHARD_STEP_SECONDS="40", SHARD_REPORT_RESERVE_SECONDS="10",
+             SHARD_INT_GRACE_SECONDS="2", SHARD_TERM_GRACE_SECONDS="2")
+    elapsed = time.monotonic() - started
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "exceeded 6s; interrupting" in r.stdout
+    assert "at the hard stop" not in r.stdout, "the SIGINT did not stop the pass"
+    assert elapsed < 20, f"{elapsed:.1f}s: the pass outlived the budget's SIGINT"
+    assert "parallel-interrupted.xcresult" in _partial(tmp_path)
+
+
+def test_a_runner_without_perl_refuses_to_run_unbounded(env):
+    tmp_path, e = env
+    r = _run(tmp_path, e, SHARD_PERL="/nonexistent/perl")
+    assert r.returncode == 1
+    assert "/nonexistent/perl is missing on this runner" in r.stdout
+    assert not (tmp_path / "xcodebuild.log").exists(), "no pass ran"
+
+
+def test_a_parallel_only_shard_killed_at_the_hard_stop_still_reports_red(env):
+    """No serial pass to refuse: the killed pass's unreadable bundle reaches the
+    results read, which fails; the report is still written, red, every class missing."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, shard=1, SHARD_BUDGET_SECONDS="6", STUB_IGNORE_SIGNALS="parallel",
+             SHARD_STEP_SECONDS="30", SHARD_REPORT_RESERVE_SECONDS="10",
+             SHARD_INT_GRACE_SECONDS="2", SHARD_TERM_GRACE_SECONDS="2")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "sending SIGKILL" in r.stdout
+    report = _report(tmp_path)
+    assert report["missing"] == ["PalaceTests/B"]
+    assert report["manifest"]["result"] == "failed"
+
+
+def test_the_hard_stop_cuts_short_the_wait_for_a_finished_pass(env):
+    """The grace for a finished pass ends at the hard stop, whatever is left of it."""
+    import time
+    tmp_path, e = env
+    started = time.monotonic()
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="6", STUB_FINISH_THEN_SAVE="40",
+             SHARD_STEP_SECONDS="30", SHARD_REPORT_RESERVE_SECONDS="10",
+             SHARD_INT_GRACE_SECONDS="2", SHARD_TERM_GRACE_SECONDS="2")
+    elapsed = time.monotonic() - started
+    assert "giving it up to 120s" in r.stdout and "exceeded 6s; interrupting" in r.stdout
+    assert elapsed < 25, f"{elapsed:.1f}s: the grace ran past the hard stop"
+    assert r.returncode == 1, "no time to relaunch the interrupted pass"
+
+
+def test_the_budget_escalation_and_report_fit_inside_the_step():
+    """The workflow's numbers, end to end: the budget, the wait for a finished
+    pass, the SIGINT/SIGTERM/SIGKILL escalation and the report all finish inside
+    the step's timeout-minutes, and the job limit leaves the uploads room."""
+    import yaml
+    text = RUNNER.read_text()
+    assert 'SHARD_HARD_STOP=$(( SHARD_DEADLINE - SHARD_INT_GRACE_SECONDS - SHARD_TERM_GRACE_SECONDS ))' in text
+    defaults = {k: int(v) for k, v in re.findall(r'^(SHARD_\w+_SECONDS)="\$\{\1:-(\d+)\}"', text, re.M)}
+    wf = yaml.safe_load((REPO / ".github/workflows/unit-testing.yml").read_text())
+    job = next(j for j in wf["jobs"].values()
+               if any(st.get("name") == "Run test shard" for st in j.get("steps", [])))
+    step = next(st for st in job["steps"] if st.get("name") == "Run test shard")
+    step_s = int(step["env"]["SHARD_STEP_SECONDS"])
+    budget = int(step["env"].get("SHARD_BUDGET_SECONDS", defaults["SHARD_BUDGET_SECONDS"]))
+    reserve = defaults["SHARD_REPORT_RESERVE_SECONDS"]
+    hard_stop = step_s - reserve - defaults["SHARD_INT_GRACE_SECONDS"] - defaults["SHARD_TERM_GRACE_SECONDS"]
+    assert step_s == step["timeout-minutes"] * 60
+    assert budget == 2100 and step_s == 45 * 60
+    # The budget, then the longest wait for a finished pass, come before the hard stop.
+    assert budget + defaults["SHARD_FINISH_GRACE_SECONDS"] <= hard_stop
+    # SIGKILL lands at step - reserve; the reserve is the report's, inside the step.
+    assert hard_stop + defaults["SHARD_INT_GRACE_SECONDS"] + defaults["SHARD_TERM_GRACE_SECONDS"] + reserve == step_s
+    # The job outlives the step by enough for the uploads after it (6 min seen).
+    assert job["timeout-minutes"] >= step["timeout-minutes"] + 10
 
 
 def test_a_budget_marker_left_from_an_earlier_run_is_cleared(env):
