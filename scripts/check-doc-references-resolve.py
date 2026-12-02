@@ -1174,6 +1174,12 @@ def stage_fixes(root: str, before: dict, dirty_before: set) -> bool:
     return ok
 
 
+def _baseline_is_inside(root: str) -> bool:
+    real_root = os.path.realpath(root)
+    real_baseline = os.path.realpath(os.path.join(root, "scripts", BASELINE_NAME))
+    return real_baseline.startswith(real_root + os.sep)
+
+
 def run_fixes(root: str, base: str, index) -> list[str]:
     # The Swift tree does not change during a run, so one index serves every step.
     changes = fix_renames(root, base, index)
@@ -1219,6 +1225,11 @@ def main() -> int:
               "docs cannot be repaired for this commit alone:")
         for f in unstaged_swift:
             print(f"  {f}")
+    elif args.fix and not _baseline_is_inside(root):
+        # A fixture that links scripts/ to another checkout would otherwise
+        # rewrite that checkout's baseline from the fixture's few docs.
+        print("doc repair skipped: scripts/ resolves outside this tree, so --fix "
+              "would write another checkout's baseline")
     elif args.fix:
         watched = [p for p in tracked_paths(root)
                    if p.endswith(".md") or p == f"scripts/{BASELINE_NAME}"]

@@ -1361,3 +1361,24 @@ def test_stage_refuses_a_temporary_index(tmp_path):
                         "--allow-stubs", "--stage"], capture_output=True, text=True, env=env)
     assert r.returncode == 1
     assert "uses a temporary index" in r.stdout
+
+
+def test_fix_never_writes_a_baseline_outside_the_tree(tmp_path):
+    """A fixture that links scripts/ to another checkout (as the hook tests do)
+    must not have --fix rewrite that checkout's baseline."""
+    other = tmp_path / "other"
+    (other / "scripts").mkdir(parents=True)
+    baseline = other / "scripts" / "doc-references-baseline.json"
+    baseline.write_text(json.dumps({"known_dangling": [
+        {"doc": "docs/x.md", "kind": "script", "target": "scripts/gone.py"}],
+        "line_citations": {"docs/x.md": 3}}))
+    before = baseline.read_text()
+    fixture = tmp_path / "fixture"
+    (fixture / "docs").mkdir(parents=True)
+    (fixture / "docs" / "a.md").write_text("plain\n")
+    (fixture / "scripts").symlink_to(other / "scripts")
+    subprocess.run(["git", "init", "-q"], cwd=fixture, check=True)
+    subprocess.run(["git", "add", "docs"], cwd=fixture, check=True)
+    r = _run(fixture, "--fix", "--allow-stubs")
+    assert "doc repair skipped: scripts/ resolves outside this tree" in r.stdout
+    assert baseline.read_text() == before
