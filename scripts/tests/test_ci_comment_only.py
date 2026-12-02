@@ -176,6 +176,7 @@ def repo(tmp_path):
     (r / "Palace/A/Two.swift").write_text("let b = 2\n")
     (r / "PalaceTests/T.swift").write_text("let t = 3\n")
     (r / "Palace/A/Package.swift").write_text("// swift-tools-version: 5.9\nlet p = 1\n")
+    (r / "Palace/A/Package@swift-6.0.swift").write_text("// swift-tools-version: 6.0\nlet p = 1\n")
     (r / "scripts/s.swift").write_text("let s = 1\n")
     (r / "README.md").write_text("x\n")
     _git(r, "init", "-q")
@@ -205,7 +206,8 @@ def test_comment_edits_in_app_and_test_files_are_comment_only(repo, tool):
 
 @pytest.mark.parametrize("change", [
     "code in a second file", "a markdown file too", "a new Swift file", "a deleted Swift file",
-    "a rename", "a mode change", "a Package.swift comment", "a Swift file outside the app",
+    "a rename", "a mode change", "a Package.swift comment", "a versioned manifest comment",
+    "a Swift file outside the app",
 ])
 def test_anything_else_in_the_change_is_not_comment_only(repo, tool, change):
     (repo / "Palace/A/One.swift").write_text("// note\nlet a = 1\n")
@@ -224,6 +226,8 @@ def test_anything_else_in_the_change_is_not_comment_only(repo, tool, change):
         p.chmod(p.stat().st_mode | stat.S_IXUSR)
     elif change == "a Package.swift comment":
         (repo / "Palace/A/Package.swift").write_text("// swift-tools-version: 5.10\nlet p = 1\n")
+    elif change == "a versioned manifest comment":
+        (repo / "Palace/A/Package@swift-6.0.swift").write_text("// swift-tools-version: 6.1\nlet p = 1\n")
     elif change == "a Swift file outside the app":
         (repo / "scripts/s.swift").write_text("// c\nlet s = 1\n")
     _commit(repo)
@@ -446,3 +450,13 @@ def test_the_proposal_reaches_the_decide_step_and_failures_do_not_fail_the_job()
     assert "--proposal selection/comment-only-proposal.json" in _step("Decide which tests run")["run"]
     checkout = _step("Checkout")["with"]
     assert checkout["fetch-depth"] == 2 and "PalaceTests" in checkout["sparse-checkout"]
+
+
+@pytest.mark.parametrize("path,ok", [
+    ("Palace/A/One.swift", True), ("PalaceTests/T.swift", True), ("PalaceUITests/J.swift", True),
+    ("Palace/Packages/P/Package.swift", False), ("Palace/Packages/P/Package@swift-6.0.swift", False),
+    ("Palace/Packages/P/Package@swift-5.10.1.swift", False), ("Palace/A/PackageInfo.swift", True),
+    ("scripts/s.swift", False), ("Palace/A/One.m", False),
+])
+def test_eligible_paths(path, ok):
+    assert co.eligible_path(path) is ok

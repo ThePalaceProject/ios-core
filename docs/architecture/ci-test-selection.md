@@ -52,7 +52,7 @@ planner uses fewer shards rather than plan an empty one.
 
 `scripts/ci-comment-only.py` proposes `lint-only` when every changed path is a
 Swift file under `Palace/`, `PalaceTests/` or `PalaceUITests/` (not a
-`Package.swift`) that exists on both sides with mode 100644, and its token
+package manifest: `Package.swift` or `Package@swift-*.swift`) that exists on both sides with mode 100644, and its token
 stream is unchanged. The tokens come from `scripts/swift-token-dump`, built on
 swift-syntax 603.0.2: comments and whitespace are dropped; token kinds (`a -b`
 against `a - b`), line breaks between tokens and whitespace inside string

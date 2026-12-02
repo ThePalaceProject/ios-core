@@ -2,7 +2,7 @@
 """Decide whether a change touches only comments in Swift files.
 
 A change is comment-only when every changed path is an app or test Swift file
-(under Palace/, PalaceTests/ or PalaceUITests/, not a Package.swift) that exists
+(under Palace/, PalaceTests/ or PalaceUITests/, not a package manifest) that exists
 on both sides with the same file mode, and the token stream of each file is
 equal before and after. The token streams come from scripts/swift-token-dump,
 which uses swift-syntax: comments and whitespace are dropped, but token kinds
@@ -46,9 +46,14 @@ TOOL_TIMEOUT_S = 300
 MAX_FILES = 500
 
 
+# `Package.swift` and its versioned variants (`Package@swift-6.0.swift`): their
+# `// swift-tools-version` line is a comment the build reads.
+MANIFEST = re.compile(r"Package(@swift-[^/]*)?\.swift")
+
+
 def eligible_path(path: str) -> bool:
     return (path.endswith(".swift") and path.startswith(ROOTS)
-            and Path(path).name != "Package.swift")
+            and not MANIFEST.fullmatch(Path(path).name))
 
 
 def dump_tokens(tool: str, files: list[str], timeout_s: float = TOOL_TIMEOUT_S) -> list[dict]:
