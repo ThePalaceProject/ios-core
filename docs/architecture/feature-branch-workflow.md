@@ -50,7 +50,6 @@ eight macOS jobs and about 185 macOS minutes:
 | UI Journeys | ~27 |
 | Thread Sanitizer | ~21 |
 | NonDRM Build | ~13 |
-| Ledger Analysis | ~1 |
 
 The organization gets about five concurrent macOS jobs. At peak hours one push
 fills the pool, and the next PR waits 30-105 minutes in the queue. Running the
@@ -62,9 +61,8 @@ load without removing any check from what reaches `develop`.
 Each macOS workflow with a `pull_request` trigger ignores PRs whose base is
 `feature/**` (`branches-ignore`). A PR into any other base, including `develop`,
 `main`, `release/**`, `hotfix/**` and work branches such as `feat/*` or `fix/*`,
-still runs it. `ledger.yml` keeps its own, narrower filter: it runs only on PRs
-into `main` and `develop`. `scripts/tests/test_macos_pr_base_branches.py` checks
-both directions for every macOS workflow. `pr-hygiene.yml` and
+still runs it. `scripts/tests/test_macos_pr_base_branches.py` checks both
+directions for every macOS workflow. `pr-hygiene.yml` and
 `tooling-checks.yml` have no base filter and run on every PR.
 
 `unit-testing.yml` has no `paths-ignore`, because a path-skipped workflow never

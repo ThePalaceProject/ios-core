@@ -174,11 +174,10 @@ struct AudiobookPlayerSleepTimerLabel: View {
         HStack(spacing: metrics.narrow ? 4 : 6) {
             AudiobookMorphingPlayerView.abGlyph(AudiobookMorphingPlayerView.icSleep, size: glyph)
             if isActive {
-                // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - countdown inside the same fixed-height capsule as the row's other controls
+                // Fixed size: countdown inside the same fixed-height capsule as the row's other controls
                 Text(AudiobookMorphingPlayerView.formatTime(session.sleepTimerRemaining))
                     .font(.system(size: metrics.fontSize, weight: .medium, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.6)
-                // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
             }
         }
         .padding(.horizontal, isActive ? metrics.chipPadH : 0)

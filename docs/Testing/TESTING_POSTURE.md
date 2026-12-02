@@ -34,7 +34,7 @@ Last updated: 2026-07-08
 | Chaos | 2 test files | Fully automated | Yes (in unit suite) |
 | Fuzz | 3 test files + 9 corpus | Fully automated | Yes (in unit suite) |
 | Performance | 2 test files + scripts | Manual + scripted | No |
-| Accessibility | Static analysis + audit | Ledger (non-blocking) | Partial |
+| Accessibility | Changed-file label check + audit | `verify-pr.sh` | Partial |
 | Manual device | Checklist-driven | Not automatable | No |
 
 ## Tool Inventory
@@ -106,7 +106,6 @@ For unit/integration tests this criterion is enforced by mutation testing + the 
 ### CI Workflows
 - `unit-testing.yml` — XCTest + coverage (app and local packages) + coverage floors (app floors block beyond a 1.5-point tolerance, package floors are advisory, and INCOMPLETE coverage data fails `build-and-test`; incomplete is never a pass)
 - `ui-journeys.yml`: fixture-backed XCUITest journeys on PRs that change the app, the journeys or the project (not required)
-- `ledger.yml` — Ledger + QAAtlas + AccessLint (non-blocking)
 
 ## Pre-PR Verification
 

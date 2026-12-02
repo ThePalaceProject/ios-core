@@ -8,13 +8,13 @@
 > `scripts/check-pr-hygiene.py`. The Repro / Class / Obligations sections described
 > below are no longer part of the template; the template's Evidence section is a short
 > one-line-per-key form, not the one described here. The principles still apply to
-> the CI-generated comments (test report, ledger).
+> the CI-generated test report comment.
 
 > The pull request is not a formality on the way to a merge. For a codebase whose
 > changes are increasingly **authored by AI agents and orchestrated by a human**, the
 > PR **is** the durable record and the fleet's telemetry surface. This document is the
-> contract every reporting surface — the authored body, the test comment, the ledger
-> comment, the roll-up — must serve. It is the single design that ties them together.
+> contract every reporting surface — the authored body, the test comment, the
+> roll-up — must serve. It is the single design that ties them together.
 
 ## Why this exists
 
@@ -72,8 +72,7 @@ dumped**. Enforced by: the test comment (`unit-testing.yml`).
 A metric identical on every PR is decoration, and decoration trains readers to skim past
 warnings. Post a metric **only when the diff moves it**, and **name** what moved. If the
 diff changed nothing a surface measures, that surface stays quiet (or says so plainly) —
-it does not print a green checkmark over zero analyzed files. Enforced by: the ledger
-comment (`ledger.yml`).
+it does not print a green checkmark over zero analyzed files.
 
 ### 3. Grounded-verifiability — no weight-bearing number without a pointer
 The authored body may state a result only if it names where CI (or an attached artifact)
@@ -102,7 +101,6 @@ un-discharged promises. Enforced by: the body template + the registry.
 | **Authored body** (`PULL_REQUEST_TEMPLATE.md`) | Root cause · Solution · **Evidence** · **Repro** · **Class** · **Obligations** · Scope · Not-done | 1,2,3,4 | Every weight-bearing number cites its evidence; every deferral is a tracked checkbox |
 | **Commit messages** (`COMMIT_AND_PR_FOR_JIRA.md`) | Root cause + Solution per commit; squash concatenates them | 3 | The git record stands alone without the PR page |
 | **Test comment** (`unit-testing.yml`) | Verdict → deltas → failures-first → full matrix collapsed/linked | 1,2 | Decision-first; failures open, passing matrix never dumped |
-| **Ledger comment** (`ledger.yml`) | Architecture / reachability **deltas**, named | 1,2 | Delta-or-silent; name the violation; no green over zero files |
 | **Recurrence registry** (`docs/regressions/recurrence-classes.md`) | The `Class:` taxonomy | 3,4 | One greppable id per failure class |
 | **Cross-PR roll-up** (future) | Obligation debt, flake trend, `Class:` counts, open-PR file overlap | 4 | The orchestrator console |
 
@@ -119,16 +117,13 @@ visible instead of reading as "done."
 5. Has this failure class occurred before, and where? *(Registry + `Class:` — delivered as a seam.)*
 6. Which open PRs conflict with this one? *(Open: roll-up file-overlap check.)*
 7. Were the `Deferred:` / "will post before merge" obligations discharged? *(`Obligations:` checkboxes — delivered as a seam; reconciliation is open.)*
-8. What does the ledger's "1 layer violation" refer to? *(Ledger now names it — delivered.)*
-9. Can I re-run the repro? *(`Repro:` links the simdrive replay — delivered as a seam.)*
+8. Can I re-run the repro? *(`Repro:` links the simdrive replay — delivered as a seam.)*
 
 ## What this PR delivers vs. defers
 
 **Delivered:** the contract (this doc); the authored-layer template + convention link; the
 recurrence registry seed; the test comment made decision-first (verdict → deltas →
-failures-first → matrix collapsed, skipped surfaced so no false-green rows); the ledger
-comment made delta-honest (violation named, no green over zero files, dead QAAtlas banner
-removed).
+failures-first → matrix collapsed, skipped surfaced so no false-green rows).
 
 **Deferred (tracked as Obligations on this PR):** the `.test-history` develop cache-warm
 job (so deltas actually populate); freeze-red-before-overwrite; the package-suite CI job

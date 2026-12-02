@@ -2468,7 +2468,7 @@
 		PP3671BF000000000000001 /* TPPAccountListDataSourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PP3671FR000000000000001 /* TPPAccountListDataSourceTests.swift */; };
 		PP3673BF000000000000001 /* AccessibilityAnnouncementCenterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PP3673FR000000000000001 /* AccessibilityAnnouncementCenterTests.swift */; };
 		PP3673BF000000000000002 /* StatusAnnouncementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PP3673FR000000000000002 /* StatusAnnouncementTests.swift */; };
-		PP3673BF000000000000003 /* AccessLintComplianceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PP3673FR000000000000003 /* AccessLintComplianceTests.swift */; };
+		PP3673BF000000000000003 /* AccessibilityComplianceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PP3673FR000000000000003 /* AccessibilityComplianceTests.swift */; };
 		PP3702BF000000000000001 /* BookButtonMapperHoldReadyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PP3702FR000000000000001 /* BookButtonMapperHoldReadyTests.swift */; };
 		PP3702BF000000000000002 /* AccountAwareNetworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PP3702FR000000000000002 /* AccountAwareNetworkTests.swift */; };
 		PP3702BF000000000000003 /* ArraySafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PP3702FR000000000000003 /* ArraySafetyTests.swift */; };
@@ -4455,7 +4455,7 @@
 		PP3671FR000000000000001 /* TPPAccountListDataSourceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TPPAccountListDataSourceTests.swift; sourceTree = "<group>"; };
 		PP3673FR000000000000001 /* AccessibilityAnnouncementCenterTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AccessibilityAnnouncementCenterTests.swift; sourceTree = "<group>"; };
 		PP3673FR000000000000002 /* StatusAnnouncementTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StatusAnnouncementTests.swift; sourceTree = "<group>"; };
-		PP3673FR000000000000003 /* AccessLintComplianceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AccessLintComplianceTests.swift; sourceTree = "<group>"; };
+		PP3673FR000000000000003 /* AccessibilityComplianceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AccessibilityComplianceTests.swift; sourceTree = "<group>"; };
 		PP3702FR000000000000001 /* BookButtonMapperHoldReadyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BookButtonMapperHoldReadyTests.swift; sourceTree = "<group>"; };
 		PP3702FR000000000000002 /* AccountAwareNetworkTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AccountAwareNetworkTests.swift; sourceTree = "<group>"; };
 		PP3702FR000000000000003 /* ArraySafetyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ArraySafetyTests.swift; path = Performance/ArraySafetyTests.swift; sourceTree = "<group>"; };
@@ -8100,7 +8100,7 @@
 			children = (
 				724E4CF383350791D09DE972 /* AccessibilityLabelTests.swift */,
 				PP3673FR000000000000001 /* AccessibilityAnnouncementCenterTests.swift */,
-				PP3673FR000000000000003 /* AccessLintComplianceTests.swift */,
+				PP3673FR000000000000003 /* AccessibilityComplianceTests.swift */,
 				A77E63314ED6F70CC68C0DA0 /* AudiobookAccessibilityTests.swift */,
 				4609134D5A2D39DD0D8E7DCA /* CatalogAccessibilityTests.swift */,
 				A047896E4B4E78F19CF33603 /* FacetToolbarAccessibilityTests.swift */,
@@ -9021,7 +9021,7 @@
 				B9AGENT02BF000000000001 /* PalaceErrorExtendedTests.swift in Sources */,
 				PP3673BF000000000000001 /* AccessibilityAnnouncementCenterTests.swift in Sources */,
 				PP3673BF000000000000002 /* StatusAnnouncementTests.swift in Sources */,
-				PP3673BF000000000000003 /* AccessLintComplianceTests.swift in Sources */,
+				PP3673BF000000000000003 /* AccessibilityComplianceTests.swift in Sources */,
 				PP3702BF000000000000001 /* BookButtonMapperHoldReadyTests.swift in Sources */,
 				PP3702BF000000000000002 /* AccountAwareNetworkTests.swift in Sources */,
 				PP3702BF000000000000003 /* ArraySafetyTests.swift in Sources */,
