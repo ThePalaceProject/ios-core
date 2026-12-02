@@ -101,6 +101,12 @@ if ! run_m1_check "comment_hygiene" "scripts/check-comment-hygiene.py"; then
   M1_FAIL=$((M1_FAIL + 1))
 fi
 
+# Text must grow with the patron's text-size setting: no NEW fixed font sizes
+# in app code. Added lines only; the sizes already in the tree are the baseline.
+if ! run_m1_check "fixed_font_size" "scripts/check-fixed-font-size.py"; then
+  M1_FAIL=$((M1_FAIL + 1))
+fi
+
 # Repo rule: never commit code-signing info (team ID / provisioning profile) and
 # never add Automatic signing. Bash detector (not python), so invoked directly
 # rather than via run_m1_check. Diff-based — blocks NEW signing info only.

@@ -474,6 +474,27 @@ jobs:
           fi
           bash scripts/check-doc-hygiene.sh --base "origin/${BASE}"
 
+      # No NEW fixed font sizes in app code: text must grow with the patron's
+      # text-size setting. Added lines only, against the PR base; the sizes
+      # already in the tree are the baseline. Same ref checks as above, because
+      # an unresolvable base would otherwise read as "nothing added".
+      - name: no new fixed font sizes
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/check-fixed-font-size.py ]; then
+            echo "::error::scripts/check-fixed-font-size.py is missing — the gate cannot run."
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet "origin/${BASE}^{commit}" >/dev/null; then
+            echo "::error::origin/${BASE} is not fetched; the fixed font size check cannot diff against it."
+            exit 1
+          fi
+          if ! git merge-base "origin/${BASE}" HEAD >/dev/null; then
+            echo "::error::HEAD shares no history with origin/${BASE}; the fixed font size check cannot diff against it."
+            exit 1
+          fi
+          python3 scripts/check-fixed-font-size.py --base "origin/${BASE}"
+
       # Print the `// Known:` markers (tests that keep behavior suspected to be
       # wrong) to the job summary: the PR's additions first, then the whole tree.
       # Informational; a marker without a PP key is a warning here and fails the

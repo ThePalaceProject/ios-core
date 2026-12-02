@@ -176,4 +176,11 @@ extension TPPSignInBusinessLogic {
                                     "context": context,
                                     "uiDelegate nil?": uiDelegate == nil ? "y" : "n"])
     }
+
+    /// Metadata reported to Crashlytics when sign-in fails. It carries no
+    /// patron identifier, raw or hashed; `loggableString` drops the
+    /// Authorization header.
+    nonisolated static func signInLoggingContext(request: URLRequest, uiContext: String) -> [String: Any] {
+        ["Request": request.loggableString, "Context": uiContext]
+    }
 }
