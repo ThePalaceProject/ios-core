@@ -56,6 +56,16 @@ def test_changes_job_runs_the_selection_script_and_exposes_its_decision():
     assert "ci-unit-test-relevance.py" in text
 
 
+def _changes_step(name):
+    found = [s for s in _steps("changes") if s.get("name") == name]
+    assert len(found) == 1, name
+    return found[0]
+
+
+SELECTOR_ON = ("github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' "
+               "|| vars.CI_TEST_SELECTION == 'impact')")
+
+
 def test_changes_job_reads_the_switch_the_labels_and_the_base():
     step = next(s for s in _steps("changes") if s.get("id") == "decide")
     env = step["env"]
@@ -63,12 +73,32 @@ def test_changes_job_reads_the_switch_the_labels_and_the_base():
     assert env["BASE_REF"] == "${{ github.base_ref }}" and env["HEAD_REF"] == "${{ github.head_ref }}"
     assert env["EVENT"] == "${{ github.event_name }}"
     run = step["run"]
-    # Labels are read live so a re-run after labelling sees `full-ci`; a failed
-    # read passes no file, which the script reads as "run the full suite".
-    assert "/issues/$PR/labels" in run and "--labels labels.txt" in run
     assert '--switch "${SWITCH:-off}"' in run
-    # A failed file listing passes no --changed, which also runs the full suite.
-    assert "ARGS+=(--changed changed.txt)" in run
+    # An absent list or labels file passes no flag, which the script reads as full.
+    assert "[ -f changed.txt ] && ARGS+=(--changed changed.txt)" in run
+    assert "[ -f labels.txt ] && ARGS+=(--labels labels.txt)" in run
+    assert "--proposal selection/proposal-impact.json" in run
+    listing = _changes_step("List the changed files and labels")["run"]
+    # Labels are read live so a re-run after labelling sees `full-ci`, and a
+    # failed read leaves no file behind (written to .tmp, moved on success).
+    assert "/issues/$PR/labels" in listing and "mv labels.tmp labels.txt" in listing
+    assert "/pulls/$PR/files" in listing and "mv changed.tmp changed.txt" in listing
+
+
+def test_the_selector_runs_only_when_a_stage_is_switched_on_and_cannot_fail_the_job():
+    propose = _changes_step("Propose a selection")
+    assert propose["if"] == "${{ " + SELECTOR_ON + " }}"
+    assert propose["continue-on-error"] is True
+    run = propose["run"]
+    assert "scripts/ci-test-impact.py propose" in run
+    assert "--out selection/proposal-impact.json" in run
+    # The merge commit's own diff joins the API list, and the project diff is taken.
+    assert "git diff --name-only HEAD^1 HEAD" in run
+    assert "git diff HEAD^1 HEAD -- Palace.xcodeproj/project.pbxproj" in run
+    full = _changes_step("Checkout for the selector")
+    assert full["if"] == "${{ " + SELECTOR_ON + " }}" and full["with"]["fetch-depth"] == 2
+    sparse = _changes_step("Checkout")
+    assert sparse["if"] == "${{ !(" + SELECTOR_ON + ") }}"
 
 
 def test_the_selection_is_uploaded_and_read_by_the_build_and_the_gate():

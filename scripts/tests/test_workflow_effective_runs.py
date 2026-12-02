@@ -386,7 +386,9 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     result (the echo line changed in place), and from 270 to 279 when the
     changes job gained the 8-line switch test of the comment-only check (its
     build and classify steps continue on error and do not count) and the
-    decide call one line that passes the proposal. That is
+    decide call one line that passes the proposal, and from 279 to 286 when
+    the changes job split listing the files from deciding and gained the step
+    that runs the selector. That is
     the cost of the arm, and it
     is the point: a silent change to what the gate can see is exactly what the
     other two forms failed to catch.
@@ -394,8 +396,8 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     from pathlib import Path
     wf = Path(__file__).resolve().parent.parent.parent / ".github" / "workflows" / "unit-testing.yml"
     runs = effective_runs(wf.read_text())
-    assert len(runs) == 279, (
-        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 279. "
+    assert len(runs) == 286, (
+        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 286. "
         "If a step was added or removed this is correct — update the number. "
         "If nothing changed in the workflow, the extractor's view of it did."
     )
