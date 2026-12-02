@@ -781,6 +781,10 @@ def test_ui_change_without_an_accessibility_line_fails(tmp_path):
     "haven't tried VoiceOver on this screen",
     "VoiceOver fine",
     "not run: no VoiceOver device here",
+    "not applicable: only color constant renamed here",
+    "n/a: color tokens only, no screen",
+    "none; color asset rename only",
+    "no UI changes, color only refactor",
 ])
 def test_ui_change_with_a_skipped_or_vague_accessibility_line_fails(tmp_path, value):
     r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility(value), UI_FILES)
@@ -802,6 +806,7 @@ def test_ui_change_with_an_empty_accessibility_line_reports_empty(tmp_path):
     "Reduce Motion on: the sheet fades instead of sliding",
     "accessibility audit on Settings: 0 new findings",
     "state is not shown by color alone; icon and text change too",
+    "VoiceOver labels read; title not truncated, checked at AX5",
 ])
 def test_ui_change_naming_what_was_checked_passes(tmp_path, value):
     r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility(value), UI_FILES)
