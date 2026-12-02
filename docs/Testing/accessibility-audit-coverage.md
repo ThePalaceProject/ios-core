@@ -12,8 +12,8 @@ runtime audit and its baseline work.
 | Missing `.accessibilityLabel` / `.accessibilityIdentifier` on changed UI files (static) | `scripts/verify-pr.sh` a11y gate | active, blocks |
 | New fixed font sizes in app code | `scripts/check-fixed-font-size.py` (pre-commit, `verify-pr.sh`, Tooling Checks) | active, blocks added lines |
 | What a screen change checked for accessibility | `Accessibility:` line in the PR template, required by `scripts/check-pr-hygiene.py` | active |
-| Static WCAG 2.1 AA analysis of Swift sources | AccessLint, via `.github/workflows/ledger.yml` | non-blocking; installs only from the v0.9.5 asset |
-| Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | recorded with a baseline; not yet a CI gate |
+| Static WCAG 2.1 AA analysis of Swift sources: Reduce Motion, screen titles, touch target sizes | AccessLint, via `.github/workflows/ledger.yml` | non-blocking; the v0.9.5 asset, pinned by SHA-256 |
+| Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run against the baseline |
 | Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | recorded; first screenful only |
 
 ## Runtime audit
@@ -66,8 +66,21 @@ python3 scripts/check-a11y-audit-baseline.py --findings /tmp/a11y          # com
 python3 scripts/check-a11y-audit-baseline.py --findings /tmp/a11y --report # summary table
 ```
 
-The UI journeys workflow skips the two audit classes for now. Wiring the
-comparison into CI, and choosing when it runs, is separate work (PP-5701).
+In CI the audit runs with the UI journeys (`.github/workflows/ui-journeys.yml`):
+nightly, on pull requests with the `full-ci` label, and on pull requests into
+`main`, `release/*` and `hotfix/*`. The step after the journeys runs the
+comparison and fails the job on a new or fixed finding or a missing record; a
+different iOS version or device from the baseline's is a warning with no
+verdict. Pull requests into `develop` that change a screen do not run it yet;
+that trigger waits for measured run times and volatility, since each run takes
+a macOS runner. The baseline is recorded from a CI run's `a11y-audit`
+artifact (`--update`, with `--allow-new` only for a new runtime or device).
+
+AccessLint stays: it is the only check for Reduce Motion and screen titles. On
+2 December 2026 it reported 28 findings: 9 Reduce Motion, 11 screen title, 6
+touch target size, 1 fixed font and 1 hint. The fixed-font rule is now covered
+by `check-fixed-font-size.py`, and touch targets on audited screens by the
+audit's hit-region check.
 
 ## Gaps
 

@@ -192,6 +192,11 @@ def runtime_mismatch(records: dict[tuple, dict], baseline: dict) -> str | None:
     want = (baseline.get("runtime") or {}).get("iosVersion")
     if want and any(_major_minor(h) != _major_minor(want) for h in have):
         return f"records are from iOS {', '.join(sorted(have))}; the baseline is from iOS {want}"
+    # Screen size decides what is on screen, and so what the audit sees.
+    devices = {str(d["device"]) for d in expected_records(records, baseline).values() if d.get("device")}
+    want_device = (baseline.get("runtime") or {}).get("device")
+    if want_device and devices and devices != {want_device}:
+        return f"records are from {', '.join(sorted(devices))}; the baseline is from {want_device}"
     return None
 
 

@@ -427,3 +427,9 @@ def test_two_element_less_findings_stand_for_two_known_ones(tmp_path):
               "element": n} for n in ("a", "b")]
     r = run(tmp_path, [record(passes=[[UNRESOLVED_CONTRAST, UNRESOLVED_CONTRAST]] * 3)], baseline(findings=known))
     assert r.returncode == 0, r.stdout
+
+
+def test_records_from_another_device_give_no_verdict(tmp_path):
+    r = run(tmp_path, [record(device="iPhone18,2")], baseline())
+    assert r.returncode == 3
+    assert "the baseline is from iPhone17,1" in r.stdout
