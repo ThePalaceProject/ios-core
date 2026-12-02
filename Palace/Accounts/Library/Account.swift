@@ -603,6 +603,10 @@ private final class AccountBoolFlag: @unchecked Sendable {
     /// a spy. The existential is not ObjC-representable, so @objcMembers skips it.
     var errorReporter: any ErrorReporting = TPPErrorReporter()
 
+    /// Non-error telemetry seam for expected outcomes. Production records an
+    /// Analytics event; tests inject a spy.
+    var outcomeRecorder: any OutcomeEventRecording = FirebaseOutcomeEventRecorder()
+
     /// Fetch seam for the authentication document. Production goes through the
     /// shared network executor; tests inject a stub to drive the success and
     /// failure completions of `loadAuthenticationDocument`.

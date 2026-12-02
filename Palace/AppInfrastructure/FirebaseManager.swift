@@ -426,6 +426,12 @@ final class FirebaseManager: @unchecked Sendable {
 
     /// Logs a breadcrumb message to Crashlytics.
     func logBreadcrumb(_ message: String) {
+        Self.logBreadcrumb(message)
+    }
+
+    /// Logs a breadcrumb message to Crashlytics. Reads no instance state, so
+    /// callers without a `FirebaseManager` can use it.
+    static func logBreadcrumb(_ message: String) {
         guard Bundle.main.applicationEnvironment == .production else { return }
 
         #if FEATURE_CRASH_REPORTING
