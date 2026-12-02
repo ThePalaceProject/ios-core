@@ -107,12 +107,12 @@ inversion.
 
 ### What is healthy (the target pattern is proven in-repo, not hypothetical)
 
-- **Seven live SPM packages** under `Palace/Packages/` — PalaceAuth, PalaceCatalog, PalaceKeychain, PalaceLogging, PalaceNetwork, PalaceReadingPosition, PalaceTriageBot. They are load-bearing (imported by `AppContainer.swift` itself), Swift-6-mode, and **cycle-free by construction**: SwiftPM rejects cyclic package graphs at manifest-resolution time. Their internal dependency DAG is already the embryo of the target: `PalaceAuth → {PalaceLogging, PalaceNetwork, PalaceCatalog}`, `PalaceCatalog → {PalaceLogging, PalaceNetwork}`, `PalaceNetwork → PalaceLogging`. None of the 24 ledger cycles touches a package. This is the single most important empirical fact in the codebase: **where a compile-time boundary exists, the cycle problem is already solved.**
+- **Seven live SPM packages** under `Palace/Packages/` — PalaceAuth, PalaceCatalog, PalaceKeychain, PalaceLogging, PalaceNetwork, PalaceReadingPosition, PalaceTriageBot. They are load-bearing (imported by `AppContainer.swift` itself), Swift-6-mode, and **cycle-free by construction**: SwiftPM rejects cyclic package graphs at manifest-resolution time. Their internal dependency DAG is already the embryo of the target: `PalaceAuth → {PalaceLogging, PalaceNetwork, PalaceCatalog}`, `PalaceCatalog → {PalaceLogging, PalaceNetwork}`, `PalaceNetwork → PalaceLogging`. None of the 24 measured cycles touches a package. This is the single most important empirical fact in the codebase: **where a compile-time boundary exists, the cycle problem is already solved.**
 - **AppContainer is a real composition root** (`Palace/AppInfrastructure/AppContainer.swift`): ~20 `let` services + ~12 lazy `@MainActor` cached seams, explicit hand-threaded construction in `_buildCachedAppContainer()` that documents every historical init-cycle deadlock, test seams (`withSignInModalSheetPresenter`, `_resetForTesting`, `testExecutorProtocolClasses`). The mechanism to replace every `.shared` read exists; adoption is the remaining work, not invention.
 - **Reducers extracted on the critical paths**: `BorrowReducer` (integrated into `BookDetailViewModel` via snapshot/apply), `HoldsReducer`, `AuthReducer` (in the PalaceAuth package, integrated into `TPPSignInBusinessLogic` through `authState`), `AccountStateMachine`. `Store.swift` (~70 LOC, `Effect`-returning pure reduce) is the settled shape.
 - **Contract-snapshot safety net exists and is populated**: `PalaceTests/Contract/` has `CallLog.swift` + `ContractSnapshot.swift` and **11 snapshot suites** — BorrowOperation, BookReturnService, DownloadStartCoordinator, BorrowReducer, AudiobookPositionAdapter, PositionWriter, three Reader2 suites, SideloadImport, StreamingReaderPresentation. Extraction can be gated on "snapshot unchanged."
 - **MyBooksDownloadCenter is further decomposed than its LOC suggests.** `Palace/MyBooks/` already contains ~25 extracted collaborators (BackgroundDownloadHandler, DownloadQueueOrchestrator, DownloadThrottlingService, DownloadTaskPersistence, DownloadStartDispatcher/Coordinator, TokenRefreshInterceptor delegate wiring, BorrowErrorPresenter, CredentialPromptCoordinator, BookReturnService, LCPFulfillmentHandler, OverdriveDownloadHandler, DiskBudgetManager, …). MBDC's tail (lines ~1809–2155) is fourteen `*Delegate` conformances that mostly forward. The remaining god-mass is the URLSession delegate plumbing, background-session identity/reconciliation (Reliability WS-A), and error-announcement glue — a **boundary problem, not a carving problem**.
-- **A declared layer model already exists** in `tools/ledger/ledger-config.json`: layers `[Infrastructure, Domain, Presentation, Application, Tests]` with allowed edges `Application→{Presentation,Domain}`, `Presentation→Domain`, `Domain→Infrastructure` — plus 32 componentRoots. The ledger CI trend gate is live (0.9.7). The target below is expressed in exactly this layer vocabulary so the existing gate enforces it without re-tooling.
+- **A declared layer model already exists** (it lived in the dependency-graph analysis config, which was removed from this repository on 2026-12-02 together with its CI lane): layers `[Infrastructure, Domain, Presentation, Application, Tests]` with allowed edges `Application→{Presentation,Domain}`, `Presentation→Domain`, `Domain→Infrastructure` — plus 32 componentRoots. The target below is expressed in exactly this layer vocabulary so any layer gate can enforce it without re-tooling.
 
 ### What is broken
 
@@ -134,7 +134,7 @@ Palace becomes a **thin app target over a layered SPM package DAG**. Every *doma
 
 ### 2.2 Layers and packages
 
-Names follow the established `Palace*` convention; layer names follow `ledger-config.json`. **(exists)** = already in `Palace/Packages/`. **(new)** = created by this plan. Every new package must be load-bearing on day 1 (≥1 app-target import at the PR that creates it) — the triad's anti-PalaceFoundation rule.
+Names follow the established `Palace*` convention; layer names follow the layer model above. **(exists)** = already in `Palace/Packages/`. **(new)** = created by this plan. Every new package must be load-bearing on day 1 (≥1 app-target import at the PR that creates it) — the triad's anti-PalaceFoundation rule.
 
 ```
 LAYER 3 — Application (app target only)
@@ -229,7 +229,7 @@ Key inversions that make this acyclic (each is a protocol defined *in the lower 
 ### 2.4 How the compiler + CI enforce it
 
 1. **SwiftPM (hard, structural):** cyclic package dependencies are a manifest-resolution error; a package cannot import the app target at all. Once code is in a package, the cycle it participated in *cannot recur*.
-2. **Ledger layer gate (soft, for the shrinking app-target remainder):** the existing `layerRules` in `tools/ledger/ledger-config.json` keep policing the in-target folders during transition; each wave moves a folder's Domain half out and re-tags the remainder Presentation/Application. Name-inferred edges get a confidence tag (see §3b cycle 9).
+2. **Layer gate (soft, for the shrinking app-target remainder):** the layer rules of the model above keep policing the in-target folders during transition; each wave moves a folder's Domain half out and re-tags the remainder Presentation/Application. Name-inferred edges get a confidence tag (see §3b cycle 9).
 3. **New ratchet gates (Wave 0):** god-class LOC freeze per file (**RETIRED 2026-09-25** — see the Wave 0 note below; replaced by a generic file-size ceiling, `scripts/check-file-size-ceiling.sh`); `.shared`-read count monotone-down; `AppContainer.production()` call-site count outside an allowlist (composition roots, `@Environment` default, test bootstrap) monotone-down. All three are dumb greps — cheap, ungameable, wired into `verify-pr.sh` + a tooling-checks-style workflow per CLAUDE.md's "don't land a gate faster than you can verify it."
 
 ### 2.5 Why each root 2-cycle becomes structurally impossible (summary; full map in §3b)
@@ -258,7 +258,7 @@ Clusters are read from the files' own `// MARK:` structure (verified against sou
 | Private methods (1993–end) | mixed glue | dissolves into the above during extraction |
 
 **Shell:** `AudiobookSessionManager` remains as the `AudiobookSessionManaging` facade AppContainer already vends — publishes state, forwards to the reducer/services. Target ≤400 LOC.
-**Caveat (honest):** the package form is **conditional** on `PalaceAudiobookToolkit` (git submodule, ledger-tagged Presentation, with a known layer violation) exposing a usable non-UI core API. If it doesn't by Wave 6, the same decomposition happens **in-target** (separate files, same seams) and the package is deferred. The decomposition is mapped either way; only its compile-enforcement is conditional.
+**Caveat (honest):** the package form is **conditional** on `PalaceAudiobookToolkit` (git submodule, tagged Presentation, with a known layer violation) exposing a usable non-UI core API. If it doesn't by Wave 6, the same decomposition happens **in-target** (separate files, same seams) and the package is deferred. The decomposition is mapped either way; only its compile-enforcement is conditional.
 
 #### 2. `Palace/Accounts/Library/AccountsManager.swift` (2,235 LOC)
 
@@ -339,11 +339,11 @@ Each row names the *verified* code behind both directions (grepped this session)
 | 4 | **Accounts↔OPDS2** | Accounts parses feeds/auth docs (`CrawlableFeedAnalysis` uses `OPDS2Feed`/`OPDS2CatalogsFeed`) | `OPDSFeedService` reads `Account.LoadState`/`currentAccount?.loansUrl` (param already "widened from AccountsManager" per its own comment — inversion half-done) | OPDS2 models already live in **PalaceCatalog** (`OPDS2Feed.swift`, `OPDS2AuthenticationDocument.swift` in the package). Finish it: delete in-target duplicates, PalaceAccounts→PalaceCatalog one-way; OPDSFeedService keeps its protocol-widened account param (protocol declared feed-side) |
 | 5 | **Accounts↔Settings** | `AccountsManager` stores `private let settings: TPPSettings` | `Palace/Settings/` UI (`AccountDetailViewModel`, `AdvancedSettingsView`, `TPPSettings+SE`) reads `AccountsManager`/`TPPUserAccount` | Split the Settings folder by layer: `TPPSettings` (pure prefs store) → **PalacePreferences** (Layer 0); Settings *screens* are Presentation and legitimately depend on PalaceAccounts one-way. The cycle existed only because store and screens shared a folder. (`TPPSettings+SE`'s hardcoded `AccountsManager.TPPAccountUUIDs` constant moves to PalaceAccounts as data) |
 | 6 | **Settings↔Audiobooks** | `AudiobookSessionManager` stores `private let settings: TPPSettings` | `DeveloperSettingsViewModel.emailAudiobookLogs` + `AudiobookMailComposeDelegate` (dev tooling — the only Settings→Audiobooks reach) | Same PalacePreferences split kills the down-edge's folder-coupling; the dev-tools log-email consumes a `LogArchiveExporting` protocol (declared in **PalaceLogging**, implemented by the audiobook stack) instead of importing audiobook types. Thinnest cycle of the nine |
-| 7 | **Book↔CatalogUI** | `CatalogState`/`CatalogSortService` operate on `[TPPBook]` | `BookDetailView` constructs `CatalogLaneMoreView` (series carousel / related lanes NavigationLinks) | `TPPBook` → **PalaceBookModel** makes CatalogUI→model a down-edge. The back-edge is Presentation-internal navigation: route via a destination-provider closure / `NavigationCoordinatorHub` (already an AppContainer member) instead of direct view construction. Both view folders stay app-target Presentation initially, so this one is gate-enforced (ledger) before it is compiler-enforced — flagged honestly |
+| 7 | **Book↔CatalogUI** | `CatalogState`/`CatalogSortService` operate on `[TPPBook]` | `BookDetailView` constructs `CatalogLaneMoreView` (series carousel / related lanes NavigationLinks) | `TPPBook` → **PalaceBookModel** makes CatalogUI→model a down-edge. The back-edge is Presentation-internal navigation: route via a destination-provider closure / `NavigationCoordinatorHub` (already an AppContainer member) instead of direct view construction. Both view folders stay app-target Presentation initially, so this one is gate-enforced before it is compiler-enforced — flagged honestly |
 | 8 | **PDF↔Book** | `TPPPDFDocumentMetadata` uses `TPPBook` + `TPPBookRegistryProvider` (already protocol-typed) | Before Wave 5, `Palace/Book/.../BookService.swift` routed to PDF opening (`PDFDocument(url:)` path) | PDF→**PalaceBookModel**/**PalaceBookRegistry** is a clean down-edge (it already consumes the registry via protocol). The back-edge dies by *relocating* `BookService`'s format-routing to the Application layer (`BookOpenRouter`, §3a-4): a router that knows all readers is composition, not Book-domain code. **CLOSED 2026-09-29 (Wave 5)** — the PDF-routing grep across `Palace/Book/` returns zero |
-| 9 | **TriageBotUI↔Palace** | — | — | **False positive** (name-based inference; PalaceTriageBot is an SPM package that cannot import the app target). Action: Wave 0 annotates it in ledger config as a known-false-positive / adds a confidence field for name-inferred edges, so the trend gate doesn't count it. No code change |
+| 9 | **TriageBotUI↔Palace** | — | — | **False positive** (name-based inference; PalaceTriageBot is an SPM package that cannot import the app target). Action: Wave 0 annotates it in the analysis config as a known-false-positive / adds a confidence field for name-inferred edges, so the trend gate doesn't count it. No code change |
 
-**Sanity check on completeness:** hubs named by the ledger = Accounts (cycles 1,2,4,5), Book (1,7,8), Settings (5,6), Audiobooks (6), Logging (3), Downloads (dissolved via PalaceDownloads even though it appears in longer paths, all of which thread the nine back-edges above). All 15 longer DFS cycles reuse these same back-edges, so dissolving the nine dissolves all 24.
+**Sanity check on completeness:** hubs named by the dependency-graph analysis = Accounts (cycles 1,2,4,5), Book (1,7,8), Settings (5,6), Audiobooks (6), Logging (3), Downloads (dissolved via PalaceDownloads even though it appears in longer paths, all of which thread the nine back-edges above). All 15 longer DFS cycles reuse these same back-edges, so dissolving the nine dissolves all 24.
 
 ### 3c. High-fan-in singletons → target home + injection mechanism
 
@@ -402,9 +402,9 @@ No extraction. Land the gates so the problem stops growing while the fleet works
   > in CI, PalaceAuth's since 2026-05-12. Moving code into a package silently
   > moved its tests out of the suite, which would have made every later wave
   > look safer than it was.
-- **Coupling trend-down:** ledger avg-coupling + cycle-count thresholds pinned at current values (183 edges / 24 cycles), must be ≤ baseline per PR.
+- **Coupling trend-down:** avg-coupling + cycle-count thresholds pinned at current values (183 edges / 24 cycles), must be ≤ baseline per PR.
 - **`.shared`-read + `AppContainer.production()`-locator counts** monotone-down (grep-based, allowlisted composition roots).
-- **Ledger hygiene:** annotate TriageBotUI↔Palace as known-false-positive; add confidence tags for name-inferred edges.
+- **Analysis hygiene:** annotate TriageBotUI↔Palace as known-false-positive; add confidence tags for name-inferred edges.
 - **Singleton census:** the full 39-row disposition table (mechanical; fills §3c gap 1).
 - Per CLAUDE.md gate rules: each new detector ships with a pytest in `scripts/tests/`, hook-fixture wiring incl. clean-diff pass, and a zero-false-positive dry run.
 
@@ -412,7 +412,7 @@ No extraction. Land the gates so the problem stops growing while the fleet works
 - **1a `PalacePreferences`:** move `TPPSettings` (+`TPPSettings+SE` minus the AccountsManager constant, which stays behind) into a new leaf package. Consumers: AccountsManager, AudiobookSessionManager, Settings UI. *Pre-tests:* characterization of key round-trips (UserDefaults-backed). *Dissolves the down-halves of cycles 5 and 6.*
 - **1b `PalaceFeatureFlags`:** protocol + typed flags package; consolidate `FeatureFlagProvider` (PalaceCatalog) into it; `let featureFlags` on AppContainer; migrate the 32 `.shared` reads. *Pre-tests:* none beyond compile + existing suites (protocol move).
 - **1c misfiles + inversions:** move `TPPCirculationAnalytics` out of `Palace/Logging/` (cycle 3); `ErrorReporting` protocol into PalaceLogging + ErrorHandling `DeviceContext` inversion (cycle 2); `LogArchiveExporting` for dev-tools audiobook logs (cycle 6 back-edge). *Pre-tests:* snapshot the analytics request shape (1 contract test).
-- **CI gate for all of Wave 1:** ledger shows cycles 2, 3, 5, 6 gone (24→~13 incl. their DFS echoes); new packages imported ≥1× (load-bearing rule).
+- **CI gate for all of Wave 1:** the dependency-graph analysis shows cycles 2, 3, 5, 6 gone (24→~13 incl. their DFS echoes); new packages imported ≥1× (load-bearing rule).
 
 ### Wave 2 ⊸ — The keystone: `PalaceBookModel`, then `PalaceBookRegistry` (serial within, blocks 3/4/7)
 - **2a `PalaceBookModel`:** `TPPBook`, `TPPBookRegistryRecord`, book-state/format enums, acquisition model. Near-leaf (→PalaceLogging only). Biggest mechanical churn (hundreds of import-free references become `import PalaceBookModel`) but semantically inert.
@@ -425,7 +425,7 @@ No extraction. Land the gates so the problem stops growing while the fleet works
 - **3b `PalaceDownloads`:** DownloadEngine + WS-A reconciler + throttling/persistence collaborators + `BorrowOperation` per §3a-3/6; DRM handlers stay app-side behind `FulfillmentHandling`.
 - **Parallelism ruling:** 3a and 3b are ∥ **only because Wave 2 already cut their mutual edge** (downloads reach accounts solely via `AuthCoordinator` (PalaceAuth, exists) + `AccountScopeProviding` (Wave 2)). If any new Accounts↔Downloads edge is found mid-wave, 3b serializes behind 3a — the wave brief must say so.
 - *Pre-tests:* 3a — **AccountsManager characterization pack** (crawl happy-path/cancellation/drain, auth-doc state transitions against `AccountStateMachine`, disk-cache TTL) + `AuthDocumentLoader` contract test. 3b — existing `BorrowOperationContractTests`, `BookReturnServiceContractTests`, `DownloadStartCoordinatorContractTests` **must be green and re-recorded==identical post-move**; new `BackgroundReconciliationContractTests` (INV-4/6/7 pinned).
-- **CI gate:** cycles 1, 4 fully dead; ledger cycle count ≤ the TriageBot false positive; money-path mutation kill-rate on moved files ≥ pre-move.
+- **CI gate:** cycles 1, 4 fully dead; cycle count ≤ the TriageBot false positive; money-path mutation kill-rate on moved files ≥ pre-move.
 
 ### Wave 4 ⊸ (after 3a) — Sign-in: tests → integrate → extract
 Strictly ordered, critical path: **(i)** characterization tests for `TPPSignInBusinessLogic` (done: `PalaceTests/Decomp/TPPSignIn*CharacterizationTests`); **(ii)** integrate `AuthReducer` (done: `authState` is the source of truth); **(iii)** extract flow engines + `SignInRequestService` + `AuthCapabilities` into PalaceAuth, `CredentialStore` into PalaceAccounts; DRM-activation stays app-side. Shell stays ObjC-visible.
@@ -439,7 +439,7 @@ Strictly ordered, critical path: **(i)** characterization tests for `TPPSignInBu
 In-target decomposition per §3a-1 first (reducer, position resolver, readiness gate, TOC normalizer as separate injected files); `PalaceAudiobookSession` package **only if** the toolkit-API caveat resolves. The session and bootstrapper cells already live in `ProcessServices` (PP-5545).
 
 ### Wave 7 — Sweep + declare
-Remaining `.shared` census rows dispositioned; `AppContainer.production()` locator count → allowlist-only; ledger `componentRoots` updated to package-first; ratchet thresholds converted from "trend-down" to "hard ceiling"; ADR finalized into `docs/architecture/` with the before/after ledger runs as evidence.
+Remaining `.shared` census rows dispositioned; `AppContainer.production()` locator count → allowlist-only; analysis `componentRoots` updated to package-first; ratchet thresholds converted from "trend-down" to "hard ceiling"; ADR finalized into `docs/architecture/` with the before/after analysis runs as evidence.
 
 **Status bf7b12d82: two of the five criteria are met; the two counting criteria and
 the ADR are not.**
@@ -464,7 +464,7 @@ against the base branch's committed copy. Not done, for the reason already
 written up in `test_check_file_size_ceiling.py::test_live_allowlist_has_zero_slack`
 — a ratchet that silently skips when the ref is missing is worse than none.
 
-*Ledger `componentRoots` — met.* It listed 29 app-target paths and none of the
+*Analysis `componentRoots` — met.* It listed 29 app-target paths and none of the
 twelve extracted packages, so the instrument measuring the decomposition could
 not see anything the decomposition produced. Now package-first: the twelve
 `Palace/Packages/*` roots lead, app-target paths follow. `layerOverrides` is
@@ -472,7 +472,7 @@ deliberately left alone — the real package DAG has same-layer edges
 (`PalaceBookModel → PalaceCatalog`, `PalaceBookRegistry → both`) and
 `allowedEdges` permits none, so hand-assigning layers would either invent
 violations or show the layer model needs an intra-layer rule. That is a question
-for a ledger run, and the run is in CI.
+for an analysis run.
 
 *The two counts — not met, and they are the wave.* Measured on bf7b12d82:
 **162** `.shared` reads and **249** out-of-allowlist locator uses across 93 files,
@@ -482,8 +482,8 @@ win exists in the distribution; it is a long tail, not a few hot spots.
 
 *ADR — not written, deliberately.* It is the "declare" half of "sweep + declare"
 and the sweep is not done; an ADR written now would record an incomplete state
-and be rewritten. The before/after ledger evidence it calls for also does not
-exist yet — there is no local ledger runner, only the CI job.
+and be rewritten. The before/after analysis evidence it calls for also does not
+exist yet.
 
 *Inherited from Wave 5:* cycle 7's navigation inversion, in the two shapes
 described above — the destination provider, and relocating the
@@ -522,7 +522,7 @@ Fleet mechanics: each wave brief hands an implementation agent (a) the §3a clus
 2. **CI is the only full build gate for DRM.** There is no local DRM build; `@Sendable`/isolation ripples from package extraction can surface only in CI (documented prior incident: completion-param Sendable ripple). Budget for CI-round-trip iteration on every extraction PR; keep PRs small enough that a red CI bisects trivially. The noDRM target additionally isn't in CI — build-green ≠ launch-green there; sim-launch spot-checks after waves that touch linking.
 3. **Package extraction changes access control, not just location.** Everything moved needs `public`/`package` annotations and loses `@testable` visibility from PalaceTests unless tests move too or surfaces widen deliberately. This is real per-wave engineering, and it is also the point — the narrowed surface is the architecture. Watch for the ObjC constraint specifically: `@objc` types (TPPSignInBusinessLogic facade, legacy OPDS parsing) cannot move into Swift-only packages; shells stay behind.
 4. **Swift 6 strict concurrency compounds the churn.** New packages inherit the v6-mode convention (per existing manifests); code that was tolerated in the app target's mode may need real isolation fixes when moved. Treat each move as move+annotate, and use the known traps list (off-main @MainActor closures, `#filePath`) from the Swift-6 test-infra memo.
-5. **Ledger measurement caveats.** Edge inference is name-based; one confirmed invented edge (TriageBotUI↔Palace) means other low-confidence edges may exist, and cycle-count gates must run on import-verified edges or carry confidence weighting (Wave 0 item). Also "hotspots" = fan-in×churn, not complexity — high fan-in on Layer-0 packages is *desired*; the gate must not punish it.
+5. **Analysis measurement caveats.** Edge inference is name-based; one confirmed invented edge (TriageBotUI↔Palace) means other low-confidence edges may exist, and cycle-count gates must run on import-verified edges or carry confidence weighting (Wave 0 item). Also "hotspots" = fan-in×churn, not complexity — high fan-in on Layer-0 packages is *desired*; the gate must not punish it.
 6. **The systemic test-pollution debt intersects Wave 3a.** The AccountsManager background-crawl is the documented root of much of the flake pollution; the decomposition is the durable fix but also destabilizes the fragile drain/reset choreography in `AppContainer._resetForTesting` mid-wave. The wave brief must include updating the reset seams in the same PRs, and full-suite (not subset) verification per CLAUDE.md is non-negotiable there.
-7. **Two cycles end gate-enforced, not compiler-enforced, in the medium term:** Book↔CatalogUI's view-navigation back-edge (both sides remain app-target Presentation) and anything else Presentation-internal. Compiler enforcement for those arrives only if/when the UI itself is packaged — out of scope here; the ledger layer gate is the enforcement in the interim. Similarly `PalaceAudiobookSession` is conditional on the toolkit (§3a-1); its decomposition happens regardless, its compile-enforcement may lag.
+7. **Two cycles end gate-enforced, not compiler-enforced, in the medium term:** Book↔CatalogUI's view-navigation back-edge (both sides remain app-target Presentation) and anything else Presentation-internal. Compiler enforcement for those arrives only if/when the UI itself is packaged — out of scope here; a layer gate is the enforcement in the interim. Similarly `PalaceAudiobookSession` is conditional on the toolkit (§3a-1); its decomposition happens regardless, its compile-enforcement may lag.
 8. **Timeline realism.** This is a quarter-scale campaign in fleet-time, longer in calendar time if release cycles interleave (release-freeze windows exclude Waves 3b/4 landings). The ratchet (Wave 0) is what makes a long campaign survivable: even if later waves slip, the problem stops compounding — the 19-day +1,400-LOC accretion trend is the strongest argument that Wave 0 lands this week regardless of everything else.

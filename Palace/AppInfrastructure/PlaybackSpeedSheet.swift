@@ -60,10 +60,8 @@ struct PlaybackSpeedSheet: View {
             // Text is an accessibility element of its own: the header trait
             // A11Y.SWIFTUI.HEADING_STRUCTURE asks for here would never reach
             // VoiceOver. The one element reads "Playback speed: 1.5x".
-            // accesslint:disable A11Y.SWIFTUI.HEADING_STRUCTURE
             Text(Strings.Generic.playbackSpeed)
                 .font(.headline)
-            // accesslint:enable A11Y.SWIFTUI.HEADING_STRUCTURE
             Spacer()
             Text(speedLabel)
                 .font(.system(.title2, design: .rounded, weight: .semibold))
@@ -87,7 +85,7 @@ struct PlaybackSpeedSheet: View {
 
     private func stepButton(systemName: String, label: String, isDisabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - glyph geometry inside a fixed 40pt circle
+            // Fixed size: glyph geometry inside a fixed 40pt circle
             Image(systemName: systemName)
                 .font(.system(size: 16, weight: .semibold))
                 .frame(width: 40, height: 40)
@@ -96,7 +94,6 @@ struct PlaybackSpeedSheet: View {
                 // minimum (WCAG 2.5.5), matching the mini-player's close button.
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
-            // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

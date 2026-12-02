@@ -220,7 +220,7 @@ final class AccountScopedResetTests: XCTestCase {
     /// library, or must survive a switch (audiobook playback, CarPlay).
     private static let livesForTheProcess: Set<String> = [
         "samplePreviewManager", "audiobookSession", "audiobookSessionPresenter", "playbackBootstrapper",
-        "appRatingService", "ratingPromptPresenter", "activityPolicy",
+        "appRatingService", "ratingPromptPresenter", "activityPolicy", "cleanExitMarker",
         "sideloadedBookRegistry", "sideloadedBookManager", "offlineQueueCoordinator",
         "signInModalSheetPresenter", "catalogAPI", "catalogRepository",
         "backgroundPlaybackTrimmer",
