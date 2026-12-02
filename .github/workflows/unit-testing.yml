@@ -46,15 +46,21 @@ jobs:
   # the Ledger Analysis workflow (ledger.yml) which now integrates both tools.
   # See: https://github.com/mauricecarrier7/ledger-dist
 
-  # Decide whether this PR can change the unit-test result at all. Everything
-  # runs unless every changed path is on the skippable list in
-  # scripts/ci-unit-test-relevance.py (other workflows, tooling pytests, docs,
-  # agent metadata). Any failure to list the changed files runs the suite.
+  # Decide how much of the suite runs: `none` when no changed path can affect
+  # the tests (scripts/ci-unit-test-relevance.py), `full` otherwise, unless the
+  # repository variable CI_TEST_SELECTION switches on a selection stage and a
+  # selector proposed one (scripts/ci-test-selection.py lists every guard).
+  # Unset, the variable is `off`. The `full-ci` label, a base other than
+  # develop, a feature branch head, the nightly and workflow_dispatch all run
+  # the full suite. Any failure to list the changed files or read the labels
+  # runs the full suite. selection.json records the mode and the reason.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       run: ${{ steps.decide.outputs.run }}
+      mode: ${{ steps.decide.outputs.mode }}
+      selected: ${{ steps.decide.outputs.selected }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,33 +69,51 @@ jobs:
             scripts
             .github
             Palace.xcodeproj
-      - name: Decide whether the unit tests must run
+      - name: Decide which tests run
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          SWITCH: ${{ vars.CI_TEST_SELECTION }}
         run: |
           set -uo pipefail
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "Not a pull request (${{ github.event_name }}); running."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          mkdir -p selection
+          ARGS=(--event "$EVENT" --base-ref "$BASE_REF" --head-ref "$HEAD_REF"
+                --switch "${SWITCH:-off}" --out selection/selection.json --github-output)
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # The files API returns at most 3000 entries; the selection script
+            # runs the full suite at that count. A failed listing passes no
+            # --changed, which also runs the full suite.
+            if gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate \
+                  --jq '.[].filename' > changed.txt; then
+              echo "$(wc -l < changed.txt | tr -d ' ') changed file(s)"
+              ARGS+=(--changed changed.txt)
+            else
+              echo "::warning::could not list the PR's changed files; running the full suite"
+            fi
+            # Read live, not from the event payload, so a re-run after adding
+            # the label sees it. No labels file means the read failed.
+            if gh api "repos/${{ github.repository }}/issues/$PR/labels" --paginate \
+                  --jq '.[].name' > labels.txt; then
+              ARGS+=(--labels labels.txt)
+            else
+              echo "::warning::could not read the PR's labels; running the full suite"
+            fi
           fi
-          # The files API returns at most 3000 entries; a list that long may be
-          # truncated, and a truncated list cannot prove anything is skippable.
-          if ! gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate \
-                --jq '.[].filename' > changed.txt; then
-            echo "::warning::could not list the PR's changed files; running the unit tests"
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          COUNT=$(wc -l < changed.txt | tr -d ' ')
-          echo "$COUNT changed file(s)"
-          if [ "$COUNT" -ge 3000 ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          python3 scripts/ci-unit-test-relevance.py --changed changed.txt --github-output
+          python3 scripts/ci-test-selection.py decide "${ARGS[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The build plans from it and the required check compares the plan with it.
+      - name: Upload selection
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-selection
+          path: selection/selection.json
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
 
   # Build once. The products, the .xctestrun and the shard plan go up as one
   # artifact that every shard downloads, so a re-run shard does not rebuild.
@@ -105,6 +129,9 @@ jobs:
     timeout-minutes: 60
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      # The plan's mode: the selection's, or `full` when the planner could not
+      # honour it. The report job and the required check read this one.
+      mode: ${{ steps.plan.outputs.mode }}
       xcode: ${{ steps.xcode.outputs.version }}
     steps:
       - name: Set up Xcode
@@ -222,10 +249,18 @@ jobs:
           retention-days: 7
           overwrite: true
 
+      - name: Download selection
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-selection
+          path: ${{ runner.temp }}/selection
+
       # The class list comes from the BUILT bundles, not from grepping source:
       # it is exactly what xcodebuild would run unsharded. The planner fails
       # if a class would land in no shard or two, or if an isolated-serial
-      # name matches nothing.
+      # name matches nothing. A `selected` or `lint-only` selection plans only
+      # its classes, on at most SHARDS shards; a selected class missing from
+      # the bundles, or more than 60% of them selected, plans the full suite.
       - name: Enumerate tests and plan the shards
         id: plan
         run: |
@@ -242,8 +277,11 @@ jobs:
             --destination "id=${{ steps.sim.outputs.id }}" \
             --enumeration "$RUNNER_TEMP/plan/enumeration.json" \
             --shards "$SHARDS" \
+            --selection "$RUNNER_TEMP/selection/selection.json" \
             --out "$RUNNER_TEMP/plan/shard-plan.json"
-          echo "shards=$(python3 -c "import json,sys; print(json.dumps(list(range(int(sys.argv[1])))))" "$SHARDS")" >> "$GITHUB_OUTPUT"
+          PLAN="$RUNNER_TEMP/plan/shard-plan.json"
+          echo "shards=$(python3 scripts/ci-test-shards.py shards --plan "$PLAN")" >> "$GITHUB_OUTPUT"
+          echo "mode=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['mode'])" "$PLAN")" >> "$GITHUB_OUTPUT"
 
       # build-for-testing records each local package framework in the
       # xctestrun's coverage metadata as static, and leaves some out, so the
@@ -724,8 +762,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           FLOORS: ${{ needs.report.outputs.coverage_floors }}
           FLOORS_STATUS: ${{ needs.report.outputs.coverage_floors_status }}
+          MODE: ${{ needs.build.outputs.mode }}
         run: |
-          echo "changes=$CHANGES run=$RUN build=$BUILD test=$TEST report=$REPORT floors=$FLOORS/$FLOORS_STATUS"
+          echo "changes=$CHANGES run=$RUN mode=$MODE build=$BUILD test=$TEST report=$REPORT floors=$FLOORS/$FLOORS_STATUS"
           if [ "$CHANGES" != "success" ]; then
             echo "::error::could not decide whether the tests must run (changes job: $CHANGES)"; exit 1
           fi
@@ -759,8 +798,16 @@ jobs:
           # failed such a run; an abstain reaching here means every shard
           # passed and the floors still had nothing to compare, which is not a
           # pass — the coverage must come from a run that ran every class.
+          # A selected or lint-only run covers part of the suite, so the floors,
+          # which compare whole-suite coverage, abstain by design; only those
+          # two plan modes may pass with them abstained.
           if [ "$FLOORS_STATUS" = "abstained" ]; then
-            echo "::error::the coverage floors were not evaluated although every shard passed; the report job's Enforce Coverage Floors step names the reason"; exit 1
+            case "$MODE" in
+              selected|lint-only)
+                echo "::notice::$MODE run: the coverage floors were not evaluated; the nightly full run evaluates them" ;;
+              *)
+                echo "::error::the coverage floors were not evaluated although every shard passed; the report job's Enforce Coverage Floors step names the reason"; exit 1 ;;
+            esac
           fi
           if [ "$REPORT" != "success" ]; then echo "::error::report job: $REPORT"; exit 1; fi
           echo "verify=true" >> "$GITHUB_OUTPUT"
@@ -784,6 +831,19 @@ jobs:
         with:
           pattern: shard-report-*
           path: reports
+
+      - name: Download selection
+        if: steps.eval.outputs.verify == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-selection
+          path: selection
+
+      # A full plan holds every enumerated class; a selected or lint-only plan
+      # holds exactly the selected classes and extras.
+      - name: The plan holds what the selection asked for
+        if: steps.eval.outputs.verify == 'true'
+        run: python3 scripts/ci-test-selection.py check-plan --selection selection/selection.json --plan plan/shard-plan.json
 
       - name: Every planned class ran in exactly one shard
         if: steps.eval.outputs.verify == 'true'
@@ -1060,6 +1120,7 @@ jobs:
         env:
           COMPLETE: ${{ steps.completeness.outputs.complete }}
           REASON: ${{ steps.completeness.outputs.reason }}
+          MODE: ${{ needs.build.outputs.mode }}
         run: |
           # steps.completeness.outputs.complete: coverage from a run that lost
           # classes is lower for that reason alone, so the floors are not
@@ -1068,6 +1129,11 @@ jobs:
           if [ "$COMPLETE" != "true" ]; then
             ARGS+=(--incomplete-reason "not every planned test class ran: ${REASON:-unknown}")
           fi
+          # The floors compare whole-suite coverage; a selected or lint-only
+          # run measures part of the suite.
+          case "${MODE:-full}" in
+            selected|lint-only) ARGS+=(--incomplete-reason "a $MODE run covers part of the suite") ;;
+          esac
           set +e
           python3 scripts/enforce_coverage_floors.py "${ARGS[@]}"
           RC=$?

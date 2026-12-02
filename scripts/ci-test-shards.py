@@ -22,7 +22,8 @@ Subcommands:
 
   timings        regenerate scripts/ci-test-timings.json from recent green CI
                  runs (per-class seconds, median across runs sampled once)
-  plan           enumerated tests + timings -> plan JSON
+  plan           enumerated tests + timings [+ selection] -> plan JSON
+  shards         print the plan's shard indices (the test job's matrix)
   args           print the -only-testing arguments for one shard, one per line
   verify-shard   compare one shard's xcresult test tree against the plan
   verify-union   compare every shard report against the plan (the CI gate)
@@ -33,6 +34,11 @@ Subcommands:
                  that are absent from its result bundle (a runner failure)
   runner-failures  print the runner failures the result bundle records
   phase-fits     whether a recovery phase still fits before the step's deadline
+
+With --selection (scripts/ci-test-selection.py), a `selected` or `lint-only`
+run plans only the selected classes, on as few shards as their estimate needs.
+The plan records its mode; a selection the planner cannot honour becomes a full
+plan with the reason in "fallback".
 
 Assignment is longest-processing-time-first over the historical per-class
 seconds, which is deterministic: ties break on the class name and then the
@@ -246,18 +252,23 @@ def assign(classes: list[str], seconds: dict[str, float], shards: int,
     return {"units": units, "load": load, "hashed": sorted(hashed)}
 
 
-def build_plan(classes: list[str], timings: dict, shards: int, isolated: list[str]) -> dict:
+def build_plan(classes: list[str], timings: dict, shards: int, isolated: list[str],
+               extras_run: tuple[str, ...] = EXTRAS, check_bundles: bool = True) -> dict:
+    """`extras_run` names the extra legs this run includes; the others are planned
+    on no shard (None). `check_bundles` is off for a selection, which may hold
+    classes of one bundle only; the enumeration it came from was checked whole."""
     if len(set(classes)) != len(classes):
         raise PlanError("enumeration lists a class twice")
     classes = sorted(classes)
-    check_targets(classes)
+    if check_bundles:
+        check_targets(classes)
     unknown_iso = sorted(set(isolated) - set(classes))
     if unknown_iso:
         raise PlanError("isolated-serial names match no enumerated class (xcodebuild would "
                         f"ignore them and the class would run in neither pass): {unknown_iso}")
     scale = float(timings.get("class_scale", 1.0))
     seconds = {c: s * scale for c, s in timings.get("classes", {}).items()}
-    extras = {e: timings.get("extras", {}).get(e, 0.0) for e in EXTRAS}
+    extras = {e: timings.get("extras", {}).get(e, 0.0) for e in EXTRAS if e in extras_run}
     # The isolated classes are one unit: one serial pass on one shard, weighed
     # with the cost of launching it. A serial pass is a second xcodebuild run,
     # and its launch, not its tests, is most of its time: about 250 s before the
@@ -276,15 +287,15 @@ def build_plan(classes: list[str], timings: dict, shards: int, isolated: list[st
         "shards": shards,
         "classes": {c: (serial_shard if c in iso else result["units"][c]) for c in classes},
         "isolated": sorted(isolated),
-        "extras": {e: result["units"][f"@{e}"] for e in EXTRAS},
+        "extras": {e: result["units"].get(f"@{e}") for e in EXTRAS},
         "estimated_seconds": [round(x, 1) for x in result["load"]],
         "hashed": result["hashed"],
     }
-    check_plan(plan, classes)
+    check_plan(plan, classes, extras_run)
     return plan
 
 
-def check_plan(plan: dict, classes: list[str]) -> None:
+def check_plan(plan: dict, classes: list[str], extras_run: tuple[str, ...] = EXTRAS) -> None:
     """Every class in exactly one shard, every shard index in range."""
     assigned = plan["classes"]
     missing = sorted(set(classes) - set(assigned))
@@ -295,8 +306,106 @@ def check_plan(plan: dict, classes: list[str]) -> None:
         raise PlanError(f"plan does not partition the classes: missing={missing} "
                         f"unexpected={extra} out-of-range={bad}")
     for e in EXTRAS:
-        if not (0 <= plan["extras"].get(e, -1) < plan["shards"]):
+        k = plan["extras"].get(e, -1)
+        if e not in extras_run and k is None:
+            continue
+        if not isinstance(k, int) or not (0 <= k < plan["shards"]):
             raise PlanError(f"extra {e!r} is not assigned to a shard")
+
+
+# --------------------------------------------------------------------------
+# Selected runs (scripts/ci-test-selection.py writes the selection)
+# --------------------------------------------------------------------------
+
+# A selection holding more than this share of the classes runs the full suite:
+# the saving is small and a full run needs no argument about what it left out.
+MAX_SELECTED_SHARE = 0.60
+# Shard count for a selection: one shard per this many estimated wall seconds.
+SHARD_TARGET_SECONDS = 1200.0
+# Wall time per test on top of its own duration in the main pass (0.21 to
+# 0.26 s measured over 4 shards in 2 runs, 2026-12). Used only to size a
+# selected run; balancing still uses the class seconds.
+PER_TEST_OVERHEAD_SECONDS = 0.24
+
+
+def tests_per_class(doc: dict) -> dict[str, int]:
+    """-> {"Target/Class": number of enabled tests} from the enumeration."""
+    counts: dict[str, int] = defaultdict(int)
+    for v in _values(doc):
+        for t in v.get("enabledTests", []) or []:
+            parts = str(t.get("identifier", "")).split("/")
+            if len(parts) == 3:
+                counts[f"{parts[0]}/{parts[1]}"] += 1
+    return dict(counts)
+
+
+def estimated_seconds(classes: list[str], counts: dict[str, int], timings: dict,
+                      extras_run, isolated: list[str]) -> float:
+    scale = float(timings.get("class_scale", 1.0))
+    secs = timings.get("classes", {})
+    total = 0.0
+    for c in classes:
+        total += scale * float(secs.get(c, secs.get(c.split("/", 1)[-1], 0.0)))
+        total += PER_TEST_OVERHEAD_SECONDS * counts.get(c, 0)
+    total += sum(float(timings.get("extras", {}).get(e, 0.0)) for e in extras_run)
+    if set(isolated) & set(classes):
+        total += float(timings.get("serial_launch_seconds", 0.0))
+    return total
+
+
+def plan_for_selection(classes: list[str], counts: dict[str, int], timings: dict,
+                       max_shards: int, isolated: list[str], selection: dict | None) -> dict:
+    """-> the shard plan for this run, with "mode", "enumerated" and, when a
+    selection could not be honoured, "fallback" (the reason the run is full).
+
+    `classes` is the whole enumeration. A selection runs on
+    ceil(estimate / SHARD_TARGET_SECONDS) shards, at least 1 and at most
+    `max_shards`, and never more shards than it has planning units."""
+    all_classes = sorted(classes)
+    unknown_iso = sorted(set(isolated) - set(all_classes))
+    if unknown_iso:
+        raise PlanError("isolated-serial names match no enumerated class (xcodebuild would "
+                        f"ignore them and the class would run in neither pass): {unknown_iso}")
+    mode = (selection or {}).get("mode", "full")
+    fallback = None
+    if mode in ("selected", "lint-only"):
+        wanted = sorted((selection or {}).get("classes") or {})
+        unknown = sorted(set(wanted) - set(all_classes) - PER_RUN_CLASSES)
+        if not wanted:
+            fallback = "the selection names no class"
+        elif unknown:
+            fallback = (f"{len(unknown)} selected class(es) are not in the built bundles: "
+                        f"{', '.join(unknown[:10])}")
+        elif len(wanted) > MAX_SELECTED_SHARE * len(all_classes):
+            fallback = (f"{len(wanted)} of {len(all_classes)} classes selected, more than "
+                        f"{MAX_SELECTED_SHARE:.0%}")
+    elif mode != "full":
+        fallback = f"selection mode {mode!r} cannot be planned"
+
+    if mode == "full" or fallback:
+        plan = build_plan(all_classes, timings, max_shards, isolated)
+        plan.update(mode="full", enumerated=len(all_classes))
+        if fallback:
+            plan["fallback"] = fallback
+        return plan
+
+    check_targets(all_classes)
+    wanted = [c for c in wanted if c not in PER_RUN_CLASSES]
+    extras_run = tuple(e for e in EXTRAS if e in (selection.get("extras") or []))
+    iso = [c for c in isolated if c in set(wanted)]
+    est = estimated_seconds(wanted, counts, timings, extras_run, iso)
+    units = len([c for c in wanted if c not in iso]) + len(extras_run) + (1 if iso else 0)
+    shards = max(1, min(max_shards, units, -(-int(est) // int(SHARD_TARGET_SECONDS))))
+    while True:
+        plan = build_plan(wanted, timings, shards, iso, extras_run, check_bundles=False)
+        used = set(plan["classes"].values()) | {k for k in plan["extras"].values() if k is not None}
+        if len(used) == shards or shards == 1:
+            break
+        # A shard with no unit would run xcodebuild with no -only-testing
+        # argument, which runs everything; plan one shard fewer instead.
+        shards -= 1
+    plan.update(mode=mode, enumerated=len(all_classes), estimated_total_seconds=round(est, 1))
+    return plan
 
 
 def shard_classes(plan: dict, shard: int, kind: str) -> list[str]:
@@ -775,7 +884,10 @@ def main(argv: list[str]) -> int:
                    "running it again once if the result is incomplete")
     p.add_argument("--destination", help="xcodebuild -destination for the enumeration")
     p.add_argument("--xcodebuild", default="xcodebuild", help=argparse.SUPPRESS)
-    p.add_argument("--shards", type=int, required=True)
+    p.add_argument("--shards", type=int, required=True,
+                   help="shard count of a full run; the most a selected run uses")
+    p.add_argument("--selection", help="selection.json from scripts/ci-test-selection.py; "
+                   "without it the run is full")
     p.add_argument("--timings", default=str(DEFAULT_TIMINGS))
     p.add_argument("--isolated", default=str(DEFAULT_ISOLATED))
     p.add_argument("--out", required=True)
@@ -789,6 +901,10 @@ def main(argv: list[str]) -> int:
     x.add_argument("--plan", required=True)
     x.add_argument("--shard", type=int, required=True)
     x.add_argument("name", choices=EXTRAS)
+
+    sh = sub.add_parser("shards", help="print the plan's shard indices as a JSON list "
+                        "(the test job's matrix)")
+    sh.add_argument("--plan", required=True)
 
     v = sub.add_parser("verify-shard")
     v.add_argument("--plan", required=True)
@@ -851,9 +967,14 @@ def main(argv: list[str]) -> int:
             if not classes:
                 raise PlanError("enumeration produced no classes")
             timings = _load(args.timings) if os.path.exists(args.timings) else {}
-            plan = build_plan(classes, timings, args.shards, read_isolated(Path(args.isolated)))
+            selection = _load(args.selection) if args.selection else None
+            plan = plan_for_selection(classes, tests_per_class(doc), timings, args.shards,
+                                      read_isolated(Path(args.isolated)), selection)
             Path(args.out).write_text(json.dumps(plan, indent=1, sort_keys=True) + "\n")
-            print(f"{len(classes)} classes -> {args.shards} shards; estimated seconds "
+            if plan.get("fallback"):
+                print(f"::notice title=Full suite::{plan['fallback']}")
+            print(f"mode {plan['mode']}: {len(plan['classes'])} of {len(classes)} classes -> "
+                  f"{plan['shards']} shard(s); estimated seconds "
                   f"{plan['estimated_seconds']}; {len(plan['hashed'])} placed by hash "
                   f"(no timing data); extras {plan['extras']}")
         elif args.cmd == "args":
@@ -862,7 +983,10 @@ def main(argv: list[str]) -> int:
                 print(f"-only-testing:{c}")
         elif args.cmd == "extra":
             plan = _load(args.plan)
-            print("true" if plan["extras"][args.name] == args.shard else "false")
+            print("true" if plan["extras"].get(args.name) == args.shard else "false")
+        elif args.cmd == "shards":
+            plan = _load(args.plan)
+            print(json.dumps(list(range(int(plan["shards"])))))
         elif args.cmd == "verify-shard":
             plan = _load(args.plan)
             report = verify_shard(plan, args.shard, _load(args.tests_json))

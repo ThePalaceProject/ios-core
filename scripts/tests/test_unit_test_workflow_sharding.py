@@ -46,10 +46,57 @@ def test_superseded_runs_are_cancelled():
     assert "pull_request.number" in DOC["concurrency"]["group"]
 
 
-def test_changes_job_runs_the_relevance_script_and_exposes_its_decision():
-    assert "scripts/ci-unit-test-relevance.py" in _run_text("changes")
-    assert "--github-output" in _run_text("changes")
-    assert JOBS["changes"]["outputs"]["run"] == "${{ steps.decide.outputs.run }}"
+def test_changes_job_runs_the_selection_script_and_exposes_its_decision():
+    run = _run_text("changes")
+    assert "scripts/ci-test-selection.py decide" in run and "--github-output" in run
+    for key in ("run", "mode", "selected"):
+        assert JOBS["changes"]["outputs"][key] == "${{ steps.decide.outputs.%s }}" % key
+    # The relevance decision is the selection script's first guard on a PR.
+    text = (REPO / "scripts/ci-test-selection.py").read_text()
+    assert "ci-unit-test-relevance.py" in text
+
+
+def test_changes_job_reads_the_switch_the_labels_and_the_base():
+    step = next(s for s in _steps("changes") if s.get("id") == "decide")
+    env = step["env"]
+    assert env["SWITCH"] == "${{ vars.CI_TEST_SELECTION }}"
+    assert env["BASE_REF"] == "${{ github.base_ref }}" and env["HEAD_REF"] == "${{ github.head_ref }}"
+    assert env["EVENT"] == "${{ github.event_name }}"
+    run = step["run"]
+    # Labels are read live so a re-run after labelling sees `full-ci`; a failed
+    # read passes no file, which the script reads as "run the full suite".
+    assert "/issues/$PR/labels" in run and "--labels labels.txt" in run
+    assert '--switch "${SWITCH:-off}"' in run
+    # A failed file listing passes no --changed, which also runs the full suite.
+    assert "ARGS+=(--changed changed.txt)" in run
+
+
+def test_the_selection_is_uploaded_and_read_by_the_build_and_the_gate():
+    up = [s for s in _steps("changes") if "upload-artifact" in s.get("uses", "")]
+    assert len(up) == 1 and up[0]["with"]["name"] == "test-selection"
+    assert up[0]["with"]["if-no-files-found"] == "error"
+    for job in ("build", "build-and-test"):
+        names = [s["with"].get("name") for s in _steps(job) if "download-artifact" in s.get("uses", "")]
+        assert "test-selection" in names, job
+    plan = _run_text("build")
+    assert '--selection "$RUNNER_TEMP/selection/selection.json"' in plan
+
+
+def test_the_shard_count_and_mode_come_from_the_plan():
+    """A selected run may use fewer shards than UNIT_TEST_SHARDS; the matrix,
+    verify-union and the gate all read the plan, not the variable."""
+    run = _run_text("build")
+    assert 'scripts/ci-test-shards.py shards --plan "$PLAN"' in run
+    assert JOBS["build"]["outputs"]["mode"] == "${{ steps.plan.outputs.mode }}"
+    assert "mode=" in run
+
+
+def test_the_gate_checks_the_plan_against_the_selection():
+    run = _run_text("build-and-test")
+    assert ("scripts/ci-test-selection.py check-plan --selection selection/selection.json "
+            "--plan plan/shard-plan.json") in run
+    step = next(s for s in _steps("build-and-test") if "check-plan" in s.get("run", ""))
+    assert step["if"] == "steps.eval.outputs.verify == 'true'"
 
 
 @pytest.mark.parametrize("job,cond", [

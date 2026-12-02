@@ -981,3 +981,147 @@ def test_a_failure_line_in_an_unknown_shape_counts_as_a_failure_on_either_side()
     log = "Test Case 'weird name' failed\n" + MARK + "\nTest case 'other thing' failed\n"
     failures, in_flight = shards.interrupted_pass_failures(_doc(), log)
     assert failures == ["unparsed:other thing", "unparsed:weird name"] and in_flight == []
+
+
+# --------------------------------------------------------------------------
+# Selected runs: plan_for_selection
+# --------------------------------------------------------------------------
+
+def _counts(classes, n=10):
+    return {c: n for c in classes}
+
+
+def _select(classes, mode="selected", extras=()):
+    return {"mode": mode, "classes": {c: "r" for c in classes}, "extras": list(extras)}
+
+
+def test_plan_for_selection_WithoutASelection_IsTheFullPlan():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED, None)
+    full = _plan(4, classes)
+    assert plan["classes"] == full["classes"] and plan["extras"] == full["extras"]
+    assert plan["mode"] == "full" and plan["enumerated"] == len(classes)
+    assert "fallback" not in plan
+
+
+def test_plan_for_selection_AFullSelection_IsTheFullPlan():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     {"mode": "full", "classes": None})
+    assert plan["classes"] == _plan(4, classes)["classes"] and plan["mode"] == "full"
+
+
+def test_plan_for_selection_PlansExactlyTheSelectedClasses():
+    classes = _realistic_classes()
+    wanted = classes[:30] + [ISOLATED[0]]
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(wanted, extras=["packages"]))
+    assert plan["mode"] == "selected"
+    assert set(plan["classes"]) == set(wanted)
+    assert plan["isolated"] == sorted(set(ISOLATED) & set(wanted)) and ISOLATED[0] in plan["isolated"]
+    assert plan["extras"]["streaming-on"] is None
+    assert 0 <= plan["extras"]["packages"] < plan["shards"]
+    assert plan["enumerated"] == len(classes)
+
+
+def test_plan_for_selection_ASelectedClassNotInTheBundles_FallsBackToFull():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(classes[:3] + ["PalaceTests/NoSuchTests"]))
+    assert plan["mode"] == "full" and "NoSuchTests" in plan["fallback"]
+    assert set(plan["classes"]) == set(classes)
+
+
+def test_plan_for_selection_MoreThanSixtyPercent_FallsBackToFull():
+    classes = _realistic_classes()
+    over = classes[: int(len(classes) * 0.6) + 1]
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED, _select(over))
+    assert plan["mode"] == "full" and "more than 60%" in plan["fallback"]
+    at = classes[: int(len(classes) * 0.6)]
+    assert shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(at))["mode"] == "selected"
+
+
+@pytest.mark.parametrize("sel", [
+    {"mode": "selected", "classes": {}},
+    {"mode": "lint-only", "classes": None},
+    {"mode": "none"},
+    {"mode": "partial", "classes": {"PalaceTests/A": "r"}},
+])
+def test_plan_for_selection_AnUnplannableSelection_FallsBackToFull(sel):
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED, sel)
+    assert plan["mode"] == "full" and plan["fallback"]
+    assert set(plan["classes"]) == set(classes)
+
+
+def test_plan_for_selection_ASmallSelectionRunsOnOneShard():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes, 5), TIMINGS, 4, ISOLATED,
+                                     _select(classes[:5]))
+    assert plan["shards"] == 1 and set(plan["classes"].values()) == {0}
+
+
+def test_plan_for_selection_ShardCountFollowsTheEstimateAndIsCapped():
+    """ceil(estimate / 1200 s), here driven by the per-test overhead alone."""
+    classes = [f"PalaceTests/C{i:03d}" for i in range(400)] + ["TenPrintCoverTests/T"]
+    timings = {"classes": {}, "extras": {}}
+    wanted = classes[:100]
+    for per_class, expected in [(10, 1), (60, 2), (110, 3), (1000, 4)]:
+        plan = shards.plan_for_selection(classes, _counts(classes, per_class), timings, 4, [],
+                                         _select(wanted))
+        assert plan["shards"] == expected, (per_class, plan["estimated_total_seconds"])
+    plan = shards.plan_for_selection(classes, _counts(classes, 1000), timings, 2, [], _select(wanted))
+    assert plan["shards"] == 2
+
+
+def test_plan_for_selection_NeverPlansAShardWithNothingToRun():
+    """A shard with no class would run xcodebuild with no -only-testing filter,
+    which runs the whole bundle."""
+    classes = [f"PalaceTests/C{i}" for i in range(50)] + ["TenPrintCoverTests/T"]
+    timings = {"classes": {}, "extras": {}}    # every class placed by hash
+    for n in range(1, 6):
+        wanted = classes[:n]
+        plan = shards.plan_for_selection(classes, _counts(classes, 20000), timings, 4, [],
+                                         _select(wanted))
+        assert set(plan["classes"].values()) == set(range(plan["shards"])), n
+
+
+def test_plan_for_selection_StillChecksTheIsolatedListAgainstTheWholeEnumeration():
+    classes = _realistic_classes()
+    with pytest.raises(shards.PlanError):
+        shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4,
+                                  ISOLATED + ["PalaceTests/Misspelt"], _select(classes[:3]))
+
+
+def test_plan_for_selection_ALintOnlyRunKeepsItsMode():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(classes[:4], mode="lint-only"))
+    assert plan["mode"] == "lint-only" and plan["extras"] == {"streaming-on": None, "packages": None}
+
+
+def test_tests_per_class_CountsEnabledTests():
+    doc = _enumeration(["PalaceTests/A", "PalaceTests/B"], methods=3)
+    assert shards.tests_per_class(doc) == {"PalaceTests/A": 3, "PalaceTests/B": 3}
+
+
+def test_cli_plan_WithASelection_WritesASelectedPlan(tmp_path):
+    classes = _realistic_classes()
+    enum = tmp_path / "enum.json"
+    enum.write_text(json.dumps(_enumeration(classes)))
+    selection = tmp_path / "selection.json"
+    selection.write_text(json.dumps(_select(classes[:3])))
+    out = tmp_path / "plan.json"
+    r = subprocess.run([sys.executable, str(SCRIPT), "plan", "--enumeration", str(enum),
+                        "--shards", "4", "--selection", str(selection), "--out", str(out)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    plan = json.loads(out.read_text())
+    assert plan["mode"] == "selected" and set(plan["classes"]) == set(classes[:3])
+    r = subprocess.run([sys.executable, str(SCRIPT), "shards", "--plan", str(out)],
+                       capture_output=True, text=True)
+    assert json.loads(r.stdout) == list(range(plan["shards"]))
+    r = subprocess.run([sys.executable, str(SCRIPT), "extra", "--plan", str(out), "--shard", "0",
+                        "streaming-on"], capture_output=True, text=True)
+    assert r.stdout.strip() == "false"
