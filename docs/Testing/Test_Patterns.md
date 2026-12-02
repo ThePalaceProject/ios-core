@@ -59,8 +59,8 @@ Some production code starts a `Task` and returns. A test that waits for that wor
 The fix is a join seam. When it runs under XCTest, the production type keeps the handle of each task it starts. It exposes an `async` method that awaits those handles. The test awaits that method, so the test has no deadline to miss. Copy one of these seams:
 
 - `AccountsManager._awaitAllCrawlTasksForTesting()` joins the first-run catalog load. `AccountsManager._awaitCatalogLoadForTesting()` joins a catalog load and the work it starts; `AccountsManagerCatalogLoadJoinTests` uses it.
-- `CatalogRepository._awaitAllBackgroundRefreshesForTesting()` joins the background cache refreshes.
-- `TokenRefreshInterceptor._awaitAuthDispatchForTesting()` joins the re-authentication chain.
+- `CatalogRepository._awaitAllBackgroundRefreshesForTesting()` joins the background cache refreshes that `CatalogRepository` starts.
+- `TokenRefreshInterceptor._awaitAuthDispatchForTesting()` joins the re-authentication chain that `TokenRefreshInterceptor` starts.
 
 If no seam exists and the state can be observed, `awaitConditionAsync` (in `PalaceTests/XCTestCase+drainMainQueue.swift`) polls a predicate and fails if the predicate stays false. Before the action, assert that the predicate is false. A predicate that is already true makes the wait return at once, so the test cannot fail. A wait for a dependency that is bounded and can be cancelled can keep its timeout with the comment `// STARVE-001-OK: <reason>` on the line.
 
