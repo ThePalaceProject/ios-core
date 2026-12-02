@@ -36,15 +36,14 @@ private final class ForceResetDefaultsBox: @unchecked Sendable {
 }
 private let forceResetDefaultsBox = ForceResetDefaultsBox()
 
-/// Sendable carrier for the non-Sendable `() -> Void` `completion` closure
-/// captured by WebKit's `@Sendable` `removeData` completion closure (and the
-/// `DispatchQueue.main.async` inside it) in `performForceReset`. Boxing avoids
-/// marking `performForceReset(completion:)` `@Sendable` — which would ripple to
-/// the `Settings/` call site whose closure captures non-Sendable UI state (per
-/// the lane's RIPPLES §3). INVARIANT — the boxed closure is invoked exactly
-/// once, on the main queue (the `DispatchQueue.main.async` inside `removeData`'s
-/// completion). `performForceReset` is driven from the main-thread
-/// developer-settings VC. Mirrors `VoidWorkBox` in `AccountsManager`.
+/// Sendable carrier for the non-Sendable `() -> Void` `completion` closure,
+/// captured by the `@Sendable` completion of
+/// `WebsiteDataClearing.removeAllWebsiteData` (and the `DispatchQueue.main.async`
+/// inside it) in `performForceReset`. Boxing avoids marking
+/// `performForceReset(completion:)` `@Sendable`, which would ripple to the
+/// `Settings/` call site whose closure captures non-Sendable UI state.
+/// INVARIANT: the boxed closure is invoked once per removal callback, on the
+/// main queue. Mirrors `VoidWorkBox` in `AccountsManager`.
 private final class ForceResetCompletionBox: @unchecked Sendable {
     let call: () -> Void
     init(_ call: @escaping () -> Void) { self.call = call }
