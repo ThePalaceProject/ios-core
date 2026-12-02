@@ -84,6 +84,62 @@ final class TPPPDFDocumentMetadataCloseTests: XCTestCase {
         XCTAssertEqual(events, ["save", "flush:\(book.identifier)"], "close must not post the debounced page again")
     }
 
+    /// The reader hides the tab bar, so it closes before another library can be
+    /// selected. A page post is still unanswered when the patron closes the
+    /// book in library A and then selects library B. When that answer arrives,
+    /// library A keeps the final page and B gets nothing.
+    func testLateAnswerToAnEarlierPagePost_afterCloseThenSwitchToB_keepsTheFinalPageInLibraryA() async throws {
+        let accountA = "pdf-A-\(UUID().uuidString)"
+        let accountB = "pdf-B-\(UUID().uuidString)"
+        let fixture = PositionRegistryFixture(account: accountA)
+        defer { fixture.removeFiles() }
+        await fixture.load(accountA)
+        fixture.registry.addBook(book, location: nil, state: .downloadSuccessful, fulfillmentId: nil,
+                                 readiumBookmarks: nil, genericBookmarks: nil)
+        await fixture.awaitPersistence()
+        let heldWriter = HeldFirstAnswerWriter(firstAnswer: "earlier-annotation")
+        let sync = self.sync!
+        var metadata: TPPPDFDocumentMetadata? = TPPPDFDocumentMetadata(
+            with: book, bookRegistry: fixture.registry, positionWriter: heldWriter, syncPermitted: { sync.isOn })
+        sync.isOn = true
+        let id = book.identifier
+
+        metadata?.setCurrentPage(3)
+        await heldWriter.untilFirstSent()
+        metadata?.currentPage = 9
+        let close = try XCTUnwrap(metadata).storeFinalPositionAndFlush()
+        weak var closedMetadata = metadata
+        metadata = nil
+        XCTAssertNil(closedMetadata, "premise: the page subscription leaves with the reader")
+        await close.value
+        await fixture.awaitPersistence()
+        let eventsAtClose = await heldWriter.events
+        XCTAssertEqual(eventsAtClose, ["send:first", "save", "flush:\(id)"],
+                       "the close saves the final page, then flushes, before the earlier answer arrives")
+        XCTAssertEqual(persistedPage(fixture, accountA), 9, "premise: the close saved the final page in library A")
+        let switched = await fixture.select(accountB)
+        XCTAssertTrue(switched, "premise: library B loaded")
+
+        await heldWriter.releaseFirstAnswer()
+        await heldWriter.untilFirstAnswered()
+        await fixture.awaitPersistence()
+
+        let events = await heldWriter.events
+        XCTAssertEqual(events, ["send:first", "save", "flush:\(id)", "answer:first"], "a close does not cancel")
+        XCTAssertEqual(persistedPage(fixture, accountA), 9, "the earlier answer must not roll library A back on disk")
+        XCTAssertNil(fixture.registry.location(forIdentifier: id), "library B's shelf gets no book of A")
+        XCTAssertNil(fixture.persistedLocations(accountB)?[id], "library B's file gets no book of A")
+        let reselected = await fixture.select(accountA)
+        XCTAssertTrue(reselected, "premise: library A loaded again")
+        XCTAssertEqual(fixture.registry.location(forIdentifier: id)?.pageNumber, 9,
+                       "reopening in library A, offline, starts from the final page")
+    }
+
+    private func persistedPage(_ fixture: PositionRegistryFixture, _ account: String) -> Int? {
+        guard let string = fixture.persistedLocations(account)?[book.identifier] else { return nil }
+        return TPPBookLocation(locationString: string, renderer: "test")?.pageNumber
+    }
+
     /// With sync off the page is saved on the device only, and the flush finds nothing to send.
     func testStoreFinalPositionAndFlush_syncOff_savesLocallyAndPostsNothing() async {
         let metadata = makeMetadata()

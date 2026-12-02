@@ -15,8 +15,9 @@ import Foundation
 import FirebaseCrashlytics
 import PalaceAuth
 
-/// Production `AuthDecisionRecording` conformance. Ships each payload
-/// to Firebase Crashlytics as a non-fatal `Error`.
+/// Production `AuthDecisionRecording` conformance. Ships each failure
+/// decision to Firebase Crashlytics as a non-fatal `Error`; a refresh start
+/// or a success goes to the outcome channel (`AuthDecisionEvent.isFailure`).
 ///
 /// Mirrors the PR #933 playback-failure pattern: one Error per decision,
 /// the dashboard groups by `errorDomain` + `errorCode`, individual fields
@@ -25,10 +26,28 @@ import PalaceAuth
 /// auth flow, sampling at the classifier event if needed.
 public final class AuthDecisionRecorder: AuthDecisionRecording {
 
-    public init() {}
+    private let recordError: @Sendable (Error) -> Void
+    private let outcomeRecorder: any OutcomeEventRecording
+
+    public convenience init() {
+        self.init(recordError: { Crashlytics.crashlytics().record(error: $0) },
+                  outcomeRecorder: FirebaseOutcomeEventRecorder())
+    }
+
+    init(recordError: @escaping @Sendable (Error) -> Void,
+         outcomeRecorder: any OutcomeEventRecording) {
+        self.recordError = recordError
+        self.outcomeRecorder = outcomeRecorder
+    }
 
     public func record(_ payload: AuthDecisionPayload) {
         let event = AuthDecisionEvent(payload: payload)
-        Crashlytics.crashlytics().record(error: event)
+        guard event.isFailure else {
+            var parameters = payload.dashboardFields
+            parameters["code"] = String(event.errorCode)
+            outcomeRecorder.record(OutcomeEvent(name: "auth_decision", parameters: parameters))
+            return
+        }
+        recordError(event)
     }
 }

@@ -2,8 +2,8 @@
 //  AppRatingServiceOverrideTests.swift
 //  PalaceTests
 //
-//  Tests for the PR-2 additions to AppRatingService: the force-eligible
-//  override (QA/simdrive) and resetEngagementState.
+//  Tests for AppRatingService's eligibility-bypass override (testing only)
+//  and resetEngagementState.
 //
 
 import XCTest
