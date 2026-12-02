@@ -417,3 +417,89 @@ def test_tracked_pre_commit_hook_blocks_an_untitled_view_controller(tmp_path):
     r = _run_hook(_hook_repo(tmp_path, "Palace/SignInLogic/NewVC.swift", vc("NewVC")))
     assert r.returncode != 0
     assert "fixed_font_size FAIL" in r.stderr, r.stderr
+
+
+# --- precision and parsing edges --------------------------------------------------
+
+def test_children_of_a_titled_destination_container_are_not_screens(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Settings.swift", view(
+        "SettingsScreen",
+        'NavigationLink {\n            VStack { SettingsHeader(); SettingsDetail() }\n'
+        '                .navigationTitle("Detail")\n        } label: { Text("Open") }\n'
+        '        .navigationTitle("Settings")'))
+    write(repo, "Palace/SettingsHeader.swift", view("SettingsHeader"))
+    write(repo, "Palace/SettingsDetail.swift", view("SettingsDetail"))
+    r = check(repo)
+    assert r.returncode == 0, r.stdout
+
+
+def test_a_title_two_views_down_titles_the_screen(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Leaf.swift", view("Leaf", 'Text("x").navigationTitle("Pushed")'))
+    write(repo, "Palace/Middle.swift", view("Middle", "Leaf()"))
+    write(repo, "Palace/PushedView.swift", view("PushedView", "Middle()"))
+    r = check(repo)
+    assert r.returncode == 0, r.stdout
+
+
+def test_a_title_inside_a_presented_sheet_does_not_title_the_screen(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/PushedView.swift", view(
+        "PushedView", 'Text("x").sheet(isPresented: .constant(true)) { Text("s").navigationTitle("Sheet") }'))
+    r = check(repo)
+    assert r.returncode == 1, r.stdout
+    assert "SwiftUI view PushedView" in r.stdout
+
+
+def test_an_empty_navigation_title_is_not_a_title(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/PushedView.swift", view("PushedView", 'Text("x").navigationTitle("")'))
+    assert check(repo).returncode == 1
+
+
+def test_a_generic_stack_container_is_not_a_screen(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Container.swift",
+          "import SwiftUI\nstruct SheetContainer<Content: View>: View {\n"
+          "    let content: () -> Content\n    var body: some View {\n"
+          "        NavigationStack { content() }\n    }\n}\n")
+    r = check(repo)
+    assert r.returncode == 0, r.stdout
+
+
+@pytest.mark.parametrize("decl", ["struct PushedView: SwiftUI.View {",
+                                  "struct PushedView: View, Equatable {"])
+def test_qualified_and_multiple_conformances_are_views(tmp_path, decl):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/PushedView.swift", view("PushedView").replace("struct PushedView: View {", decl))
+    assert check(repo).returncode == 1
+
+
+def test_navigation_link_with_a_title_and_trailing_destination(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/List.swift", view(
+        "ListScreen", 'NavigationLink("Open") { DetailScreen() }.navigationTitle("List")'))
+    write(repo, "Palace/DetailScreen.swift", view("DetailScreen"))
+    r = check(repo)
+    assert r.returncode == 1, r.stdout
+    assert "SwiftUI view DetailScreen" in r.stdout
+
+
+def test_a_generic_view_controller_is_checked(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/NewVC.swift", vc("NewVC<T>"))
+    assert check(repo).returncode == 1
+
+
+def test_a_brace_or_slashes_inside_string_interpolation_do_not_break_scopes(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Badge.swift",
+          'import SwiftUI\nstruct Badge: View {\n    let open = true\n    let u = "\\(open ? "{" : "-")"\n'
+          '    let link = "\\(open ? "https://a.org" : "")"\n    var body: some View { Text("b") }\n}\n'
+          "struct Spinner: View {\n    @State var on = false\n"
+          "    var body: some View { Text(\"x\").animation(.easeIn, value: on) }\n}\n"
+          "struct Guarded {\n    let off = UIAccessibility.isReduceMotionEnabled\n}\n")
+    r = check(repo)
+    assert r.returncode == 1, r.stdout
+    assert "Palace/Badge.swift:10: reduce motion: .animation(_:) with no Reduce Motion check in Spinner" in r.stdout

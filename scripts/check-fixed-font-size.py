@@ -13,12 +13,14 @@ fixed font size: a font built with a point size (`.system(size:)`,
 screen title: VoiceOver announces a screen by its navigation title. A new
   SwiftUI view that owns a NavigationStack/NavigationView, or that some
   `.navigationDestination` or `NavigationLink(destination:)` in Palace/ pushes,
-  must set `.navigationTitle` / `.navigationBarTitle` (or a principal toolbar
-  item, or hide the navigation bar), in its own body or on the push site. A new
+  must set a non-empty `.navigationTitle` / `.navigationBarTitle` (or a
+  principal toolbar item, or hide the navigation bar), in its own body, in a
+  view it shows (sheets and covers excluded), or on the push site. A new
   direct subclass of UIViewController, UITableViewController or
   UICollectionViewController must set `title` or `navigationItem.title`/
   `titleView` in the class, or the code that creates it must. A view that no
-  navigation pushes is a child component and is not checked.
+  navigation pushes, or that sits inside a pushed view, is a child component
+  and is not checked; a child view controller (`addChild`) needs the escape.
 reduce motion: a new `withAnimation`, `.animation(...)` (other than `nil` or
   `.none`), `UIView.animate(...)`, `animateKeyframes(...)` or
   `transition(with:...)` must sit in a type that reads Reduce Motion:
@@ -44,7 +46,9 @@ one), `// a11y-check: screen-title: <reason>`, or
 
 Limits: the font patterns match one line, so a call split with `size:` on the
 next line is not seen. The screen-title rule reads Swift only and does not
-follow a view pushed by a UIHostingController. Diff mode reads the working-tree
+follow a view pushed by a UIHostingController. One Reduce Motion read anywhere
+in a type covers every animation in it. Editing a line that holds a baseline
+case (a declaration or an animation) reports that case again. Diff mode reads the working-tree
 file, so after a partial stage the line numbers can differ from the staged text.
 
 Exit codes: 0 clean, 1 findings (diff and base modes), 2 input error.
@@ -90,10 +94,10 @@ RULE_ESCAPE = {
 DECL = re.compile(r"\b(struct|class|enum|extension|actor)\s+([A-Za-z_][\w.]*)([^{;]*)\{")
 NOT_A_NAME = {"func", "var", "let", "subscript", "init", "deinit", "case", "override"}
 VC_BASES = {"UIViewController", "UITableViewController", "UICollectionViewController"}
-VIEW_CONFORMANCE = re.compile(r"(?<![\w.])View\b")
+VIEW_CONFORMANCE = re.compile(r"(?:(?<![\w.])|(?<=SwiftUI\.))View\b")
 OWNS_STACK = re.compile(r"\bNavigation(?:Stack|View)\s*[({]")
 SWIFTUI_TITLE = re.compile(
-    r"\.navigation(?:Bar)?Title\s*\("
+    r"\.navigation(?:Bar)?Title\s*\((?!\s*\"\"\s*[,)])"
     r"|ToolbarItem(?:Group)?\s*\(\s*placement\s*:\s*\.principal"
     r"|\.navigationBarHidden\s*\(\s*true"
     r"|\.toolbar(?:Visibility)?\s*\(\s*\.hidden\s*,\s*for\s*:\s*\.navigationBar")
@@ -101,6 +105,7 @@ VC_TITLE = re.compile(
     r"\bself\s*\.\s*title\s*=[^=]|(?<![\w.])(?<!let )(?<!var )title\s*=[^=]"
     r"|\bnavigationItem\s*\.\s*title(?:View)?\b|\boverride\s+var\s+title\b"
     r"|\bsetNavigationBarHidden\s*\(\s*true|\bisNavigationBarHidden\s*=\s*true")
+PRESENTS = re.compile(r"\.(?:sheet|fullScreenCover|popover)\s*\(")
 DEST_START = re.compile(r"\.navigationDestination\s*\(|\bNavigationLink\s*[({]")
 VIEW_CALL = re.compile(r"(?<![\w.])([A-Z]\w*)\s*[({]")
 BARE_IDENT = re.compile(r"\s*(?:self\s*\.\s*)?([a-z_]\w*)\s*(\(|$|[,)])")
@@ -148,18 +153,42 @@ def scan_lines(rel: str, lines: list[str], only: set[int] | None = None) -> list
 
 
 def blank(text: str) -> str:
-    """Same-length text with comments and string literal contents replaced by
-    spaces (newlines kept), so offsets and line numbers still line up."""
+    """Same-length text with comments replaced by spaces and string literal
+    contents (interpolations included) by underscores, newlines kept, so
+    offsets and line numbers still line up and `""` stays distinct."""
     out = list(text)
-    i, n = 0, len(text)
+    n = len(text)
 
-    def wipe(a: int, b: int) -> None:
+    def wipe(a: int, b: int, fill: str = " ") -> None:
         for k in range(a, min(b, n)):
             if out[k] != "\n":
-                out[k] = " "
+                out[k] = fill
 
+    def string_end(i: int) -> int:
+        """Index just past the string literal whose opening quote(s) start at i."""
+        multi = text.startswith('"""', i)
+        j = i + (3 if multi else 1)
+        while j < n:
+            if text.startswith("\\(", j):
+                depth, j = 1, j + 2
+                while j < n and depth:
+                    if text[j] == '"':
+                        j = string_end(j)
+                        continue
+                    depth += {"(": 1, ")": -1}.get(text[j], 0)
+                    j += 1
+            elif text[j] == "\\":
+                j += 2
+            elif multi and text.startswith('"""', j):
+                return j + 3
+            elif not multi and text[j] in '"\n':
+                return j + 1
+            else:
+                j += 1
+        return n
+
+    i = 0
     while i < n:
-        c = text[i]
         if text.startswith("//", i):
             j = text.find("\n", i)
             j = n if j == -1 else j
@@ -176,17 +205,12 @@ def blank(text: str) -> str:
                     j += 1
             wipe(i, j)
             i = j
-        elif text.startswith('"""', i):
-            j = text.find('"""', i + 3)
-            j = n if j == -1 else j + 3
-            wipe(i + 3, j - 3)
+        elif text[i] == '"':
+            q = 3 if text.startswith('"""', i) else 1
+            j = string_end(i)
+            close = q if text[j - q:j] == '"' * q else 0
+            wipe(i + q, j - close, "_")
             i = j
-        elif c == '"':
-            j = i + 1
-            while j < n and text[j] not in '"\n':
-                j += 2 if text[j] == "\\" else 1
-            wipe(i + 1, j)
-            i = j + 1
         else:
             i += 1
     return "".join(out)
@@ -225,11 +249,24 @@ class Source:
         hits = [d for d in self.decls if d[3] <= offset <= d[4]]
         return min(hits, key=lambda d: d[3]) if hits else None
 
-    def type_text(self, name: str) -> str:
-        """Every declaration and extension of `name` in this file."""
+    def type_text(self, name: str, own_screen: bool = False) -> str:
+        """Every declaration and extension of `name` in this file. With
+        `own_screen`, the content of sheets, covers and popovers (other
+        screens it presents) is left out."""
+        code = self.own_screen_code() if own_screen else self.code
         base = name.split(".")[-1]
-        return "\n".join(self.code[d[3]:d[4]] for d in self.decls
+        return "\n".join(code[d[3]:d[4]] for d in self.decls
                          if d[1] == name or d[1].split(".")[-1] == base)
+
+    def own_screen_code(self) -> str:
+        if not hasattr(self, "_own"):
+            out = list(self.code)
+            for m in PRESENTS.finditer(self.code):
+                for k in range(m.end() - 1, min(self.call_end(m.end() - 1) + 1, len(out))):
+                    if out[k] != "\n":
+                        out[k] = " "
+            self._own = "".join(out)
+        return self._own
 
     def escaped(self, line_no: int, rule: str) -> bool:
         rx = RULE_ESCAPE[rule]
@@ -289,7 +326,11 @@ def destination_regions(src: Source) -> list[tuple[int, int]]:
             regions.append((open_at, close))
         else:
             arg = re.search(r"\bdestination\s*:", src.code[open_at:close])
-            if not arg:
+            if not arg:  # NavigationLink("Title") { destination }
+                after = re.match(r"\s*\{", src.code[close + 1:])
+                if after:
+                    brace = close + after.end()
+                    regions.append((brace, src.match.get(brace, brace)))
                 continue
             a = open_at + arg.end()
             depth, b = 0, a
@@ -320,19 +361,31 @@ class Navigation:
         # A title set anywhere inside a screen's content titles the screen, so a
         # view whose own body titles itself also titles any view that wraps it.
         self.self_titled: set[str] = set()
+        views: dict[str, str] = {}
         for src in sources:
             for kind, name, inherits, *_ in src.decls:
-                if (kind == "struct" and VIEW_CONFORMANCE.search(inherits)
-                        and SWIFTUI_TITLE.search(src.type_text(name))):
-                    self.self_titled.add(name)
+                if kind == "struct" and VIEW_CONFORMANCE.search(inherits):
+                    views[name] = views.get(name, "") + src.type_text(name, own_screen=True)
+        calls = {name: {m.group(1) for m in VIEW_CALL.finditer(text)} for name, text in views.items()}
+        self.self_titled = {name for name, text in views.items() if SWIFTUI_TITLE.search(text)}
+        grew = True
+        while grew:  # a view that shows a titled view, at any depth, is titled
+            more = {name for name, called in calls.items()
+                    if name not in self.self_titled and called & self.self_titled}
+            self.self_titled |= more
+            grew = bool(more)
         for src in sources:
             for a, b in destination_regions(src):
+                # Only the outermost views in a destination are the screen; views
+                # nested inside them (a VStack's rows) are its children.
+                covered = -1
                 for m in VIEW_CALL.finditer(src.code, a, b + 1):
-                    name = m.group(1)
-                    self.pushed.add(name)
-                    end = src.chain_end(src.call_end(m.end() - 1))
-                    if SWIFTUI_TITLE.search(src.code[m.start():end + 1]):
-                        self.titled_at_site.add(name)
+                    if m.start() <= covered:
+                        continue
+                    covered = src.chain_end(src.call_end(m.end() - 1))
+                    self.pushed.add(m.group(1))
+                    if SWIFTUI_TITLE.search(src.code[m.start():covered + 1]):
+                        self.titled_at_site.add(m.group(1))
 
 
 class Construction:
@@ -359,6 +412,20 @@ class Construction:
         return self.cache[name]
 
 
+def owns_stack_with_content(src: Source, name: str) -> bool:
+    """The view builds a navigation stack around a concrete view of its own,
+    not only around content a caller passes in."""
+    base = name.split(".")[-1]
+    for d in src.decls:
+        if d[1].split(".")[-1] != base:
+            continue
+        for m in OWNS_STACK.finditer(src.own_screen_code(), d[3], d[4]):
+            end = src.call_end(m.end() - 1)
+            if VIEW_CALL.search(src.code, m.end(), end + 1):
+                return True
+    return False
+
+
 def scan_screen_titles(src: Source, nav: Navigation, built: Construction,
                        only: set[int] | None) -> list[str]:
     findings = []
@@ -367,10 +434,12 @@ def scan_screen_titles(src: Source, nav: Navigation, built: Construction,
             continue
         if kind == "extension" or src.escaped(line, "screen-title"):
             continue
-        supers = [s.strip() for s in inherits.lstrip(" :").split(",")] if inherits.strip() else []
+        clause = re.sub(r"^\s*<[^>]*>", "", inherits)  # generic parameters
+        supers = [s.strip() for s in clause.lstrip(" :").split(",")] if clause.strip() else []
         body = src.type_text(name)
         if kind == "struct" and VIEW_CONFORMANCE.search(inherits):
-            if not (OWNS_STACK.search(body) or name in nav.pushed):
+            body = src.type_text(name, own_screen=True)
+            if not (owns_stack_with_content(src, name) or name in nav.pushed):
                 continue
             if SWIFTUI_TITLE.search(body) or name in nav.titled_at_site:
                 continue
