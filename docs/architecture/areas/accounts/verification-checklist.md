@@ -62,7 +62,7 @@ authentication document fetch. The anchors block at the end lists the symbols th
 - `HoldsViewModel.updateFeed` (`Palace/Holds/HoldsViewModel.swift`)
 - `MyBooksViewModel.updateFeed` (`Palace/MyBooks/MyBooks/MyBooksViewModel.swift`)
 
-**`awaitReady(timeout:)` consumer call sites** (must not regress to direct `details?` reads; every call passes a bound, and the no-argument form no longer exists). Found with `grep -rn "awaitReady(" Palace/ --include='*.swift'`:
+**`awaitReady(timeout:)` consumer call sites** (must not regress to direct `details?` reads; every call is bounded; a call with no argument gets `Account.defaultReadinessTimeout`). Found with `grep -rn "awaitReady(" Palace/ --include='*.swift'`:
 - `CarPlayAuthHelper.isAuthenticated`
 - `TPPReaderBookmarksBusinessLogic.postBookmark`, `TPPReaderBookmarksBusinessLogic.didDeleteBookmark`
 - `LCPPassphraseAuthenticationService.loansURLForPassphrase`
