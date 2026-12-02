@@ -829,6 +829,49 @@ final class LCPFulfillmentHandlerTests: XCTestCase {
                       "a successful content landing must not surface a failure alert")
     }
 
+    /// After a library switch the content of a download started in library A is
+    /// filed under A, and the current library's shelf is not marked downloaded:
+    /// it does not hold that loan.
+    func testFulfill_audiobook_afterALibrarySwitch_filesUnderTheStartingLibraryWithoutMarkingTheCurrentShelf() async throws {
+        let audiobook = TPPBookMocker.mockBook(distributorType: .AudiobookLCP)
+        registry.addBook(audiobook, state: .downloading)
+        let switchState = DownloadStateManager(taskPersistence: DownloadTaskPersistence(
+            fileURL: tempDir.appendingPathComponent("switch-records.json")))
+        switchState.persistStartedTask(
+            bookID: audiobook.identifier, taskIdentifier: 1,
+            downloadURL: URL(string: "https://library-a.palace-test.invalid/\(audiobook.identifier)")!,
+            account: "lib-a", expectedBytes: nil)
+        let startingLibrary = TPPUserAccountMock(libraryUUID: "lib-a")
+        startingLibrary.credentials = .token(authToken: "patron-token")
+        let mockDelegate = MockBackgroundDownloadDelegate(
+            bookRegistry: registry, userAccount: TPPUserAccountMock(libraryUUID: "lib-b"), stateManager: switchState)
+        mockDelegate.accountsForCapturedId["lib-a"] = startingLibrary
+        let currentDestination = tempDir.appendingPathComponent("current-\(audiobook.identifier).lcpa")
+        let startingDestination = tempDir.appendingPathComponent("starting-\(audiobook.identifier).lcpa")
+        mockDelegate.fileUrls[audiobook.identifier] = currentDestination
+        mockDelegate.fileUrlsByAccount["lib-a/\(audiobook.identifier)"] = startingDestination
+        backgroundHandler.delegate = mockDelegate
+
+        let sourceURL = tempDir.appendingPathComponent("incoming-\(UUID().uuidString).lcpa")
+        try #"{"id":"urn:uuid:\#(UUID().uuidString)","links":[]}"#.data(using: .utf8)!.write(to: sourceURL)
+        handler.fulfillLCPLicense(fileUrl: sourceURL, forBook: audiobook,
+                                  downloadTask: FakeDownloadTask(state: .completed, identifier: 1))
+        let contentURL = tempDir.appendingPathComponent("content-\(UUID().uuidString).lcpa")
+        try Data(repeating: 0xAB, count: 4096).write(to: contentURL)
+
+        let completion = try XCTUnwrap(lcpService.lastCompletion)
+        completion(contentURL, nil)
+        await awaitConditionAsync { [weak self] in
+            self?.reporter.isLCPContentTransferActive(for: audiobook.identifier) == false
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: startingDestination.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: currentDestination.path))
+        XCTAssertTrue(spyDelegate.markSuccessfulCalls.isEmpty,
+                      "the current library's shelf does not hold this loan")
+        XCTAssertTrue(capturedErrors.isEmpty)
+    }
+
     /// The other side of the guard above. On a FIRST fulfillment the book is
     /// still `.downloading` when the content fetch fails, so there is no
     /// playable audio to protect and (with streaming broken) nothing to fall

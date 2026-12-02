@@ -4,11 +4,14 @@
 //
 //  `cancelDownload(for:)`. Two paths:
 //    1. No download task yet: only .downloading / .downloadFailed /
-//       .SAMLStarted can cancel; reset to .downloadNeeded and free the slot.
+//       .SAMLStarted can cancel; reset to .downloadNeeded, drop the book from
+//       the pending queue and free the slot.
 //    2. Task present: Adobe DRM defers to cancelFulfillment (Adobe owns its
 //       lifecycle). Otherwise set .downloadNeeded before cancelling the task so
 //       the UI updates immediately, and clear both lookup maps on completion
 //       so a retry is not blocked by stale entries.
+//    The no-task and URL-session paths drop the saved download record through
+//    `cleanupDownload`; the Adobe path leaves it to Adobe's own lifecycle.
 //
 
 import Foundation
@@ -107,8 +110,12 @@ final class DownloadCancellationHandler: @unchecked Sendable {
 
                 lastCancelTeardownTask = Task { [weak self] in
                     guard let self else { return }
-                    await self.stateManager.downloadCoordinator.removeCachedDownloadInfo(for: identifier)
-                    await self.stateManager.downloadCoordinator.registerCompletion(identifier: identifier)
+                    // A queued book has no task yet; leaving it queued would
+                    // start it when a slot frees.
+                    await self.stateManager.downloadCoordinator.removePending(identifier: identifier)
+                    // Also drops the saved record, so launch reconciliation
+                    // does not restart a cancelled download.
+                    await self.stateManager.cleanupDownload(for: identifier)
                     let remainingCount = await self.stateManager.downloadCoordinator.activeCount
                     Log.info(#file, "📊 Download cancelled (no task) for '\(identifier)', remaining active: \(remainingCount)")
                     self.delegate?.schedulePendingStartsIfPossible()
@@ -152,11 +159,17 @@ final class DownloadCancellationHandler: @unchecked Sendable {
 
             self.lastCancelTeardownTask = Task { [weak self] in
                 guard let self else { return }
-                // Clear both maps so retry isn't blocked by stale entries.
-                _ = await self.stateManager.bookIdentifierToDownloadInfo.remove(identifier)
-                _ = await self.stateManager.taskIdentifierToBook.remove(taskId)
-                await self.stateManager.downloadCoordinator.removeCachedDownloadInfo(for: identifier)
-                await self.stateManager.downloadCoordinator.registerCompletion(identifier: identifier)
+                // A retry can register its own task before this runs; its info,
+                // slot and saved record are not this cancel's to remove.
+                let current = await self.stateManager.bookIdentifierToDownloadInfo.get(identifier)
+                if let current, current.downloadTask.taskIdentifier != taskId {
+                    _ = await self.stateManager.taskIdentifierToBook.remove(taskId)
+                } else {
+                    // Clears both maps so a retry is not blocked by stale
+                    // entries, and drops the saved record so launch
+                    // reconciliation does not restart a cancelled download.
+                    await self.stateManager.cleanupDownload(for: identifier, taskIdentifier: taskId)
+                }
                 let remainingCount = await self.stateManager.downloadCoordinator.activeCount
                 Log.info(#file, "📊 Download cancelled for '\(identifier)', remaining active: \(remainingCount)")
                 self.delegate?.schedulePendingStartsIfPossible()

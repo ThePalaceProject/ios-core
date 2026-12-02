@@ -19,6 +19,15 @@ extension MyBooksDownloadCenter {
         localContentService.redownloadLCPContentFile(for: book)
     }
 
+    /// The library a download of `book` started under, from its saved record;
+    /// nil when no account was recorded. Read before the completion path drops
+    /// the record, so a fetch that follows a library switch targets the
+    /// starting library.
+    func startedAccountID(for book: TPPBook) -> String? {
+        BackgroundDownloadHandler.startedAccountID(forBookID: book.identifier, in: stateManager.persistedRecords())
+            .flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     /// PP-5135: start the background `.lcpa` fetch for an LCP audiobook that
     /// finished fulfillment holding only its `.lcpl` license.
     ///

@@ -155,7 +155,7 @@ def test_stable_shard_does_not_use_the_salted_builtin_hash():
 # Balance
 # --------------------------------------------------------------------------
 
-@pytest.mark.parametrize("n", [2, 3, 4])
+@pytest.mark.parametrize("n", [2, 3, 4, 5])
 def test_shards_are_balanced_on_the_committed_timings(n):
     plan = _plan(n)
     load = plan["estimated_seconds"]
@@ -434,6 +434,28 @@ def test_verify_union_catches_a_missing_shard_report():
     problems = shards.verify_union(plan, [_report(plan, 0)])
     assert any("expected one report" in p for p in problems)
     assert any("ran in no shard" in p for p in problems)
+
+
+def test_a_missing_fifth_report_turns_the_gate_red():
+    """Five shards: the gate expects a report from shard 4 too. Four reports
+    covering shards 0-3 are not enough, whatever classes they carry."""
+    timings = {"class_scale": 1.0, "extras": {"streaming-on": 1.0, "packages": 1.0},
+               "classes": {f"C{i}": 10.0 for i in range(25)}}
+    classes = [f"PalaceTests/C{i}" for i in range(25)] + ["TenPrintCoverTests/T"]
+    plan = shards.build_plan(classes, timings, 5, ["PalaceTests/C0"])
+    assert plan["shards"] == 5
+    reports = [_report(plan, k) for k in range(4)]
+    problems = shards.verify_union(plan, reports)
+    assert any("expected one report from each of shards 0..4, got [0, 1, 2, 3]" in p for p in problems)
+    assert shards.verify_union(plan, reports + [_report(plan, 4)]) == []
+
+
+def test_the_workflow_runs_four_shards():
+    """Four, not five: a fifth shard adds a macOS job per run to a queue that
+    is full most of the time; the longer budget gives the headroom instead."""
+    import yaml
+    doc = yaml.safe_load((REPO / ".github/workflows/unit-testing.yml").read_text())
+    assert doc["env"]["UNIT_TEST_SHARDS"] == 4
 
 
 def test_verify_union_catches_a_class_run_twice():
