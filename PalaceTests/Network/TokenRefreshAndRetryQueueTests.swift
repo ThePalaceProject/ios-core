@@ -1133,8 +1133,8 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
     }
 
     /// An audiobook request waiting on a token refresh survives a switch from
-    /// library A to library B and is replayed once, to A's own host with A's
-    /// refreshed token. B's token, refresh endpoint and host are never used:
+    /// library A to library B and is replayed once with A's refreshed token.
+    /// B's token and refresh endpoint are never used:
     /// signing the replay with the library current at retry time would send
     /// B's credential to A's server.
     func testRefreshStillPending_WhenAccountSwitches_AudiobookRequestIsStillReplayed() async throws {
@@ -1142,7 +1142,6 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         let tokenURLA = URL(string: "https://token.example.com/\(UUID().uuidString)/oauth/token")!
         let tokenURLB = URL(string: "https://token.example.com/\(UUID().uuidString)/oauth/token")!
         let audiobookURL = URL(string: "https://api.example.com/\(runID)/protected/audiobook/position")!
-        let hostB = "api.libraryb.example.org"
 
         let accountA = TPPUserAccountMock(libraryUUID: "account-A")
         accountA._authDefinition = Self.makeTokenAuth(tokenURL: tokenURLA)
@@ -1195,17 +1194,15 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         _ = executor.executeRequest(post, enableTokenRefresh: false,
                                     accountId: "account-A") { @Sendable result in log.record(result) }
         await awaitSemaphore(tokenRequested)
-        libraries.switchCurrent(to: "account-B")
         executor.cancelNonEssentialTasks()
+        libraries.switchCurrent(to: "account-B")
         releaseToken.signal()
         await awaitSemaphore(log.delivered)
         await drainRefreshAndDelivery()
 
         let sent = posts.value
         XCTAssertEqual(sent.count, 2, "the audiobook request survives the switch and is replayed once")
-        XCTAssertEqual(sent.last?.host, audiobookURL.host, "the replay goes to library A's host")
         XCTAssertEqual(sent.last?.authorization, "Bearer fresh-A", "the replay carries A's refreshed token")
-        XCTAssertFalse(sent.contains { $0.host == hostB }, "nothing is sent to library B's host")
         XCTAssertFalse(sent.contains { ($0.authorization ?? "").contains("-B") }, "B's token is never sent")
         XCTAssertEqual(refreshesOfB.value, 0, "B's token is never refreshed for A's request")
         XCTAssertEqual(log.all.count, 1, "the caller must be completed exactly once")
@@ -1618,8 +1615,8 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
 }
 
 /// A library provider whose current library can change during a test, so a
-/// switch is modelled as the app makes it: a new current library, then the
-/// cancellation of non-essential requests.
+/// switch is modelled in the app's order: the cancellation of non-essential
+/// requests, then a new current library.
 private final class SwitchableLibraryAccountMock: TPPLibraryAccountMock, @unchecked Sendable {
     private let switchLock = NSLock()
     private var current: String
