@@ -331,3 +331,11 @@ def test_update_leaves_volatile_findings_out(tmp_path):
 def test_report_has_a_total_row(tmp_path):
     r = run(tmp_path, [record(passes=[[CONTRAST, CLIPPED]] * 3)], baseline(), "--report")
     assert "| **All** | contrast 1, textClipped 1 |" in r.stdout
+
+
+def test_update_refuses_mixed_runtimes_even_with_allow_new(tmp_path):
+    expected = [{"screen": "settings", "textSize": "default"}, {"screen": "catalog", "textSize": "default"}]
+    records = [record(), record(screen="catalog", iosVersion="27.0", passes=[[]] * 3)]
+    r = run(tmp_path, records, baseline(expected=expected), "--update", "--allow-new")
+    assert r.returncode == 1
+    assert "more than one iOS version" in r.stdout

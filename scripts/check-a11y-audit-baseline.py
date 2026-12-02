@@ -181,7 +181,9 @@ def updated(records: dict[tuple, dict], baseline: dict, allow_new: bool) -> tupl
     that only a finding seen in no pass is fixed."""
     problems = completeness(records, baseline)
     mismatch = runtime_mismatch(records, baseline)
-    if mismatch and not allow_new:
+    if mismatch and "more than one" in mismatch:
+        problems.append(mismatch)
+    elif mismatch and not allow_new:
         problems.append(f"{mismatch}; pass --allow-new to record a baseline on a new runtime")
     if problems:
         return baseline, [f"refusing to update: {p}" for p in problems]
