@@ -24,7 +24,7 @@ breaks one.
 | Sign-in method | How a library authenticates. | `AuthMethodType`. | "auth type", "IdP" for SAML. |
 | Book | One title from a catalog feed. | `TPPBook`. | "entry", "publication". |
 | Shelf | The books a patron has on loan or on hold at one library. | `TPPBookRegistry`; one `TPPBookRegistryRecord` per book. | "registry", "My Books". |
-| Loan | A book the library has lent to the patron. | A record in `downloadNeeded`, `downloading`, `downloadFailed`, `downloadSuccessful`, `used` or `returning` (`SAMLStarted` while a SAML download starts); `BorrowReducerCore.alreadyHasActiveLoan` decides. | "checkout". |
+| Loan | A book the library has lent to the patron. | A record in `downloadNeeded`, `downloading`, `downloadFailed`, `downloadSuccessful`, `used` or `returning` (`SAMLStarted` while a SAML download starts). | "checkout". |
 | Borrow | Ask the library for a loan. | `BorrowOperation`, decided by `BorrowReducerCore`. | "check out". |
 | Hold | A place in the queue for a book with no free copy, or a reserved copy ready to borrow. | Record state `holding`; feed availability `reserved` or `ready`; `HoldsReducer`. | The UI says "Holds"; code and server say "reservations" (`AccountDetails.supportsReservations`). |
 | Return | Give a loan back. | `BookReturnService`, planned by `ReturnReducer`. | "revoke" (the server's word). |
@@ -129,6 +129,33 @@ stateDiagram-v2
     detailsEvicted --> detailsLoading : library current again
 ```
 
+### Patron sign-in state
+
+`TPPAccountAuthState` records whether the patron is signed in at one library:
+`loggedOut`, `loggedIn`, or `credentialsStale` (the session expired after a 401
+but the Adobe activation is still valid, so re-authenticating skips Adobe
+activation). The downloads package mirrors it as `DownloadAuthState`; the
+mapping is exhaustive and pinned by
+`DownloadAccountContextAdapterTests.testDownloadAuthStateMapping_coversEveryState`.
+Pinned by `TPPAccountAuthStateEnumTests` and `TPPUserAccountAuthStateTests`.
+
+```mermaid
+stateDiagram-v2
+    %% states: TPPAccountAuthState
+    [*] --> loggedOut
+    loggedOut --> loggedIn : sign in
+    loggedIn --> credentialsStale : 401 received
+    loggedIn --> loggedOut : sign out
+    credentialsStale --> loggedIn : re-authenticate
+    credentialsStale --> loggedOut : sign out
+```
+
+### Shelf load state
+
+`TPPBookRegistry.RegistryState` says where the shelf is between disk and server:
+`unloaded`, `loading`, `loaded`, `syncing`, `synced`. Pinned by
+`TPPBookRegistryStateConcurrencyTests`.
+
 ### Borrow
 
 `BorrowReducerCore` decides: `responseState` maps the server's answer to a
@@ -214,6 +241,13 @@ sequenceDiagram
     TPPSignInBusinessLogic->>AuthReducer: userAccountUpdated
 ```
 
+### Audiobook session
+
+`AudiobookSessionState` is what the audiobook player shows for the open book:
+`idle`, `loading`, `playing`, `paused` or `error`, each but `idle` carrying the
+book's identifier. `AudiobookSessionManager` publishes it. Pinned by
+`AudiobookSessionStateTests`.
+
 ### Audiobook playback recovery
 
 `AudiobookPlaybackRecoveryReducer.decide` maps one playback failure to an
@@ -267,7 +301,7 @@ so loading-with-error cannot be expressed. Pinned by `CatalogStateTests` and
 type: BookRegistrySync Account AccountsManager AccountDetails AccountStateStore TPPUserAccount TPPBook TPPBookRegistry TPPBookRegistryRecord
 type: BorrowOperation BorrowReducerCore BorrowReducer DownloadStartCoordinator DownloadStartDispatcher DownloadStartReducer MyBooksDownloadCenter
 type: RightsManagementDispatcher LCPFulfillmentHandler BookReturnService ReturnReducer HoldsReducer HoldsState AuthReducer AuthState TPPSignInBusinessLogic
-type: BorrowAction AuthAction AudiobookPlaybackOutcome AudiobookPlaybackRecoveryReducer MediaServicesResetRecoveryReducer PlaybackReadinessGate CatalogState ConversationReducer
+type: BorrowAction AuthAction AudiobookSessionManager AudiobookPlaybackOutcome AudiobookPlaybackRecoveryReducer MediaServicesResetRecoveryReducer PlaybackReadinessGate CatalogState ConversationReducer
 member: AccountsManager.currentAccount AccountsManager.userAccount Account.awaitReady AccountDetails.supportsReservations TPPBookRegistry.setState
 member: BorrowOperation.borrowAsync BorrowReducerCore.responseState BorrowReducerCore.postResponseEffects BorrowReducerCore.failureEffects
 member: MyBooksDownloadCenter.borrowAsync MyBooksDownloadCenter.startDownloadAsync MyBooksDownloadCenter.markDownloadSuccessful DownloadStartCoordinator.startDownloadAsync
@@ -281,6 +315,10 @@ cases: AuthMethodType = basic oauthIntermediary saml oidc token
 cases: MyBooksDownloadInfo.MyBooksDownloadRightsManagement = unknown none adobe simplifiedBearerTokenJSON overdriveManifestJSON lcp
 cases: AudiobookPlaybackRecovery = samlReauth overdriveRefulfill overdriveRefulfillExhausted bearerTokenRefulfill coldLoadAwaitContentThenReopen coldLoadReopen terminal
 cases: MediaServicesResetRecoveryPhase = idle recovering recovered
+cases: TPPAccountAuthState = loggedOut loggedIn credentialsStale
+cases: DownloadAuthState = loggedOut loggedIn credentialsStale
+cases: TPPBookRegistry.RegistryState = unloaded loading loaded syncing synced
+cases: AudiobookSessionState = idle loading playing paused error
 cases: CatalogState = loading loaded applyingFacet switchingEntryPoint error offline
 cases: ReturnReducer.StartRoute = cleanupWithoutNetwork revokeOverNetwork
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
@@ -288,5 +326,7 @@ test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibrar
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
 test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests HoldsReducerTests AuthReducerTests
+test: TPPAccountAuthStateEnumTests TPPUserAccountAuthStateTests DownloadAccountContextAdapterTests.testDownloadAuthStateMapping_coversEveryState
+test: TPPBookRegistryStateConcurrencyTests AudiobookSessionStateTests
 test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTableTests CatalogStateTests CatalogViewModelStateMachineTests
 -->

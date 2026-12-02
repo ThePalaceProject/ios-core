@@ -1104,3 +1104,281 @@ def test_fix_keeps_edge_labels_and_note_positions(tmp_path):
     text = (root / "docs/model.md").read_text()
     assert "    idle --> loading : start\n    note right of idle : waits\n" in text
     assert "    loading --> failed\n    failed --> idle\n" in text
+# --- Coverage, stubs, renames, index rows, staging -------------------------
+
+MODEL_DOC = FRONT + """\
+# Domain model
+
+<!-- anchors
+type: Shelf
+-->
+"""
+
+REDUCER = "enum CartReducer {\n    static func reduce() {}\n}\n"
+
+
+def model_repo(tmp_path, doc=MODEL_DOC, extra=None, unmodelled=None, commit=False):
+    files = {
+        "docs/architecture/domain-model.md": doc,
+        "docs/architecture/README.md": "# Index\n\n| Doc | What |\n|---|---|\n"
+                                       "| [`domain-model.md`](./domain-model.md) | Model. |\n",
+        "Palace/Model/Shelf.swift": "final class Shelf {\n    func setState() {}\n}\n",
+    }
+    files.update(extra or {})
+    root = make_repo(tmp_path, docs=files, baseline=[], citations={})
+    if unmodelled is not None:
+        path = root / "scripts" / "doc-references-baseline.json"
+        data = json.loads(path.read_text())
+        data["unmodelled_types"] = unmodelled
+        path.write_text(json.dumps(data))
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    if commit:
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit",
+                        "-qm", "base"], cwd=root, check=True)
+    return root
+
+
+def _run(root, *flags):
+    return subprocess.run([sys.executable, DETECTOR, "--root", str(root), *flags],
+                          capture_output=True, text=True)
+
+
+def test_new_reducer_without_an_anchor_is_red(tmp_path):
+    root = model_repo(tmp_path, extra={"Palace/Cart/CartReducer.swift": REDUCER})
+    r = run(root)
+    assert r.returncode == 1
+    assert "not anchored in docs/architecture/domain-model.md" in r.stdout
+    assert "  CartReducer" in r.stdout
+
+
+def test_anchored_reducer_passes(tmp_path):
+    doc = MODEL_DOC.replace("type: Shelf", "type: Shelf CartReducer") + "\n`CartReducer` totals a cart.\n"
+    root = model_repo(tmp_path, doc=doc, extra={"Palace/Cart/CartReducer.swift": REDUCER})
+    r = run(root)
+    assert r.returncode == 0, r.stdout
+
+
+def test_state_enum_counts_only_in_critical_path_dirs(tmp_path):
+    state = "enum LoanState {\n    case a, b\n}\n"
+    root = model_repo(tmp_path, extra={"Palace/MyBooks/LoanState.swift": state,
+                                       "Palace/Settings/ThemeState.swift":
+                                           state.replace("LoanState", "ThemeState")})
+    r = run(root)
+    assert r.returncode == 1
+    assert "  LoanState" in r.stdout
+    assert "ThemeState" not in r.stdout
+
+
+def test_fix_adds_a_stub_that_ci_rejects_and_local_commits_allow(tmp_path):
+    root = model_repo(tmp_path, extra={"Palace/Cart/CartReducer.swift": REDUCER})
+    r = _fix(root)
+    doc = (root / "docs/architecture/domain-model.md").read_text()
+    assert "type: CartReducer" in doc
+    assert "STUB: `CartReducer` in `Palace/Cart/CartReducer.swift`" in doc
+    assert r.returncode == 1
+    assert "Stub entries left by --fix" in run(root).stdout
+    assert _run(root, "--allow-stubs").returncode == 0
+    again = _fix(root)
+    assert "fixed:" not in again.stdout
+    assert (root / "docs/architecture/domain-model.md").read_text() == doc
+
+
+def test_baselined_type_that_is_now_anchored_is_stale_and_fix_drops_it(tmp_path):
+    doc = MODEL_DOC.replace("type: Shelf", "type: Shelf CartReducer") + "\n`CartReducer` totals a cart.\n"
+    root = model_repo(tmp_path, doc=doc, extra={"Palace/Cart/CartReducer.swift": REDUCER},
+                      unmodelled=["CartReducer"])
+    r = run(root)
+    assert r.returncode == 1
+    assert "anchored or gone" in r.stdout
+    assert _fix(root).returncode == 0
+    assert _baseline(root)["unmodelled_types"] == []
+
+
+def test_fix_follows_a_clear_type_rename(tmp_path):
+    doc = MODEL_DOC + "\nThe `Shelf` holds books. Shelf space is limited.\n"
+    root = model_repo(tmp_path, doc=doc, commit=True)
+    (root / "Palace/Model/Shelf.swift").write_text(
+        "final class Bookshelf {\n    func setState() {}\n}\n")
+    r = _fix(root)
+    text = (root / "docs/architecture/domain-model.md").read_text()
+    assert "type: Bookshelf" in text and "The `Bookshelf` holds books." in text
+    assert "Shelf space is limited." in text
+    assert r.returncode == 0, r.stdout
+    assert "fixed:" not in _fix(root).stdout
+
+
+def test_fix_follows_a_clear_member_rename(tmp_path):
+    doc = MODEL_DOC.replace("type: Shelf", "type: Shelf\nmember: Shelf.setState")
+    root = model_repo(tmp_path, doc=doc, commit=True)
+    (root / "Palace/Model/Shelf.swift").write_text(
+        "final class Shelf {\n    func updateState() {}\n}\n")
+    r = _fix(root)
+    assert "member: Shelf.updateState" in (root / "docs/architecture/domain-model.md").read_text()
+    assert r.returncode == 0, r.stdout
+
+
+def test_fix_leaves_an_unclear_rename_alone(tmp_path):
+    root = model_repo(tmp_path, commit=True)
+    (root / "Palace/Model/Shelf.swift").write_text(
+        "final class Bookshelf {}\nfinal class Bookcase {}\n")
+    r = _fix(root)
+    assert r.returncode == 1
+    assert "type Shelf is not declared" in r.stdout
+    assert "type: Shelf" in (root / "docs/architecture/domain-model.md").read_text()
+
+
+def test_fix_indexes_a_new_doc_with_its_purpose(tmp_path):
+    root = model_repo(tmp_path, extra={
+        "docs/architecture/new-thing.md": "---\npurpose: How the new thing works.\n"
+                                          "read_when: Changing it.\n---\n\n# New\n"})
+    assert run(root).returncode == 0  # this check does not own the index gate
+    r = _fix(root)
+    index = (root / "docs/architecture/README.md").read_text()
+    assert "| [`new-thing.md`](./new-thing.md) | How the new thing works. |" in index
+    assert r.returncode == 0, r.stdout
+
+
+def test_fix_indexes_a_doc_without_purpose_as_a_stub(tmp_path):
+    root = model_repo(tmp_path, extra={"docs/architecture/bare.md": "# Bare\n"})
+    _fix(root)
+    assert "STUB: say what this doc covers" in (root / "docs/architecture/README.md").read_text()
+    assert run(root).returncode == 1
+    assert _run(root, "--allow-stubs").returncode == 0
+
+
+def _staged(root):
+    return subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=root,
+                          capture_output=True, text=True).stdout.split()
+
+
+def test_stage_adds_only_files_fix_changed(tmp_path):
+    root = model_repo(tmp_path, extra={"Palace/Cart/CartReducer.swift": REDUCER}, commit=True)
+    r = _run(root, "--fix", "--allow-stubs", "--stage")
+    assert r.returncode == 0, r.stdout
+    assert _staged(root) == ["docs/architecture/domain-model.md"]
+
+
+def test_stage_refuses_a_file_with_unstaged_edits(tmp_path):
+    root = model_repo(tmp_path, extra={"Palace/Cart/CartReducer.swift": REDUCER}, commit=True)
+    model = root / "docs/architecture/domain-model.md"
+    model.write_text(model.read_text() + "\nA draft line.\n")
+    r = _run(root, "--fix", "--allow-stubs", "--stage")
+    assert r.returncode == 1
+    assert "not staged: docs/architecture/domain-model.md" in r.stdout
+    assert _staged(root) == []
+
+
+def test_a_member_anchor_also_anchors_its_type(tmp_path):
+    doc = (MODEL_DOC.replace("type: Shelf", "type: Shelf\nmember: CartReducer.reduce")
+           + "\n`CartReducer.reduce` totals a cart.\n")
+    root = model_repo(tmp_path, doc=doc, extra={"Palace/Cart/CartReducer.swift": REDUCER})
+    r = run(root)
+    assert r.returncode == 0, r.stdout
+
+
+def test_plural_line_word_citation_is_counted(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "See TPPAnnotations.swift lines 440, 830.\n"},
+        baseline=[], citations={},
+    )
+    r = run(root)
+    assert r.returncode == 1
+    assert "docs/a.md:1: TPPAnnotations.swift lines 440" in r.stdout
+
+
+def test_anchor_without_any_description_does_not_cover_a_type(tmp_path):
+    """Deleting a stub line but keeping its anchor must still fail in CI."""
+    doc = MODEL_DOC.replace("type: Shelf", "type: Shelf CartReducer")
+    root = model_repo(tmp_path, doc=doc, extra={"Palace/Cart/CartReducer.swift": REDUCER})
+    r = run(root)
+    assert r.returncode == 1
+    assert "  CartReducer" in r.stdout
+
+
+def test_short_type_anchor_matching_many_declarations_is_red(tmp_path):
+    swift = "enum A { enum State { case x } }\nenum B { enum State { case y } }\n"
+    doc = MODEL_DOC.replace("type: Shelf", "type: Shelf State")
+    root = model_repo(tmp_path, doc=doc, extra={"Palace/AB/AB.swift": swift})
+    r = run(root)
+    assert r.returncode == 1
+    assert "type State matches more than one declaration" in r.stdout
+
+
+def test_exact_type_path_wins_over_a_nested_namesake(tmp_path):
+    swift = "enum Strings { enum Shelf { } }\n"
+    root = model_repo(tmp_path, extra={"Palace/S/Strings.swift": swift})
+    assert run(root).returncode == 0
+
+
+def test_rename_leaves_prose_and_front_matter_alone(tmp_path):
+    doc = ("---\npurpose: A test doc.\nread_when: Testing.\nrelated: [setState-notes.md]\n---\n\n"
+           "# Domain model\n\nWe setState rarely. Call `Shelf.setState` to move it.\n"
+           "`setState` is the seam.\n\n"
+           "<!-- anchors\ntype: Shelf\nmember: Shelf.setState\n-->\n")
+    root = model_repo(tmp_path, doc=doc, extra={"docs/architecture/setState-notes.md": "# n\n"},
+                      commit=True)
+    (root / "Palace/Model/Shelf.swift").write_text(
+        "final class Shelf {\n    func moveState() {}\n}\n")
+    _fix(root)
+    text = (root / "docs/architecture/domain-model.md").read_text()
+    assert "member: Shelf.moveState" in text
+    assert "Call `Shelf.moveState` to move it." in text
+    assert "We setState rarely." in text
+    assert "`moveState` is the seam." in text
+    assert "related: [setState-notes.md]" in text
+
+
+def test_member_rename_needs_the_same_kind(tmp_path):
+    doc = MODEL_DOC.replace("type: Shelf", "type: Shelf\nmember: Shelf.setState")
+    root = model_repo(tmp_path, doc=doc, commit=True)
+    (root / "Palace/Model/Shelf.swift").write_text(
+        "final class Shelf {\n    var count = 0\n}\n")
+    r = _fix(root)
+    assert r.returncode == 1
+    assert "member: Shelf.setState" in (root / "docs/architecture/domain-model.md").read_text()
+
+
+def test_stage_skips_repair_when_swift_has_unstaged_edits(tmp_path):
+    root = model_repo(tmp_path, commit=True)
+    (root / "Palace/Model/Shelf.swift").write_text(
+        "final class Bookshelf {\n    func setState() {}\n}\n")
+    (root / "docs/architecture/README.md").write_text("# Index\n\nedited\n| [`domain-model.md`](./domain-model.md) | Model. |\n")
+    subprocess.run(["git", "add", "docs/architecture/README.md"], cwd=root, check=True)
+    r = _run(root, "--fix", "--allow-stubs", "--stage")
+    assert "doc repair skipped" in r.stdout
+    assert "type: Shelf" in (root / "docs/architecture/domain-model.md").read_text()
+    assert _staged(root) == ["docs/architecture/README.md"]
+
+
+def test_stage_refuses_a_temporary_index(tmp_path):
+    root = model_repo(tmp_path, extra={"Palace/Cart/CartReducer.swift": REDUCER}, commit=True)
+    import shutil
+    temp_index = root / ".git" / "next-index-123.lock"
+    shutil.copy(root / ".git" / "index", temp_index)  # git builds it from the real index
+    env = dict(os.environ, GIT_INDEX_FILE=str(temp_index))
+    r = subprocess.run([sys.executable, DETECTOR, "--root", str(root), "--fix",
+                        "--allow-stubs", "--stage"], capture_output=True, text=True, env=env)
+    assert r.returncode == 1
+    assert "uses a temporary index" in r.stdout
+
+
+def test_fix_never_writes_a_baseline_outside_the_tree(tmp_path):
+    """A fixture that links scripts/ to another checkout (as the hook tests do)
+    must not have --fix rewrite that checkout's baseline."""
+    other = tmp_path / "other"
+    (other / "scripts").mkdir(parents=True)
+    baseline = other / "scripts" / "doc-references-baseline.json"
+    baseline.write_text(json.dumps({"known_dangling": [
+        {"doc": "docs/x.md", "kind": "script", "target": "scripts/gone.py"}],
+        "line_citations": {"docs/x.md": 3}}))
+    before = baseline.read_text()
+    fixture = tmp_path / "fixture"
+    (fixture / "docs").mkdir(parents=True)
+    (fixture / "docs" / "a.md").write_text("plain\n")
+    (fixture / "scripts").symlink_to(other / "scripts")
+    subprocess.run(["git", "init", "-q"], cwd=fixture, check=True)
+    subprocess.run(["git", "add", "docs"], cwd=fixture, check=True)
+    r = _run(fixture, "--fix", "--allow-stubs")
+    assert "doc repair skipped: scripts/ resolves outside this tree" in r.stdout
+    assert baseline.read_text() == before
