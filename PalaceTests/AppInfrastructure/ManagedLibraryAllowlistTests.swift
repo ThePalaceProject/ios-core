@@ -107,7 +107,19 @@ final class ManagedLibraryAllowlistTests: XCTestCase {
     func testParse_WhenValueIsANumberOtherThanZeroOrOne_Warns() {
         let managed: [String: Any] = ["defaultLibraryId": lowerId, restrictKey: 2]
         XCTAssertEqual(allowlist(managed), .unrestricted)
-        XCTAssertEqual(ManagedAppConfiguration.parse(managedDictionary: managed).warnings.count, 1)
+        XCTAssertEqual(
+            ManagedAppConfiguration.parse(managedDictionary: managed).warnings,
+            ["'\(restrictKey)' must be true or false: 2"]
+        )
+    }
+
+    func testParse_WhenValueIsNegative_IsUnrestrictedAndWarns() {
+        let managed: [String: Any] = ["defaultLibraryId": lowerId, restrictKey: -1]
+        XCTAssertEqual(allowlist(managed), .unrestricted)
+        XCTAssertEqual(
+            ManagedAppConfiguration.parse(managedDictionary: managed).warnings,
+            ["'\(restrictKey)' must be true or false: -1"]
+        )
     }
 
     func testParse_WhenValueIsValid_DoesNotWarn() {

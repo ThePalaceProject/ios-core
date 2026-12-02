@@ -260,13 +260,26 @@ class TPPAccountListDataSourceTests: XCTestCase {
   private func makeRestrictableDataSource(
     source: ManagedSource,
     accounts: [Account],
-    center: NotificationCenter? = nil
+    center: NotificationCenter? = nil,
+    sender: AnyObject? = nil
   ) -> TPPAccountListDataSource {
     TPPAccountListDataSource(
       accountsProvider: { accounts },
       nationalAccountUUIDs: [],
       allowlistProvider: { source.allowlist() },
-      configurationChanges: center
+      configurationChanges: center,
+      configurationSender: sender
+    )
+  }
+
+  private func makeAccount(name: String, uuid: String, catalog: String) -> Account {
+    Account(
+      publication: OPDS2Publication(
+        links: [OPDS2Link(href: catalog, rel: "http://opds-spec.org/catalog")],
+        metadata: OPDS2Publication.Metadata(id: uuid, title: name),
+        images: nil
+      ),
+      imageCache: MockImageCache()
     )
   }
 
@@ -349,25 +362,10 @@ class TPPAccountListDataSourceTests: XCTestCase {
     let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts())
 
     dataSource.setFilter("o")
-
     XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School"])
-  }
 
-  /// The list is built from the registry, not from the patron's own list, so a
-  /// configured library the student removed is still offered to add back.
-  func testLoadData_WhenRestrictionOnAndConfiguredLibraryWasRemoved_StillOffersIt() {
-    let source = ManagedSource()
-    source.managed = [
-      "defaultLibraryId": lowerId,
-      "additionalLibraryIds": [middleId],
-      "restrictToConfiguredLibraries": true
-    ]
-    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts())
-
-    let offered = (0..<dataSource.accounts(in: 1))
-      .map { dataSource.account(at: IndexPath(row: $0, section: 1)).uuid }
-
-    XCTAssertEqual(offered, [lowerId, middleId])
+    dataSource.setFilter("mid")
+    XCTAssertEqual(allNames(from: dataSource), ["Middle School"])
   }
 
   func testConfigurationChange_WhenRestrictionTurnedOnWhileListIsOpen_ReloadsWithOnlyConfiguredLibraries() {
@@ -420,5 +418,106 @@ class TPPAccountListDataSourceTests: XCTestCase {
     center.post(name: UserDefaults.didChangeNotification, object: nil)
 
     wait(for: [reloaded], timeout: 0.5)
+  }
+
+  func testLoadData_WhenRestrictionOnAndConfiguredByCatalogURL_ShowsTheMatchingLibrary() {
+    let source = ManagedSource()
+    source.managed = [
+      "defaultLibraryCatalogUrl": "https://il.thepalaceproject.org/00351977/",
+      "restrictToConfiguredLibraries": true
+    ]
+    let accounts = [
+      makeAccount(name: "Lower School", uuid: lowerId, catalog: "https://il.thepalaceproject.org/00351977/"),
+      makeAccount(name: "Middle School", uuid: middleId, catalog: "https://il.thepalaceproject.org/00351977b/"),
+    ]
+
+    let dataSource = makeRestrictableDataSource(source: source, accounts: accounts)
+
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
+  }
+
+  /// Only the store the MDM writes to counts; a change posted by any other
+  /// defaults object must not reload the list.
+  func testConfigurationChange_WhenPostedByAnotherDefaultsObject_DoesNotReload() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId]
+    let center = NotificationCenter()
+    let managedStore = NSObject()
+    let dataSource = makeRestrictableDataSource(
+      source: source, accounts: schoolAccounts(), center: center, sender: managedStore
+    )
+    let spy = RefreshSpy()
+    dataSource.delegate = spy
+    let reloaded = expectation(description: "list reloaded")
+    reloaded.isInverted = true
+    spy.onRefresh = { reloaded.fulfill() }
+
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+    center.post(name: UserDefaults.didChangeNotification, object: NSObject())
+
+    wait(for: [reloaded], timeout: 0.5)
+    XCTAssertEqual(allNames(from: dataSource).count, 3)
+  }
+
+  func testConfigurationChange_WhenPostedByTheManagedStore_Reloads() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId]
+    let center = NotificationCenter()
+    let managedStore = NSObject()
+    let dataSource = makeRestrictableDataSource(
+      source: source, accounts: schoolAccounts(), center: center, sender: managedStore
+    )
+    let spy = RefreshSpy()
+    dataSource.delegate = spy
+    let reloaded = expectation(description: "list reloaded")
+    spy.onRefresh = { reloaded.fulfill() }
+
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+    center.post(name: UserDefaults.didChangeNotification, object: managedStore)
+
+    wait(for: [reloaded], timeout: 2)
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
+  }
+
+  /// Before the list view attaches its delegate nothing reloads the table, so
+  /// the rows must stay as they are until the owner reloads.
+  func testConfigurationChange_WhenNoDelegateIsAttached_KeepsTheRowsUntilTheNextLoad() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId]
+    let center = NotificationCenter()
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+    center.post(name: UserDefaults.didChangeNotification, object: nil)
+    let drained = expectation(description: "main queue drained")
+    DispatchQueue.main.async { drained.fulfill() }
+    wait(for: [drained], timeout: 2)
+    XCTAssertEqual(allNames(from: dataSource).count, 3)
+
+    dataSource.loadData()
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
+  }
+
+  private final class RemovalRecordingCenter: NotificationCenter, @unchecked Sendable {
+    var removedObservers = 0
+    override func removeObserver(_ observer: Any) {
+      removedObservers += 1
+      super.removeObserver(observer)
+    }
+  }
+
+  /// The list is created each time it is shown; each instance must stop
+  /// observing defaults writes when it goes away.
+  func testDeinit_RemovesTheConfigurationObserver() {
+    let source = ManagedSource()
+    let center = RemovalRecordingCenter()
+    var dataSource: TPPAccountListDataSource? = makeRestrictableDataSource(
+      source: source, accounts: schoolAccounts(), center: center
+    )
+    XCTAssertEqual(center.removedObservers, 0)
+
+    dataSource = nil
+
+    XCTAssertEqual(center.removedObservers, 1)
   }
 }

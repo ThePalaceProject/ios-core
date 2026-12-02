@@ -69,7 +69,11 @@ class TPPAccountListDataSource: NSObject {
   }
 
   private func reloadIfRestrictionChanged() {
-    guard allowlistProvider() != allowlist else { return }
+    // Without a delegate nothing would reload the table, and shrinking the
+    // rows under it would leave it asking for rows that no longer exist.
+    // `TPPAccountList` calls `loadData()` when its catalog load completes,
+    // which applies any change made before then.
+    guard delegate != nil, allowlistProvider() != allowlist else { return }
     loadData()
   }
   
