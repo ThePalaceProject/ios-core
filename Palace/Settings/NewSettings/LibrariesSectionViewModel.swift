@@ -181,6 +181,13 @@ final class LibrariesSectionViewModel: ObservableObject {
         environment.persistAccountIds(accounts.map { $0.uuid })
     }
 
+    /// Every library in MY LIBRARIES, which the Add Library list leaves out.
+    func addedLibraryUUIDs() -> Set<String> {
+        var uuids = Set(accounts.map(\.uuid))
+        if let currentAccountUUID { uuids.insert(currentAccountUUID) }
+        return uuids
+    }
+
     func presentAddLibrary() {
         showAddLibrarySheet = true
     }

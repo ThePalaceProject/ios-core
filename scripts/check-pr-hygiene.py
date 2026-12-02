@@ -9,9 +9,15 @@ the check require the Evidence section when the PR changes Palace/ or
 PalaceTests/, and match `// Known:` markers the diff adds against the
 "Known behavior kept:" line. Without either, the section is optional. A PR
 that changes a path a patron can reach (UI_REACHABLE_*) must name in-app steps
-on its "Simulator:" line.
+on its "Simulator:" line, and what it checked for accessibility on its
+"Accessibility:" line.
 
-Exit codes: 0 clean or exempt, 1 findings, 2 input error.
+--commits (the PR's commits, see read_commits) or --git-range BASE..HEAD lets
+the check match each commit the Evidence section names ("approved at <sha>")
+against the PR's own commits, and warn when commits after the reviewed one
+change files other than through a merge of the base branch.
+
+Exit codes: 0 clean, exempt or warnings only, 1 findings, 2 input error.
 """
 
 from __future__ import annotations
@@ -21,12 +27,14 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 TITLE_MAX = 72
 BODY_MAX = 1500
-EVIDENCE_MAX = 600
+# 750 leaves room for the Accessibility line next to the five other keys.
+EVIDENCE_MAX = 750
 EVIDENCE_REQUIRED_ROOTS = ("Palace/", "PalaceTests/")
 EXEMPT_AUTHORS = {"dependabot[bot]"}
 
@@ -110,8 +118,11 @@ def countable_body(body: str) -> str:
 _EVIDENCE_HEADING = re.compile(r"^##[ \t]+Evidence[ \t]*$", re.I | re.M)
 _NEXT_HEADING = re.compile(r"^#{1,6}[ \t]", re.M)
 EVIDENCE_KEYS = ("Red first", "Mutation", "Simulator", "Reviews", "Known behavior kept")
+# Required only when the PR changes a path a patron can reach.
+UI_EVIDENCE_KEYS = ("Accessibility",)
 _KEY_LINE = re.compile(
-    r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(" + "|".join(EVIDENCE_KEYS) + r"):(?:\*\*)?[ \t]*(.*)$",
+    r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(" + "|".join(EVIDENCE_KEYS + UI_EVIDENCE_KEYS)
+    + r"):(?:\*\*)?[ \t]*(.*)$",
     re.I | re.M,
 )
 # "not run: <reason>", "not applicable: <reason>" or "none; <reason>".
@@ -190,6 +201,48 @@ def check_in_app_evidence(section: str | None, ui_paths: list[str]) -> list[str]
     return []
 
 
+# What an Accessibility line can name as checked.
+_A11Y_ASPECT = re.compile(
+    r"voice\s*over|\blabels?\b|reading order|focus order|rotor"
+    r"|text size|dynamic type|largest text|\bAX\d|accessibility (?:size|text|inspector|audit)"
+    r"|\baudit\b|contrast|colou?r|reduce(?:d)? motion|switch control|voice control"
+    r"|tap target|hit target", re.I)
+# A line that names an aspect but says it was not checked.
+_A11Y_NOT_CHECKED = re.compile(
+    r"\b(?:not|never|didn'?t|haven'?t|wasn'?t)\s+(?:been\s+)?(?:check|test|verif|run|audit|tri)\w*"
+    r"|\bskip(?:ped)?\b|\buntested\b|\bunchecked\b", re.I)
+
+
+def check_accessibility_evidence(section: str | None, ui_paths: list[str]) -> list[str]:
+    """A UI-reachable change says on 'Accessibility:' what it checked (VoiceOver,
+    the largest text size, contrast and color, Reduce Motion) and the result.
+    Any other PR may leave the line out, or skip it with a reason."""
+    if section is None:
+        return []
+    values = [m.group(2).strip() for m in _KEY_LINE.finditer(countable_body(section))
+              if m.group(1).lower() == "accessibility"]
+    value = values[0].lstrip("`*_ ").replace("`", "").replace("*", "") if values else None
+    if not ui_paths:
+        if value and (_SKIP.match(value) or value.lower().strip(" .;:") in _BARE_SKIPS):
+            m = _SKIP.match(value)
+            if not m or not m.group(2).strip(" .;"):
+                return [f"Evidence 'Accessibility: {value}' needs a reason after it, "
+                        "e.g. 'not applicable: <reason>'"]
+        return []
+    shown = ", ".join(ui_paths[:3]) + (f" and {len(ui_paths) - 3} more" if len(ui_paths) > 3 else "")
+    if value is None:
+        return [f"Evidence is missing the 'Accessibility:' line; the PR changes {shown}, "
+                "which a patron can reach"]
+    if not value:
+        return ["Evidence 'Accessibility:' is empty"]
+    if (_NOT_IN_APP.search(value) or _A11Y_NOT_CHECKED.search(value) or not _A11Y_ASPECT.search(value)
+            or len(value.split()) < _MIN_STEP_WORDS):
+        return [f"Evidence 'Accessibility:' needs what was checked (VoiceOver labels and order, "
+                f"the largest text size, contrast and color, Reduce Motion) and the result: "
+                f"the PR changes {shown}, which a patron can reach"]
+    return []
+
+
 def check_evidence(section: str | None, required: bool, marker_keys: list[str],
                    ui_change: bool = False) -> list[str]:
     """Findings for the Evidence section. Every key is required, and must be
@@ -209,7 +262,7 @@ def check_evidence(section: str | None, required: bool, marker_keys: list[str],
                         "one line per key")
     values: dict[str, str] = {}
     for m in _KEY_LINE.finditer(visible):
-        key = next(k for k in EVIDENCE_KEYS if k.lower() == m.group(1).lower())
+        key = next(k for k in EVIDENCE_KEYS + UI_EVIDENCE_KEYS if k.lower() == m.group(1).lower())
         values.setdefault(key, m.group(2).strip())
     for key in EVIDENCE_KEYS:
         value = values.get(key)
@@ -247,6 +300,152 @@ def check_evidence(section: str | None, required: bool, marker_keys: list[str],
     return findings
 
 
+# --- Commits the Evidence section names ----------------------------------------
+
+# A short or full commit SHA: 7-40 lowercase hex characters with a digit and a
+# letter, so words ("decade") and plain numbers are not read as one. A token
+# inside a UUID (a simulator UDID), a path or a URL is not a commit of this PR.
+_CITED_SHA = re.compile(
+    r"(?<![\w/:-])((?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})(?![\w/-])")
+
+
+class Commit:
+    def __init__(self, sha: str, parents: list[str] | None = None, files: list[str] | None = None):
+        self.sha = sha.lower()
+        self.parents = [p.lower() for p in parents] if parents is not None else None
+        self.files = files
+
+
+def read_commits(text: str) -> list[Commit]:
+    """The PR's commits, oldest first: one line per commit, '<sha> [<parent> ...]',
+    each followed by the paths it changes on indented lines. Parents and paths
+    are optional; without parents only the cited SHAs are matched."""
+    commits: list[Commit] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if line[0] in " \t":
+            if commits:
+                commits[-1].files = (commits[-1].files or []) + [line.strip()]
+            continue
+        sha, *parents = line.split()
+        commits.append(Commit(sha, parents if parents else None))
+    return commits
+
+
+def commits_from_git(git_range: str, cwd: str | None = None) -> list[Commit]:
+    """The commits in BASE..HEAD, oldest first, with the paths each non-merge
+    commit changes."""
+    out = subprocess.run(["git", "rev-list", "--reverse", "--topo-order", "--parents", git_range],
+                         capture_output=True, text=True, check=True, cwd=cwd).stdout
+    commits = []
+    for line in out.splitlines():
+        sha, *parents = line.split()
+        files = None
+        if len(parents) == 1:
+            files = subprocess.run(["git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha],
+                                   capture_output=True, text=True, check=True, cwd=cwd).stdout.split()
+        commits.append(Commit(sha, parents, files))
+    return commits
+
+
+def _resolve(short: str, commits: list[Commit]) -> Commit | None:
+    return next((c for c in commits if c.sha.startswith(short.lower())), None)
+
+
+def cited_shas(section: str | None) -> list[tuple[str, str]]:
+    """(evidence key or '', short sha) for each commit the section names."""
+    if section is None:
+        return []
+    hits = []
+    for line in countable_body(section).splitlines():
+        km = _KEY_LINE.match(line)
+        key = next((k for k in EVIDENCE_KEYS + UI_EVIDENCE_KEYS
+                    if km and k.lower() == km.group(1).lower()), "")
+        for m in _CITED_SHA.finditer(line):
+            hits.append((key, m.group(1)))
+    return hits
+
+
+def _submodule_paths() -> tuple[str, ...]:
+    gitmodules = Path(__file__).resolve().parents[1] / ".gitmodules"
+    try:
+        text = gitmodules.read_text(encoding="utf-8")
+    except OSError:
+        return ("ios-audiobooktoolkit", "ios-audiobook-overdrive")
+    return tuple(re.findall(r"^\s*path\s*=\s*(\S+)", text, re.M))
+
+
+def cited_commit_findings(section: str | None, commits: list[Commit] | None,
+                          changed_files: list[str] | None = None) -> tuple[list[str], list[str]]:
+    """(failures, warnings) for the commits the Evidence section names. A named
+    commit is one of the PR's commits or a parent of one (the base it starts
+    from, as on a 'Red first' line). When the PR moves a submodule, a commit
+    the check cannot place may be in the submodule, so it warns instead."""
+    if not commits:
+        return [], []
+    known = {c.sha for c in commits} | {p for c in commits for p in c.parents or []}
+    in_submodule = [f for f in changed_files or [] if f in _submodule_paths()]
+    failures, warns = [], []
+    for key, short in cited_shas(section):
+        if any(sha.startswith(short.lower()) for sha in known):
+            continue
+        where = f"'{key}:'" if key else "the Evidence section"
+        if in_submodule:
+            warns.append(f"Evidence {where} names commit {short}, which is not one of this PR's "
+                         f"commits; if it is a commit in {', '.join(in_submodule)}, say so on that line")
+        else:
+            failures.append(f"Evidence {where} names commit {short}, which is not one of this PR's "
+                            f"{len(commits)} commits; name a commit from this PR (the head after "
+                            "the last push, or the commit the review approved)")
+    return failures, warns
+
+
+def _after(cited: Commit, commits: list[Commit]) -> list[Commit] | None:
+    """The PR commits that descend from `cited`, or None without parent data."""
+    if any(c.parents is None for c in commits):
+        return None
+    by_sha = {c.sha: c for c in commits}
+    memo: dict[str, bool] = {}
+
+    def descends(sha: str) -> bool:
+        if sha in memo:
+            return memo[sha]
+        memo[sha] = False
+        c = by_sha.get(sha)
+        memo[sha] = bool(c) and any(p == cited.sha or descends(p) for p in c.parents)
+        return memo[sha]
+
+    return [c for c in commits if c.sha != cited.sha and descends(c.sha)]
+
+
+def review_drift_warnings(section: str | None, commits: list[Commit] | None) -> list[str]:
+    """Warn when commits after the reviewed commit change files. Merge commits
+    do not count: a merge of the base branch brings in reviewed base commits,
+    and a merge of two PR lines brings in PR commits that are counted on their
+    own. Edits made while resolving a merge conflict are not seen."""
+    if not commits:
+        return []
+    reviewed = [c for key, short in cited_shas(section) if key == "Reviews"
+                for c in [_resolve(short, commits)] if c]
+    if not reviewed:
+        return []
+    candidates = [(c, _after(c, commits)) for c in reviewed]
+    if any(after is None for _, after in candidates):
+        return []
+    cited, after = min(candidates, key=lambda ca: len(ca[1]))
+    changed = [c for c in after if len(c.parents) <= 1]
+    if not changed:
+        return []
+    files: list[str] = []
+    for c in changed:
+        files += [f for f in c.files or [] if f not in files]
+    shown = ", ".join(files[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
+    what = f"change {shown}" if files else "change files"
+    return [f"{len(changed)} commit(s) after the reviewed commit {cited.sha[:9]} {what}; "
+            "review them again, or say in the PR why they do not need it"]
+
+
 def _matches(patterns, text: str) -> list[str]:
     seen: list[str] = []
     for rx, label in patterns:
@@ -257,7 +456,7 @@ def _matches(patterns, text: str) -> list[str]:
 
 
 def check(title: str, body: str, changed_files: list[str] | None = None,
-          diff_text: str | None = None) -> list[str]:
+          diff_text: str | None = None, commits: list[Commit] | None = None) -> list[str]:
     findings: list[str] = []
     title = title.strip()
     if len(title) > TITLE_MAX:
@@ -288,7 +487,17 @@ def check(title: str, body: str, changed_files: list[str] | None = None,
     ui_paths = ui_reachable_paths(changed_files)
     findings += check_evidence(section, evidence_required(changed_files), marker_keys, bool(ui_paths))
     findings += check_in_app_evidence(section, ui_paths)
+    findings += check_accessibility_evidence(section, ui_paths)
+    findings += cited_commit_findings(section, commits, changed_files)[0]
     return findings
+
+
+def warnings(body: str, commits: list[Commit] | None = None,
+             changed_files: list[str] | None = None) -> list[str]:
+    """Findings that do not fail the check."""
+    section = split_evidence(body or "")[1]
+    return (cited_commit_findings(section, commits, changed_files)[1]
+            + review_drift_warnings(section, commits))
 
 
 def _load(args) -> tuple[str, str, str]:
@@ -313,6 +522,9 @@ def main(argv=None) -> int:
     ap.add_argument("--author", help="PR author login (local mode)")
     ap.add_argument("--changed-files", help="file listing the PR's changed paths, one per line")
     ap.add_argument("--diff-file", help="the PR's unified diff")
+    commit_src = ap.add_mutually_exclusive_group()
+    commit_src.add_argument("--commits", help="file listing the PR's commits (see read_commits)")
+    commit_src.add_argument("--git-range", help="BASE..HEAD: read the PR's commits from local git")
     args = ap.parse_args(argv)
 
     try:
@@ -324,6 +536,14 @@ def main(argv=None) -> int:
                        if ln.strip()]
         diff_text = (Path(args.diff_file).read_text(encoding="utf-8", errors="replace")
                      if args.diff_file else None)
+        commits = None
+        if args.commits:
+            commits = read_commits(Path(args.commits).read_text(encoding="utf-8"))
+        elif args.git_range:
+            commits = commits_from_git(args.git_range)
+    except subprocess.CalledProcessError as e:
+        print(f"check-pr-hygiene: git failed for --git-range: {e.stderr.strip()}", file=sys.stderr)
+        return 2
     except (OSError, ValueError) as e:
         print(f"check-pr-hygiene: {e}", file=sys.stderr)
         return 2
@@ -332,7 +552,10 @@ def main(argv=None) -> int:
         print(f"check-pr-hygiene: {author} is exempt")
         return 0
 
-    findings = check(title, body, changed, diff_text)
+    findings = check(title, body, changed, diff_text, commits)
+    prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else "warning: "
+    for w in warnings(body, commits, changed):
+        print(f"{prefix}{w}")
     if not findings:
         print("check-pr-hygiene: title and body follow the writing conventions")
         return 0

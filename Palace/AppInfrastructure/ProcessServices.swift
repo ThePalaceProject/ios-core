@@ -26,6 +26,7 @@ final class ProcessServices: @unchecked Sendable {
     @MainActor var audiobookSessionPresenter: AudiobookSessionPresenter?
     @MainActor var playbackBootstrapper: PlaybackBootstrapper?
     @MainActor var appRatingService: AppRatingService?
+    @MainActor var cleanExitMarker: CleanExitMarker?
     @MainActor var ratingPromptPresenter: RatingPromptPresenter?
     @MainActor var activityPolicy: ActivityPolicy?
     @MainActor var playtimeUploader: AudiobookDataManager?

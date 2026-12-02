@@ -8,12 +8,38 @@ it. That only works if the record is small enough to read and true enough to
 trust — so the rule is not "write more docs", it is **write the ones that
 survive the admission test below, index them, and delete the rest**.
 
+## Start here
+
+Read in this order, and stop when you have what you need:
+
+1. [`../AGENTS.md`](../AGENTS.md): one page on what the app is, how to build
+   and test it, and the rules every change follows.
+2. [`../CLAUDE.md`](../CLAUDE.md): the full rules for contributing, testing,
+   CI and writing.
+3. [`architecture/domain-model.md`](./architecture/domain-model.md): the domain
+   words, the type behind each one, and every state machine with its tests.
+4. [`architecture/state-management-doctrine.md`](./architecture/state-management-doctrine.md):
+   where state lives and who may change it.
+5. The area checklist for the code you change, then that area's decision
+   record from the [architecture index](./architecture/README.md). Each index
+   row says what the doc is and when to read it.
+6. [`guides/`](./guides/README.md) when your change matches a task guide.
+
+**How a doc is laid out.** Each level adds detail, so you can stop early. L0
+is the doc's index row (what it is, read it when). L1 is a short summary under
+the title. L2 is the body. L3 is an `<!-- anchors -->` block at the end that
+lists the types, members, enum cases and tests the doc names;
+`check-doc-references-resolve.py` checks each against the code. Front matter
+(`purpose`, `read_when`, `related`) is for tools.
+
 ## Where to look
 
 | I need… | Go to |
 |---|---|
+| What a domain word means (library, patron, loan, hold) and how the state machines fit | [`architecture/domain-model.md`](./architecture/domain-model.md) |
 | Why the code is shaped this way — a decision and its rationale | [`architecture/`](./architecture/) — start at its [index](./architecture/README.md) |
 | Whether an area is safe to change, and what to re-verify | `architecture/areas/<area>/verification-checklist.md` |
+| Step-by-step help for a common change (a book state, a sign-in method, a reducer action) | [`guides/`](./guides/README.md) |
 | How this project tests, and what a good test looks like | [`Testing/`](./Testing/) — [`TESTING_POSTURE.md`](./Testing/TESTING_POSTURE.md) first |
 | The release regression pass | [`Testing/REGRESSION_TEST_MATRIX.md`](./Testing/REGRESSION_TEST_MATRIX.md) |
 | A recurring failure and its class | [`regressions/recurrence-classes.md`](./regressions/recurrence-classes.md) |
@@ -41,6 +67,7 @@ recoverable from the diff.
 |---|---|---|
 | A decision and why the alternatives lost | `architecture/<topic>.md`, **added to the architecture index** | — |
 | What to re-verify when touching an area | `architecture/areas/<area>/verification-checklist.md` | — |
+| Steps for a change that recurs, naming the types and tests to touch | `guides/<task>.md`, **added to the guides index** | — |
 | A verification that passed while the defect was live | The area's verification-checklist, as a numbered lesson | — |
 | A pre-change contract (claims / anti-claims / files) | | Not here. The PR description. |
 | A plan for work about to start | | Nowhere. Put it in the Jira ticket. A landed plan is exhaust; an unlanded one is a ticket. |
@@ -64,9 +91,17 @@ it to account. All three run in `tooling-checks.yml` on every PR and in
   baseline entry that starts resolving also fails, so the amnesty cannot grow or
   go stale. This exists because the decomposition waves moved files into
   `Palace/Packages/*` and left 37 doc pointers aimed at addresses that no longer
-  existed.
-- **`check-doc-index-complete.py`** — every doc in an indexed directory must be
-  named in that directory's index. An unindexed doc is one nobody will find,
+  existed. The same check holds `File.swift:NNN` line citations to a per-doc
+  count that only goes down (name the type or member instead), and verifies a
+  doc's `<!-- anchors -->` block: each named type, member and test class exists,
+  each `cases:` list equals the enum in code, and a Mermaid state diagram that
+  declares `%% transitions:` draws exactly the code's table (`%% states:` checks
+  the drawn states against an enum). A doc with anchors also needs `purpose:`
+  and `read_when:` front matter. `--fix` rewrites those lists and diagrams from
+  the code; it never writes prose.
+- **`check-doc-index-complete.py`** — every doc in an indexed directory
+  (`architecture/`, `guides/`) must be named in that directory's index. An
+  unindexed doc is one nobody will find,
   which makes it indistinguishable from a deleted one while still costing every
   future search. This exists because the architecture index described 6 of 53
   documents.

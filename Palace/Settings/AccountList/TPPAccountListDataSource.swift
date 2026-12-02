@@ -13,6 +13,7 @@ class TPPAccountListDataSource: NSObject {
   private var nationalAccounts: [Account]!
   private let accountsProvider: () -> [Account]
   private let nationalAccountUUIDs: [String]
+  private let addedAccountUUIDs: () -> Set<String>
   /// The search bar's current text. Every reload applies it, so a refresh or a
   /// finished catalog load does not show the full list under a filled search bar.
   private var filterString = ""
@@ -24,9 +25,14 @@ class TPPAccountListDataSource: NSObject {
     )
   }
   
-  init(accountsProvider: @escaping () -> [Account], nationalAccountUUIDs: [String]) {
+  init(
+    accountsProvider: @escaping () -> [Account],
+    nationalAccountUUIDs: [String],
+    addedAccountUUIDs: @escaping () -> Set<String> = { [] }
+  ) {
     self.accountsProvider = accountsProvider
     self.nationalAccountUUIDs = nationalAccountUUIDs
+    self.addedAccountUUIDs = addedAccountUUIDs
     super.init()
     loadData()
   }
@@ -39,7 +45,11 @@ class TPPAccountListDataSource: NSObject {
 
   /// Reloads the accounts and applies the current search text.
   func loadData() {
-    accounts = accountsProvider()
+    // Libraries the patron already has stay out of the list (PP-5591). The
+    // set is read on every reload; Add Library builds a new list, with the
+    // current set, each time its sheet opens.
+    let added = addedAccountUUIDs()
+    accounts = accountsProvider().filter { !added.contains($0.uuid) }
     accounts.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     
     let filter = filterString

@@ -1,11 +1,11 @@
 ---
 name: account-state-machine
+purpose: Why library load state is a state machine kept per library UUID, and how readers wait for it.
+read_when: You read AccountDetails, change Account.LoadState, or change what happens on a library switch.
+related: [domain-model.md]
 type: evolving
 status: active
 created: 2026-05-19
-last_refresh: 2026-05-19
-freshness_window: 365d
-owners: [general]
 description: "Account State Machine — Systemic Fix for the Load-Readiness Race Class"
 ---
 
@@ -20,7 +20,7 @@ description: "Account State Machine — Systemic Fix for the Load-Readiness Race
 
 This ADR proposes:
 
-1. **`Account.LoadState`** enum (`notLoaded → basicInfoLoaded → detailsLoading → detailsLoaded(AccountDetails) | detailsFailed(AccountLoadError)`) as the authoritative readiness signal.
+1. **`Account.LoadState`** enum (`notLoaded → basicInfoLoaded → detailsLoading → detailsLoaded(AccountDetails) | detailsFailed(AccountLoadError)`, plus `detailsEvicted(AccountEvictionReason)` written to the prior library on a library switch) as the authoritative readiness signal.
 2. **`Account.awaitReady() async throws -> AccountDetails`** as the only correct way new code reads `details`.
 3. **`AccountStateStore`** — process-wide external storage keyed by UUID, so the state machine survives Account instance swaps during `loadCatalogs`.
 4. **`Account.stateStream: AsyncStream<LoadState>`** for display-only consumers to observe transitions without polling.
@@ -61,7 +61,7 @@ The shape of every previous fix has been the same: detect that we read past nil,
 
 Introduce a state machine on `Account` that makes load-readiness **observable, awaitable, and type-enforced**.
 
-### API surface (as shipped in the PoC)
+### API surface (as shipped, with the later eviction and timeout cases)
 
 ```swift
 extension Account {
@@ -72,6 +72,9 @@ extension Account {
         case detailsLoading
         case detailsLoaded(AccountDetails)
         case detailsFailed(AccountLoadError)
+        /// Written to the prior library's UUID on a library switch.
+        /// Not a load failure; awaiters throw `AccountLoadError.evicted`.
+        case detailsEvicted(AccountEvictionReason)
     }
 
     /// Current load state. Returns `.notLoaded` until AccountsManager
@@ -108,12 +111,23 @@ public enum AccountLoadError: Error, Equatable, Sendable {
     case authDocumentFetchFailed(underlyingDescription: String)
     case malformedAuthDocument(reason: String)
     case accountNotFound(uuid: String)
+    case evicted(reason: AccountEvictionReason)
+    case readinessTimedOut(timeout: TimeInterval)
+}
+
+public enum AccountEvictionReason: Equatable, Sendable {
+    case libraryDeselected(uuid: String)
 }
 ```
 
+`AccountLoadError.evicted` and `.readinessTimedOut` came after the PoC: the
+first with the library-switch eviction marker (`AccountsManager.currentAccount`'s
+setter writes `.detailsEvicted` for the prior UUID), the second with the bounded
+`awaitReady(timeout:)` described in the amendments below.
+
 ### Why state lives in `AccountStateStore`, not on `Account`
 
-**Account instance identity is not stable.** `AccountsManager.account(_ uuid:)` looks up from `accountSets[hash]`, and `loadCatalogs()` **replaces** that array with newly-constructed Account objects from the network response (see `AccountsManager.swift:241` and the F-016 fix `eadfc500c`).
+**Account instance identity is not stable.** `AccountsManager.account(_ uuid:)` looks up from `accountSets[hash]`, and `loadCatalogs()` **replaces** that array with newly-constructed Account objects from the network response (see `AccountRegistryLoader.loadAccountSetsAndAuthDoc` and the F-016 fix `eadfc500c`).
 
 If state lived on the Account instance, the transition from `.detailsLoading → .detailsLoaded` would land on the new instance constructed by `loadCatalogs`, but every consumer holding the old instance from the disk preload would never observe the transition. `awaitReady()` would hang forever.
 
@@ -128,7 +142,8 @@ detailsLoading ──auth doc parse success──────────→ det
 detailsLoading ──auth doc fetch fails────────────→ detailsFailed(Error)
 detailsFailed ──user-initiated retry─────────────→ detailsLoading
 detailsFailed(authDocumentFetchFailed) ──network reconnect──→ detailsLoading
-detailsLoaded ──library reselect / sign-out──────→ notLoaded
+prior account ──library switch (currentAccount set)──→ detailsEvicted(libraryDeselected)
+detailsEvicted ──UUID becomes current again──────→ detailsLoading
 any but detailsLoading/detailsEvicted ──direct loadAuthenticationDocument success──→ detailsLoaded(Details)
 ```
 
@@ -140,7 +155,7 @@ successful load leaves `details` and `loadState` in agreement. It leaves
 finishes or the account becomes current again. This edge is not limited to
 user-initiated retries.
 
-**Invariant:** monotonic forward under the cold-launch path; cycles only on user-initiated retry, library reselect/sign-out, or a network reconnect after a failed fetch (`AuthDocumentLoader.driveCurrentAccountAuthDocAfterReconnect`, PP-5492).
+**Invariant:** monotonic forward under the cold-launch path; cycles only on user-initiated retry, a library switch (eviction, then re-entry), or a network reconnect after a failed fetch (`AuthDocumentLoader.driveCurrentAccountAuthDocAfterReconnect`, PP-5492).
 
 **Single-flight ownership:** `AccountsManager` is responsible for ensuring only one in-flight `fetchAuthDoc(uuid)` per UUID. `Account.awaitReady()` does not enforce single-flight at the gate — it just observes the store's stream. Multiple concurrent `awaitReady()` calls per UUID share the same in-flight fetch via the store's broadcast semantics.
 
@@ -192,7 +207,7 @@ Following the PP-4958 amendment's principle that readiness failures are routed *
    - `loadCatalogs` → `fetchAuthDoc(uuid)` → state[uuid] == `.detailsLoading`
    - Auth doc success → state[uuid] == `.detailsLoaded(Details)`
    - Auth doc failure → state[uuid] == `.detailsFailed(Error)`
-   - Library reselect → state[uuid] == `.notLoaded`
+   - Library switch → state[prior uuid] == `.detailsEvicted(.libraryDeselected)`
 2. **API-level tests** (this PoC, `PalaceTests/Accounts/AccountStateMachineTests.swift`):
    - Initial state is `.notLoaded`
    - `awaitReady()` fast paths on terminal states
@@ -272,5 +287,14 @@ Phase 3 — Bucket D + Mutation gate (2 days, 1 agent)
 ## Open questions (Phase 1 must resolve)
 
 1. **Single-flight enforcement** lives in `AccountsManager.fetchAuthDoc`, not in `Account.awaitReady`. Phase 1 must verify a single-flight policy when wiring the transition seam. Concretely: if two callers ask for the same UUID's details concurrently while `.detailsLoading`, only one HTTP request fires.
-2. **Library reselect** resets state to `.notLoaded`. Phase 1 must wire this in `AccountsManager.currentAccount = newValue` so awaiters of the previous account get a definitive terminal state (probably `.detailsFailed(.accountNotFound)`) instead of hanging forever on a stream that no longer transitions.
+2. **Library reselect.** Resolved: the `AccountsManager.currentAccount` setter writes `.detailsEvicted(.libraryDeselected)` for the previous UUID, so its awaiters throw `AccountLoadError.evicted` instead of hanging. `.detailsFailed(.accountNotFound)` was not used because it reads as a real 404. Pinned by `AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected` and `AccountStateMachineTests.testDetailsEvicted_libraryDeselected_throwsEvictionError_fromAwaitReady`.
 3. **`Account.details` legacy backing** stays available unchanged — Phase 1 wiring writes to BOTH `Account.details` (legacy backing) AND `AccountStateStore` so Bucket C consumers see no behavior change.
+
+<!-- anchors
+type: Account AccountStateStore AccountsManager AccountLoadError AccountEvictionReason BookRegistrySync NotificationService AudiobookSessionManager
+member: Account.awaitReady Account.loadState Account.stateStream AccountStateStore.setState AccountStateStore.reset AccountsManager.currentAccount
+cases: Account.LoadState = notLoaded basicInfoLoaded detailsLoading detailsLoaded detailsFailed detailsEvicted
+cases: AccountLoadError = authDocumentFetchFailed malformedAuthDocument accountNotFound evicted readinessTimedOut
+cases: AccountEvictionReason = libraryDeselected
+test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
+-->

@@ -14,7 +14,7 @@
 -
 
 ## Evidence
-<!-- Required when the PR changes Palace/, PalaceTests/ or ios-audiobooktoolkit; one line per key, about 600
+<!-- Required when the PR changes Palace/, PalaceTests/ or ios-audiobooktoolkit; one line per key, about 750
      characters in all, not counted in the body limit. "not run: <reason>",
      "not applicable: <reason>" or "none; <reason>" is fine without maintainer-only tools.
      Red first: tests that failed before the change.
@@ -24,11 +24,16 @@
        skippable, when the PR changes a view, view model, sign-in, catalog, My Books,
        reader, player, settings, app lifecycle or strings file (UI_REACHABLE_* in
        scripts/check-pr-hygiene.py; that list is a floor).
-     Reviews: N independent reviews, approved at <short sha>; or none.
+     Accessibility: what you checked and the result: VoiceOver labels and order, the
+       largest text size, contrast and color, Reduce Motion. Required on the same changes as
+       Simulator; "not applicable: <reason>" only when no patron can see the change.
+     Reviews: N independent reviews, approved at <short sha>; or none. A SHA named in
+       Evidence must be a commit of this PR; update it after each push.
      Known behavior kept: PP keys from `// Known:` markers this PR adds; or none. -->
 - Red first:
 - Mutation:
 - Simulator:
+- Accessibility:
 - Reviews:
 - Known behavior kept:
 
