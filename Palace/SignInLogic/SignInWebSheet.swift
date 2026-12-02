@@ -92,9 +92,14 @@ struct SignInWebView: UIViewRepresentable {
         SignInWebViewCoordinator(viewModel: viewModel)
     }
 
-    func makeUIView(context: Context) -> WKWebView {
-        let webView = WKWebView()
+    static func makeWebView(frame: CGRect = .zero) -> WKWebView {
+        let webView = WKWebView(frame: frame)
         webView.configuration.websiteDataStore = WKWebsiteDataStore.nonPersistent()
+        return webView
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let webView = Self.makeWebView()
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
 

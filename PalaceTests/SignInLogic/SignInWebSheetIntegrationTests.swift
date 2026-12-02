@@ -57,7 +57,9 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
         )
 
         let coordinator = SignInWebViewCoordinator(viewModel: viewModel)
-        let webView = WKWebView(frame: window.bounds)
+        // The production factory, so the login completes on the same private
+        // data store the sign-in sheet uses.
+        let webView = SignInWebView.makeWebView(frame: window.bounds)
         webView.navigationDelegate = coordinator
         coordinator.webView = webView
         window.addSubview(webView)
@@ -111,6 +113,28 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
             "didFinish must reach the view model and hide the overlay; a witness "
             + "that WebKit never calls leaves the sheet showing a spinner forever"
         )
+    }
+
+    // MARK: - Private data store
+
+    /// Institution sign-in cookies must stay in memory, so they are not left on
+    /// a shared device after the sheet closes.
+    func test_makeWebView_usesNonPersistentDataStore() {
+        let webView = SignInWebView.makeWebView()
+
+        XCTAssertFalse(webView.configuration.websiteDataStore.isPersistent)
+    }
+
+    /// The sheet injects cookies and the coordinator reads them back through
+    /// separate `configuration` reads; both must reach the same store.
+    func test_makeWebView_everyConfigurationReadReturnsTheSameDataStore() {
+        let webView = SignInWebView.makeWebView()
+
+        let injectStore = webView.configuration.websiteDataStore
+        let readStore = webView.configuration.websiteDataStore
+
+        XCTAssertTrue(injectStore === readStore)
+        XCTAssertFalse(injectStore === WKWebsiteDataStore.default())
     }
 
     // MARK: - End-to-end: cookies are injected before load fires
