@@ -6,13 +6,11 @@ related: [../architecture/state-management-doctrine.md, ../architecture/domain-m
 
 # Add a reducer action
 
-A reducer is a pure function: it takes the state and an action, changes the
-state, and returns an `Effect` for any async work. `Store` runs it for a view
-model and feeds the effect's result back in as the next action. Adding an
-action means: a case on the action enum, an arm in `reduce`, any new state or
-environment field, the call that sends it, and a test of each. The Holds
-screen (`HoldsReducer`, run by `HoldsViewModel`) is the example below; the
-other reducers follow the same shape.
+A reducer is a pure function: it changes the state for an action and returns
+an `Effect` for any async work, which `Store` runs and feeds back in as the
+next action. A new action needs a case, an arm in `reduce`, any new state or
+environment field, the call that sends it, and a test of each. The example is
+the Holds screen (`HoldsReducer`, run by `HoldsViewModel`).
 
 ## Steps
 
@@ -23,7 +21,8 @@ other reducers follow the same shape.
 2. **Handle it in `reduce`.** Add the arm to `HoldsReducer.reduce`. Change the
    state synchronously, then return one of:
    - `.none` when nothing else happens;
-   - `.send(action)` to follow up with another action;
+   - `.send(action)` to follow up with another action (only when the action
+     type is `Sendable`; `HoldsAction` is not, because it carries `TPPBook`);
    - `.task { env in ... }` for async work. Do I/O only through the
      environment (`HoldsEnvironment`), never through a `.shared` object, and
      return the next action (or `nil`).

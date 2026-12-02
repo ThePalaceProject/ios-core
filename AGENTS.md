@@ -16,16 +16,17 @@ for new screens and UIKit for older ones. Targets: `Palace` (full DRM) and
 
 ## Build and test
 
-Use the project, not the workspace. These are the commands in `CLAUDE.md`:
+These are the commands in `CLAUDE.md`:
 
 ```bash
+# Use the xcodeproj, not the workspace (the workspace hits Firebase SPM issues).
 xcodebuild -project Palace.xcodeproj -scheme Palace \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro' build
 
 xcodebuild -project Palace.xcodeproj -scheme Palace \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 
-# One class: a spot check only, never "the suite".
+# Single class: a spot check only, never "the suite".
 xcodebuild -project Palace.xcodeproj -scheme Palace \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
   -only-testing:PalaceTests/MyTestClass test
@@ -64,7 +65,7 @@ Docs disclose detail in levels, so you can stop reading early:
 
 ## Rules you must follow
 
-All of these are in `CLAUDE.md`; this is the short list.
+The full rules are in `CLAUDE.md`; this is the short list.
 
 - **Tests first.** Write the failing test, then the code. Every production
   change has a test that tests behaviour, with a real Act step. Critical paths
@@ -74,7 +75,7 @@ All of these are in `CLAUDE.md`; this is the short list.
 - **New source files** go into the Xcode project through
   `scripts/pbxproj_add_swift.rb`, not by editing the project file by hand.
 - **Docs point at the code by name.** Name the type or member, never a
-  `File.swift:123` line number. If you change a state enum, a reducer or a
+  `File.swift:NNN` line number. If you change a state enum, a reducer or a
   modelled flow, update the doc that anchors it in the same PR.
   `python3 scripts/check-doc-references-resolve.py` checks the anchors and
   names; `--fix` rewrites enum case lists and checked state diagrams from the
@@ -91,7 +92,6 @@ All of these are in `CLAUDE.md`; this is the short list.
 
 ## Decisions that belong to a person
 
-Merges into `main`, release and hotfix branches, App Store and TestFlight
-uploads, and production configuration are a maintainer's call. How releases
-work: [`RELEASING.md`](./RELEASING.md). How merges into `main` are made:
-`CLAUDE.md` ("Release & hotfix merge policy").
+Merges into `main` and the release and hotfix branches follow
+`CLAUDE.md` ("Release & hotfix merge policy"). How a merged change reaches
+TestFlight and the App Store: [`RELEASING.md`](./RELEASING.md).

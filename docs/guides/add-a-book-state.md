@@ -6,12 +6,11 @@ related: [../architecture/domain-model.md, ../architecture/state-management-doct
 
 # Add a book state
 
-A book's place in its lifecycle (on hold, needs download, downloading, ready,
-returning) is one `TPPBookState` value, stored per book in `TPPBookRegistry`.
-A new state touches four things: the enum and the string it is saved as, the
-table of legal moves, every exhaustive `switch` that maps a state to the screen
-or to load-time repair, and the domain model doc. The compiler finds most of
-the switches; the tests below catch the rest.
+A book's place in its lifecycle (on hold, downloading, ready, returning) is
+one `TPPBookState` value per book in `TPPBookRegistry`. A new state touches the
+enum and its saved string, the table of legal moves, each `switch` that maps a
+state to the screen or to load-time repair, and the domain model doc. The
+compiler finds some switches; the rest are listed below.
 
 ## Steps
 
@@ -20,26 +19,34 @@ the switches; the tests below catch the rest.
    in `init(_:)` and in `TPPBookState.stringValue`. The string is what the
    registry writes to disk for each record, so use a new key and never reuse
    or rename an old one: saved shelves on patrons' devices hold the old keys.
+   Add the case at the end of the enum, so the existing integer raw values
+   stay the same.
    Test: extend `TPPBookStateInitializationTests` so the new key round-trips.
 2. **Declare the legal moves.** Add each `(from, to)` pair the code really
    performs to `TPPBookState.allowedTransitions`, with a short comment naming
    the caller when the move is not obvious. `TPPBookRegistry.setState`
    consults `TPPBookState.canTransition` on every write: an unlisted move
    asserts in debug builds and is logged in release builds, but is still
-   applied. Test: add the new pairs to `TPPBookRegistryMutationContractTests`
-   (the legal-pairs and illegal-pairs tests).
-3. **Decide every switch.** Build. The compiler stops at each exhaustive
-   `switch` on `TPPBookState`. The three that decide behaviour:
+   applied. Load-time reconciliation writes `record.state` directly and does
+   not consult the table. Test: add the new pairs to
+   `TPPBookRegistryMutationContractTests` (the legal-pairs and illegal-pairs
+   tests).
+3. **Decide every switch.** Build. The compiler stops at each `switch` on
+   `TPPBookState` that has no `default:`, for example:
    - `BookButtonMapper.map`: which button the patron sees. Test:
      `BookButtonMapperTests`.
-   - `BookRegistrySync.armDecision`: what load-time reconciliation does with a
-     record in this state, for each content-on-disk case. Test:
-     `BookRegistryReconciliationTableTests`, which asserts the whole table and
-     that reconciliation settles.
    - `BorrowReducer.reduce`: how the book detail screen reacts when the
      registry reports the state. Test: `BorrowReducerTests`.
-   Then search for `switch` statements on a book state that end in
-   `default:`; the compiler does not stop at those, so check each one by hand.
+   The compiler does not stop at a `switch` that ends in `default:` or at a
+   hand-written set of states, so check these by hand:
+   - `BookRegistrySync.armDecision`: what load-time reconciliation does with a
+     record in this state. It ends in `default:`, which keeps the state as it
+     is. In `BookRegistrySync.reconcile`, the `downloadChain` set names the
+     states that a download in flight settles; decide if the new state is one.
+     Test: `BookRegistryReconciliationTableTests`, which asserts the table and
+     that reconciliation settles.
+   - Any other `switch` on a book state that ends in `default:` (search for
+     them).
 4. **Test the states-by-events table.** `CLAUDE.md` asks for a states × events
    table when a state enum is changed by more than one method. Say in the PR
    what the new state does in every existing cell.
@@ -59,6 +66,6 @@ testing on the changed lines (`scripts/palace_mutate.py`).
 <!-- anchors
 type: TPPBookState TPPBookRegistry BookButtonMapper BookRegistrySync BorrowReducer
 member: TPPBookState.allowedTransitions TPPBookState.canTransition TPPBookState.stringValue TPPBookRegistry.setState
-member: BookButtonMapper.map BookRegistrySync.armDecision BorrowReducer.reduce
+member: BookButtonMapper.map BookRegistrySync.armDecision BookRegistrySync.reconcile BorrowReducer.reduce
 test: TPPBookStateInitializationTests TPPBookRegistryMutationContractTests BookButtonMapperTests BookRegistryReconciliationTableTests BorrowReducerTests
 -->

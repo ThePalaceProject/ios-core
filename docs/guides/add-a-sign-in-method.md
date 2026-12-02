@@ -7,12 +7,10 @@ related: [../architecture/domain-model.md, ../architecture/areas/auth/verificati
 # Add a sign-in method
 
 A library lists its sign-in methods in its authentication document. The app
-parses each one into `AccountDetails.Authentication` with an
-`AccountDetails.AuthType`, then translates that type into two narrower
-families: `AuthMethodType` for the sign-in reducer and `AuthMechanism` for the
-re-auth coordinator. `TPPSignInBusinessLogic` runs the sign-in itself. A new
-method touches each of these, plus borrow re-auth and the tests. Sign-in is a
-critical path, so every branch needs a test.
+parses each into `AccountDetails.Authentication`, maps its
+`AccountDetails.AuthType` to `AuthMethodType` (sign-in reducer) and
+`AuthMechanism` (re-auth coordinator), and `TPPSignInBusinessLogic` runs the
+sign-in. Sign-in is a critical path, so every branch needs a test.
 
 ## Steps
 
@@ -40,13 +38,17 @@ critical path, so every branch needs a test.
    file, as `TPPSignInBusinessLogic+OIDC.swift` does with
    `TPPSignInBusinessLogic.oidcLogIn` and
    `TPPSignInBusinessLogic.handleOIDCCallback`. Report progress through the
-   reducer actions (`AuthAction`) so the state stays in `AuthReducer`. A
-   browser method that redirects back to the app needs its URL scheme in
-   `PalaceConfig/Palace-Info.plist`. Sign-out lives in
+   reducer actions (`AuthAction`) so the state stays in `AuthReducer`. OIDC
+   signs in through `ASWebAuthenticationSession` with its own callback scheme,
+   which needs no entry in `PalaceConfig/Palace-Info.plist`; only a scheme the
+   system opens through `TPPAppDelegate` or `SceneDelegate` goes in
+   `CFBundleURLSchemes` there. Sign-out lives in
    `TPPSignInBusinessLogic+SignOut.swift`.
 4. **Re-auth during borrow and download.** `BorrowOperation.failureAuthKind`
    turns the method into `BorrowReducerCore.FailureAuthKind`, which decides
-   what a failed borrow does next. Check `TokenRefreshInterceptor` for
+   what a failed borrow does next. It is an `if` chain, as is
+   `needsAuth`, so the compiler does not flag a missing method in either.
+   Check `TokenRefreshInterceptor` for
    per-method branches, and the `DownloadUserAccount` protocol (package
    `PalaceDownloads`, conformed by `TPPUserAccount`), which exposes the
    method to the download code as `isSaml`, `isOidc` and `reauthStrategy`.
@@ -72,9 +74,9 @@ row by hand, and update the auth and sign-in modal checklists named above when
 the flow changes what they ask you to re-verify.
 
 <!-- anchors
-type: AccountDetails AuthMethodType AuthMechanism AuthReducer AuthAction TPPSignInBusinessLogic CoordinatorAccountProvider BorrowOperation BorrowReducerCore TokenRefreshInterceptor DownloadUserAccount TPPUserAccount AccountDetailView AccountDetailViewModel CellType
+type: AccountDetails FailureAuthKind TPPAppDelegate SceneDelegate AuthMethodType AuthMechanism AuthReducer AuthAction TPPSignInBusinessLogic CoordinatorAccountProvider BorrowOperation BorrowReducerCore TokenRefreshInterceptor DownloadUserAccount TPPUserAccount AccountDetailView AccountDetailViewModel CellType
 member: TPPSignInBusinessLogic.logIn TPPSignInBusinessLogic.oidcLogIn TPPSignInBusinessLogic.handleOIDCCallback CoordinatorAccountProvider.map BorrowOperation.failureAuthKind
-member: AuthMethodType.requiresBrowserRefresh AuthMechanism.requiresBrowserFlow BorrowReducerCore.FailureAuthKind
+member: AuthMethodType.requiresBrowserRefresh AuthMechanism.requiresBrowserFlow
 test: AuthTypeTests AuthenticationTests AccountDetailsNeedsAuthAggregateTests AccountDetailsAuthenticationIsBrowserBasedTests AuthReducerTests AuthCoordinatorTests
 test: BorrowReducerCoreContractTests OIDCAuthDocumentParsingTests OIDCLoginRoutingTests OIDCSignOutRegressionTests SignInTokenContractTests
 -->
