@@ -1,63 +1,71 @@
 ---
 name: signin-modal-verification-checklist
+purpose: What to verify before changing how the sign-in modal and the SAML web sheet are presented and dismissed.
+read_when: You change SignInModalView, SignInModalPresenter, SignInModalSheetPresenter, the SignInWebSheet files, or a caller that presents the sign-in modal.
+related: [../auth/verification-checklist.md, ../accounts/verification-checklist.md]
 type: evolving
 status: active
 created: 2026-05-28
-last_refresh: 2026-05-28
-freshness_window: 180d
-owners: [signin-modal]
 description: Per-area verification reference; refresh before changing this area
 ---
 
 
 # Sign-in modal area — verification checklist
 
-**Owner area:** `Palace/SignInLogic/SignInModalView.swift`, `Palace/SignInLogic/SignInWebSheet.swift`, `Palace/SignInLogic/SignInWebSheetPresenter.swift`, `Palace/SignInLogic/SignInWebSheetViewModel.swift`, `Palace/SignInLogic/SignInWebViewCoordinator.swift`, and the modal entry points in callers listed below. **Scope distinction:** this file covers the modal *surface* (presentation, dismissal, web-sheet bridge). The sign-in business logic, `TPPSignInBusinessLogic`, auth flow dispatch, and AuthCoordinator routing live in `docs/architecture/areas/auth/verification-checklist.md` — read both before changing anything that crosses the boundary (e.g. the modal's completion hook firing into a coordinator-driven retry).
+The sign-in modal is a SwiftUI `SignInModalView` hosted in a UIKit form sheet. Callers reach it through
+`AppContainer.signInModalSheetPresenter` (`SignInModalSheetPresenter`), which forwards to the static
+`SignInModalPresenter`. The caller's completion runs only after the UIKit dismissal has finished, and the
+modal is skipped for libraries with no sign-in form. SAML sign-in runs in a separate SwiftUI web sheet
+(`SignInWebSheet`). The anchors block at the end lists the symbols this page names.
 
-**Purpose:** the first deliverable of any non-trivial change in this area is *update this file*. Verify what's still true, add what's changed, mark what's UNKNOWN. The modal surface has bitten us twice (PP-4114 race, PP-4421 placeholder contrast, HelpSpot 17923 unapproved-copy revert) — each was caused by skipping a precondition that's now codified here.
+**Owner area:** `Palace/SignInLogic/SignInModalView.swift`, `Palace/SignInLogic/SignInModalSheetPresenter.swift`, `Palace/SignInLogic/SignInModalPresenter+SignInModalPresenting.swift`, `Palace/SignInLogic/SignInWebSheet.swift`, `Palace/SignInLogic/SignInWebSheetPresenter.swift`, `Palace/SignInLogic/SignInWebSheetViewModel.swift`, `Palace/SignInLogic/SignInWebViewCoordinator.swift`, and the modal entry points in the callers listed below. **Scope distinction:** this file covers the modal *surface* (presentation, dismissal, web-sheet bridge). The sign-in business logic, `TPPSignInBusinessLogic`, auth flow dispatch and `AuthCoordinator` routing are in [the auth checklist](../auth/verification-checklist.md); read both before changing anything that crosses the boundary (for example the modal's completion firing into a coordinator-driven retry).
 
-**Last refresh:** 2026-05-28 (initial baseline).
-**Refreshing architect:** sign and date the next-refresh row at the bottom of this file.
+**Purpose:** the first deliverable of any non-trivial change in this area is *update this file*. Verify what's still true, add what's changed, mark what's UNKNOWN. Three earlier defects here (PP-4114 race, PP-4421 placeholder contrast, HelpSpot 17923 unapproved-copy revert) each came from a precondition that is now written down below.
+
+**Refreshing:** add a row to the refresh history at the bottom of this file.
 
 ---
 
 ## 1. Call-site map (where the modal is presented / dismissed)
 
-### 1a. `SignInModalPresenter.presentSignInModalForCurrentAccount(...)` consumers
+### 1a. `presentSignInModalForCurrentAccount` callers
 
-| File | Line | Trigger | Notes |
-|------|------|---------|-------|
-| `Palace/AppInfrastructure/DLNavigator.swift` | 86 | Deep-link nav | UIKit context — may fire before SwiftUI root mounts. |
-| `Palace/Network/TPPNetworkExecutor.swift` | 999 | 401 handler | Fire-and-forget (`completion: nil`); may not be on `MainActor`. |
-| `Palace/Holds/HoldsViewModel.swift` | 81 | Place-hold from anonymous state | SwiftUI VM. |
-| `Palace/SignInLogic/TPPReauthenticator.swift` | 54 | Re-auth orchestration | Threaded through coordinator post-PR #1018. |
-| `Palace/Book/UI/BookDetail/BookDetailViewModel.swift` | 659 | Borrow → sign in → resume | **PP-4114 race site.** Sets `showHalfSheet = true` in completion. |
-| `Palace/MyBooks/MyBooksDownloadCenter.swift` | 495, 645 | Borrow + token-refresh | Two call sites. |
-| `Palace/MyBooks/TokenRefreshInterceptor.swift` | 213 | OAuth refresh fallback | Silent-reauth-fails branch. |
-| `Palace/MyBooks/MyBooks/MyBooksViewModel.swift` | 198 | Re-auth from MyBooks list | Fire-and-forget. |
-| `Palace/MyBooks/MyBooks/BookCell/BookCellModel.swift` | 618, 643 | Borrow + retry | Two call sites. |
+Found with `git grep -n "presentSignInModalForCurrentAccount" -- Palace`. Every production caller goes through `AppContainer.signInModalSheetPresenter` (or an injected `SignInModalSheetPresenting`), not the static `SignInModalPresenter` API.
 
-Documentation-only references (NOT call sites — update if file moves): `Palace/MyBooks/BorrowOperation.swift:180`, `Palace/MyBooks/CredentialPromptCoordinator.swift:41`.
+| File | Symbol | Trigger | Notes |
+|------|--------|---------|-------|
+| `Palace/AppInfrastructure/DLNavigator.swift` | `DLNavigator.login` | Deep-link sign-in | UIKit context. |
+| `Palace/Network/TPPNetworkExecutor.swift` | `TPPNetworkExecutor.presentSignInAfterRefusedRefresh` | Refused token refresh | Fire-and-forget (`completion: nil`). |
+| `Palace/Holds/HoldsViewModel.swift` | `HoldsViewModel.init` (`presentSignIn` default) | Holds actions while signed out | SwiftUI view model. |
+| `Palace/SignInLogic/TPPReauthenticator.swift` | `TPPReauthenticator.authenticateIfNeeded` | Re-auth orchestration | Uses the container's presenter. |
+| `Palace/Book/UI/BookDetail/BookDetailViewModel.swift` | `BookDetailViewModel.ensureAuthAndExecute` | Borrow → sign in → resume | **PP-4114 race site.** Hides the half sheet before presenting and restores it in the completion. |
+| `Palace/AppInfrastructure/AppContainer.swift`, `Palace/MyBooks/DownloadCenterSignInRoute.swift` | `AppContainer.routeDownloadCenterSignIn`, `DownloadCenterSignInRoute.present` | Download-center sign-in prompts | Binds `MyBooksDownloadCenter.presentSignInForCurrentAccount` to the container's presenter. |
+| `Palace/MyBooks/TokenRefreshInterceptor.swift` | `TokenRefreshInterceptor.requestCredentialsAndStartDownload` | Credentials needed for a download | `isRequestingCredentials` dedupes concurrent 401s. |
+| `Palace/MyBooks/MyBooks/MyBooksViewModel.swift` | `MyBooksViewModel.reloadData` | Signed-out reload of My Books | Fire-and-forget. |
+| `Palace/MyBooks/MyBooks/BookCell/BookCellModel.swift` | `BookCellModel.requestDownload`, `BookCellModel.didSelectReserve` | Download + reserve | Two call sites. |
+| `Palace/SignInLogic/SignInModalPresenter+SignInModalPresenting.swift` | `CoordinatorSignInModalPresenter.presentSignInModalForCurrentAccount` | `AuthCoordinator` (PalaceAuth) | Async adapter; returns `hasCredentials()` of the account captured before presenting. |
+
+`BorrowReducerCore` emits a `.presentSignInModal` effect that `BorrowOperation` handles; that is an effect name, not a call into this surface.
 
 ### 1b. Modal dismissal paths
 
-- **Success:** `SignInModalView` body completion → `SignInModalHostingController.viewDidDisappear` → `onDidFullyDismiss` callback → caller's completion. Order: clear `isPresenting` BEFORE running completion (`SignInModalView.swift:160–168`).
-- **User cancel:** Cancel button → `dismiss()` (SwiftUI inline) → hosting controller `viewDidDisappear` → completion fires (callers must tolerate completion-after-cancel).
-- **Error:** error alert dismisses; modal remains open. No completion fires until the user retries or cancels.
+- **Success:** `SignInModalView` observes `UserAccountPublisher.authState`; when `SignInModalView.shouldAutoDismiss` is true it calls `SignInModalDismisser.dismissWhenSettled()`. The hosting controller (`SignInModalDismissalHosting`, fileprivate in `SignInModalView.swift`) fires `onDidFullyDismiss` from `viewDidDisappear` once `presentingViewController == nil`. `SignInModalPresenter.presentSignInModal` clears `isPresenting` in that callback before it runs the caller's completion.
+- **User cancel:** Cancel button → `dismissWhenSettled()` → the same `onDidFullyDismiss` → completion runs. Callers check `hasCredentials()` / `authState` to tell success from cancel.
+- **Settled dismissal:** `SignInModalDismisser` waits until no presentation or dismissal is in flight in the sheet's chain (bounded by `maxChecks`), then dismisses from the presenter, so an alert the sheet raised while appearing does not crash the dismissal.
 
-### 1c. Web-sheet variants (SAML / OIDC redirect path)
+### 1c. Web-sheet variants (SAML)
 
-| File | Lines | Role |
-|------|-------|------|
-| `Palace/SignInLogic/SignInWebSheet.swift` | 131 LOC | SwiftUI sheet wrapper around the WKWebView surface. |
-| `Palace/SignInLogic/SignInWebSheetPresenter.swift` | 156 LOC | **Static API only** (`presentOnTop`, `dismissTop`, `cleanup(uuid:)`). Required `CoordinatorSignInModalPresenter` instance adapter in PR #1018 for AuthCoordinator wiring. |
-| `Palace/SignInLogic/SignInWebSheetViewModel.swift` | 190 LOC | Owns navigation lifecycle, problem-document recording, cookie sync. |
-| `Palace/SignInLogic/SignInWebViewCoordinator.swift` | 102 LOC | UIViewRepresentable bridge to WKWebView. |
-| `Palace/SignInLogic/LegacySAMLAuthAdapter.swift` | 137, 183, 192, 198 | Constructs `SignInWebSheetViewModel`; calls static `presentOnTop` / `dismissTop`. |
-| `Palace/MyBooks/MyBooksDownloadCenter.swift` | 1142 | Constructs `SignInWebSheetViewModel` for download-side reauth. |
-| `Palace/MyBooks/BookSignInRedirectHandler.swift` | 105 | Constructs `SignInWebSheetViewModel` for borrow-redirect reauth. |
+| File | Symbol | Role |
+|------|--------|------|
+| `Palace/SignInLogic/SignInWebSheet.swift` | `SignInWebSheet` | SwiftUI sheet around the `WKWebView`. |
+| `Palace/SignInLogic/SignInWebSheetPresenter.swift` | `SignInWebSheetPresenter` | **Static API** (`present`, `presentOnTop`, `dismissTop`); `cleanup(uuid:)` is fileprivate. |
+| `Palace/SignInLogic/SignInWebSheetViewModel.swift` | `SignInWebSheetViewModel` | Navigation decisions, login completion, problem-document recording, cancel, cookie injection. |
+| `Palace/SignInLogic/SignInWebViewCoordinator.swift` | `SignInWebViewCoordinator` | `UIViewRepresentable` bridge to `WKWebView`. |
+| `Palace/SignInLogic/LegacySAMLAuthAdapter.swift` | `LegacySAMLWebViewPresenter.presentSAMLWebView`, `LegacySAMLWebViewPresenter.dismissSAMLWebView` | Builds `SignInWebSheetViewModel`; calls static `presentOnTop` / `dismissTop`. |
+| `Palace/MyBooks/MyBooksDownloadCenter.swift` | `MyBooksDownloadCenter.logInvalidURLRequest` | Builds `SignInWebSheetViewModel` for download-side reauth. |
+| `Palace/MyBooks/BookSignInRedirectHandler.swift` | `BookSignInRedirectHandler.handleSAMLStartedState` | Builds `SignInWebSheetViewModel` for borrow-redirect reauth. |
 
-PR #907 (`da9875e28`) converted the SAML web view from the last remaining `UIViewController` to SwiftUI — there is no UIKit web modal surface left in SignInLogic.
+PR #907 (`da9875e28`) converted the SAML web view, the last `UIViewController` in `SignInLogic`, to SwiftUI.
 
 ---
 
@@ -65,89 +73,90 @@ PR #907 (`da9875e28`) converted the SAML web view from the last remaining `UIVie
 
 | Module / file | Owner | Public surface (changes break callers) |
 |---------------|-------|---------------------------------------|
-| `Palace/SignInLogic/SignInModalView.swift` | Main target | `SignInModalView` SwiftUI view + `SignInModalPresenter` static class (`presentSignInModal`, `presentSignInModalForCurrentAccount`) + `SignInModalHostingController`. `@objcMembers` — assume ObjC callers may exist; grep `*.m`/`*.mm` before deleting. |
-| `Palace/SignInLogic/SignInWebSheet*.swift` (4 files) | Main target | `SignInWebSheet` view, `SignInWebSheetViewModel` (constructed by 3 callers in `Palace/MyBooks/` + `Palace/SignInLogic/LegacySAMLAuthAdapter.swift`), `SignInWebSheetPresenter.presentOnTop / .dismissTop / .cleanup(uuid:)` (static), `SignInWebViewCoordinator` (`UIViewRepresentable`). |
-| Modal predicate logic | Main target | `SignInModalPredicates` extracted in `ca5a2fb80` / `24dc6021d` / `9ffcfcfcf` (3 attempts to land cleanly) for mutation-gate coverage. Closed the 0%-kill-rate gap reported in `regression_develop_2026_05_11_evening.md`. |
+| `Palace/SignInLogic/SignInModalView.swift` | Main target | `SignInModalView`; `SignInModalPresenter` (`@MainActor @objcMembers`, static `presentSignInModal`, `presentSignInModalForCurrentAccount`, `makeSignInModalController`); `SignInModalDismisser`. `@objcMembers`: search `*.m`/`*.mm` before deleting a member. |
+| `Palace/SignInLogic/SignInModalSheetPresenter.swift` | Main target | `SignInModalSheetPresenting`, `SignInModalSheetPresenter` (`@Published presentationState`, `inFlight` guard, `productionDriver`), `SignInPresentationState`. Held by `AppContainer.signInModalSheetPresenter`. |
+| `Palace/SignInLogic/SignInModalPresenter+SignInModalPresenting.swift` | Main target | `CoordinatorSignInModalPresenter`, the `SignInModalPresenting` adapter that `AppContainer` injects into the PalaceAuth `AuthCoordinator`. |
+| `Palace/SignInLogic/SignInWebSheet*.swift` (4 files) | Main target | `SignInWebSheet`, `SignInWebSheetViewModel` (built by 3 callers), `SignInWebSheetPresenter` static API, `SignInWebViewCoordinator`. |
 
-**Next-sprint trunk move:** per `~/.claude/plans/palace-3.2.0-auth-architecture.md`, `Palace/SignInLogic/` (including modal files) is targeted to move under `Palace/Packages/PalaceAuth/`. Coordinate with the auth checklist owner before moving — the modal surface has 9 callers outside `SignInLogic/` that all import from the main target today.
+The modal surface has callers outside `SignInLogic/` in `AppInfrastructure`, `Network`, `Holds`, `Book` and `MyBooks` (Section 1a). Moving these files into a package means moving or re-exporting that surface for each of them.
 
 ---
 
 ## 3. Modal × auth-type matrix
 
-Columns = (initial sign-in / coordinator-driven reauth / sign-out trigger / cancellation). "—" = no modal path.
+Auth types are `AccountDetails.AuthType`. `UserAccountAuthHelper.needsAuth` is true for `basic`, `oauthIntermediary`, `saml`, `token` and `oidc`.
 
-| Auth type | Initial sign-in | Reauth | Sign-out trigger | Cancellation handling |
-|-----------|-----------------|--------|------------------|----------------------|
-| `.basic` | Modal w/ barcode + PIN fields | Modal (after silent token refresh fails) | Cancel button → clear creds → dismiss | Completion fires; caller resumes anonymous flow |
-| `.token` | Modal w/ token-entry field | Modal | Cancel → dismiss | As basic |
-| `.oauth` (Clever) | Modal opens, taps "Sign In", launches `ASWebAuthenticationSession` | Modal (always — silent path not supported) | Cancel out of OAuth sheet → modal stays; cancel modal → dismiss | Completion fires; OAuth cancel does NOT dismiss modal |
-| `.saml` | Modal opens, taps "Sign In", launches `SignInWebSheet` (WKWebView) | Modal (always — see auth checklist §3) | Cancel in web sheet → web sheet dismisses → modal stays | Web-sheet cancel does NOT dismiss modal; user must cancel modal explicitly |
-| `.oidc` | Modal opens, launches `ASWebAuthenticationSession` | **Silent reauth** at `TokenRefreshInterceptor.triggerOIDCReauth` (line 533) — NOT through modal. Modal fallback only if silent reauth fails. | Cancel → dismiss | As oauth |
-| `.anonymous` | **No modal** — `presentSignInModalForCurrentAccount` short-circuits at `SignInModalView.swift:188–193` (`!userAccount.needsAuth` → fire completion, do not present). SQ-005 invariant. | — | — | — |
-| `.coppa` | **No modal** — same path as anonymous. | — | — | — |
+| Auth type | Initial sign-in | Reauth after a 401 |
+|-----------|-----------------|--------------------|
+| `.basic` | Modal with barcode and PIN fields | Modal |
+| `.token` | Modal with the credential fields | Modal |
+| `.oauthIntermediary` (e.g. Clever) | Modal; "Sign In" opens the intermediary URL in the browser (`TPPSignInBusinessLogic.oauthLogIn`) and waits for the redirect | Modal |
+| `.saml` | Modal; "Sign In" opens `SignInWebSheet` (`WKWebView`) | Modal or web sheet (see the auth checklist) |
+| `.oidc` | Modal; "Sign In" starts `ASWebAuthenticationSession` (`TPPSignInBusinessLogic.oidcLogIn`) | **Silent reauth** in `TokenRefreshInterceptor.triggerOIDCReauth`, not through the modal; its failure path falls back to browser reauth, which reaches the coordinator. |
+| `.anonymous`, `.coppa`, `.none` | **No modal.** `presentSignInModalForCurrentAccount` (static and `SignInModalSheetPresenter`) fires the completion without presenting when `needsAuth` is false (SQ-005). | — |
 
-**Account-switching guard:** `SignInModalView.swift:142–145` — if `accountsManager.isAccountSwitching`, suppress presentation. F-032 invariant.
+Completion runs after dismissal on success and on cancel alike; callers decide by re-reading credentials.
+
+**Account-switching guard:** `SignInModalPresenter.presentSignInModal` returns without presenting while `accountsManager.isAccountSwitching` is true (F-032).
 
 ---
 
-## 4. Presentation lifecycle invariants (DO NOT regress)
+## 4. Presentation lifecycle invariants (do not regress)
 
-These were learned the hard way; each is enforced by code + tests today.
-
-1. **Duplicate-suppression:** `SignInModalPresenter.isPresenting` static flag (line 131). Concurrent 401s from catalog refresh + bookmark sync + user-profile fetch must NOT stack modals. Test: `SignInModalPredicateTests`.
-2. **Anonymous skip:** `!userAccount.needsAuth` → fire completion, do not present (SQ-005). Tested in `SignInModalPredicateTests`.
-3. **Account-switch suppression:** mid-401 account swap must NOT prompt for the old library (F-032). Verified at `SignInModalView.swift:142`.
-4. **Completion fires AFTER dismissal:** `SignInModalHostingController.viewDidDisappear` is the only place the caller's completion runs. SwiftUI inline `dismiss()` does NOT call completion. This is the PP-4114 fix (commit `8ed7451c1`) — do not regress by adding an inline completion to the SwiftUI view body.
-5. **Clear `isPresenting` BEFORE completion:** lines 160–168. Caller's completion may itself present a half-sheet (BookDetail does) — the guard must be down when it runs.
-6. **forceReauthMode is hard-coded `true`** in the wrapped `AccountDetailView`. If a future caller wants the non-force-reauth path, that is a separate decision and requires re-evaluating the cancel-button semantics.
+1. **Duplicate suppression, two layers:** `SignInModalSheetPresenter.inFlight` suppresses a second presentation through the container's presenter, and the static `SignInModalPresenter.isPresenting` flag suppresses a second UIKit presentation. Concurrent 401s from catalog refresh, bookmark sync and profile fetch must not stack modals. A suppressed call does not fire its completion. Tests: `SignInModalLifecycleTests.testPresenter_singleFlight_secondPresentationBeforeFirstDismisses_isNoOp`.
+2. **No-form skip:** when `needsAuth` is false, fire the completion and do not present or publish state (SQ-005). Test: `SignInModalLifecycleTests.testPresenter_currentAccountNeedsNoAuth_shortCircuitsWithoutPublishingState`.
+3. **Account-switch suppression:** a 401 that arrives during a library switch does not prompt for the old library (F-032), in `SignInModalPresenter.presentSignInModal`.
+4. **Completion fires after dismissal:** `SignInModalDismissalHosting.viewDidDisappear` (fired once, `presentingViewController == nil`) is the only place the caller's completion runs. `SignInModalView` passes `completion: nil` and never calls it inline. This is the PP-4114 fix (commit `8ed7451c1`); do not add an inline completion to the view body.
+5. **Clear the guards before the completion:** `SignInModalPresenter` clears `isPresenting`, and `SignInModalSheetPresenter` clears `presentationState` and `inFlight`, before the caller's completion runs. The completion may present a half sheet (BookDetail does). Test: `SignInModalLifecycleTests.testPresenter_presentingToDismissed_clearsPresentationStateOnDriverCompletion`.
+6. **Dismiss only once the chain is settled:** `SignInModalDismisser.dismissWhenSettled`. Tests: `SignInModalAutoDismissTests`.
+7. **`forceReauthMode` is `true`** in the wrapped `AccountDetailView`. A caller that wants the non-force path is a separate decision and needs the cancel semantics re-evaluated.
 
 ---
 
 ## 5. Telemetry surface points
 
-The modal surface itself does not emit dedicated analytics events today (it's a UI shell). Auth-decision telemetry lives in the AuthCoordinator path — see `docs/architecture/areas/auth/verification-checklist.md` §5. Candidate gaps (file as tickets, do not silently add):
+The modal surface does not emit its own analytics events. Auth-decision telemetry is in the `AuthCoordinator` path (see the auth checklist, Section 5); when the coordinator presented the modal and it ends without credentials, `AuthCoordinator` records `AuthDecisionStep.coordinatorModalCancelled`. Direct callers (for example `DLNavigator`, `BookCellModel`) are not instrumented. Candidate gaps, to be raised as tickets rather than added unasked:
 
-- `modalPresented` — would let us correlate modal-show frequency with anonymous-skip-rate to detect mis-classified libraries.
-- `modalDismissedCancel` vs `modalDismissedSuccess` — currently only the auth-coordinator `modalCancel` event fires, and only when the coordinator was the presenter. Direct callers (DLNavigator, BookCellModel) are not instrumented.
-- `webSheetProblemDocumentReceived` — `SignInWebSheetViewModel.recordProblem(document:)` is a known telemetry-emission seam per `LegacySAMLAuthAdapter.swift:117` comment.
+- a "modal presented" event, to compare modal frequency with the no-form skip rate and find mis-classified libraries;
+- separate cancel and success events for direct callers.
+
+A problem document served during SAML sign-in reaches the user through `SignInWebSheetViewModel.recordProblem(document:)`, which `LegacySAMLWebViewPresenter` bridges to the business logic's UI delegate (HelpSpot 17870).
 
 ---
 
 ## 6. Test surface
 
-**Modal-specific test files** (PR #938 closed the 0% mutation-kill gap on `SignInModalView`; current mutation-kill rate on `SignInModalView.swift` is 100% per the PR #938 thread):
+| File | Tests | What it covers |
+|------|-------|----------------|
+| `PalaceTests/SignInLogic/SignInModalPredicateTests.swift` | 3 | `SignInModalView.shouldAutoDismiss` for logged in, logged out and stale credentials (PR #938). |
+| `PalaceTests/SignInLogic/SignInModalLifecycleTests.swift` | 9 | `SignInModalSheetPresenter`: single flight, state publish and clear, no-form and nil-account short-circuits, re-presentation, and the `TPPReauthenticator` path through the container seam. |
+| `PalaceTests/SignInLogic/SignInModalAutoDismissTests.swift` | 7 | `SignInModalDismisser`: closes once while an alert or presentation is in flight. |
+| `PalaceTests/SignInLogic/SignInModalSAMLOIDCTests.swift` | 6 | `needsAuth` per auth type and the borrow re-auth guard by book state. |
+| `PalaceTests/SignInLogic/SignInWebSheetViewModelTests.swift` | 31 | Web-sheet view model: navigation decisions, login completion, problem documents, cancel, cookies. |
+| `PalaceTests/SignInLogic/SignInWebSheetIntegrationTests.swift` | 2 | Universal-link completion with cookies; cookie injection before the first load. |
+| `PalaceTests/SignInLogic/LegacySAMLProblemDocumentPropagationTests.swift` | 7 | Web sheet → adapter → business logic problem-document propagation. |
 
-| File | LOC | What it covers |
-|------|-----|----------------|
-| `PalaceTests/SignInLogic/SignInModalPredicateTests.swift` | 75 | Anonymous-skip + duplicate-suppression + account-switch-guard predicates (extracted for mutation-gate coverage). |
-| `PalaceTests/SignInLogic/SignInModalSAMLOIDCTests.swift` | 182 | 8 tests — SAML/OIDC modal-launch path; web-sheet bridge wiring. |
-| `PalaceTests/SignInLogic/SignInWebSheetViewModelTests.swift` | 365 | View-model unit tests — navigation lifecycle, problem-doc recording, cookie sync handoff. |
-| `PalaceTests/SignInLogic/SignInWebSheetIntegrationTests.swift` | 182 | Integration — view-model + coordinator + presenter wiring. |
-| `PalaceTests/SignInLogic/LegacySAMLProblemDocumentPropagationTests.swift` | — | Cross-cutting: web sheet → adapter → business logic problem-doc propagation. |
+**End-to-end driving:** `ASWebAuthenticationSession` and the browser are out of process, and XCTest accessibility does not see them. Check SAML and OIDC modal flows end to end on a simulator with an out-of-process UI driver, not with XCTest UI tests.
 
-**Driver guidance — simdrive, not XCTest, for SAML/OIDC modal end-to-end.** Safari out-of-process sheets (ASWebAuthenticationSession + WKWebView) are invisible to XCTest accessibility. The recommended driver is simdrive — see `.simdrive/journeys/` for the existing SAML journeys and CLAUDE.md "E2E / UI sim driving — simdrive" for tool rules. Add new SAML/OIDC modal flows there, not under `PalaceTests/UI/`.
-
-**Tests that test BEHAVIOR (must survive any refactor):**
-- All 4 invariants in §4 (predicates + PP-4114 completion-after-dismissal).
+**Tests that test behaviour (must survive any refactor):**
+- The invariants in Section 4.
 - SAML web-sheet problem-document propagation.
-- Anonymous/COPPA short-circuit.
+- The no-form short-circuit.
 
-**Tests that test IMPLEMENTATION (can be rewritten when underlying changes):**
-- Tests that assert on `SignInModalHostingController`'s internal callback order — these will need to be rewritten when the full-SwiftUI refactor lands (see §7).
-- Tests asserting on `SignInWebSheetPresenter` static-API surface — will change when the presenter is converted to instance-based for the AuthCoordinator path (already partially done via `CoordinatorSignInModalPresenter` in PR #1018).
+**Tests that test implementation (can be rewritten when the code underneath changes):**
+- Tests on the order of callbacks inside the hosting controller; these change if the modal becomes a SwiftUI `.sheet`.
+- Tests on the `SignInWebSheetPresenter` static API; these change if the web-sheet presenter becomes instance-based.
 
 ---
 
-## 7. Known traps / anti-patterns
+## 7. Known traps
 
-- **PP-4421 placeholder contrast** — `SignInModalView` text-field placeholders rendered grayed-out, indistinguishable from disabled fields. Fixed via SwiftUI explicit `prompt:` with `.secondary` foreground (landed in 3.1.0; see `Palace/Settings/AccountDetailView.swift:344, 369` for the canonical pattern — same fix applies if a new field is added to the modal). Do NOT regress by adding a field with bare `TextField("Placeholder", text: $x)`.
-- **HelpSpot 17923 / unapproved-copy revert** — engineering fix added a caption "Tap here to enter your [label]" above each field; the new copy never went through Lyrasis design review. Reverted in PR #976 / `547e185aa`. **NEVER add user-facing copy in this area without design sign-off recorded in the PR description.** Applies to placeholders, button labels, alert text, captions — anything visible to the user. Snapshot tests pinning new strings are also gated.
-- **`SignInWebSheetPresenter` STATIC API** — required an instance adapter (`CoordinatorSignInModalPresenter`) for AuthCoordinator integration in PR #1018. New consumers should use the instance adapter, not the static API. Static API is preserved for `LegacySAMLAuthAdapter` (lines 192, 198) and the legacy SAML callers in `Palace/MyBooks/`; do not add new static-API callers.
-- **Full-SwiftUI modal refactor is in backlog** (~150–200 LOC, 12 call sites; Option A from the PR #905 follow-up). Until it lands, the modal is a SwiftUI view hosted in a `UIHostingController`, presented imperatively via `TPPPresentationUtils.safelyPresent`. The architecture is *correct but fragile* — any caller that presents a SwiftUI sheet synchronously in the completion is at risk of the PP-4114 race. Wire completion → next-sheet via `@Published` + `.onChange`, not synchronous calls.
-- **iOS 26 UITextField focus quirks** affect the modal. Confirm via simdrive after any iOS version bump — focus-on-appear and tab-key dismissal both regressed once on iOS 26 alpha SDKs. Recording the modal-open journey in `.simdrive/journeys/` is the fastest way to catch this.
-- **Deep-link entry from `DLNavigator`** — `application(_:open:)` may fire before the SwiftUI root mounts. Current UIHostingController path tolerates this; a future full-SwiftUI sheet must buffer the request on the coordinator and present once the root view appears.
-- **Fire-and-forget completion** — `TPPNetworkExecutor:999`, `MyBooksViewModel:198` both pass `completion: nil`. The modal-fire-and-forget code path is implicit in `SignInModalPresenter.presentSignInModal` (passes nil through the hosting controller's `onDidFullyDismiss`). Do not assume a completion will run when the caller did not register one.
+- **PP-4421 placeholder contrast** — text-field placeholders rendered grey and looked like disabled fields. Fixed with an explicit `prompt:` in `.secondary` foreground; `AccountDetailView.barcodeInputCell` and `AccountDetailView.pinInputCell` show the pattern. A new field in the modal uses the same pattern, not a bare `TextField("Placeholder", text: $x)`.
+- **HelpSpot 17923 / unapproved copy** — a fix added a "Tap here to enter your [label]" caption that had not been through design review; it was reverted in PR #976. Do not add user-facing copy in this area (placeholders, button labels, alert text, captions) without design sign-off recorded in the PR description.
+- **`SignInWebSheetPresenter` is static.** `LegacySAMLWebViewPresenter` and the two `Palace/MyBooks/` callers use it. Do not add new static-API callers; an instance-based presenter would need the same treatment `CoordinatorSignInModalPresenter` gives the sign-in modal.
+- **The modal is still presented imperatively.** `SignInModalSheetPresenter` publishes `presentationState` for SwiftUI observers, but the presentation itself goes through `SignInModalPresenter.presentSignInModal` and `TPPPresentationUtils.safelyPresent` into a `UIHostingController`. A caller that presents another sheet synchronously in the completion is exposed to the PP-4114 race; drive the next sheet from published state instead.
+- **A full-SwiftUI modal would need to buffer early requests.** `DLNavigator.login` can ask for the modal from a deep link; a `.sheet`-based modal would have to hold that request until its root view appears.
+- **Fire-and-forget callers** — `TPPNetworkExecutor.presentSignInAfterRefusedRefresh` and `MyBooksViewModel.reloadData` pass `completion: nil`. A suppressed duplicate presentation also never fires its completion. Do not assume a completion runs.
 
 ---
 
@@ -155,12 +164,12 @@ The modal surface itself does not emit dedicated analytics events today (it's a 
 
 Before any non-trivial change in this area:
 
-1. **Refresh §1 & §3** — confirm the 9 call-site files + 6 web-sheet caller lines + auth-type matrix are still accurate. `grep -rn "presentSignInModalForCurrentAccount\|SignInModalPresenter\|SignInWebSheetViewModel" Palace/ --include="*.swift"` catches drift.
-2. **Confirm the 4 lifecycle invariants in §4 still hold** — run `PalaceTests/SignInLogic/SignInModalPredicateTests` + `SignInModalSAMLOIDCTests` against current `develop`. If a test is flaky, fix the test before starting the swarm — do NOT skip with `XCTSkip`.
-3. **Re-check mutation kill rate** — `python3 scripts/palace_mutate.py --file Palace/SignInLogic/SignInModalView.swift --tests PalaceTests.SignInModalPredicateTests` must report 100%. Anything less is a regression of PR #938.
-4. **Verify no new user-facing copy** — `git diff develop... -- 'Palace/SignInLogic/SignInModal*.swift' 'Palace/SignInLogic/SignInWeb*.swift'` and inspect every string literal. If new copy exists, hold the swarm until design sign-off is recorded in the PR description.
-5. **simdrive sanity** — replay one SAML and one OIDC modal journey from `.simdrive/journeys/` against the rebuilt app. WKWebView focus and ASWebAuthenticationSession presentation must work — XCTest cannot see either surface.
-6. **Update §9 (refresh history)** with date + your initials.
+1. **Refresh Sections 1 and 3** — `git grep -n "presentSignInModalForCurrentAccount\|SignInModalPresenter\|SignInWebSheetViewModel(" -- Palace` catches new call sites.
+2. **Confirm the Section 4 invariants** — run `SignInModalPredicateTests`, `SignInModalLifecycleTests` and `SignInModalAutoDismissTests` against current `develop`. Fix a flaky test before starting; do not skip it with `XCTSkip`.
+3. **Mutation-test the changed file** — for example `python3 scripts/palace_mutate.py --file Palace/SignInLogic/SignInModalSheetPresenter.swift --tests PalaceTests/SignInModalLifecycleTests`. Report killed, survived and errored.
+4. **Check for new user-facing copy** — `git diff develop... -- 'Palace/SignInLogic/SignInModal*.swift' 'Palace/SignInLogic/SignInWeb*.swift'` and read every string literal. New copy waits for design sign-off.
+5. **Drive one SAML and one OIDC sign-in in the simulator** on the rebuilt app. XCTest cannot see `ASWebAuthenticationSession` or the browser.
+6. **Add a row to Section 9.**
 
 ---
 
@@ -168,8 +177,28 @@ Before any non-trivial change in this area:
 
 | Date | Refreshed by | Notes |
 |------|-------------|-------|
-| 2026-05-28 | PR #1019 (initial baseline) | Derived from PR #905 (`8ed7451c1`), PR #907 (`da9875e28`), PR #938 (mutation-gap close), PR #976 (HelpSpot 17923 revert), PR #1018 (`CoordinatorSignInModalPresenter` adapter). Modal file inventory confirmed via `ls Palace/SignInLogic/` (5 files, 776 LOC total). |
+| 2026-12-02 | PP-5708 | Line numbers replaced with symbols and an anchors block. Call sites now go through `SignInModalSheetPresenter`; `SignInModalHostingController` is `SignInModalDismissalHosting`; no `SignInModalPredicates` type exists under `Palace/` (the extracted predicate is `SignInModalView.shouldAutoDismiss`). Added `SignInModalDismisser`, the two-layer duplicate guard, and the OAuth browser path. Removed references to private planning notes. |
+| 2026-05-28 | PR #1019 (initial baseline) | Derived from PR #905 (`8ed7451c1`), PR #907 (`da9875e28`), PR #938, PR #976 and PR #1018 (`CoordinatorSignInModalPresenter`). |
 
 ---
 
-**This file is owned by the sign-in modal area.** If you change anything in the files listed in §2, update the relevant section here before you commit. The Definition of Done (CLAUDE.md) treats out-of-date area checklists as scope debt. Cross-area changes that touch both this surface and the auth-flow business logic must update BOTH checklists.
+**This file is owned by the sign-in modal area.** If you change anything in the files listed in Section 2, update the relevant section here before you commit. Changes that touch both this surface and the auth-flow business logic update both checklists.
+
+<!-- anchors
+type: SignInModalView SignInModalPresenter SignInModalSheetPresenter SignInModalSheetPresenting SignInPresentationState SignInModalDismisser SignInModalDismissalHosting CoordinatorSignInModalPresenter
+type: SignInWebSheet SignInWebSheetPresenter SignInWebSheetViewModel SignInWebViewCoordinator LegacySAMLWebViewPresenter DownloadCenterSignInRoute UserAccountAuthHelper
+member: SignInModalView.shouldAutoDismiss SignInModalPresenter.presentSignInModal SignInModalPresenter.presentSignInModalForCurrentAccount SignInModalPresenter.makeSignInModalController SignInModalPresenter.isPresenting
+member: SignInModalSheetPresenter.presentSignInModalForCurrentAccount SignInModalSheetPresenter.presentationState SignInModalSheetPresenter.inFlight SignInModalSheetPresenter.productionDriver
+member: SignInModalDismisser.dismissWhenSettled SignInModalDismisser.maxChecks SignInModalDismissalHosting.viewDidDisappear CoordinatorSignInModalPresenter.presentSignInModalForCurrentAccount
+member: SignInWebSheetPresenter.present SignInWebSheetPresenter.presentOnTop SignInWebSheetPresenter.dismissTop SignInWebSheetViewModel.recordProblem SignInWebSheetViewModel.recordCancel
+member: LegacySAMLWebViewPresenter.presentSAMLWebView LegacySAMLWebViewPresenter.dismissSAMLWebView UserAccountAuthHelper.needsAuth AppContainer.signInModalSheetPresenter AppContainer.routeDownloadCenterSignIn
+member: DLNavigator.login TPPNetworkExecutor.presentSignInAfterRefusedRefresh TPPReauthenticator.authenticateIfNeeded BookDetailViewModel.ensureAuthAndExecute TokenRefreshInterceptor.requestCredentialsAndStartDownload
+member: TokenRefreshInterceptor.triggerOIDCReauth MyBooksViewModel.reloadData BookCellModel.requestDownload BookCellModel.didSelectReserve MyBooksDownloadCenter.logInvalidURLRequest BookSignInRedirectHandler.handleSAMLStartedState
+member: TPPSignInBusinessLogic.oauthLogIn TPPSignInBusinessLogic.oidcLogIn AccountDetailView.barcodeInputCell AccountDetailView.pinInputCell
+cases: AccountDetails.AuthType = basic coppa anonymous oauthIntermediary saml token oidc none
+cases: SignInPresentationState = forCurrentAccount forSpecificAccount
+test: SignInModalPredicateTests SignInModalAutoDismissTests SignInModalSAMLOIDCTests SignInWebSheetViewModelTests SignInWebSheetIntegrationTests LegacySAMLProblemDocumentPropagationTests
+test: SignInModalLifecycleTests.testPresenter_singleFlight_secondPresentationBeforeFirstDismisses_isNoOp
+test: SignInModalLifecycleTests.testPresenter_currentAccountNeedsNoAuth_shortCircuitsWithoutPublishingState
+test: SignInModalLifecycleTests.testPresenter_presentingToDismissed_clearsPresentationStateOnDriverCompletion
+-->
