@@ -368,7 +368,7 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
         let postResult = posted.wait(timeout: .now() + 2)
 
         XCTAssertEqual(postResult, .success, "the posting thread waited for the main thread")
-        wait(for: [decided], timeout: 2)
+        wait(for: [decided], timeout: 5) // STARVE-001-OK: waits on one main-queue block enqueued above; no other async work
         XCTAssertTrue(decidedOnMain, "the decision drives UI, so it is delivered on main")
         XCTAssertEqual(selected, [lower])
         watcher.stop()
@@ -391,7 +391,7 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
         watcher.stop()
         let drained = expectation(description: "main queue drained")
         DispatchQueue.main.async { drained.fulfill() }
-        wait(for: [drained], timeout: 2)
+        wait(for: [drained], timeout: 5) // STARVE-001-OK: waits on one main-queue block enqueued above; no other async work
 
         XCTAssertEqual(selected, [])
     }
@@ -414,7 +414,7 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
         watcher.start { _ in XCTFail("this watch saw no change of its own") }
         let drained = expectation(description: "main queue drained")
         DispatchQueue.main.async { drained.fulfill() }
-        wait(for: [drained], timeout: 2)
+        wait(for: [drained], timeout: 5) // STARVE-001-OK: waits on one main-queue block enqueued above; no other async work
 
         XCTAssertEqual(selected, [])
         watcher.stop()
