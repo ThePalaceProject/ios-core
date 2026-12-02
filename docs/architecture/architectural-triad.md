@@ -28,7 +28,7 @@ Checked against the code on 2026-12-02 by searching `Palace/` and `PalaceTests/`
 | Holds reducer (Phase 1b) | `HoldsReducer`, tested by `HoldsReducerTests`. |
 | Borrow reducer (Phase 5) | `BorrowReducer`, tested by `BorrowReducerTests` and `BorrowReducerContractTests`. The pure borrow decisions of `BorrowOperation` are in a separate `BorrowReducerCore`. |
 | Auth reducer (Phase 5) | `AuthReducer` in the `PalaceAuth` package, tested by `AuthReducerTests`. `TPPSignInBusinessLogic.authState` is its source of truth. |
-| Sign-in characterization (Phase 3) | `TPPSignInBusinessLogicCharacterizationTests`, `TPPSignInCapabilitiesCharacterizationTests`, `TPPSignInFlowCharacterizationTests` in `PalaceTests/Decomp/`. |
+| Sign-in characterization (Phase 3) | The files `TPPSignInBusinessLogicCharacterizationTests.swift`, `TPPSignInCapabilitiesCharacterizationTests.swift` and `TPPSignInFlowCharacterizationTests.swift` in `PalaceTests/Decomp/`, with classes such as `SignInRequestServiceCharacterizationTests` and `SignInTokenErrorCharacterizationTests`. |
 | Packages (Phase 6) | Phase 1.1 deleted the unused packages. Phase 6 then created real ones: `PalaceKeychain`, `PalaceCatalog` and `PalaceAuth` exist and the app target imports each. Eleven more followed under the decomposition plan, so `Palace/Packages/` exists again. |
 
 **Not done, or done differently**
@@ -39,7 +39,7 @@ Checked against the code on 2026-12-02 by searching `Palace/` and `PalaceTests/`
 | `ReaderReducer` (Phase 5b) | Deferred and not built. Reader open is not Store-driven, so the Phase 5 exit row is not met for the reader. |
 | `PalaceReader`, `PalaceAudiobooks` packages (Phase 6) | Not built. |
 | `ModuleEnvironment` protocol and `AppInfrastructure/ModuleComposition.swift` (Phase 6 exit) | Not built. Packages declare their own seam protocols instead (for example `AccountScopeProviding`, `FeatureFlagProviding`). |
-| `DownloadQueue`, `ProgressPublisher`, `URLSessionBroker`, `DRMFulfillmentDispatcher`, `RetryPolicy` (Phase 7) | Not built under these names. The extracted download collaborators are `DownloadQueueOrchestrator`, `DownloadThrottlingService`, `DownloadTaskPersistence`, `DownloadTaskLifecycleService`, `DownloadStartReducer` and `ReturnReducer`. See the decomposition plan. |
+| `DownloadQueue`, `ProgressPublisher`, `URLSessionBroker`, `DRMFulfillmentDispatcher`, `RetryPolicy` (Phase 7) | Not built under these names as collaborators. A nested `RetryPolicy` struct exists inside `DownloadErrorRecovery`; it is not the planned type. The extracted download collaborators are `DownloadQueueOrchestrator`, `DownloadThrottlingService`, `DownloadTaskPersistence`, `DownloadTaskLifecycleService`, `DownloadStartReducer` and `ReturnReducer`. See the decomposition plan. |
 | No production file over 1,000 lines (Phase 7 exit) | Not met. `MyBooksDownloadCenter.swift`, `AudiobookSessionManager.swift`, `BookDetailViewModel.swift` and `TPPSignInBusinessLogic.swift` are each over 1,000 lines. |
 
 
@@ -271,5 +271,5 @@ At the time of this phase, `TPPSignInBusinessLogic` was 758 LOC, ObjC-bridged, w
 <!-- anchors
 type: AppContainer Store HoldsReducer HoldsViewModel BorrowReducer BorrowReducerCore AuthReducer TPPSignInBusinessLogic MyBooksDownloadCenter DownloadQueueOrchestrator DownloadThrottlingService DownloadTaskPersistence DownloadTaskLifecycleService DownloadStartReducer ReturnReducer AccountScopeProviding FeatureFlagProviding
 member: AppContainer.production TPPSignInBusinessLogic.authState
-test: StoreTests HoldsReducerTests BorrowReducerTests BorrowReducerContractTests AuthReducerTests TPPSignInBusinessLogicCharacterizationTests TPPSignInCapabilitiesCharacterizationTests TPPSignInFlowCharacterizationTests
+test: StoreTests HoldsReducerTests BorrowReducerTests BorrowReducerContractTests AuthReducerTests SignInRequestServiceCharacterizationTests CredentialStoreCharacterizationTests TPPSignInCapabilitiesCharacterizationTests SignInTokenErrorCharacterizationTests
 -->

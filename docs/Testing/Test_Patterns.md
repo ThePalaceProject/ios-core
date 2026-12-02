@@ -42,7 +42,7 @@ For a smaller unit, inject the protocol directly, for example `TPPBookRegistryPr
 
 ## Books: `TPPBookMocker`
 
-`TPPBookMocker` (`PalaceTests/TPPBookMock.swift`) builds `TPPBook` values. Use `mockBook(distributorType:)` and its overloads for a book with a given format or acquisition. Use the `snapshotEPUB()`, `snapshotAudiobook()`, `snapshotPDF()`, `snapshotHoldBook()`, `snapshotReservedBook(...)` and `snapshotReadyBook(...)` helpers for stable values in UI and accessibility tests. Use `randomIdentifier()` when two books must not collide in a registry.
+`TPPBookMocker` (`PalaceTests/TPPBookMock.swift`) builds `TPPBook` values. Use `mockBook(distributorType:)` and its overloads for a book with a given format or acquisition. Use the `snapshotEPUB()`, `snapshotAudiobook()`, `snapshotPDF()`, `snapshotHoldBook()`, `snapshotReservedBook(...)` and `snapshotReadyBook(...)` helpers for stable values in UI and accessibility tests. Use `DistributorType.randomIdentifier()` (in the same file) for a unique identifier string, so two books do not collide in a registry.
 
 ## Network: `HTTPStubURLProtocol` and `URLSession.stubbedSession()`
 
@@ -58,7 +58,7 @@ Some production code starts a `Task` and returns. A test that waits for that wor
 
 The fix is a join seam. When it runs under XCTest, the production type keeps the handle of each task it starts. It exposes an `async` method that awaits those handles. The test awaits that method, so the test has no deadline to miss. Copy one of these seams:
 
-- `AccountsManager._awaitAllCrawlTasksForTesting()` joins the first-run catalog load. `AccountsManagerCatalogLoadJoinTests` uses it.
+- `AccountsManager._awaitAllCrawlTasksForTesting()` joins the first-run catalog load. `AccountsManager._awaitCatalogLoadForTesting()` joins a catalog load and the work it starts; `AccountsManagerCatalogLoadJoinTests` uses it.
 - `CatalogRepository._awaitAllBackgroundRefreshesForTesting()` joins the background cache refreshes.
 - `TokenRefreshInterceptor._awaitAuthDispatchForTesting()` joins the re-authentication chain.
 
@@ -91,6 +91,6 @@ The rules in `CLAUDE.md` ("TDD & Test Quality") apply. In short: test behavior a
 
 <!-- anchors
 type: AppContainer AccountsManager CatalogRepository TokenRefreshInterceptor Store HoldsReducer BorrowReducer AuthReducer ReturnReducer DownloadStartReducer
-member: AppContainer.production AccountsManager._awaitAllCrawlTasksForTesting AccountsManager.deferInitialLoadCatalogsForTesting CatalogRepository._awaitAllBackgroundRefreshesForTesting TokenRefreshInterceptor._awaitAuthDispatchForTesting
+member: AppContainer.production AccountsManager._awaitAllCrawlTasksForTesting AccountsManager._awaitCatalogLoadForTesting AccountsManager.deferInitialLoadCatalogsForTesting CatalogRepository._awaitAllBackgroundRefreshesForTesting TokenRefreshInterceptor._awaitAuthDispatchForTesting
 test: HoldsReducerTests StoreTests TestAppContainerFactoryTests AccountsManagerCatalogLoadJoinTests BorrowOperationContractTests TPPBookRegistryMutationContractTests CriticalScreensVoiceOverAuditTests TPPBookAccessibilityLabelTests StatusAnnouncementTests
 -->
