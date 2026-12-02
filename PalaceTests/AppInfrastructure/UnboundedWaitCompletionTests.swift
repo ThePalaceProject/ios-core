@@ -291,16 +291,37 @@ final class LCPPassphraseAlertTests: XCTestCase {
 #endif
 
 /// Returns the task's value, or nil if it is still running after the safety net.
+/// It returns at the net even when the task cannot be cancelled (a parked
+/// continuation), so a regression fails by name instead of hanging the run.
 private func valueWithinNet<T: Sendable>(_ task: Task<T, Never>, seconds: UInt64 = 10) async -> T? {
-    await withTaskGroup(of: T?.self) { group in
-        group.addTask { await task.value }
-        group.addTask {
+    let once = ResumeOnce<T?>()
+    let result = await withCheckedContinuation { continuation in
+        once.arm(continuation)
+        Task { once.resume(with: await task.value) }
+        Task {
             try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
-            return nil
+            once.resume(with: nil)
         }
-        let first = await group.next() ?? nil
-        if first == nil { task.cancel() }
-        group.cancelAll()
-        return first
+    }
+    if result == nil { task.cancel() }
+    return result
+}
+
+/// Resumes a continuation exactly once, from whichever caller comes first.
+/// `arm` runs inside `withCheckedContinuation` before either racer starts.
+private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Never>?
+
+    func arm(_ continuation: CheckedContinuation<T, Never>) {
+        lock.withLock { self.continuation = continuation }
+    }
+
+    func resume(with value: T) {
+        let pending = lock.withLock { () -> CheckedContinuation<T, Never>? in
+            defer { continuation = nil }
+            return continuation
+        }
+        pending?.resume(returning: value)
     }
 }
