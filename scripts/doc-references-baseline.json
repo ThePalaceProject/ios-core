@@ -217,26 +217,6 @@
       "target": ".simdrive/journeys/PP-4529-print-page-navigation-voiceover.yaml"
     },
     {
-      "doc": "docs/architecture/areas/auth/verification-checklist.md",
-      "kind": "script",
-      "target": "scripts/find-auth-call-sites.py"
-    },
-    {
-      "doc": "docs/architecture/areas/auth/verification-checklist.md",
-      "kind": "source",
-      "target": "PalaceTests/Network/AuthErrorCategoryTests.swift"
-    },
-    {
-      "doc": "docs/architecture/areas/auth/verification-checklist.md",
-      "kind": "source",
-      "target": "PalaceTests/Network/CrossDomain401Tests.swift"
-    },
-    {
-      "doc": "docs/architecture/areas/auth/verification-checklist.md",
-      "kind": "source",
-      "target": "PalaceTests/SignInLogic/SAMLHelperTests.swift"
-    },
-    {
       "doc": "docs/architecture/areas/holds/verification-checklist.md",
       "kind": "workflow",
       "target": "hold-to-loan-adobe.yaml"
@@ -389,7 +369,6 @@
     "docs/Testing/Test_Seams_Refactor_Plan.md": 2,
     "docs/architecture/architectural-triad.md": 1,
     "docs/architecture/areas/audiobook/verification-checklist.md": 4,
-    "docs/architecture/areas/auth/verification-checklist.md": 2,
     "docs/architecture/areas/holds/verification-checklist.md": 1,
     "docs/architecture/areas/mybooks/verification-checklist.md": 4,
     "docs/architecture/areas/network/verification-checklist.md": 76,
