@@ -183,14 +183,81 @@ final class ScopedResetTests: XCTestCase {
             networkExecutor: TPPRequestExecutorMock(),
             uiDelegate: nil,
             drmAuthorizer: nil,
-            appNetwork: appNetwork
+            appNetwork: appNetwork,
+            websiteDataClearing: WebsiteDataClearingSpy(completesImmediately: true)
         )
 
-        // Joined on the reset's own completion so its web-data wipe cannot
-        // outlive this test; WebKit always calls it.
         await withCheckedContinuation { done in sut.performForceReset { done.resume() } }
 
         XCTAssertEqual(appNetwork.clearCacheCount, 1)
         XCTAssertEqual(spyUserAccount.removeAllCallCount, 1, "precondition: the reset reached the credential wipe")
+    }
+
+    /// Full reset reports completion only after the web-data wipe has finished,
+    /// so the "Reset complete" alert never shows while web sessions survive.
+    func testPerformForceReset_completesOnlyAfterWebsiteDataRemovalFinishes() async {
+        let provider = TPPLibraryAccountMock()
+        provider.userAccountResolver = { (_: String) in TPPUserAccountMock() }
+        let clearer = WebsiteDataClearingSpy(completesImmediately: false)
+
+        let sut = TPPSignInBusinessLogic(
+            libraryAccountID: "",
+            libraryAccountsProvider: provider,
+            urlSettingsProvider: TPPURLSettingsProviderMock(),
+            bookRegistry: TPPBookRegistryMock(),
+            bookDownloadsCenter: TPPMyBooksDownloadsCenterMock(),
+            userAccountProvider: TPPUserAccountProviderMock.self,
+            networkExecutor: TPPRequestExecutorMock(),
+            uiDelegate: nil,
+            drmAuthorizer: nil,
+            appNetwork: SignInAppNetworkSpy(),
+            websiteDataClearing: clearer
+        )
+
+        var completed = false
+        let done = expectation(description: "force reset completes")
+        sut.performForceReset {
+            completed = true
+            done.fulfill()
+        }
+        // Let any main-queue hop the reset scheduled run before checking.
+        await Task.yield()
+        await withCheckedContinuation { drained in DispatchQueue.main.async { drained.resume() } }
+
+        XCTAssertEqual(clearer.removeAllCallCount, 1, "The reset must wipe the web data store exactly once")
+        XCTAssertFalse(completed, "The reset must not complete while the web-data removal is still running")
+
+        clearer.finishPendingRemovals()
+        await fulfillment(of: [done], timeout: 5)
+
+        XCTAssertTrue(completed)
+    }
+}
+
+/// Records web-data wipes. When `completesImmediately` is false it holds each
+/// completion until `finishPendingRemovals()` runs.
+@MainActor
+private final class WebsiteDataClearingSpy: WebsiteDataClearing {
+    private let completesImmediately: Bool
+    private(set) var removeAllCallCount = 0
+    private var pending: [@Sendable () -> Void] = []
+
+    init(completesImmediately: Bool) {
+        self.completesImmediately = completesImmediately
+    }
+
+    func removeAllWebsiteData(completion: @escaping @Sendable () -> Void) {
+        removeAllCallCount += 1
+        if completesImmediately {
+            completion()
+        } else {
+            pending.append(completion)
+        }
+    }
+
+    func finishPendingRemovals() {
+        let completions = pending
+        pending.removeAll()
+        completions.forEach { $0() }
     }
 }

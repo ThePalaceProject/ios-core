@@ -181,25 +181,15 @@ extension TPPSignInBusinessLogic {
 
         // 6. WKWebsiteDataStore — ALL data types, unconditionally. This is
         //    the big one Sign Out gates on auth-type routing; reset doesn't.
-        //    `WKWebsiteDataStore.default()`/`.allWebsiteDataTypes()`/`.removeData`
-        //    are `@MainActor`-isolated. `performForceReset` is driven from the
-        //    main-thread developer-settings VC, so assert the isolation for the
-        //    `complete`-mode checker. The `removeData` completion-capture of the
-        //    non-Sendable `completion` param is boxed (`completionBox`) so the
-        //    `@Sendable` closure captures a Sendable carrier rather than the raw
-        //    closure — avoiding a `@Sendable` completion signature that would
-        //    ripple into the non-owned `Settings/` call site.
-        MainActor.assumeIsolated {
-        let dataStore = WKWebsiteDataStore.default()
-        let dataTypes = WKWebsiteDataStore.allWebsiteDataTypes()
-        let epoch = Date(timeIntervalSince1970: 0)
-        dataStore.removeData(ofTypes: dataTypes, modifiedSince: epoch) {
+        //    The completion is boxed (`completionBox`) so the `@Sendable`
+        //    closure captures a Sendable carrier rather than the raw closure,
+        //    which keeps the `Settings/` call site's signature unchanged.
+        websiteDataClearing.removeAllWebsiteData {
             Log.info(#file, "[RESET_ACCOUNT] step 6 ok — WKWebsiteDataStore wiped (all types, since epoch)")
             Log.info(#file, "[RESET_ACCOUNT] complete — patron should be returned to sign-in flow")
             DispatchQueue.main.async {
                 completionBox.call()
             }
-        }
         }
     }
 
