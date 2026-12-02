@@ -66,7 +66,8 @@ struct TPPSettingsView: View {
             infoSection
             developerSettingsSection
         }
-        .navigationBarTitle(DisplayStrings.settings)
+        .navigationTitle(DisplayStrings.settings)
+        .navigationBarTitleDisplayMode(.inline)
         .listStyle(GroupedListStyle())
     }
 
