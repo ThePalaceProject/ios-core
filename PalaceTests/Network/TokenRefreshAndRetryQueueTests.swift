@@ -1132,17 +1132,85 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         XCTAssertEqual(executor.heldTaskCount, 0, "the account switch leaves nothing held")
     }
 
-    /// An audiobook request waiting on the same refresh is not retired by the
-    /// switch, which leaves audiobook work running, so it is still sent.
+    /// An audiobook request waiting on a token refresh survives a switch from
+    /// library A to library B and is replayed once, to A's own host with A's
+    /// refreshed token. B's token, refresh endpoint and host are never used:
+    /// signing the replay with the library current at retry time would send
+    /// B's credential to A's server.
     func testRefreshStillPending_WhenAccountSwitches_AudiobookRequestIsStillReplayed() async throws {
-        let audiobookURL = apiURL.appendingPathComponent("audiobook/position")
+        let runID = UUID().uuidString
+        let tokenURLA = URL(string: "https://token.example.com/\(UUID().uuidString)/oauth/token")!
+        let tokenURLB = URL(string: "https://token.example.com/\(UUID().uuidString)/oauth/token")!
+        let audiobookURL = URL(string: "https://api.example.com/\(runID)/protected/audiobook/position")!
+        let hostB = "api.libraryb.example.org"
 
-        let run = try await runPendingRefreshPost(to: audiobookURL, switchesWhileRefreshing: true)
+        let accountA = TPPUserAccountMock(libraryUUID: "account-A")
+        accountA._authDefinition = Self.makeTokenAuth(tokenURL: tokenURLA)
+        accountA._credentials = .token(authToken: "stale-A", barcode: "patron-a", pin: "1111",
+                                       expirationDate: Date().addingTimeInterval(3600))
+        accountA.markLoggedIn()
+        let accountB = TPPUserAccountMock(libraryUUID: "account-B")
+        accountB._authDefinition = Self.makeTokenAuth(tokenURL: tokenURLB)
+        accountB._credentials = .token(authToken: "token-B", barcode: "patron-b", pin: "2222",
+                                       expirationDate: Date().addingTimeInterval(3600))
+        accountB.markLoggedIn()
+        let libraries = SwitchableLibraryAccountMock(current: "account-A")
+        libraries.userAccountResolver = { @Sendable id in id == "account-B" ? accountB : accountA }
 
-        XCTAssertEqual(run.apiPosts, 2, "the audiobook request survives the switch and is replayed once")
-        XCTAssertEqual(run.log.all.count, 1, "the caller must be completed exactly once")
-        guard case .success? = run.log.all.first else {
-            return XCTFail("the audiobook replay must succeed, got \(String(describing: run.log.all.first))")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HTTPStubURLProtocol.self]
+        executor = TPPNetworkExecutor(credentialsProvider: nil, cachingStrategy: .ephemeral,
+                                      sessionConfiguration: config, accountsManager: libraries,
+                                      delegateQueue: nil)
+        executor.presentSignInAfterRefusedRefresh = {}
+
+        let posts = LockIsolated<[(host: String?, authorization: String?)]>([])
+        let refreshesOfB = LockIsolated(0)
+        let tokenRequested = DispatchSemaphore(value: 0)
+        let releaseToken = DispatchSemaphore(value: 0)
+        addTeardownBlock { releaseToken.signal() }
+        HTTPStubURLProtocol.register { @Sendable request in
+            if request.url == tokenURLA {
+                tokenRequested.signal()
+                _ = releaseToken.wait(timeout: .now() + 10.0)
+                return .init(statusCode: 200, headers: nil, body: Self.tokenResponseJSON(accessToken: "fresh-A"))
+            }
+            if request.url == tokenURLB {
+                refreshesOfB.withValue { $0 += 1 }
+                return .init(statusCode: 200, headers: nil, body: Self.tokenResponseJSON(accessToken: "fresh-B"))
+            }
+            guard request.httpMethod == "POST" else { return nil }
+            let count = posts.withValue {
+                $0.append((request.url?.host, request.value(forHTTPHeaderField: "Authorization")))
+                return $0.count
+            }
+            return .init(statusCode: count == 1 ? 401 : 200, headers: nil, body: Data("ok".utf8))
+        }
+
+        var post = executor.request(for: audiobookURL, accountId: "account-A")
+        post.httpMethod = "POST"
+        post.httpBody = Self.annotationBody
+        post.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let log = CompletionLog()
+        _ = executor.executeRequest(post, enableTokenRefresh: false,
+                                    accountId: "account-A") { @Sendable result in log.record(result) }
+        await awaitSemaphore(tokenRequested)
+        libraries.switchCurrent(to: "account-B")
+        executor.cancelNonEssentialTasks()
+        releaseToken.signal()
+        await awaitSemaphore(log.delivered)
+        await drainRefreshAndDelivery()
+
+        let sent = posts.value
+        XCTAssertEqual(sent.count, 2, "the audiobook request survives the switch and is replayed once")
+        XCTAssertEqual(sent.last?.host, audiobookURL.host, "the replay goes to library A's host")
+        XCTAssertEqual(sent.last?.authorization, "Bearer fresh-A", "the replay carries A's refreshed token")
+        XCTAssertFalse(sent.contains { $0.host == hostB }, "nothing is sent to library B's host")
+        XCTAssertFalse(sent.contains { ($0.authorization ?? "").contains("-B") }, "B's token is never sent")
+        XCTAssertEqual(refreshesOfB.value, 0, "B's token is never refreshed for A's request")
+        XCTAssertEqual(log.all.count, 1, "the caller must be completed exactly once")
+        guard case .success? = log.all.first else {
+            return XCTFail("the audiobook replay must succeed, got \(String(describing: log.all.first))")
         }
         XCTAssertEqual(executor.heldTaskCount, 0)
     }
@@ -1547,4 +1615,21 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
                         "the live request's completion must stay under its own task")
         XCTAssertTrue(liveLog.all.isEmpty, "the live request must not receive another session's retry")
     }
+}
+
+/// A library provider whose current library can change during a test, so a
+/// switch is modelled as the app makes it: a new current library, then the
+/// cancellation of non-essential requests.
+private final class SwitchableLibraryAccountMock: TPPLibraryAccountMock, @unchecked Sendable {
+    private let switchLock = NSLock()
+    private var current: String
+
+    init(current: String) {
+        self.current = current
+        super.init()
+    }
+
+    func switchCurrent(to id: String) { switchLock.withLock { current = id } }
+
+    override var currentAccountId: String? { switchLock.withLock { current } }
 }
