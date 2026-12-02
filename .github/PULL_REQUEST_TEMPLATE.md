@@ -27,7 +27,8 @@
      Accessibility: what you checked and the result: VoiceOver labels and order, the
        largest text size, contrast and color, Reduce Motion. Required on the same changes as
        Simulator; "not applicable: <reason>" only when no patron can see the change.
-     Reviews: N independent reviews, approved at <short sha>; or none.
+     Reviews: N independent reviews, approved at <short sha>; or none. A SHA named in
+       Evidence must be a commit of this PR; update it after each push.
      Known behavior kept: PP keys from `// Known:` markers this PR adds; or none. -->
 - Red first:
 - Mutation:
