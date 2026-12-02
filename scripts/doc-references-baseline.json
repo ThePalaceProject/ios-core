@@ -237,11 +237,6 @@
       "target": "PalaceTests/Network/CrossDomain401Tests.swift"
     },
     {
-      "doc": "docs/architecture/areas/auth/verification-checklist.md",
-      "kind": "source",
-      "target": "PalaceTests/SignInLogic/SAMLHelperTests.swift"
-    },
-    {
       "doc": "docs/architecture/areas/holds/verification-checklist.md",
       "kind": "workflow",
       "target": "hold-to-loan-adobe.yaml"

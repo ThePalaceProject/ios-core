@@ -102,10 +102,10 @@ Main-target wrapper: `AuthDecisionRecorder` in `Palace/AppInfrastructure/Telemet
 ## 6. Test surface
 
 **Existing test files** (385+ tests total per PR #1018 architect Phase 0):
-- `PalaceTests/SignInLogic/SAMLHelperTests.swift` (5 tests)
 - `PalaceTests/SignInLogic/TPPSAMLSignInTests.swift` (27)
 - `PalaceTests/SignInLogic/SignInModalSAMLOIDCTests.swift` (8)
-- `PalaceTests/SignInLogic/TPPSAMLFlowTests.swift` (new in PR #1018)
+- `PalaceTests/SignInLogic/TPPSAMLFlowTests.swift` (new in PR #1018; also covers `TPPSAMLHelper`, whose `SAMLHelperTests.swift` was removed in #936)
+- `PalaceTests/SignInLogic/SignInWebSheetIntegrationTests.swift` (the sign-in web view's private data store and the cookie hand-off at login completion)
 - `PalaceTests/SignInLogic/TPPBasicAuthTests.swift`
 - `PalaceTests/Network/SAMLCookieSyncTests.swift` (8)
 - `PalaceTests/Network/URLResponseAuthenticationTests.swift`
@@ -149,6 +149,7 @@ Main-target wrapper: `AuthDecisionRecorder` in `Palace/AppInfrastructure/Telemet
 - **Per-book circuit breaker** at BorrowOperation (`hasBorrowReauthBeenAttempted`) — process-wide coordinator single-flight is NOT a substitute. Both layers serve different roles.
 - **Per-task token-refresh budget** at TPPNetworkResponder (`tokenRefreshAttempts < 2`) — preserved through PR #1018 migration. Cross-domain 401 carve-out at line 463 also preserved.
 - **SAML cookie sync** between WKWebView and URLSession is fragile. Don't change cookie handling without device-testing each IdP.
+- **The SAML web sheet uses an in-memory data store.** `SignInWebView.makeWebView` passes a configuration with `WKWebsiteDataStore.nonPersistent()` to the `WKWebView` initializer, so IdP cookies are not written to disk. `WKWebView.configuration` returns a copy: setting `websiteDataStore` on it after creation has no effect. The app keeps the cookies it needs from the `loginCompletion` / `bookFound` callbacks (stored on `TPPUserAccount`) and injects them into the next sheet, so nothing relies on the web store surviving a relaunch.
 - **`.accountNotFound` enum case** — currently overloaded with two meanings (real failure vs eviction marker). Next sprint candidate for split. Tests need explicit semantics pins per CLAUDE.md round-trip rules.
 
 ---
