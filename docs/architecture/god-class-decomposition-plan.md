@@ -1,13 +1,39 @@
-# Palace iOS — Target Architecture & Decomposition Plan (ADR draft)
-
-**Status:** Accepted, in progress: Wave 3a (`AccountsManager`, #1361, #1363, #1366, #1367, #1368) is merged; Wave 5 (`BookDetailViewModel`) service extraction is merged (#1534), with the shell still above its 600-line target and the cycle 7 navigation inversion deferred to Wave 7; Wave 6 (`AudiobookSessionManager`) is in progress (#1539); see section 4 for remaining waves · **Date:** 2026-07-23 · **Extends:** `docs/architecture/architectural-triad.md` (Phases 6–7, which this document supersedes with a complete map) · **Vocabulary:** this doc reuses the triad's terms — AppContainer composition root, `Store<State,Action,Environment>`, reducer-as-pure-function, contract-snapshot tests, "load-bearing on day 1."
-
+---
+purpose: The plan for splitting the large app classes into SwiftPM packages and smaller types, with what landed and what did not.
+read_when: You change one of the large classes or a package boundary, or need to know why a file lives where it does.
+related: [architectural-triad.md, state-management-doctrine.md, singleton-census.md]
 ---
 
-<!-- audit-verified: the five 3a extraction PRs (#1361/#1363/#1366/#1367/#1368) + #1360 were
-     authored, SoD-reviewed, and merged to develop this session (2026-07-31); F-016 is the
-     currentUserAccount nil-window / PR #822 spurious-sign-in-modal class documented in
-     verification-checklist.md §5/§7 and preserved verbatim by the 3a-5 AccountCredentialResolver. -->
+# Palace iOS — Target Architecture & Decomposition Plan (ADR draft)
+
+This plan splits the six largest app classes into smaller types and moves domain code into SwiftPM packages under `Palace/Packages/`, so the compiler blocks dependency cycles.
+Waves 0, 1, 2, 3a and 5 landed. Waves 3b, 4 and 6 landed in part. Wave 7 is open.
+Many type names in the original map below were not used. Read the status section first, and treat each name marked *(not built)* as a plan, not as code.
+
+## Status
+
+Checked against the code on 2026-12-02 by searching `Palace/` and `PalaceTests/` for each name. Line counts are physical lines.
+
+**Packages that exist:** `PalaceAccounts`, `PalaceAuth`, `PalaceBookModel`, `PalaceBookRegistry`, `PalaceCatalog`, `PalaceDownloads`, `PalaceFeatureFlags`, `PalaceKeychain`, `PalaceLogging`, `PalaceNetwork`, `PalacePreferences`, `PalaceReadingPosition`, `PalaceTriageBot`, `PalaceUtilities`.
+
+| Wave | State | What exists in the code |
+|---|---|---|
+| 0, ratchets | Landed | `scripts/check-file-size-ceiling.sh`, `scripts/check-shared-read-count.sh`, `scripts/check-appcontainer-locator-count.sh`, `scripts/check-package-tests-wired.sh`. The per-file god-class freeze was replaced by the file-size ceiling. |
+| 1, leaves | Landed | `TPPSettings` is in `PalacePreferences`. `FeatureFlagProviding` is in `PalaceFeatureFlags`. `ErrorReporting` and `LogArchiveExporting` are in `PalaceLogging`. `TPPCirculationAnalytics` is in `Palace/OPDS2/Service/`. `DeviceContext` is in `Palace/ErrorHandling/ErrorDetail.swift`. |
+| 2, book model and registry | Landed | `TPPBook` and `TPPBookState` are in `PalaceBookModel`. `TPPBookRegistry` is in `PalaceBookRegistry` and takes `AccountScopeProviding`. The registry contract tests are `TPPBookRegistryMutationContractTests`, `TPPBookRegistrySyncContractTests` and `TPPBookRegistryFacadeContractTests`. |
+| 3a, accounts | Landed | `AccountsManager` (712 lines) composes `AuthDocumentLoader`, `AccountRegistryLoader` and `AccountCredentialResolver` (app target), and `AccountRegistryStore`, `AccountRegistryCaching` / `DiskAccountRegistryCache`, `CrawlState` and `AccountNetworking` (`PalaceAccounts`). `CurrentAccountStore` was not extracted, by decision. There is no `AccountStateMachine` type: account load state is `Account.LoadState`, held by `AccountStateStore`. |
+| 3b, downloads | Partly landed | `PalaceDownloads` holds `ReturnReducer`, `RedirectPolicy`, `UserRetryTracker`, `LoanEvictionPolicy`, and the account protocols `DownloadAccountScopeProviding` and `DownloadCredentialsProviding`. `MyBooksDownloadCenter` (2,154 lines) and `BorrowOperation` stay in the app target. The download surface protocol is `MyBooksDownloadCenterProviding`. Not built: `DownloadEngine`, `BackgroundSessionReconciler`, `DownloadRetryPolicy`, `FulfillmentHandling`. |
+| 4, sign-in | Partly landed | Steps (i) and (ii) are done: the characterization tests in `PalaceTests/Decomp/`, and `TPPSignInBusinessLogic.authState` driven by `AuthReducer`. Step (iii) is not done. `OAuthFlow`, `SAMLFlow`, `CleverFlow`, `SignInRequestService`, `AuthCapabilities`, `CredentialStore` and `DRMActivationPolicy` exist only as names of test sections, not as types. `TPPSignInBusinessLogic` has 1,140 lines. |
+| 5, book detail | Landed | `BookOpenRouter`, `BookMetadataService` and `RelatedBooksService`. `BookService` was removed. The cycle 7 navigation inversion is deferred to Wave 7. `BookDetailViewModel` has 1,181 lines, over its 600-line target. |
+| 6, audiobook session | Partly landed, in the app target | `AudiobookPositionResolver`, `PlaybackReadinessGate`, `ChapterTOCNormalizer` and `AudiobookPlaybackRecoveryReducer`. Not built: `PalaceAudiobookSession`, `AudiobookOpenReducer`, `ProtectedPlaybackStarting`. `AudiobookSessionManager` has 1,939 lines. |
+| 7, sweep | Open | See the Wave 7 notes in section 4. |
+
+**Other planned names that are not in the code:** `MyBooksDownloadCenterProtocol` (the protocol is `MyBooksDownloadCenterProviding`), `CurrentAccountProviding`, `KeychainStoring`, `CrashReporting`, `PushMessaging`, `NotificationScheduling`, `PalaceImaging`, `TPPBookRegistryContractTests`. `RemoteConfigProviding` exists, in `Palace/FeatureFlags/RemoteFeatureFlags.swift`.
+
+
+**Status when last edited as a plan:** Accepted, in progress: Wave 3a (`AccountsManager`, #1361, #1363, #1366, #1367, #1368) is merged; Wave 5 (`BookDetailViewModel`) service extraction is merged (#1534), with the shell still above its 600-line target and the cycle 7 navigation inversion deferred to Wave 7; Wave 6 (`AudiobookSessionManager`) is in progress (#1539); see section 4 for remaining waves · **Date:** 2026-07-23 · **Extends:** `docs/architecture/architectural-triad.md` (Phases 6–7, which this document supersedes with a complete map) · **Vocabulary:** this doc reuses the triad's terms — AppContainer composition root, `Store<State,Action,Environment>`, reducer-as-pure-function, contract-snapshot tests, "load-bearing on day 1."
+
+---
 
 ## Wave 3 / 3a — `AccountsManager` decomposition: COMPLETE (2026-07-31)
 
@@ -28,7 +54,7 @@ Preceded by the `AccountNetworking` seam (#1360, inverting the last concrete `TP
 `AccountNetworking` protocol into `Palace/Packages/PalaceAccounts`. The other collaborators stay in the
 app target for now.
 
-**3a-6 `CurrentAccountStore` — deliberately NOT extracted (STOP decision, 2026-07-31).** The
+**3a-6 `CurrentAccountStore` *(not built)* — deliberately NOT extracted (STOP decision, 2026-07-31).** The
 `currentAccount` get/set switch pipeline (~61 executable LOC; almost no state of its own —
 `currentAccountId` is computed over `UserDefaults`, `isAccountSwitching` is one `Bool`) is the
 **irreducible composition-root orchestration spine**, not a god-class remnant. Extracting it
@@ -85,10 +111,10 @@ composition-root work of the same category as Wave 7's locator sweep.
 
 **Cycle 7 is two shapes, not one** — the §3b row describes only the first:
 
-  1. *Navigation*: `BookDetailView.swift:486` and `:657` construct
-     `CatalogLaneMoreView` in a `NavigationLink`. A destination provider addresses
+  1. *Navigation*: `BookDetailView` constructs
+     `CatalogLaneMoreView` in two `NavigationLink`s. A destination provider addresses
      these.
-  2. *Entry→model factory*: `RelatedBooksService.swift:87` calls
+  2. *Entry→model factory*: `RelatedBooksService` calls
      `CatalogViewModel.makeBook(from:bookRegistry:)`. A destination provider does
      **not** address this; it wants relocating to PalaceBookModel/PalaceCatalog.
 
@@ -109,9 +135,9 @@ inversion.
 
 - **Seven live SPM packages** under `Palace/Packages/` — PalaceAuth, PalaceCatalog, PalaceKeychain, PalaceLogging, PalaceNetwork, PalaceReadingPosition, PalaceTriageBot. They are load-bearing (imported by `AppContainer.swift` itself), Swift-6-mode, and **cycle-free by construction**: SwiftPM rejects cyclic package graphs at manifest-resolution time. Their internal dependency DAG is already the embryo of the target: `PalaceAuth → {PalaceLogging, PalaceNetwork, PalaceCatalog}`, `PalaceCatalog → {PalaceLogging, PalaceNetwork}`, `PalaceNetwork → PalaceLogging`. None of the 24 ledger cycles touches a package. This is the single most important empirical fact in the codebase: **where a compile-time boundary exists, the cycle problem is already solved.**
 - **AppContainer is a real composition root** (`Palace/AppInfrastructure/AppContainer.swift`): ~20 `let` services + ~12 lazy `@MainActor` cached seams, explicit hand-threaded construction in `_buildCachedAppContainer()` that documents every historical init-cycle deadlock, test seams (`withSignInModalSheetPresenter`, `_resetForTesting`, `testExecutorProtocolClasses`). The mechanism to replace every `.shared` read exists; adoption is the remaining work, not invention.
-- **Reducers extracted on the critical paths**: `BorrowReducer` (integrated into `BookDetailViewModel` via snapshot/apply), `HoldsReducer`, `AuthReducer` (in the PalaceAuth package, integrated into `TPPSignInBusinessLogic` through `authState`), `AccountStateMachine`. `Store.swift` (~70 LOC, `Effect`-returning pure reduce) is the settled shape.
+- **Reducers extracted on the critical paths**: `BorrowReducer` (integrated into `BookDetailViewModel` via snapshot/apply), `HoldsReducer`, `AuthReducer` (in the PalaceAuth package, integrated into `TPPSignInBusinessLogic` through `authState`), `AccountStateMachine` *(not built)*. `Store.swift` (~70 LOC, `Effect`-returning pure reduce) is the settled shape.
 - **Contract-snapshot safety net exists and is populated**: `PalaceTests/Contract/` has `CallLog.swift` + `ContractSnapshot.swift` and **11 snapshot suites** — BorrowOperation, BookReturnService, DownloadStartCoordinator, BorrowReducer, AudiobookPositionAdapter, PositionWriter, three Reader2 suites, SideloadImport, StreamingReaderPresentation. Extraction can be gated on "snapshot unchanged."
-- **MyBooksDownloadCenter is further decomposed than its LOC suggests.** `Palace/MyBooks/` already contains ~25 extracted collaborators (BackgroundDownloadHandler, DownloadQueueOrchestrator, DownloadThrottlingService, DownloadTaskPersistence, DownloadStartDispatcher/Coordinator, TokenRefreshInterceptor delegate wiring, BorrowErrorPresenter, CredentialPromptCoordinator, BookReturnService, LCPFulfillmentHandler, OverdriveDownloadHandler, DiskBudgetManager, …). MBDC's tail (lines ~1809–2155) is fourteen `*Delegate` conformances that mostly forward. The remaining god-mass is the URLSession delegate plumbing, background-session identity/reconciliation (Reliability WS-A), and error-announcement glue — a **boundary problem, not a carving problem**.
+- **MyBooksDownloadCenter is further decomposed than its LOC suggests.** `Palace/MyBooks/` already contains ~25 extracted collaborators (BackgroundDownloadHandler, DownloadQueueOrchestrator, DownloadThrottlingService, DownloadTaskPersistence, DownloadStartDispatcher/Coordinator, TokenRefreshInterceptor delegate wiring, BorrowErrorPresenter, CredentialPromptCoordinator, BookReturnService, LCPFulfillmentHandler, OverdriveDownloadHandler, DiskBudgetManager, …). MBDC's tail is fourteen `*Delegate` conformances that mostly forward. The remaining god-mass is the URLSession delegate plumbing, background-session identity/reconciliation (Reliability WS-A), and error-announcement glue — a **boundary problem, not a carving problem**.
 - **A declared layer model already exists** in `tools/ledger/ledger-config.json`: layers `[Infrastructure, Domain, Presentation, Application, Tests]` with allowed edges `Application→{Presentation,Domain}`, `Presentation→Domain`, `Domain→Infrastructure` — plus 32 componentRoots. The ledger CI trend gate is live (0.9.7). The target below is expressed in exactly this layer vocabulary so the existing gate enforces it without re-tooling.
 
 ### What is broken
@@ -223,8 +249,8 @@ App target             → all of the above
 Key inversions that make this acyclic (each is a protocol defined *in the lower package*, implemented/injected *from above* — the pattern PalaceAuth already uses with `CoordinatorAccountProvider` / `AuthDecisionRecording`, and PalaceCatalog with `FeatureFlagProvider`):
 
 - **PalaceBookRegistry must not know PalaceAccounts.** Today `TPPBookRegistry.init(accountsManager:imageLoader:)` takes the whole AccountsManager. Target: `init(accountScope: AccountScopeProviding, …)` where `AccountScopeProviding` (`currentAccountID`, `accountDidChange` publisher) is a protocol in PalaceBookRegistry; the app target adapts AccountsManager to it. This single inversion is what keeps Book/Accounts permanently acyclic.
-- **PalaceDownloads must not know DRM.** Fulfillment dispatch is `FulfillmentHandling` protocols declared in PalaceDownloads; Adobe/LCP/Overdrive handlers stay app-target and register at composition time (exactly how `drmAuthorizerProvider: () -> TPPDRMAuthorizing?` already works in AppContainer).
-- **Nothing below Application knows Firebase.** Capability protocols (`CrashReporting`, `RemoteConfigProviding`, `PushMessaging`) live in the package that needs them; `FirebaseManager`/`NotificationService` implement them app-side. Precedent: `AuthDecisionRecording` in PalaceAuth wrapping Crashlytics.
+- **PalaceDownloads must not know DRM.** Fulfillment dispatch is `FulfillmentHandling` *(not built)* protocols declared in PalaceDownloads; Adobe/LCP/Overdrive handlers stay app-target and register at composition time (exactly how `drmAuthorizerProvider: () -> TPPDRMAuthorizing?` already works in AppContainer).
+- **Nothing below Application knows Firebase.** Capability protocols (`CrashReporting` *(not built)*, `RemoteConfigProviding`, `PushMessaging` *(not built)*) live in the package that needs them; `FirebaseManager`/`NotificationService` implement them app-side. Precedent: `AuthDecisionRecording` in PalaceAuth wrapping Crashlytics.
 
 ### 2.4 How the compiler + CI enforce it
 
@@ -242,98 +268,98 @@ The pattern in every case is the same: each cycle's two directions live at *diff
 
 ### 3a. God-classes → responsibility clusters → target homes
 
-Clusters are read from the files' own `// MARK:` structure (verified against source this session). "Shell" = what remains in the app target after the wave completes.
+Clusters are read from the files' own `// MARK:` structure (read from the source when the plan was written). "Shell" = what remains in the app target after the wave completes.
 
-#### 1. `Palace/Audiobooks/AudiobookSessionManager.swift` (2,761 LOC)
+#### 1. `Palace/Audiobooks/AudiobookSessionManager.swift` (2,761 LOC when planned)
 
 | Cluster (MARK-verified) | What it does | Target home |
 |---|---|---|
-| `AudiobookSessionState` + `AudiobookSessionError` (lines 20–78) | session lifecycle enum + error taxonomy | **PalaceAudiobookSession** (pure types) |
-| Published state + internal state + external publishers (107–291) | `@Published` mirrors + Combine surface | **Shell** (`@MainActor ObservableObject` facade) |
-| Public API + Manager Binding (526–1541) | open/close/play session; bind toolkit `AudiobookManager` | split: orchestration decision logic → `AudiobookOpenReducer` (pure, **PalaceAudiobookSession**); toolkit binding glue → **Shell** (toolkit types are Presentation-layer, see caveat) |
-| Position resolve before play, PP-4542 (1542–1640) + position restoration helpers (1809–1992) | reconcile local/remote listening position | `AudiobookPositionResolver` → **PalaceAudiobookSession**, consuming **PalaceReadingPosition** (an adapter + contract test — `AudiobookPositionAdapterContractTests` — already exist) |
-| Readiness-gate wiring, F-011 (265–291, 1641–1687) | injection points gating play until player ready | `PlaybackReadinessGate` type → **PalaceAudiobookSession**; injection stays Shell |
-| LCP first-open reliable start, WS-5 (1688–1780) | DRM-specific start dance | **app target** (LCP = private DRM); behind `ProtectedPlaybackStarting` protocol declared in PalaceAudiobookSession |
-| Chapter TOC normalization (1781–1808) | pure transform of toolkit TOC | `TOCNormalizer` pure func → **PalaceAudiobookSession** |
-| Private methods (1993–end) | mixed glue | dissolves into the above during extraction |
+| `AudiobookSessionState` + `AudiobookSessionError` | session lifecycle enum + error taxonomy | **PalaceAudiobookSession** *(not built)* (pure types) |
+| Published state + internal state + external publishers | `@Published` mirrors + Combine surface | **Shell** (`@MainActor ObservableObject` facade) |
+| Public API + Manager Binding | open/close/play session; bind toolkit `AudiobookManager` | split: orchestration decision logic → `AudiobookOpenReducer` *(not built)* (pure, **PalaceAudiobookSession** *(not built)*); toolkit binding glue → **Shell** (toolkit types are Presentation-layer, see caveat) |
+| Position resolve before play, PP-4542 + position restoration helpers | reconcile local/remote listening position | `AudiobookPositionResolver` → **PalaceAudiobookSession** *(not built)*, consuming **PalaceReadingPosition** (an adapter + contract test — `AudiobookPositionAdapterContractTests` — already exist) |
+| Readiness-gate wiring, F-011 | injection points gating play until player ready | `PlaybackReadinessGate` type → **PalaceAudiobookSession** *(not built)*; injection stays Shell |
+| LCP first-open reliable start, WS-5 | DRM-specific start dance | **app target** (LCP = private DRM); behind `ProtectedPlaybackStarting` *(not built)* protocol declared in PalaceAudiobookSession |
+| Chapter TOC normalization | pure transform of toolkit TOC | `TOCNormalizer` *(not built)* pure func → **PalaceAudiobookSession** *(not built)* |
+| Private methods | mixed glue | dissolves into the above during extraction |
 
 **Shell:** `AudiobookSessionManager` remains as the `AudiobookSessionManaging` facade AppContainer already vends — publishes state, forwards to the reducer/services. Target ≤400 LOC.
 **Caveat (honest):** the package form is **conditional** on `PalaceAudiobookToolkit` (git submodule, ledger-tagged Presentation, with a known layer violation) exposing a usable non-UI core API. If it doesn't by Wave 6, the same decomposition happens **in-target** (separate files, same seams) and the package is deferred. The decomposition is mapped either way; only its compile-enforcement is conditional.
 
-#### 2. `Palace/Accounts/Library/AccountsManager.swift` (2,235 LOC)
+#### 2. `Palace/Accounts/Library/AccountsManager.swift` (2,235 LOC when planned)
 
 | Cluster (MARK-verified) | What it does | Target home |
 |---|---|---|
-| Cache metadata + disk cache helpers (7–…, 1467–1604) | account-list disk cache, TTLs | `AccountRegistryCache` → **PalaceAccounts** |
-| Config/state + thread-safe `accountSets` access (225–823) | registry state + `accountSetsLock` barrier | `AccountRegistryStore` (actor or lock-boxed store) → **PalaceAccounts** |
-| Account retrieval (824–1016) | lookup by UUID/URL, current account | `AccountRegistryStore` + thin `CurrentAccountStore` (owns `currentAccount` + change publication, feeds `UserAccountPublisher`) → **PalaceAccounts** |
-| Per-account user credentials (1017–1079) | credential resolution per account | `AccountCredentialResolver` → **PalaceAccounts**, storing via **PalaceKeychain** |
-| Load logic, CP-D1 slim hydration + background crawl (1080–1466) | registry fetch, `loadCatalogs`, the background Task that pollutes tests | `AccountRegistryLoader` (explicitly owned, cancellable, injectable-scheduler) → **PalaceAccounts**. This is where `cancelAndDrainBackgroundWork` / `_drainAllLiveInstancesForTesting` become structured concurrency instead of drain heuristics |
-| Auth-document fetch with state-machine wiring (1605–1786) | per-account auth doc fetch + `AccountStateStore` transitions | `AuthDocumentLoader` → **PalaceAccounts** (consumes AuthenticationDocument parsing already in **PalaceCatalog**; drives `AccountStateMachine`) |
-| Parsing & notifying (1787–end) | feed parse + NotificationCenter posts | parse → loader; notification posts → typed Combine publishers on the store (Shell adapts to legacy NotificationCenter names during transition) |
+| Cache metadata + disk cache helpers | account-list disk cache, TTLs | `AccountRegistryCache` → **PalaceAccounts** |
+| Config/state + thread-safe `accountSets` access | registry state + `accountSetsLock` barrier | `AccountRegistryStore` (actor or lock-boxed store) → **PalaceAccounts** |
+| Account retrieval | lookup by UUID/URL, current account | `AccountRegistryStore` + thin `CurrentAccountStore` *(not built)* (owns `currentAccount` + change publication, feeds `UserAccountPublisher`) → **PalaceAccounts** |
+| Per-account user credentials | credential resolution per account | `AccountCredentialResolver` → **PalaceAccounts**, storing via **PalaceKeychain** |
+| Load logic, CP-D1 slim hydration + background crawl | registry fetch, `loadCatalogs`, the background Task that pollutes tests | `AccountRegistryLoader` (explicitly owned, cancellable, injectable-scheduler) → **PalaceAccounts**. This is where `cancelAndDrainBackgroundWork` / `_drainAllLiveInstancesForTesting` become structured concurrency instead of drain heuristics |
+| Auth-document fetch with state-machine wiring | per-account auth doc fetch + `AccountStateStore` transitions | `AuthDocumentLoader` → **PalaceAccounts** (consumes AuthenticationDocument parsing already in **PalaceCatalog**; drives `AccountStateMachine` *(not built)*) |
+| Parsing & notifying | feed parse + NotificationCenter posts | parse → loader; notification posts → typed Combine publishers on the store (Shell adapts to legacy NotificationCenter names during transition) |
 
 **Shell:** `AccountsManager` becomes a facade composing the five collaborators, preserving its current API for the ~100 call sites; AppContainer constructs the pieces. Target ≤300 LOC. `Account` + `Account+profileDocument` move to PalaceAccounts with it (their `TPPErrorLogger` reads become the injected `ErrorReporting` protocol — see cycle 2).
 
-#### 3. `Palace/MyBooks/MyBooksDownloadCenter.swift` (2,155 LOC)
+#### 3. `Palace/MyBooks/MyBooksDownloadCenter.swift` (2,155 LOC when planned)
 
 | Cluster (MARK-verified) | What it does | Target home |
 |---|---|---|
-| URLSession delegate plumbing + download info map (1–~1000) | task↔book bookkeeping, delegate callbacks | `DownloadEngine` (URLSession broker + `DownloadTaskLifecycleService` + `DownloadTaskPersistence`, which already exist as files) → **PalaceDownloads** |
-| Reliability WS-A: background session identity + completion handler + durable downloads + launch reconciliation (227–…, 1938–2155) | background-session adoption, INV-4/6/7 invariants | `BackgroundSessionReconciler` → **PalaceDownloads** (the WS-A invariant comments move with it as doc) |
-| PP-4114 mid-flight network drop (1006–1135) | pause/resume on reachability | `DownloadRetryPolicy` → **PalaceDownloads** (consumes `Reachability` from **PalaceNetwork**) |
-| Error announcements (1136–…) | a11y + user-facing error surfacing | **Shell** / DownloadAnnouncementService (already extracted, stays app target — Presentation concern) |
-| Throttling + disk budget (1623–1808) | `DownloadThrottlingService` + `DiskBudgetManager` glue | services already exist as files → move both to **PalaceDownloads**; glue dissolves |
-| 14 `*Delegate` conformances (1809–1937) | forwarding hub for the extracted collaborators | **Shell**: MBDC remains the app-target coordinator implementing these protocols, forwarding into the engine; DRM-specific delegates (LCPFulfillmentHandler, OverdriveDownloadHandler, AdobeDRMHandler) stay app target behind `FulfillmentHandling` |
+| URLSession delegate plumbing + download info map | task↔book bookkeeping, delegate callbacks | `DownloadEngine` *(not built)* (URLSession broker + `DownloadTaskLifecycleService` + `DownloadTaskPersistence`, which already exist as files) → **PalaceDownloads** |
+| Reliability WS-A: background session identity + completion handler + durable downloads + launch reconciliation | background-session adoption, INV-4/6/7 invariants | `BackgroundSessionReconciler` *(not built)* → **PalaceDownloads** (the WS-A invariant comments move with it as doc) |
+| PP-4114 mid-flight network drop | pause/resume on reachability | `DownloadRetryPolicy` *(not built)* → **PalaceDownloads** (consumes `Reachability` from **PalaceNetwork**) |
+| Error announcements | a11y + user-facing error surfacing | **Shell** / DownloadAnnouncementService (already extracted, stays app target — Presentation concern) |
+| Throttling + disk budget | `DownloadThrottlingService` + `DiskBudgetManager` glue | services already exist as files → move both to **PalaceDownloads**; glue dissolves |
+| 14 `*Delegate` conformances | forwarding hub for the extracted collaborators | **Shell**: MBDC remains the app-target coordinator implementing these protocols, forwarding into the engine; DRM-specific delegates (LCPFulfillmentHandler, OverdriveDownloadHandler, AdobeDRMHandler) stay app target behind `FulfillmentHandling` *(not built)* |
 
-**Shell:** MBDC keeps `MyBooksDownloadCenterProtocol` (already exists) as its surface; borrow entry-points route to `BorrowOperation`. Target ≤500 LOC. **This is the money path — its wave has the strictest test gate (§5).**
+**Shell:** MBDC keeps `MyBooksDownloadCenterProviding` (already exists) as its surface; borrow entry-points route to `BorrowOperation`. Target ≤500 LOC. **This is the money path — its wave has the strictest test gate (§5).**
 
-#### 4. `Palace/Book/UI/BookDetail/BookDetailViewModel.swift` (1,375 LOC)
+#### 4. `Palace/Book/UI/BookDetail/BookDetailViewModel.swift` (1,375 LOC when planned)
 
 | Cluster (MARK-verified) | What it does | Target home |
 |---|---|---|
-| Book state binding + BorrowReducer round-trip (268–502) | registry state → button state | **Shell** (this IS the VM's job; reducer already extracted) |
-| Metadata hydration (521–590) + Related books / series row (21–43, 591–683) | fetch full OPDS entry, related-works lanes | `BookMetadataService` + `RelatedBooksService` → app-target **Domain-in-transit**, backed by **PalaceCatalog**'s repository (candidate to fold into PalaceCatalog once TPPBook lives in PalaceBookModel) |
-| Button actions + Download/Return/Cancel (684–802, 894–948) | dispatch to downloadCenter/borrow | **Shell** (thin dispatch through injected `MyBooksDownloadCenterProtocol`) |
-| Authentication helper (803–893) | reauth-then-retry glue | delete in place — route through **PalaceAuth**'s `AuthCoordinator` (this is exactly what AuthCoordinator was built for; the VM-local copy is pre-coordinator legacy) |
-| Reading + Audiobook opening + Streaming HTML reader PP-4161 (949–1118) | open EPUB/PDF/audio/streaming | `BookOpenRouter` (app-target Application service; the format routing that `BookService.swift` used to hold was consolidated there, see cycle 8). **DONE 2026-09-29 (Wave 5)** |
-| Samples (1119–1176) | sample playback | **Shell** dispatch to existing `SamplePreviewManager` (AppContainer seam exists) |
-| Error alerts (1177–…) + LCP streaming ext | present errors | **Shell** |
+| Book state binding + BorrowReducer round-trip | registry state → button state | **Shell** (this IS the VM's job; reducer already extracted) |
+| Metadata hydration + Related books / series row | fetch full OPDS entry, related-works lanes | `BookMetadataService` + `RelatedBooksService` → app-target **Domain-in-transit**, backed by **PalaceCatalog**'s repository (candidate to fold into PalaceCatalog once TPPBook lives in PalaceBookModel) |
+| Button actions + Download/Return/Cancel | dispatch to downloadCenter/borrow | **Shell** (thin dispatch through injected `MyBooksDownloadCenterProviding`) |
+| Authentication helper | reauth-then-retry glue | delete in place — route through **PalaceAuth**'s `AuthCoordinator` (this is exactly what AuthCoordinator was built for; the VM-local copy is pre-coordinator legacy) |
+| Reading + Audiobook opening + Streaming HTML reader PP-4161 | open EPUB/PDF/audio/streaming | `BookOpenRouter` (app-target Application service; the format routing that `BookService.swift` used to hold was consolidated there, see cycle 8). **DONE 2026-09-29 (Wave 5)** |
+| Samples | sample playback | **Shell** dispatch to existing `SamplePreviewManager` (AppContainer seam exists) |
+| Error alerts + LCP streaming ext | present errors | **Shell** |
 
 **Shell:** the VM itself, ≤600 LOC, purely `@Published` + reducer + dispatch. Note: BookDetailViewModel is *not* extracted to a package — VMs are Presentation and stay app-target; its *service work* is what moves.
 
-#### 5. `Palace/SignInLogic/TPPSignInBusinessLogic.swift` (1,110 LOC)
+#### 5. `Palace/SignInLogic/TPPSignInBusinessLogic.swift` (1,110 LOC when planned)
 
 | Cluster (MARK-verified) | What it does | Target home |
 |---|---|---|
-| Auth state machine (141–165) | drive `AccountStateMachine` | replaced by **AuthReducer integration** (done: `authState` drives the legacy properties; the reducer lives in **PalaceAuth**) |
-| OAuth/SAML/Clever info + SAML triad (166–277) | per-IdP endpoints, SAML helper/context/presenter | `OAuthFlow` / `SAMLFlow` / `CleverFlow` engine types → **PalaceAuth** (presenter part stays app-target Presentation) |
-| Library accounts info (278–395) | account/authDoc lookups | thin reads via injected **PalaceAccounts** surfaces |
-| Network requests logic (396–888) | token requests, profile doc, error mapping | `SignInRequestService` → **PalaceAuth** (uses **PalaceNetwork**; error mapping joins `AuthErrorClassifier` already in the package) |
-| User account management (889–962) | persist credentials, update `TPPUserAccount` | `CredentialStore` → **PalaceAccounts** (+ **PalaceKeychain**) |
-| Available-features checks (963–1054) | barcode/pin/card-creator gating | pure `AuthCapabilities` derivation → **PalaceAuth** |
-| Adobe DRM activation skip logic (1055–end) | DRM activation decisions | **app target** (DRM), behind `DRMActivationPolicy` protocol declared in PalaceAuth |
+| Auth state machine | drive `AccountStateMachine` *(not built)* | replaced by **AuthReducer integration** (done: `authState` drives the legacy properties; the reducer lives in **PalaceAuth**) |
+| OAuth/SAML/Clever info + SAML triad | per-IdP endpoints, SAML helper/context/presenter | `OAuthFlow` *(not built)* / `SAMLFlow` *(not built)* / `CleverFlow` *(not built)* engine types → **PalaceAuth** (presenter part stays app-target Presentation) |
+| Library accounts info | account/authDoc lookups | thin reads via injected **PalaceAccounts** surfaces |
+| Network requests logic | token requests, profile doc, error mapping | `SignInRequestService` *(not built)* → **PalaceAuth** (uses **PalaceNetwork**; error mapping joins `AuthErrorClassifier` already in the package) |
+| User account management | persist credentials, update `TPPUserAccount` | `CredentialStore` *(not built)* → **PalaceAccounts** (+ **PalaceKeychain**) |
+| Available-features checks | barcode/pin/card-creator gating | pure `AuthCapabilities` *(not built)* derivation → **PalaceAuth** |
+| Adobe DRM activation skip logic | DRM activation decisions | **app target** (DRM), behind `DRMActivationPolicy` *(not built)* protocol declared in PalaceAuth |
 
 **Shell:** the `@objc`-bridged class remains as facade while UIKit callers exist (it's ObjC-visible; full removal is gated on migrating those callers). Target ≤300 LOC. **Order is fixed: characterization tests → AuthReducer integration → engine extraction.** The first two steps are done (`PalaceTests/Decomp/TPPSignIn*CharacterizationTests`, `authState`); engine extraction is the remaining step.
 
-#### 6. `Palace/MyBooks/BorrowOperation.swift` (989 LOC)
+#### 6. `Palace/MyBooks/BorrowOperation.swift` (989 LOC when planned)
 
 | Cluster (MARK-verified) | What it does | Target home |
 |---|---|---|
-| Pure helpers (144–260) + re-auth circuit breaker (99–143) | decision functions | **PalaceDownloads** (pure, trivially portable) |
-| Dependencies + closure-injected seams + init (261–371) | DI surface | already clean — moves with the class |
-| Borrow orchestration (372–569) | fetchBook → startDownload sequence | `BorrowOperation` core → **PalaceDownloads** (contract-pinned: `BorrowOperationContractTests` exists) |
-| Auth-error handling + OIDC silent re-auth + coordinator-routed retry + sign-in-modal retry (570–…, 810–end) | 401/403 recovery ladder | routes through **PalaceAuth** `AuthCoordinator` (already injected); modal presentation stays app target via existing presenter protocols |
-| Error presentation (754–809) | alert composition | **Shell** (`BorrowErrorPresenter` already a separate file, stays Presentation) |
+| Pure helpers + re-auth circuit breaker | decision functions | **PalaceDownloads** (pure, trivially portable) |
+| Dependencies + closure-injected seams + init | DI surface | already clean — moves with the class |
+| Borrow orchestration | fetchBook → startDownload sequence | `BorrowOperation` core → **PalaceDownloads** (contract-pinned: `BorrowOperationContractTests` exists) |
+| Auth-error handling + OIDC silent re-auth + coordinator-routed retry + sign-in-modal retry | 401/403 recovery ladder | routes through **PalaceAuth** `AuthCoordinator` (already injected); modal presentation stays app target via existing presenter protocols |
+| Error presentation | alert composition | **Shell** (`BorrowErrorPresenter` already a separate file, stays Presentation) |
 
 **Honest assessment:** BorrowOperation is the *least* god-like of the six — closure seams, pure helpers, circuit breaker, contract tests all already in place. It moves largely intact in the PalaceDownloads wave; no internal decomposition needed. It's on this list for LOC, not for architecture debt.
 
 ### 3b. The 9 root 2-cycles → dissolving boundary
 
-Each row names the *verified* code behind both directions (grepped this session) and the specific mechanism that removes it.
+Each row names the *verified* code behind both directions (found by search when the plan was written) and the specific mechanism that removes it.
 
 | # | Cycle | Down-direction (becomes package dep) | Back-direction (the edge that dies) | Dissolved by |
 |---|---|---|---|---|
-| 1 | **Book↔Accounts** | Accounts code touches book-registry sync surfaces (`TPPBookRegistry.syncAsync` refs in AccountsManager) | `Palace/Book/UI/*` reads `AccountsManager.currentAccount` (e.g. `TPPProblemReportViewController` via `AppContainer.production()`) | `TPPBook`/records → **PalaceBookModel**; registry → **PalaceBookRegistry** taking `AccountScopeProviding` (protocol in the registry package, adapter in app target) instead of AccountsManager. Book *UI* stays app-target Presentation and injects `CurrentAccountProviding`. Neither package can import the other's package — SwiftPM enforced |
+| 1 | **Book↔Accounts** | Accounts code touches book-registry sync surfaces (`TPPBookRegistry.syncAsync` refs in AccountsManager) | `Palace/Book/UI/*` reads `AccountsManager.currentAccount` (e.g. `TPPProblemReportViewController` via `AppContainer.production()`) | `TPPBook`/records → **PalaceBookModel**; registry → **PalaceBookRegistry** taking `AccountScopeProviding` (protocol in the registry package, adapter in app target) instead of AccountsManager. Book *UI* stays app-target Presentation and injects `CurrentAccountProviding` *(not built)*. Neither package can import the other's package — SwiftPM enforced |
 | 2 | **Accounts↔ErrorHandling** | `Account+profileDocument`/`Account.swift` call `TPPErrorLogger.logError` | `ErrorDetail.swift` / `ProblemReportEmail.swift` default-arg `AppContainer.production().accountsManager` for device context | `ErrorReporting` protocol → **PalaceLogging** (beside the existing `CrashlyticsLogBridge`); PalaceAccounts logs through it; TPPErrorLogger implements it app-side. ErrorHandling's back-reach becomes a passed-in `DeviceContext` value (caller snapshots account info) — ErrorHandling stops importing Accounts entirely |
 | 3 | **Logging↔Network** | `Palace/Network/TPPNetworkQueue` uses `Log.*` — legitimate, already acyclic as **PalaceNetwork→PalaceLogging** | `Palace/OPDS2/Service/TPPCirculationAnalytics.swift` uses `NetworkQueue`, `TPPNetworkExecutor`, `AccountsManager` | **File misfiled, not a real layering conflict.** TPPCirculationAnalytics is a circulation-domain network client, not logging. Move it out of `Palace/Logging/` (home: app-target Domain beside OPDS services; later PalaceCatalog). The folder-cycle vanishes with the move |
 | 4 | **Accounts↔OPDS2** | Accounts parses feeds/auth docs (`CrawlableFeedAnalysis` uses `OPDS2Feed`/`OPDS2CatalogsFeed`) | `OPDSFeedService` reads `Account.LoadState`/`currentAccount?.loansUrl` (param already "widened from AccountsManager" per its own comment — inversion half-done) | OPDS2 models already live in **PalaceCatalog** (`OPDS2Feed.swift`, `OPDS2AuthenticationDocument.swift` in the package). Finish it: delete in-target duplicates, PalaceAccounts→PalaceCatalog one-way; OPDSFeedService keeps its protocol-widened account param (protocol declared feed-side) |
@@ -349,18 +375,18 @@ Each row names the *verified* code behind both directions (grepped this session)
 
 | Singleton (fan-in) | Today | Target home | Injection mechanism (the AppContainer seam that replaces `.shared`) |
 |---|---|---|---|
-| `TPPKeychain.shared` (40) | already in **PalaceKeychain** package; consumers still read `.shared`; `TPPKeychainManager` (app, ObjC) wraps it | stays PalaceKeychain | new `let keychain: TPPKeychain` (or `KeychainStoring` protocol) on AppContainer; credential paths reach it via `CredentialStore` (PalaceAccounts) rather than raw keychain reads. `.shared` retained solely for the ObjC bridge until those call sites die |
+| `TPPKeychain.shared` (40) | already in **PalaceKeychain** package; consumers still read `.shared`; `TPPKeychainManager` (app, ObjC) wraps it | stays PalaceKeychain | new `let keychain: TPPKeychain` (or `KeychainStoring` *(not built)* protocol) on AppContainer; credential paths reach it via `CredentialStore` *(not built)* (PalaceAccounts) rather than raw keychain reads. `.shared` retained solely for the ObjC bridge until those call sites die |
 | `RemoteFeatureFlags.shared` (32) | app target `Palace/FeatureFlags/`; protocol precedent exists (`FeatureFlagProvider` in PalaceCatalog); AppContainer already closure-wraps it for `appRatingService` and hands it to `catalogAPI` | protocol + typed flag names → **PalaceFeatureFlags** (Layer 0); Firebase-Remote-Config-backed impl stays app target | `let featureFlags: FeatureFlagProviding` on AppContainer; packages declare only the flags they consume. Consolidates the per-package protocol copies into one |
-| `FirebaseManager.shared` (25) | app target `AppInfrastructure/` | **permanent app-target Infrastructure** (Firebase SDK cannot go in packages that want to stay SDK-free) | split by capability: `CrashReporting`, `RemoteConfigProviding`, crash-free-probe closures — protocols declared in consuming packages, Firebase impls injected at composition (existing precedent: `AuthDecisionRecording`/`AuthDecisionRecorder`). No package ever names Firebase |
-| `UserAccountPublisher.shared` (16) | app target `Accounts/User/`; **already an AppContainer `let`** — the builder itself still reads `.shared` to obtain it | **PalaceAccounts** (it is the account-change broadcast surface of `CurrentAccountStore`) | existing `container.userAccountPublisher` seam; migrate the 16 `.shared` reads to injected refs; builder constructs it instead of reading `.shared` |
-| `ImageCache.shared` (16) | app target `Utilities/ImageCache/`; **already an AppContainer `let imageCache: ImageCacheType`** (protocol-typed); builder reads `.shared` | app target for now; optional `PalaceImaging` package later (zero cycle pressure — not in any cycle) | existing `container.imageCache` / `container.imageLoader`; migrate reads; builder constructs the instance |
+| `FirebaseManager.shared` (25) | app target `AppInfrastructure/` | **permanent app-target Infrastructure** (Firebase SDK cannot go in packages that want to stay SDK-free) | split by capability: `CrashReporting` *(not built)*, `RemoteConfigProviding`, crash-free-probe closures — protocols declared in consuming packages, Firebase impls injected at composition (existing precedent: `AuthDecisionRecording`/`AuthDecisionRecorder`). No package ever names Firebase |
+| `UserAccountPublisher.shared` (16) | app target `Accounts/User/`; **already an AppContainer `let`** — the builder itself still reads `.shared` to obtain it | **PalaceAccounts** (it is the account-change broadcast surface of `CurrentAccountStore` *(not built)*) | existing `container.userAccountPublisher` seam; migrate the 16 `.shared` reads to injected refs; builder constructs it instead of reading `.shared` |
+| `ImageCache.shared` (16) | app target `Utilities/ImageCache/`; **already an AppContainer `let imageCache: ImageCacheType`** (protocol-typed); builder reads `.shared` | app target for now; optional `PalaceImaging` *(not built)* package later (zero cycle pressure — not in any cycle) | existing `container.imageCache` / `container.imageLoader`; migrate reads; builder constructs the instance |
 | `NotificationService.shared` (12) | app target `Notifications/` — UNUserNotificationCenter + FCM (`MessagingDelegate`) | **permanent app-target Infrastructure** (Firebase Messaging + app-lifecycle delegate wiring) | `let notifications: NotificationScheduling` (narrow protocol: schedule/clear/badge) on AppContainer; the delegate-registration half stays wired in TPPAppDelegate as composition |
-| `AccountStateStore.shared` (8) | app target `Accounts/Library/` (`public final class`, has `_resetAllForTesting`) | **PalaceAccounts** (state store beside `AccountStateMachine`) | `let accountStateStore: AccountStateStore` on AppContainer, constructed with the accounts graph, injected into `AuthDocumentLoader`/consumers; the test-resetter attaches to the container reset instead of a global |
+| `AccountStateStore.shared` (8) | app target `Accounts/Library/` (`public final class`, has `_resetAllForTesting`) | **PalaceAccounts** (state store beside `AccountStateMachine` *(not built)*) | `let accountStateStore: AccountStateStore` on AppContainer, constructed with the accounts graph, injected into `AuthDocumentLoader`/consumers; the test-resetter attaches to the container reset instead of a global |
 | `TPPBookRegistry` (registry fan-in) | `.shared` killed in triad Phase 6.6; AppContainer constructs it and vends `bookRegistry: TPPBookRegistryProvider`; residual direct references remain | **PalaceBookRegistry** package | existing `container.bookRegistry` seam — already the pattern; the wave moves the type and inverts the AccountsManager constructor dep (`AccountScopeProviding`, §3b-1) |
 | `UIApplication.shared` (79) | system | **out of scope by design** — platform shim (triad already exempts platform shims) | wrap only the few testability-relevant uses (badge count, open-URL) behind tiny protocols as touched; no campaign |
 
 **Explicitly not-yet-mapped (findings, not hidden gaps):**
-1. **The other ~31 declared singletons** below this fan-in tier (e.g. `AdobeDRMService.shared`, `DLNavigator.shared`, sim/debug helpers) are not individually mapped here. Disposition rule: each wave's checklist includes "any `.shared` in files the wave touches gets a container seam or a written exemption." A full 39-row census is a Wave 0 deliverable (one script run against `reference_god_class_candidates` data), not an ADR blocker.
+1. **The other ~31 declared singletons** below this fan-in tier (e.g. `AdobeDRMService.shared`, `DLNavigator.shared`, sim/debug helpers) are not individually mapped here. Disposition rule: each wave's checklist includes "any `.shared` in files the wave touches gets a container seam or a written exemption." A full 39-row census is a Wave 0 deliverable, not an ADR blocker.
 2. **AppContainer's static lazy caches** are resolved: the sign-in sheet presenter, book cell cache and catalog API/repository are owned per container (`AppContainerOwnedServices`), and the process-lifetime cells are owned by one `ProcessServices` instance per built container (PP-5545).
 3. **`AppContainer.production()` as service locator** (default args in ErrorHandling, Book/UI, Settings, Logging): mapped to the Wave 0 ratchet (count monotone-down) + per-wave cleanup, since each occurrence dies naturally when its file gets constructor injection.
 
@@ -417,18 +443,18 @@ No extraction. Land the gates so the problem stops growing while the fleet works
 ### Wave 2 ⊸ — The keystone: `PalaceBookModel`, then `PalaceBookRegistry` (serial within, blocks 3/4/7)
 - **2a `PalaceBookModel`:** `TPPBook`, `TPPBookRegistryRecord`, book-state/format enums, acquisition model. Near-leaf (→PalaceLogging only). Biggest mechanical churn (hundreds of import-free references become `import PalaceBookModel`) but semantically inert.
 - **2b `PalaceBookRegistry`:** `TPPBookRegistry` moves; constructor inverted to `AccountScopeProviding` (§3b-1); app-target adapter over AccountsManager. `container.bookRegistry` unchanged for consumers.
-- *Pre-tests:* **registry contract suite** (new — `TPPBookRegistryContractTests`: state-transition call order for add/update/sync/remove against a spy persistence layer; the CLAUDE.md contract-test guidance already names "BookRegistry mutation paths" as a candidate) + existing `TPPBookRegistryMigrationTests`.
+- *Pre-tests:* **registry contract suite** (new — `TPPBookRegistryContractTests` *(not built)*: state-transition call order for add/update/sync/remove against a spy persistence layer; the CLAUDE.md contract-test guidance already names "BookRegistry mutation paths" as a candidate) + existing `TPPBookRegistryMigrationTests`.
 - **CI gate:** cycles 1, 7, 8's model-directions dead; PDF/CatalogUI/Accounts compile against packages; layer gate re-tagged.
 
 ### Wave 3 ∥(a/b) after Wave 2 — the mutually-coupled hub pair (the careful part)
-- **3a `PalaceAccounts`:** AccountsManager decomposition per §3a-2 (RegistryStore, RegistryLoader, RegistryCache, AuthDocumentLoader, CurrentAccountStore/CredentialResolver), `Account` types, `AccountStateStore`, `UserAccountPublisher`. Kills the background-crawl test-pollution root cause as a structured-concurrency rewrite of `loadCatalogs`.
-- **3b `PalaceDownloads`:** DownloadEngine + WS-A reconciler + throttling/persistence collaborators + `BorrowOperation` per §3a-3/6; DRM handlers stay app-side behind `FulfillmentHandling`.
+- **3a `PalaceAccounts`:** AccountsManager decomposition per §3a-2 (RegistryStore, RegistryLoader, RegistryCache, AuthDocumentLoader, CurrentAccountStore *(not built)* / CredentialResolver), `Account` types, `AccountStateStore`, `UserAccountPublisher`. Kills the background-crawl test-pollution root cause as a structured-concurrency rewrite of `loadCatalogs`.
+- **3b `PalaceDownloads`:** DownloadEngine + WS-A reconciler + throttling/persistence collaborators + `BorrowOperation` per §3a-3/6; DRM handlers stay app-side behind `FulfillmentHandling` *(not built)*.
 - **Parallelism ruling:** 3a and 3b are ∥ **only because Wave 2 already cut their mutual edge** (downloads reach accounts solely via `AuthCoordinator` (PalaceAuth, exists) + `AccountScopeProviding` (Wave 2)). If any new Accounts↔Downloads edge is found mid-wave, 3b serializes behind 3a — the wave brief must say so.
-- *Pre-tests:* 3a — **AccountsManager characterization pack** (crawl happy-path/cancellation/drain, auth-doc state transitions against `AccountStateMachine`, disk-cache TTL) + `AuthDocumentLoader` contract test. 3b — existing `BorrowOperationContractTests`, `BookReturnServiceContractTests`, `DownloadStartCoordinatorContractTests` **must be green and re-recorded==identical post-move**; new `BackgroundReconciliationContractTests` (INV-4/6/7 pinned).
+- *Pre-tests:* 3a — **AccountsManager characterization pack** (crawl happy-path/cancellation/drain, auth-doc state transitions against `AccountStateMachine` *(not built)*, disk-cache TTL) + `AuthDocumentLoader` contract test. 3b — existing `BorrowOperationContractTests`, `BookReturnServiceContractTests`, `DownloadStartCoordinatorContractTests` **must be green and re-recorded==identical post-move**; new `BackgroundReconciliationContractTests` (INV-4/6/7 pinned).
 - **CI gate:** cycles 1, 4 fully dead; ledger cycle count ≤ the TriageBot false positive; money-path mutation kill-rate on moved files ≥ pre-move.
 
 ### Wave 4 ⊸ (after 3a) — Sign-in: tests → integrate → extract
-Strictly ordered, critical path: **(i)** characterization tests for `TPPSignInBusinessLogic` (done: `PalaceTests/Decomp/TPPSignIn*CharacterizationTests`); **(ii)** integrate `AuthReducer` (done: `authState` is the source of truth); **(iii)** extract flow engines + `SignInRequestService` + `AuthCapabilities` into PalaceAuth, `CredentialStore` into PalaceAccounts; DRM-activation stays app-side. Shell stays ObjC-visible.
+Strictly ordered, critical path: **(i)** characterization tests for `TPPSignInBusinessLogic` (done: `PalaceTests/Decomp/TPPSignIn*CharacterizationTests`); **(ii)** integrate `AuthReducer` (done: `authState` is the source of truth); **(iii)** extract flow engines + `SignInRequestService` *(not built)* + `AuthCapabilities` *(not built)* into PalaceAuth, `CredentialStore` *(not built)* into PalaceAccounts; DRM-activation stays app-side. Shell stays ObjC-visible.
 
 ### Wave 5 ∥ — Presentation slimming (parallel with Wave 4; disjoint files)
 `BookDetailViewModel` service extraction per §3a-4 (MetadataService/RelatedBooksService, BookOpenRouter consolidation into the Application layer — closes cycle 8's back-edge; navigation inversion for cycle 7's back-edge). App-target refactor only, no new packages.
@@ -436,7 +462,7 @@ Strictly ordered, critical path: **(i)** characterization tests for `TPPSignInBu
 **Status 2026-09-29: the extraction and cycle 8 are COMPLETE; the cycle 7 navigation inversion is DEFERRED to Wave 7.** See the Wave 5 section at the top for the measured evidence, the reason for the deferral, and the two distinct shapes cycle 7 turns out to have.
 
 ### Wave 6 — Audiobook session split (after 4; package conditional)
-In-target decomposition per §3a-1 first (reducer, position resolver, readiness gate, TOC normalizer as separate injected files); `PalaceAudiobookSession` package **only if** the toolkit-API caveat resolves. The session and bootstrapper cells already live in `ProcessServices` (PP-5545).
+In-target decomposition per §3a-1 first (reducer, position resolver, readiness gate, TOC normalizer as separate injected files); `PalaceAudiobookSession` *(not built)* package **only if** the toolkit-API caveat resolves. The session and bootstrapper cells already live in `ProcessServices` (PP-5545).
 
 ### Wave 7 — Sweep + declare
 Remaining `.shared` census rows dispositioned; `AppContainer.production()` locator count → allowlist-only; ledger `componentRoots` updated to package-first; ratchet thresholds converted from "trend-down" to "hard ceiling"; ADR finalized into `docs/architecture/` with the before/after ledger runs as evidence.
@@ -505,10 +531,10 @@ General contract: **no extraction PR merges unless the target's pre-wave test pa
 
 | Target | Prerequisite artifacts — named, not counted | Wave |
 |---|---|---|
-| **AccountsManager** | BUILT: `AccountsManagerLaunchSnapshotTests` (slim-vs-full hydration, CP-D1); disk-cache **TTL** across `AccountsManagerCacheTests` / `CacheReadTests` / `AccountRegistryCacheSeamTests`; `Decomp/AccountsManagerAuthDocContractTests` (auth-doc → `AccountStateStore`); `Decomp/AccountsManagerCurrentAccountSwitchContractTests` (publication order). **REMAINS:** crawl-lifecycle join seams — `AccountsManagerCatalogLoadJoinTests` is the sleep-free pattern, but `AccountsManagerCancellationTests` and `CatalogCrawlSchedulerTests` still use `Task.sleep`/`sleep`, which this row's own de-flake requirement excludes; and disk-cache **corruption** (no test drives a corrupt/truncated cache file) | 3a |
-| **MyBooksDownloadCenter** | **ALL BUILT** — nothing here to build. `Decomp/BackgroundReconciliationContractTests` pins INV-4 on the pure `DownloadReconciliation` engine and routes INV-6 → `DownloadTransferRetryTests`, INV-7 → `BackgroundSessionRoutingTests`. Throttling/disk-budget: `DownloadThrottlingServiceTests`, `Decomp/DownloadThrottlingContractTests`, `DiskBudgetManagerTests`, `DownloadFreeSpaceExhaustionTests`, `MyBooksDownloadCenterEvictionTests`. PP-4114 mid-flight-drop: `MyBooksDownloadCenterOfflineTests`. DRM dispatch: `Decomp/RightsManagementDispatchContractTests`, the only place `FulfillmentHandling` is spied | 3b |
+| **AccountsManager** | BUILT: `AccountsManagerLaunchSnapshotTests` (slim-vs-full hydration, CP-D1); disk-cache **TTL** across `AccountsManagerCacheTests` / `AccountsManagerCacheReadTests` / `AccountRegistryCacheSeamTests`; `Decomp/AccountsManagerAuthDocContractTests` (auth-doc → `AccountStateStore`); `Decomp/AccountsManagerCurrentAccountSwitchContractTests` (publication order). **REMAINS:** crawl-lifecycle join seams — `AccountsManagerCatalogLoadJoinTests` is the sleep-free pattern, but `AccountsManagerCancellationTests` and `CatalogCrawlSchedulerTests` still use `Task.sleep`/`sleep`, which this row's own de-flake requirement excludes; and disk-cache **corruption** (no test drives a corrupt/truncated cache file) | 3a |
+| **MyBooksDownloadCenter** | **ALL BUILT** — nothing here to build. `Decomp/BackgroundReconciliationContractTests` pins INV-4 on the pure `DownloadReconciliation` engine and routes INV-6 → `DownloadTransferRetryTests`, INV-7 → `BackgroundSessionRoutingTests`. Throttling/disk-budget: `DownloadThrottlingServiceTests`, `Decomp/DownloadThrottlingContractTests`, `DiskBudgetManagerTests`, `DownloadFreeSpaceExhaustionTests`, `MyBooksDownloadCenterEvictionTests`. PP-4114 mid-flight-drop: `MyBooksDownloadCenterOfflineTests`. DRM dispatch: `Decomp/RightsManagementDispatchContractTests`, the only place `FulfillmentHandling` *(not built)* is spied | 3b |
 | **BorrowOperation** | Nothing new — `BorrowOperationContractTests`, `BorrowReducerContractTests`, `BorrowReducerCoreContractTests` all present with committed snapshots. Suites re-run green post-move (snapshot byte-equal) | 3b |
-| **TPPSignInBusinessLogic** | BUILT: `Decomp/TPPSignInBusinessLogicCharacterizationTests`, `Decomp/TPPSignInCapabilitiesCharacterizationTests`, and the token-error pack `Decomp/TPPSignInFlowCharacterizationTests`. **`AuthReducer` is already integrated** — `TPPSignInBusinessLogic.authState` is the documented single source of truth, driven by 13 `dispatch(_:)` sites across 4 files, with every legacy `@objc` property computed from it. The "integration parity tests (reducer output == legacy state machine)" this row used to demand are **not buildable as specified**: there is no separate legacy machine left to compare against, so such a test would assert a value against itself. **REMAINS:** the flip-clause half of the mutation bar (measured 90.0% on decided cmp/bool/retval, not 100%), and the SAML cookie duplication named at `TPPSignInBusinessLogic.swift:262` — `cookies` duplicates `samlHelper.cookies`, both written by `LegacySAMLAuthContext.handleSAMLRedirect` | 4 |
+| **TPPSignInBusinessLogic** | BUILT: `Decomp/TPPSignInBusinessLogicCharacterizationTests`, `Decomp/TPPSignInCapabilitiesCharacterizationTests`, and the token-error pack `Decomp/TPPSignInFlowCharacterizationTests`. **`AuthReducer` is already integrated** — `TPPSignInBusinessLogic.authState` is the documented single source of truth, driven by 13 `dispatch(_:)` sites across 4 files, with every legacy `@objc` property computed from it. The "integration parity tests (reducer output == legacy state machine)" this row used to demand are **not buildable as specified**: there is no separate legacy machine left to compare against, so such a test would assert a value against itself. **REMAINS:** the flip-clause half of the mutation bar (measured 90.0% on decided cmp/bool/retval, not 100%), and the SAML cookie duplication in `TPPSignInBusinessLogic`: `cookies` duplicates `samlHelper.cookies`, both written by `LegacySAMLAuthContext.handleSAMLRedirect` | 4 |
 | **BookDetailViewModel** | **ALL BUILT**, wave merged 2026-09-30 (`461dd6a55`): metadata-hydration via `ViewModels/BookDetailMetadataHydrationTests` + `Decomp/BookDetailMetadataHydrationGuardTests` + `Decomp/BookDetailMetadataMergeContractTests`; related-books via `Decomp/RelatedBooksServiceTests`; open-routing decision table via `Decomp/BookDetailOpenRoutingDecisionTableTests` + `Decomp/BookOpenRouterTests`, asserted over every `TPPBookContentType` case | 5 |
 | **AudiobookSessionManager** | BUILT, wave merged 2026-09-30 (`d09ef5c49`): `Decomp/AudiobookPositionResolverDecisionTableTests` (PP-4542 cells); `Decomp/AudiobookReadinessPlaybackContractTests` (F-011); TOC-normalizer units as `AudiobookChapterTOCNormalizationTests`, which live inside `AudiobookSessionManagerTests.swift` — a filename search for them finds nothing. **REMAINS:** the full session-state contract. `Decomp/AudiobookSessionPresenterLifecycleContractTests` pins `bind → present` and `teardown → dismiss` and says in its own header that it covers only the reachable subset; toolkit-manager `bind/play/teardown` ordering is not yet pinned | 6 |
 
@@ -518,11 +544,17 @@ Fleet mechanics: each wave brief hands an implementation agent (a) the §3a clus
 
 ## 6. Risks & honest caveats
 
-1. **Money-path exposure is concentrated in Wave 3b and Wave 4.** Borrow/download/DRM-fulfillment and sign-in are where a regression costs users access. Mitigations are structural (contract snapshots byte-equal across the move; mutation kill-rate ratchet; `/rigorous-fix`-grade SoD review on those waves) — but the honest statement is that moving 2,000+ LOC of fulfillment plumbing is never risk-free, and the wave should land early in a release cycle, never near a cut.
+1. **Money-path exposure is concentrated in Wave 3b and Wave 4.** Borrow/download/DRM-fulfillment and sign-in are where a regression costs users access. Mitigations are structural (contract snapshots byte-equal across the move; mutation kill-rate ratchet; independent review by two reviewers on those waves) — but the honest statement is that moving 2,000+ LOC of fulfillment plumbing is never risk-free, and the wave should land early in a release cycle, never near a cut.
 2. **CI is the only full build gate for DRM.** There is no local DRM build; `@Sendable`/isolation ripples from package extraction can surface only in CI (documented prior incident: completion-param Sendable ripple). Budget for CI-round-trip iteration on every extraction PR; keep PRs small enough that a red CI bisects trivially. The noDRM target additionally isn't in CI — build-green ≠ launch-green there; sim-launch spot-checks after waves that touch linking.
 3. **Package extraction changes access control, not just location.** Everything moved needs `public`/`package` annotations and loses `@testable` visibility from PalaceTests unless tests move too or surfaces widen deliberately. This is real per-wave engineering, and it is also the point — the narrowed surface is the architecture. Watch for the ObjC constraint specifically: `@objc` types (TPPSignInBusinessLogic facade, legacy OPDS parsing) cannot move into Swift-only packages; shells stay behind.
-4. **Swift 6 strict concurrency compounds the churn.** New packages inherit the v6-mode convention (per existing manifests); code that was tolerated in the app target's mode may need real isolation fixes when moved. Treat each move as move+annotate, and use the known traps list (off-main @MainActor closures, `#filePath`) from the Swift-6 test-infra memo.
+4. **Swift 6 strict concurrency compounds the churn.** New packages inherit the v6-mode convention (per existing manifests); code that was tolerated in the app target's mode may need real isolation fixes when moved. Treat each move as move+annotate, and use the known traps list (off-main @MainActor closures, `#filePath`) for Swift 6 test infrastructure.
 5. **Ledger measurement caveats.** Edge inference is name-based; one confirmed invented edge (TriageBotUI↔Palace) means other low-confidence edges may exist, and cycle-count gates must run on import-verified edges or carry confidence weighting (Wave 0 item). Also "hotspots" = fan-in×churn, not complexity — high fan-in on Layer-0 packages is *desired*; the gate must not punish it.
 6. **The systemic test-pollution debt intersects Wave 3a.** The AccountsManager background-crawl is the documented root of much of the flake pollution; the decomposition is the durable fix but also destabilizes the fragile drain/reset choreography in `AppContainer._resetForTesting` mid-wave. The wave brief must include updating the reset seams in the same PRs, and full-suite (not subset) verification per CLAUDE.md is non-negotiable there.
-7. **Two cycles end gate-enforced, not compiler-enforced, in the medium term:** Book↔CatalogUI's view-navigation back-edge (both sides remain app-target Presentation) and anything else Presentation-internal. Compiler enforcement for those arrives only if/when the UI itself is packaged — out of scope here; the ledger layer gate is the enforcement in the interim. Similarly `PalaceAudiobookSession` is conditional on the toolkit (§3a-1); its decomposition happens regardless, its compile-enforcement may lag.
+7. **Two cycles end gate-enforced, not compiler-enforced, in the medium term:** Book↔CatalogUI's view-navigation back-edge (both sides remain app-target Presentation) and anything else Presentation-internal. Compiler enforcement for those arrives only if/when the UI itself is packaged — out of scope here; the ledger layer gate is the enforcement in the interim. Similarly `PalaceAudiobookSession` *(not built)* is conditional on the toolkit (§3a-1); its decomposition happens regardless, its compile-enforcement may lag.
 8. **Timeline realism.** This is a quarter-scale campaign in fleet-time, longer in calendar time if release cycles interleave (release-freeze windows exclude Waves 3b/4 landings). The ratchet (Wave 0) is what makes a long campaign survivable: even if later waves slip, the problem stops compounding — the 19-day +1,400-LOC accretion trend is the strongest argument that Wave 0 lands this week regardless of everything else.
+
+<!-- anchors
+type: AccountsManager AuthDocumentLoader AccountRegistryLoader AccountCredentialResolver AccountRegistryStore AccountRegistryCaching DiskAccountRegistryCache CrawlState AccountNetworking AccountStateStore TPPSettings FeatureFlagProviding ErrorReporting LogArchiveExporting TPPCirculationAnalytics DeviceContext TPPBook TPPBookState TPPBookRegistry AccountScopeProviding ReturnReducer RedirectPolicy UserRetryTracker LoanEvictionPolicy DownloadAccountScopeProviding DownloadCredentialsProviding MyBooksDownloadCenter MyBooksDownloadCenterProviding BorrowOperation TPPSignInBusinessLogic AuthReducer BookOpenRouter BookMetadataService RelatedBooksService BookDetailViewModel AudiobookSessionManager AudiobookPositionResolver PlaybackReadinessGate ChapterTOCNormalizer AudiobookPlaybackRecoveryReducer RemoteConfigProviding ProcessServices AppContainerOwnedServices
+member: TPPSignInBusinessLogic.authState
+test: TPPBookRegistryMutationContractTests TPPBookRegistrySyncContractTests TPPBookRegistryFacadeContractTests BorrowOperationContractTests BookReturnServiceContractTests DownloadStartCoordinatorContractTests BackgroundReconciliationContractTests TPPSignInBusinessLogicCharacterizationTests AccountsManagerCacheReadTests
+-->

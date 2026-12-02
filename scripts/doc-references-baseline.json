@@ -112,21 +112,6 @@
       "target": "recording.yaml"
     },
     {
-      "doc": "docs/Testing/Test_Patterns.md",
-      "kind": "source",
-      "target": "PalaceTests/Fixtures/FixtureLoader.swift"
-    },
-    {
-      "doc": "docs/Testing/Test_Patterns.md",
-      "kind": "source",
-      "target": "PalaceTests/Snapshots/SnapshotTestConfiguration.swift"
-    },
-    {
-      "doc": "docs/Testing/Test_Patterns.md",
-      "kind": "source",
-      "target": "PalaceTests/TestSupport/TPPBookMocker.swift"
-    },
-    {
       "doc": "docs/Testing/Test_Seams_Refactor_Plan.md",
       "kind": "source",
       "target": "Palace/Accounts/User/TPPUserAccountProviding.swift"

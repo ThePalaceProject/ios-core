@@ -3,18 +3,50 @@ name: architectural-triad
 type: evolving
 status: active
 created: 2026-04-27
-last_refresh: 2026-04-27
-freshness_window: 365d
-owners: [general]
 description: "Architectural Triad — Plan and Decision Log"
+purpose: The 3.0.0 plan for dependency injection, the Store reducer pattern and the singleton purge, with what landed and what did not.
+read_when: You need to know why AppContainer, Store and the critical-path reducers have their shape, or which planned names never shipped.
+related: [god-class-decomposition-plan.md, state-management-doctrine.md, singleton-census.md]
 ---
 
 # Architectural Triad — Plan and Decision Log
 
+The triad made `AppContainer` the composition root, added a small `Store` reducer type, and moved the borrow, holds and sign-in state into pure reducers.
+Phases 1 to 5 landed. Phase 6 (packages) landed in a different form. Phase 7 (decomposing `MyBooksDownloadCenter`) moved to [`god-class-decomposition-plan.md`](./god-class-decomposition-plan.md), and the type names planned here were not used.
+Read the status section first. The body below is the original plan and its rationale. Names marked *(not built)* do not exist in the code.
+
+## Status
+
+Checked against the code on 2026-12-02 by searching `Palace/` and `PalaceTests/` for each name.
+
+**Landed**
+
+| Plan item | In the code |
+|---|---|
+| DI root (Phase 1.2) | `AppContainer`, built by `AppContainer.production()`. Tests build their own with `makeTestAppContainer()`. Views read it through `@Environment(\.appContainer)`. |
+| Store (Phase 1.3) | `Store` in `Palace/AppInfrastructure/Store.swift`, tested by `StoreTests`. `HoldsViewModel` drives `HoldsReducer` through it. |
+| Holds reducer (Phase 1b) | `HoldsReducer`, tested by `HoldsReducerTests`. |
+| Borrow reducer (Phase 5) | `BorrowReducer`, tested by `BorrowReducerTests` and `BorrowReducerContractTests`. The pure borrow decisions of `BorrowOperation` are in a separate `BorrowReducerCore`. |
+| Auth reducer (Phase 5) | `AuthReducer` in the `PalaceAuth` package, tested by `AuthReducerTests`. `TPPSignInBusinessLogic.authState` is its source of truth. |
+| Sign-in characterization (Phase 3) | `TPPSignInBusinessLogicCharacterizationTests`, `TPPSignInCapabilitiesCharacterizationTests`, `TPPSignInFlowCharacterizationTests` in `PalaceTests/Decomp/`. |
+| Packages (Phase 6) | Phase 1.1 deleted the unused packages. Phase 6 then created real ones: `PalaceKeychain`, `PalaceCatalog` and `PalaceAuth` exist and the app target imports each. Eleven more followed under the decomposition plan, so `Palace/Packages/` exists again. |
+
+**Not done, or done differently**
+
+| Plan item | What happened |
+|---|---|
+| `BookActionHandler` characterization (Phase 3) | The type was deleted instead. It is not in the code. |
+| `ReaderReducer` (Phase 5b) | Deferred and not built. Reader open is not Store-driven, so the Phase 5 exit row is not met for the reader. |
+| `PalaceReader`, `PalaceAudiobooks` packages (Phase 6) | Not built. |
+| `ModuleEnvironment` protocol and `AppInfrastructure/ModuleComposition.swift` (Phase 6 exit) | Not built. Packages declare their own seam protocols instead (for example `AccountScopeProviding`, `FeatureFlagProviding`). |
+| `DownloadQueue`, `ProgressPublisher`, `URLSessionBroker`, `DRMFulfillmentDispatcher`, `RetryPolicy` (Phase 7) | Not built under these names. The extracted download collaborators are `DownloadQueueOrchestrator`, `DownloadThrottlingService`, `DownloadTaskPersistence`, `DownloadTaskLifecycleService`, `DownloadStartReducer` and `ReturnReducer`. See the decomposition plan. |
+| No production file over 1,000 lines (Phase 7 exit) | Not met. `MyBooksDownloadCenter.swift`, `AudiobookSessionManager.swift`, `BookDetailViewModel.swift` and `TPPSignInBusinessLogic.swift` are each over 1,000 lines. |
+
+
 > Multi-phase architectural work to close the gap between the modernize/whole-shot refactor's claimed state and the actual state. Three axes: dependency injection adoption, the Store reducer pattern, and the singleton / god-class purge.
 
 **Target release:** 3.0.0
-**Status (2026-04-27):** Phases 1–5 shipped via PRs #866 + #867. Phases 6–7 planned.
+**Status (2026-04-27, original):** Phases 1–5 shipped via PRs #866 + #867. Phases 6–7 planned. See the status section above for the current state.
 
 ---
 
@@ -123,7 +155,7 @@ Per-file recipe:
 Write behavior-pinning tests for files with 0 dedicated coverage:
 
 - `TPPSignInBusinessLogic.swift` (758 LOC, 0 tests, 16 test files touch it indirectly)
-- `BookActionHandler.swift` (later deleted instead — it was dead code)
+- `BookActionHandler.swift` *(deleted, not tested)* — it was dead code
 
 Tests cover: happy-path auth, auth-error branches, credential persistence, borrow happy path, borrow failure, hold placement, hold release.
 
@@ -150,7 +182,7 @@ Top offender services rewired via injected collaborators. Ran in parallel via 5 
 Reducer-extract sign-in and borrow flows:
 
 - **`BorrowReducer`** — 12 actions covering borrow / download / return / reserve / cancel + auth-prompt callbacks. 19 reducer-as-pure-function tests. Integrated into `BookDetailViewModel.bindRegistryState` via a `snapshotBorrowState() / reduce / applyBorrowState` round trip — replaces the legacy inline switch. The snapshot/apply pattern preserves the existing 81 `BookDetailViewModelTests` (which directly mutate `@Published` properties) without rewriting them, because the reducer mirrors state through the VM rather than wrapping the VM in a Store.
-- **`AuthReducer`** — 13 actions covering sign-in start, credential validation, success, failure, sign-out, OIDC/SAML browser callbacks. 21 reducer tests. **Integrated** into `TPPSignInBusinessLogic`: `authState` (`Palace/SignInLogic/TPPSignInBusinessLogic.swift:211`) is the source of truth for in-flight sign-in state, and the legacy `@objc` properties are computed from it through `dispatch(_:)`. The characterization tests that gated the integration exist under `PalaceTests/Decomp/` (`TPPSignInBusinessLogicCharacterizationTests`, `TPPSignInCapabilitiesCharacterizationTests`, `TPPSignInFlowCharacterizationTests`). `.bearerTokenReceived` returns the credential-validation effect, which `dispatch(_:)` starts; the other branches return `.none`, and the remaining side effects stay in `TPPSignInBusinessLogic` (see [state-management-doctrine.md](./state-management-doctrine.md#tracked-debt--allowed-each-with-a-finish-line)).
+- **`AuthReducer`** — 13 actions covering sign-in start, credential validation, success, failure, sign-out, OIDC/SAML browser callbacks. 21 reducer tests. **Integrated** into `TPPSignInBusinessLogic`: `TPPSignInBusinessLogic.authState` is the source of truth for in-flight sign-in state, and the legacy `@objc` properties are computed from it through `dispatch(_:)`. The characterization tests that gated the integration exist under `PalaceTests/Decomp/` (`TPPSignInBusinessLogicCharacterizationTests`, `TPPSignInCapabilitiesCharacterizationTests`, `TPPSignInFlowCharacterizationTests`). `.bearerTokenReceived` returns the credential-validation effect, which `dispatch(_:)` starts; the other branches return `.none`, and the remaining side effects stay in `TPPSignInBusinessLogic` (see [state-management-doctrine.md](./state-management-doctrine.md#tracked-debt--allowed-each-with-a-finish-line)).
 
 **Mutation testing on Phase 5 reducers:** 6/6 mutants killed (100% kill rate) — every conditional flip and return-value flip in both reducers is caught by the dedicated reducer tests. Per the project's "critical path tests must be air-tight" rule, this is the bar.
 
@@ -163,8 +195,8 @@ Narrow public interfaces via real SPM modules. Order by risk:
 1. **`PalaceKeychain`** — 3 files, lowest risk, proves toolchain
 2. **`PalaceCatalog`** — `CatalogDomain` + `CatalogUI` merged (already cohesive)
 3. **`PalaceAuth`** — `SignInLogic` + `Accounts/User` + `Accounts/Library` + Keychain dep — was to land after the AuthReducer integration into `TPPSignInBusinessLogic`; that integration is done, and `AuthReducer` lives in `Palace/Packages/PalaceAuth/`
-4. **`PalaceReader`** — `Reader2` + PDF
-5. **`PalaceAudiobooks`** — stretch
+4. **`PalaceReader`** *(not built)* — `Reader2` + PDF
+5. **`PalaceAudiobooks`** *(not built)* — stretch
 
 Key constraint: don't recreate the deleted `PalaceFoundation`/`PalaceNetworking` mistake — new modules **must be load-bearing on day 1** (≥1 import from the app target).
 
@@ -172,11 +204,11 @@ Key constraint: don't recreate the deleted `PalaceFoundation`/`PalaceNetworking`
 
 `MyBooksDownloadCenter.swift` is 3,036 LOC. Phase 4 only de-singletonized it; the body is intact. Decompose into:
 
-- `DownloadQueue`
-- `ProgressPublisher`
-- `URLSessionBroker`
-- `DRMFulfillmentDispatcher`
-- `RetryPolicy`
+- `DownloadQueue` *(not built)*
+- `ProgressPublisher` *(not built)*
+- `URLSessionBroker` *(not built)*
+- `DRMFulfillmentDispatcher` *(not built)*
+- `RetryPolicy` *(not built)*
 
 Each piece becomes its own injectable type. The aggregator becomes a thin coordinator.
 
@@ -226,8 +258,8 @@ At the time of this phase, `TPPSignInBusinessLogic` was 758 LOC, ObjC-bridged, w
 | 3 | ≥30 new tests on each previously-untested critical-path file; mutation kill rate ≥40% |
 | 4 | Total `.shared` call site count drops below 200 (excluding composition roots and platform shims); no init-cycle deadlocks in full-suite runs |
 | 5 | All three flows (sign-in, borrow, reader-open) Store-driven with ≥80% reducer test coverage and 100% mutation kill on conditional / return-value mutants |
-| 6 | Each SPM module exports `public protocol ModuleEnvironment`; app target composes in `AppInfrastructure/ModuleComposition.swift`; modules do NOT import `AppContainer` |
-| 7 | No production file >1,000 LOC except acceptable composition roots |
+| 6 | *(not met; see Status)* Each SPM module exports `public protocol ModuleEnvironment`; app target composes in `AppInfrastructure/ModuleComposition.swift`; modules do NOT import `AppContainer` |
+| 7 | *(not met; see Status)* No production file >1,000 LOC except acceptable composition roots |
 
 ---
 
@@ -235,3 +267,9 @@ At the time of this phase, `TPPSignInBusinessLogic` was 758 LOC, ObjC-bridged, w
 
 - [#866 — Architectural Triad: DI adoption, Store pattern, singleton purge (Phases 1-4)](https://github.com/ThePalaceProject/ios-core/pull/866) — 27 commits, `develop` base
 - [#867 — Architectural Triad: Borrow + Auth reducers (Phase 5)](https://github.com/ThePalaceProject/ios-core/pull/867) — 3 commits, stacked on #866
+
+<!-- anchors
+type: AppContainer Store HoldsReducer HoldsViewModel BorrowReducer BorrowReducerCore AuthReducer TPPSignInBusinessLogic MyBooksDownloadCenter DownloadQueueOrchestrator DownloadThrottlingService DownloadTaskPersistence DownloadTaskLifecycleService DownloadStartReducer ReturnReducer AccountScopeProviding FeatureFlagProviding
+member: AppContainer.production TPPSignInBusinessLogic.authState
+test: StoreTests HoldsReducerTests BorrowReducerTests BorrowReducerContractTests AuthReducerTests TPPSignInBusinessLogicCharacterizationTests TPPSignInCapabilitiesCharacterizationTests TPPSignInFlowCharacterizationTests
+-->
