@@ -1,0 +1,177 @@
+"""The macOS workflows wait for the cheap checks, and a red one never starts macOS.
+
+Unit Tests and NonDRM Build each have a `preflight` job that runs
+scripts/ci-preflight-wait.py. These tests read the workflow YAML and evaluate
+the real `if:` conditions and gate script, so a condition that reads right but
+evaluates wrong fails here.
+
+The property that makes skipping safe: `build-nodrm` is a required check and a
+skipped job reports as passed. So a red cheap check must also leave a required
+check red: tooling-integrity or flake-lint are themselves required, and a red
+pr-text must make Unit Tests' `build-and-test` red.
+"""
+from __future__ import annotations
+
+import importlib.util
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gh_expr import evaluate  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+WF = REPO / ".github" / "workflows"
+CHEAP = ["tooling-integrity", "flake-lint", "pr-text"]
+MACOS = ["unit-testing.yml", "non-drm-build.yml"]
+
+_spec = importlib.util.spec_from_file_location("ci_preflight_wait", REPO / "scripts/ci-preflight-wait.py")
+pw = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pw)
+
+
+def load(name):
+    return yaml.safe_load((WF / name).read_text())
+
+
+def needs(job):
+    n = job.get("needs", [])
+    return [n] if isinstance(n, str) else list(n)
+
+
+def preflight(name):
+    return load(name)["jobs"]["preflight"]
+
+
+# --- the preflight job ------------------------------------------------------
+
+@pytest.mark.parametrize("wf", MACOS)
+def test_preflight_runs_on_ubuntu_with_no_needs_and_read_only_checks(wf):
+    job = preflight(wf)
+    assert job["runs-on"] == "ubuntu-latest"
+    assert "needs" not in job, "preflight must start at once, beside `changes`"
+    assert "if" not in job, "a skipped preflight would skip the build"
+    assert job["permissions"] == {"checks": "read", "contents": "read"}
+
+
+@pytest.mark.parametrize("wf", MACOS)
+def test_preflight_waits_for_exactly_the_cheap_checks_on_the_head_commit(wf):
+    step = next(s for s in preflight(wf)["steps"] if "ci-preflight-wait.py" in str(s.get("run", "")))
+    words = step["run"].split()
+    named = [words[i + 1] for i, w in enumerate(words) if w == "--check"]
+    assert named == CHEAP
+    assert step["env"]["SHA"] == "${{ github.event.pull_request.head.sha }}"
+    assert "--deadline-minutes" not in step["run"], "the script's 20-minute default is the design"
+    assert preflight(wf)["timeout-minutes"] > 20
+
+
+def test_the_cheap_check_names_are_real_job_names():
+    """A renamed job would leave the poll waiting for a check that never appears."""
+    tooling = load("tooling-checks.yml")["jobs"]
+    hygiene = load("pr-hygiene.yml")["jobs"]
+    for name in CHEAP:
+        job = tooling.get(name) or hygiene.get(name)
+        assert job is not None, f"no job named {name}"
+        assert job.get("name", name) == name
+
+
+@pytest.mark.parametrize("wf", MACOS)
+@pytest.mark.parametrize("event,author,waits", [
+    ("merge_group", "", False),
+    ("workflow_dispatch", "", False),
+    ("pull_request", "dependabot[bot]", False),
+    ("pull_request", "someone", True),
+])
+def test_preflight_waits_only_on_human_pull_requests(wf, event, author, waits):
+    """Every step skips otherwise, so the job passes at once."""
+    ctx = {"github.event_name": event, "github.event.pull_request.user.login": author}
+    steps = preflight(wf)["steps"]
+    assert steps
+    assert [evaluate(s.get("if"), ctx) for s in steps] == [waits] * len(steps)
+
+
+# --- the macOS jobs never start on a red preflight --------------------------
+
+def _ctx(event="pull_request", run="true", changes="success", pre="success"):
+    return {"github.event_name": event, "needs.changes.outputs.run": run,
+            "needs.changes.result": changes, "needs.preflight.result": pre}
+
+
+@pytest.mark.parametrize("wf", MACOS)
+@pytest.mark.parametrize("pre", ["failure", "cancelled", "skipped"])
+@pytest.mark.parametrize("event,run,changes", [
+    ("pull_request", "true", "success"),
+    ("pull_request", "", "failure"),          # noDRM builds when `changes` failed
+    ("workflow_dispatch", "true", "success"),
+])
+def test_no_macos_build_unless_preflight_succeeded(wf, pre, event, run, changes):
+    build = load(wf)["jobs"]["build"]
+    assert "preflight" in needs(build)
+    assert not evaluate(build["if"], _ctx(event, run, changes, pre))
+
+
+@pytest.mark.parametrize("wf", MACOS)
+def test_a_green_preflight_keeps_the_build_running_on_a_pull_request(wf):
+    assert evaluate(load(wf)["jobs"]["build"]["if"], _ctx())
+
+
+# --- a red cheap check leaves a required check red ---------------------------
+
+def _gate(tmp_path, **env):
+    job = load("unit-testing.yml")["jobs"]["build-and-test"]
+    run = next(s for s in job["steps"] if s.get("id") == "eval")["run"]
+    out = tmp_path / "out"
+    out.write_text("")
+    base = {"GITHUB_OUTPUT": str(out), "CHANGES": "success", "RUN": "true", "FLOORS": "",
+            "FLOORS_STATUS": "", "EVENT": "pull_request", "PREFLIGHT": "success",
+            "BUILD": "skipped", "TEST": "skipped", "REPORT": "skipped"}
+    return subprocess.run(["bash", "-c", run], capture_output=True, text=True,
+                          env={**os.environ, **base, **env})
+
+
+def test_the_gate_reads_the_preflight_result():
+    job = load("unit-testing.yml")["jobs"]["build-and-test"]
+    assert "preflight" in needs(job)
+    assert job["if"] == "always()"
+    ev = next(s for s in job["steps"] if s.get("id") == "eval")
+    assert ev["env"]["PREFLIGHT"] == "${{ needs.preflight.result }}"
+
+
+@pytest.mark.parametrize("red", CHEAP)
+@pytest.mark.parametrize("run", ["true", "false"])
+def test_a_red_cheap_check_leaves_build_and_test_red(tmp_path, red, run):
+    """The chain end to end: the poll ends red, so preflight fails, the build is
+    skipped, build-nodrm reports skipped (passed), and build-and-test is red."""
+    runs = {n: [{"name": n, "id": 1, "status": "completed", "conclusion": "success"}] for n in CHEAP}
+    runs[red] = [{"name": red, "id": 1, "status": "completed", "conclusion": "failure"}]
+    rc = pw.wait(lambda n: runs[n], CHEAP, deadline_s=0, interval_s=0,
+                 now=lambda: 0, sleep=lambda _s: None, log=lambda _m: None)
+    assert rc == 1
+    pre = "failure"
+    for wf in MACOS:
+        assert not evaluate(load(wf)["jobs"]["build"]["if"], _ctx(pre=pre))
+    r = _gate(tmp_path, RUN=run, PREFLIGHT=pre)
+    assert r.returncode == 1, r.stdout
+    assert "preflight: failure" in r.stdout
+
+
+def test_build_and_test_still_passes_a_docs_only_pull_request(tmp_path):
+    r = _gate(tmp_path, RUN="false", PREFLIGHT="success")
+    assert r.returncode == 0, r.stdout
+
+
+def test_build_and_test_still_passes_the_merge_queue(tmp_path):
+    r = _gate(tmp_path, EVENT="merge_group", PREFLIGHT="success")
+    assert r.returncode == 0, r.stdout
+
+
+def test_the_required_check_names_are_unchanged():
+    unit = load("unit-testing.yml")["jobs"]
+    assert "build-and-test" in unit and "name" not in unit["build-and-test"]
+    assert load("non-drm-build.yml")["jobs"]["build"]["name"] == "build-nodrm"
+    for wf in MACOS:
+        assert "name" not in preflight(wf), "preflight must not take a required check's name"

@@ -30,7 +30,7 @@ def load(name):
 
 def ctx(event, run="true", changes="success"):
     return {"github.event_name": event, "needs.changes.outputs.run": run,
-            "needs.changes.result": changes}
+            "needs.changes.result": changes, "needs.preflight.result": "success"}
 
 
 def test_the_unit_build_skips_only_in_the_merge_queue():
@@ -59,7 +59,7 @@ def _gate(tmp_path, **env):
     out = tmp_path / "out"
     out.write_text("")
     base = {"GITHUB_OUTPUT": str(out), "CHANGES": "success", "RUN": "true", "FLOORS": "",
-            "FLOORS_STATUS": "", "DRAFT": "false"}
+            "FLOORS_STATUS": "", "DRAFT": "false", "PREFLIGHT": "success"}
     return subprocess.run(["bash", "-c", run], capture_output=True, text=True,
                           env={**os.environ, **base, **env})
 

@@ -90,16 +90,53 @@ jobs:
               out.write(f"run={'true' if hits else 'false'}\n")
           PY
 
+  # Wait for the cheap Ubuntu checks on the same commit before any macOS job
+  # starts: a red tooling-integrity, flake-lint or pr-text never starts macOS.
+  # `needs` cannot cross workflows, so this polls the commit's check runs
+  # (scripts/ci-preflight-wait.py). An API error, or a check still absent or
+  # running at the deadline, starts macOS. The merge queue, a dispatch and a
+  # Dependabot pull request (no pr-text run) pass at once. After a red
+  # preflight with no new push, "Re-run failed jobs" starts the build.
+  # A skipped build-nodrm reports as passed; that is safe only because the
+  # same red check also leaves tooling-integrity or Unit Tests' build-and-test
+  # red (pinned by scripts/tests/test_preflight_workflow_wiring.py).
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      checks: read
+      contents: read
+    # Both steps skip outside a human pull request, so the job passes at once.
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-preflight-wait.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Wait for tooling-integrity, flake-lint and pr-text
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci-preflight-wait.py --repo "${{ github.repository }}" --sha "$SHA" \
+            --check tooling-integrity --check flake-lint --check pr-text
+
   build:
-    needs: changes
+    needs: [changes, preflight]
     # A failed `changes` job builds rather than skips: a skipped job reports as
     # passed, so skipping on an error would pass the check without a build.
     # Not in the merge queue: a pull request enters it only with this check
     # green, and a queue entry waiting for a macOS runner past the queue's
     # 60-minute timeout was dropped with nothing red. The nightly full run
     # builds the combined tree; the queue re-runs only the Ubuntu checks.
+    # A red cheap check never starts macOS: `!cancelled()` below drops the
+    # implicit success() on `needs`, so the preflight result is tested here.
     if: >-
-      github.event_name != 'merge_group'
+      needs.preflight.result == 'success'
+      && github.event_name != 'merge_group'
       && !cancelled() && (needs.changes.result != 'success'
       || needs.changes.outputs.run == 'true' || github.event_name != 'pull_request')
     # The check name differs from Unit Tests' `build`: required checks match by
