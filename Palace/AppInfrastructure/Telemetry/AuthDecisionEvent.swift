@@ -51,6 +51,25 @@ public struct AuthDecisionEvent: Error, CustomNSError {
         }
     }
 
+    /// Whether this decision is a failure. A refresh start, a success and a
+    /// classifier `ok` on a 2xx are normal events and go to the outcome
+    /// channel; everything else stays a non-fatal error.
+    var isFailure: Bool {
+        switch payload.step {
+        case .coordinatorRefreshStarted:
+            return false
+        case .coordinatorRefreshCompleted, .coordinatorSilentRefresh, .tokenRefreshCompleted:
+            return payload.decision != "success"
+        case .classifierClassified:
+            // The classifier runs on failed responses, where `ok` means a
+            // cross-domain 401 and may be the request's only report.
+            guard let status = payload.statusCode, (200..<300).contains(status) else { return true }
+            return payload.decision != "ok"
+        case .coordinatorModalCancelled, .samlCookieValidationFailed:
+            return true
+        }
+    }
+
     /// Flat dictionary of fields the dashboard exposes for filtering.
     /// Sourced from `AuthDecisionPayload.dashboardFields` so the PalaceAuth
     /// payload retains the canonical shape and the main target just maps
