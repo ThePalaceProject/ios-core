@@ -132,7 +132,9 @@ fi
 # renames, index rows, shrinking baselines) and stage them with this commit.
 # Stub entries are allowed here and rejected in CI, which runs the same check
 # without --fix. See scripts/check-doc-references-resolve.py.
-if [[ -f "$REPO_ROOT_M1/scripts/check-doc-references-resolve.py" ]] \
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "pre-commit: python3 not found; skipping the doc repair (CI still checks the docs)." >&2
+elif [[ -f "$REPO_ROOT_M1/scripts/check-doc-references-resolve.py" ]] \
    && git diff --cached --name-only | grep -qE '\.(swift|md)$|doc-references-baseline\.json$'; then
   if ! (cd "$REPO_ROOT_M1" && python3 scripts/check-doc-references-resolve.py --fix --allow-stubs --stage) >&2; then
     echo "pre-commit: the docs need the edits listed above (--fix repaired what it could)." >&2

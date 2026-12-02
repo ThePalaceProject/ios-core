@@ -94,7 +94,13 @@ pass "scratch fixture: new dangling reference blocks (exit 1)"
 case "$INVOCATION" in
   *--fix*|*--allow-stubs*|*--stage*) fail "CI must not repair or accept stubs: $INVOCATION" ;;
 esac
-pass "CI invocation is read-only"
+VERIFY_PR="$REPO/scripts/verify-pr.sh"
+VP_INVOCATION="$(grep -o 'python3 scripts/check-doc-references-resolve\.py[^)|&;]*' "$VERIFY_PR" | head -1)"
+[ -n "$VP_INVOCATION" ] || fail "verify-pr.sh no longer invokes the detector"
+case "$VP_INVOCATION" in
+  *--fix*|*--allow-stubs*|*--stage*) fail "verify-pr.sh must not repair or accept stubs: $VP_INVOCATION" ;;
+esac
+pass "CI invocation is read-only (workflow and verify-pr.sh)"
 
 HOOK="$REPO/scripts/git-hooks/pre-commit"
 grep -q 'check-doc-references-resolve.py --fix --allow-stubs --stage' "$HOOK" \
@@ -106,6 +112,7 @@ pass "pre-commit hook runs --fix --stage"
 #     read-only check then rejects the stub, as CI would.
 HOOKREPO="$(mktemp -d)"
 cleanup_hook() { rm -rf "$HOOKREPO"; }
+trap 'cleanup; cleanup_hook' EXIT
 cp -R "$REPO/scripts" "$HOOKREPO/scripts"
 mkdir -p "$HOOKREPO/docs/architecture" "$HOOKREPO/Palace/Cart"
 printf '{"known_dangling": [], "line_citations": {}, "unmodelled_types": []}\n' \

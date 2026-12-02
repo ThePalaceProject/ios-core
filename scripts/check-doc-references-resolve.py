@@ -546,12 +546,12 @@ def mermaid_states_and_edges(diagram: str) -> tuple[set, set]:
     return states, edges
 
 
-def check_anchors(root: str, tracked: set) -> list[str]:
+def check_anchors(root: str, tracked: set, index=None) -> list[str]:
     """Every anchor claim that does not hold, as 'doc: message' lines."""
     docs = anchored_docs(root)
     if not docs:
         return []
-    index = SwiftIndex(root, tracked)
+    index = index or SwiftIndex(root, tracked)
     problems = []
     for rel, text in docs:
         if len(LOOSE_BLOCK_RE.findall(text)) != len(ANCHOR_BLOCK_RE.findall(text)):
@@ -578,7 +578,15 @@ def check_anchors(root: str, tracked: set) -> list[str]:
 
 def verify_anchor(index, kind, name, listed) -> list[str]:
     if kind == "type":
-        return [] if index.types(name) else [f"type {name} is not declared under Palace/"]
+        found = {".".join(d.path): d.file for d in index.types(name)}
+        if name in found:
+            found = {name: found[name]}  # the exact path wins over nested namesakes
+        if not found:
+            return [f"type {name} is not declared under Palace/"]
+        if len(found) > 1:
+            where = ", ".join(f"{q} in {f}" for q, f in sorted(found.items()))
+            return [f"type {name} matches more than one declaration ({where}); qualify it"]
+        return []
     if kind == "member":
         type_name, _, member = name.rpartition(".")
         if not type_name:
@@ -832,8 +840,16 @@ def check_coverage(root: str, index) -> tuple[list, list]:
     if not os.path.exists(path):
         return [], []
     with open(path, encoding="utf-8") as fh:
-        names = anchored_names(fh.read())
-    unanchored = {t for t in model_types(index) if not is_anchored(t, names)}
+        text = fh.read()
+    names = anchored_names(text)
+    # An anchor alone is not a description: the type must also be named in the
+    # page's text, so deleting a stub line but keeping its anchor still fails.
+    prose = ANCHOR_BLOCK_RE.sub("", text)
+    described = set(re.findall(r"`[^`\n]*?([A-Za-z_][A-Za-z0-9_]*)[^`\n]*`", prose))
+    described |= {w for span in re.findall(r"`([^`\n]+)`", prose)
+                  for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", span)}
+    unanchored = {t for t in model_types(index)
+                  if not (is_anchored(t, names) and t.split(".")[-1] in described)}
     baseline = set(load_unmodelled_baseline(root))
     return sorted(unanchored - baseline), sorted(baseline - unanchored)
 
@@ -944,81 +960,120 @@ def _decl_names(decls, tests_only=False):
     return {(d.kind, d.path[-1]) for d in decls if d.kind != "extension"}
 
 
+MEMBER_KIND_RE = re.compile(
+    r"\b(func|var|let|init|subscript|typealias|associatedtype|case)\s+"
+    r"`?([A-Za-z_][A-Za-z0-9_]*)`?")
+
+
 def _members_of(decls, type_name):
+    """(keyword, name) pairs, so a removed func is only matched to an added func."""
     out = set()
     for d in decls:
         if d.path[-1] == type_name:
-            out.update(MEMBER_RE.findall(d.local))
+            out.update(MEMBER_KIND_RE.findall(d.local))
     return out
 
 
-def find_rename(root: str, base: str, kind: str, name: str):
-    """The new name for `name` when the rename is clear, else None."""
-    owner, _, leaf = name.rpartition(".") if kind in ("member",) else ("", "", name)
-    if kind == "test":
+def _changed_swift(root: str, base: str) -> list:
+    """Swift files that differ between `base` and the working tree. A rename
+    can only come from one of these, so nothing else is read."""
+    out = _git(root, "diff", "--name-only", base, "--", "*.swift").stdout.split()
+    return [f for f in out if os.path.exists(os.path.join(root, f))]
+
+
+def find_rename(root: str, base: str, kind: str, name: str, changed: list):
+    """The new name for `name` when the rename is clear, else None. Clear means
+    one changed file lost exactly this name and gained exactly one other name of
+    the same kind (for a member: in the same owner type), and no other file
+    disagrees."""
+    if kind == "member":
+        owner, _, leaf = name.rpartition(".")
+    elif kind == "test":
         owner, _, method = name.partition(".")
         owner, leaf = (owner, method) if method else ("", owner)
-    leaf_simple = leaf.split(".")[-1]
-    hits = _git(root, "grep", "-lw", leaf_simple, base, "--", "*.swift").stdout.split("\n")
+    else:
+        owner, leaf = "", name
+    owner_simple, leaf_simple = owner.split(".")[-1], leaf.split(".")[-1]
     candidates = set()
-    for hit in filter(None, hits):
-        rel = hit.split(":", 1)[1] if ":" in hit else hit
+    for rel in changed:
         old_text = _git(root, "show", f"{base}:{rel}").stdout
-        full = os.path.join(root, rel)
-        if not os.path.exists(full):
+        if not re.search(r"(?<![A-Za-z0-9_])" + re.escape(leaf_simple) + r"(?![A-Za-z0-9_])", old_text):
             continue
-        with open(full, encoding="utf-8") as fh:
+        with open(os.path.join(root, rel), encoding="utf-8") as fh:
             new_text = fh.read()
         old_decls, new_decls = scan_swift(old_text, rel), scan_swift(new_text, rel)
         if owner:
-            before = _members_of(old_decls, owner.split(".")[-1])
-            after = _members_of(new_decls, owner.split(".")[-1])
-            if leaf_simple in before and leaf_simple not in after:
-                added = after - before
-                if len(added) == 1:
-                    candidates.add(next(iter(added)))
+            before = _members_of(old_decls, owner_simple)
+            after = _members_of(new_decls, owner_simple)
+            removed, added = before - after, after - before
+            if ({n for _, n in removed} == {leaf_simple} and len(removed) == 1
+                    and len(added) == 1 and next(iter(added))[0] == next(iter(removed))[0]):
+                candidates.add(next(iter(added))[1])
         else:
             before, after = _decl_names(old_decls), _decl_names(new_decls)
             gone = [k for k, n in before - after if n == leaf_simple]
-            if gone:
-                added = [n for k, n in after - before if k == gone[0]]
-                if len(added) == 1:
-                    candidates.add(added[0])
+            removed = [n for k, n in before - after if gone and k == gone[0]]
+            added = [n for k, n in after - before if gone and k == gone[0]]
+            if gone and removed == [leaf_simple] and len(added) == 1:
+                candidates.add(added[0])
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
-def fix_renames(root: str, base: str = "HEAD") -> list[str]:
+def _rename_in_doc(text: str, old: str, new: str, owner: str) -> str:
+    """Rewrite a renamed symbol only where the doc names code: anchor-block
+    lines and backticked spans. Prose and front matter stay as written, so a
+    member called `book` does not rewrite the word "book"."""
+    word = r"(?<![A-Za-z0-9_])" + re.escape(old) + r"(?![A-Za-z0-9_])"
+    if owner:
+        word = r"(?<![A-Za-z0-9_])" + re.escape(owner) + r"\." + re.escape(old) + r"(?![A-Za-z0-9_])"
+        repl = f"{owner}.{new}"
+    else:
+        repl = new
+
+    def in_block(block):
+        return re.sub(word, repl, block.group(0))
+
+    def in_span(span):
+        inner = span.group(1)
+        if owner and inner == old:
+            return f"`{new}`"
+        return "`" + re.sub(word, repl, inner) + "`"
+
+    text = ANCHOR_BLOCK_RE.sub(in_block, text)
+    parts = re.split(r"(```.*?```)", text, flags=re.S)
+    for i in range(0, len(parts), 2):  # outside fenced blocks only
+        parts[i] = re.sub(r"`([^`\n]+)`", in_span, parts[i])
+    return "".join(parts)
+
+
+def fix_renames(root: str, base: str, index) -> list[str]:
     if _git(root, "rev-parse", "--verify", "-q", base).returncode != 0:
         return []
     docs = anchored_docs(root)
-    if not docs:
+    changed = _changed_swift(root, base) if docs else []
+    if not changed:
         return []
-    index = SwiftIndex(root, tracked_paths(root))
     changes = []
     for rel, text in docs:
-        renames = {}
+        fixed = text
         for block in ANCHOR_BLOCK_RE.finditer(text):
             anchors, _ = parse_anchor_block(block.group(1))
             for kind, name, listed in anchors:
                 if kind == "cases" or not verify_anchor(index, kind, name, listed):
                     continue
+                new = find_rename(root, base, kind, name, changed)
                 if kind == "member":
-                    old = name.rpartition(".")[2]
-                elif kind == "test":
-                    old = name.partition(".")[2] or name.partition(".")[0]
+                    owner, _, old = name.rpartition(".")
+                elif kind == "test" and "." in name:
+                    owner, _, old = name.partition(".")
                 else:
-                    old = name.split(".")[-1]
-                new = find_rename(root, base, kind, name)
+                    owner, old = "", name.split(".")[-1]
                 if new and new != old:
-                    renames[old] = new
-        if not renames:
-            continue
-        fixed = text
-        for old, new in renames.items():
-            fixed = re.sub(r"(?<![A-Za-z0-9_])" + re.escape(old) + r"(?![A-Za-z0-9_])", new, fixed)
-        with open(os.path.join(root, rel), "w", encoding="utf-8") as fh:
-            fh.write(fixed)
-        changes += [f"renamed {o} to {n} in {rel}" for o, n in sorted(renames.items())]
+                    fixed = _rename_in_doc(fixed, old, new, owner)
+                    changes.append(f"renamed {name} to {new} in {rel}")
+        if fixed != text:
+            with open(os.path.join(root, rel), "w", encoding="utf-8") as fh:
+                fh.write(fixed)
     return changes
 
 
@@ -1067,11 +1122,10 @@ def fix_unmodelled_baseline(root: str, stale: list) -> list[str]:
     return [f"removed {t} from unmodelled_types (now anchored or gone)" for t in stale]
 
 
-def fix_anchored_docs(root: str) -> list[str]:
+def fix_anchored_docs(root: str, index) -> list[str]:
     docs = anchored_docs(root)
     if not docs:
         return []
-    index = SwiftIndex(root, tracked_paths(root))
     changes = []
     for rel, text in docs:
         fixed = fix_doc_text(index, text)
@@ -1099,6 +1153,17 @@ def stage_fixes(root: str, before: dict, dirty_before: set) -> bool:
     stage; returns False when that happens."""
     after = _snapshot(root, before)
     ok = True
+    changed = sorted(p for p in before if before[p] != after[p])
+    # `git commit <paths>` runs the hook against a temporary index; staging
+    # there would leave the real index holding the old doc, and the next
+    # commit would revert the repair.
+    index_file = os.environ.get("GIT_INDEX_FILE", "")
+    if changed and os.path.basename(index_file).startswith("next-index"):
+        print("not staged: this commit names paths, so it uses a temporary index. "
+              "Add these files and commit again:")
+        for rel in changed:
+            print(f"  {rel}")
+        return False
     for rel in sorted(p for p in before if before[p] != after[p]):
         if rel in dirty_before:
             print(f"not staged: {rel} had unstaged edits before --fix; review and stage it")
@@ -1109,10 +1174,10 @@ def stage_fixes(root: str, before: dict, dirty_before: set) -> bool:
     return ok
 
 
-def run_fixes(root: str, base: str) -> list[str]:
-    changes = fix_renames(root, base)
-    changes += fix_anchored_docs(root)
-    index = SwiftIndex(root, tracked_paths(root))
+def run_fixes(root: str, base: str, index) -> list[str]:
+    # The Swift tree does not change during a run, so one index serves every step.
+    changes = fix_renames(root, base, index)
+    changes += fix_anchored_docs(root, index)
     new_types, stale_types = check_coverage(root, index)
     if new_types:
         changes += add_model_stubs(root, index, new_types)
@@ -1143,13 +1208,23 @@ def main() -> int:
     args = ap.parse_args()
     root = os.path.abspath(args.root)
 
+    index = SwiftIndex(root, tracked_paths(root))
     staged_ok = True
-    if args.fix:
+    unstaged_swift = (_git(root, "diff", "--name-only", "--", "*.swift").stdout.split()
+                      if args.stage else [])
+    if args.fix and unstaged_swift:
+        # The repairs read the working tree; with unstaged Swift edits they
+        # could stage a doc that matches code this commit does not contain.
+        print("doc repair skipped: these Swift files have unstaged edits, so the "
+              "docs cannot be repaired for this commit alone:")
+        for f in unstaged_swift:
+            print(f"  {f}")
+    elif args.fix:
         watched = [p for p in tracked_paths(root)
                    if p.endswith(".md") or p == f"scripts/{BASELINE_NAME}"]
         dirty = set(_git(root, "diff", "--name-only").stdout.split())
         before = _snapshot(root, watched)
-        for change in run_fixes(root, args.base):
+        for change in run_fixes(root, args.base, index):
             print(f"fixed: {change}")
         if args.stage:
             staged_ok = stage_fixes(root, before, dirty)
@@ -1183,7 +1258,7 @@ def main() -> int:
             return 1
         unmodelled = None
         if args.accept_new:
-            new_types, stale_types = check_coverage(root, SwiftIndex(root, tracked_paths(root)))
+            new_types, stale_types = check_coverage(root, index)
             unmodelled = sorted((set(load_unmodelled_baseline(root)) | set(new_types))
                                 - set(stale_types))
         write_baseline(root, found, citation_counts, unmodelled)
@@ -1230,7 +1305,7 @@ def main() -> int:
             print(f"  {doc}  ->  {now} line citation(s), baseline {was}")
 
     tracked = tracked_paths(root)
-    anchor_problems = check_anchors(root, tracked)
+    anchor_problems = check_anchors(root, tracked, index)
     if anchor_problems:
         print("\nA doc's anchors do not match the code. `" + FIX_HINT + "` rewrites "
               "`cases:` lists and `%% transitions:` diagrams from the code and follows "
@@ -1238,7 +1313,7 @@ def main() -> int:
         for problem in anchor_problems:
             print(f"  {problem}")
 
-    new_types, stale_types = check_coverage(root, SwiftIndex(root, tracked))
+    new_types, stale_types = check_coverage(root, index)
     if new_types:
         print(f"\nA reducer or critical-path state enum is not anchored in {DOMAIN_MODEL_DOC}. "
               "`" + FIX_HINT + "` adds a stub entry; then describe it:\n")
