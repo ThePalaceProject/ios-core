@@ -215,10 +215,10 @@ final class ScopedResetTests: XCTestCase {
         )
 
         var completed = false
-        let done = expectation(description: "force reset completes")
+        var onCompleted: (() -> Void)?
         sut.performForceReset {
             completed = true
-            done.fulfill()
+            onCompleted?()
         }
         // Let any main-queue hop the reset scheduled run before checking.
         await Task.yield()
@@ -227,8 +227,12 @@ final class ScopedResetTests: XCTestCase {
         XCTAssertEqual(clearer.removeAllCallCount, 1, "The reset must wipe the web data store exactly once")
         XCTAssertFalse(completed, "The reset must not complete while the web-data removal is still running")
 
-        clearer.finishPendingRemovals()
-        await fulfillment(of: [done], timeout: 5)
+        // Joined on the reset's own completion, which the release triggers.
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            if completed { done.resume(); return }
+            onCompleted = { done.resume() }
+            clearer.finishPendingRemovals()
+        }
 
         XCTAssertTrue(completed)
     }
