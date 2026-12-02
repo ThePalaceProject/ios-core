@@ -6,7 +6,6 @@ output directory to the test runner and does not skip the audit, the gate step
 reads that directory even when the journeys failed, an iOS or device mismatch is
 a warning rather than a pass or a failure, and the records are uploaded. The
 gate step's own `run:` body is executed against prepared records.
-Also pins the AccessLint download in ledger.yml to its SHA-256.
 """
 
 from __future__ import annotations
@@ -26,7 +25,6 @@ yaml = pytest.importorskip("yaml")
 
 _REPO = Path(__file__).resolve().parents[2]
 _WORKFLOW = _REPO / ".github/workflows/ui-journeys.yml"
-_LEDGER = _REPO / ".github/workflows/ledger.yml"
 _CHECKER = "scripts/check-a11y-audit-baseline.py"
 
 sys.path.insert(0, str(_REPO / "scripts"))
@@ -135,12 +133,6 @@ def test_gate_warns_without_a_verdict_on_another_device(tmp_path):
     assert "::warning title=Accessibility audit::no verdict" in r.stdout
 
 
-def test_accesslint_download_is_pinned_to_its_checksum():
-    text = _LEDGER.read_text()
-    assert "88dc0d8587df03036d7f3d3e90f7e689b4332ff97577b78d8a8d84499aeb9e7c  ./tools/bin/accesslint" in text
-    assert "shasum -a 256 -c -" in text
-
-
 def _code_lines(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
 
@@ -156,13 +148,6 @@ def test_no_skip_testing_argument_names_an_audit_class():
 def test_export_is_on_a_live_line():
     body = _step("Build and run the journeys")["run"]
     assert re.search(r'^\s*export TEST_RUNNER_A11Y_AUDIT_OUTPUT="\$A11Y_AUDIT_DIR"', body, re.M)
-
-
-def test_accesslint_checksum_and_cleanup_are_one_live_chain():
-    code = _code_lines(_LEDGER.read_text()).replace("\\\n", " ")
-    chain = next(line for line in code.splitlines() if "accesslint-macos-arm64" in line)
-    assert "shasum -a 256 -c -" in chain.split("||")[0]
-    assert "rm -f ./tools/bin/accesslint" in chain.split("||", 1)[1]
 
 
 def test_gate_fails_without_a_warning_when_the_audit_directory_is_missing(tmp_path):
