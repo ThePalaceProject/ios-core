@@ -162,16 +162,48 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Wait for the cheap Ubuntu checks on the same commit before any macOS job
+  # starts: a red tooling-integrity, flake-lint or pr-text never starts macOS.
+  # `needs` cannot cross workflows, so this polls the commit's check runs
+  # (scripts/ci-preflight-wait.py). An API error, or a check still absent or
+  # running at the deadline, starts macOS. The merge queue, a dispatch and a
+  # Dependabot pull request (no pr-text run) pass at once. After a red
+  # preflight with no new push, "Re-run failed jobs" on both macOS workflows
+  # (Unit Tests and NonDRM Build) starts their builds.
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      checks: read
+      contents: read
+    # Both steps skip outside a human pull request, so the job passes at once.
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-preflight-wait.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Wait for tooling-integrity, flake-lint and pr-text
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci-preflight-wait.py --repo "${{ github.repository }}" --sha "$SHA" \
+            --check tooling-integrity --check flake-lint --check pr-text
+
   # Build once. The products, the .xctestrun and the shard plan go up as one
   # artifact that every shard downloads, so a re-run shard does not rebuild.
   build:
-    needs: changes
+    needs: [changes, preflight]
     # Not in the merge queue: a pull request enters it only with build-and-test
     # green, which this build and the shards already proved. A macOS job here
     # waited behind the pull request queue past the queue's 60-minute check
     # timeout and dropped pull requests with nothing red. The queue re-runs only
     # the Ubuntu checks; the nightly full run builds and tests the combined tree.
-    if: needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
+    if: needs.preflight.result == 'success' && needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
     runs-on: macos-26
     timeout-minutes: 60
     outputs:
@@ -793,7 +825,7 @@ jobs:
   # report then report `skipped`, which this job reads as a pass only then).
   # In the merge queue it passes on a green build with test and report skipped.
   build-and-test:
-    needs: [changes, build, test, report]
+    needs: [changes, preflight, build, test, report]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -802,6 +834,7 @@ jobs:
         id: eval
         env:
           CHANGES: ${{ needs.changes.result }}
+          PREFLIGHT: ${{ needs.preflight.result }}
           RUN: ${{ needs.changes.outputs.run }}
           BUILD: ${{ needs.build.result }}
           TEST: ${{ needs.test.result }}
@@ -811,9 +844,14 @@ jobs:
           FLOORS_STATUS: ${{ needs.report.outputs.coverage_floors_status }}
           MODE: ${{ needs.build.outputs.mode }}
         run: |
-          echo "changes=$CHANGES run=$RUN mode=$MODE build=$BUILD test=$TEST report=$REPORT floors=$FLOORS/$FLOORS_STATUS"
+          echo "changes=$CHANGES preflight=$PREFLIGHT run=$RUN mode=$MODE build=$BUILD test=$TEST report=$REPORT floors=$FLOORS/$FLOORS_STATUS"
           if [ "$CHANGES" != "success" ]; then
             echo "::error::could not decide whether the tests must run (changes job: $CHANGES)"; exit 1
+          fi
+          # A red cheap check skips the build, and a skipped build must not
+          # read as "nothing to test". The preflight job names the red check.
+          if [ "$PREFLIGHT" != "success" ]; then
+            echo "::error::preflight: $PREFLIGHT; a cheap check (tooling-integrity, flake-lint or pr-text) is red, so no macOS job ran"; exit 1
           fi
           if [ "$EVENT" = "merge_group" ]; then
             # The pull request's own build-and-test passed to enter the queue;

@@ -120,14 +120,14 @@ def _evaluate(tmp_path, **results):
     step = next(s for s in _jobs()["build-and-test"]["steps"] if s.get("id") == "eval")
     env_map = {"CHANGES": "changes", "RUN": "run", "BUILD": "build", "TEST": "test",
                "REPORT": "report", "FLOORS": "floors", "FLOORS_STATUS": "floors_status",
-               "EVENT": "event", "MODE": "mode"}
+               "EVENT": "event", "MODE": "mode", "PREFLIGHT": "preflight"}
     assert set(step["env"]) == set(env_map)
     assert step["env"]["EVENT"] == "${{ github.event_name }}"
     assert step["env"]["MODE"] == "${{ needs.build.outputs.mode }}"
     out = tmp_path / "out"
     out.write_text("")
     env = {"PATH": "/usr/bin:/bin", "GITHUB_OUTPUT": str(out)}
-    results = {"event": "pull_request", **results}
+    results = {"event": "pull_request", "preflight": "success", **results}
     env.update({k: results.get(v, "") for k, v in env_map.items()})
     r = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True)
     return r.returncode, out.read_text(), r.stdout

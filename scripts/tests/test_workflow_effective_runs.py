@@ -381,7 +381,9 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     when the changes job began writing the test selection (it reads the
     labels and the switch), the plan step began reading the plan's shard count
     and mode, the gate began accepting abstained floors only on a partial run,
-    and the floor step began abstaining on one, and from 265 to 271 when the
+    and the floor step began abstaining on one, and from 265 to 270 when the
+    preflight job added its 2-line wait and the gate 3 lines that read its
+    result (the echo line changed in place), and from 270 to 276 when the
     changes job gained the 5-line switch test of the comment-only check (its
     build and classify steps continue on error and do not count) and the
     decide call one line that passes the proposal. That is
@@ -392,8 +394,8 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     from pathlib import Path
     wf = Path(__file__).resolve().parent.parent.parent / ".github" / "workflows" / "unit-testing.yml"
     runs = effective_runs(wf.read_text())
-    assert len(runs) == 271, (
-        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 271. "
+    assert len(runs) == 276, (
+        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 276. "
         "If a step was added or removed this is correct — update the number. "
         "If nothing changed in the workflow, the extractor's view of it did."
     )
