@@ -2,9 +2,9 @@
 //  BookmarkManagerBackedRegistry.swift
 //  PalaceTests
 //
-//  A registry mock whose generic bookmarks go through the production
-//  `BookmarkManager`, for tests whose outcome depends on how the registry
-//  matches, replaces and deletes stored bookmark records.
+//  A registry mock whose generic and Readium bookmarks go through the
+//  production `BookmarkManager`, for tests whose outcome depends on how the
+//  registry matches, replaces and deletes stored bookmark records.
 //
 
 import Foundation
@@ -26,7 +26,8 @@ final class BookmarkManagerBackedRegistry: TPPBookRegistryMock, @unchecked Senda
                       readiumBookmarks: readiumBookmarks, genericBookmarks: genericBookmarks)
         // The store reports completion on its barrier queue, never on the caller's.
         let added = DispatchSemaphore(value: 0)
-        store.addBook(book, state: state, genericBookmarks: genericBookmarks ?? []) { _ in added.signal() }
+        store.addBook(book, state: state, readiumBookmarks: readiumBookmarks ?? [],
+                      genericBookmarks: genericBookmarks ?? []) { _ in added.signal() }
         added.wait()
     }
 
@@ -52,5 +53,21 @@ final class BookmarkManagerBackedRegistry: TPPBookRegistryMock, @unchecked Senda
 
     override func replaceGenericBookmark(_ oldLocation: TPPBookLocation, with newLocation: TPPBookLocation, forIdentifier bookIdentifier: String) {
         manager.replaceGenericBookmark(oldLocation, with: newLocation, forIdentifier: bookIdentifier, account: nil)
+    }
+
+    override func readiumBookmarks(forIdentifier identifier: String) -> [TPPReadiumBookmark] {
+        manager.readiumBookmarks(forIdentifier: identifier)
+    }
+
+    override func add(_ bookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
+        manager.addReadiumBookmark(bookmark, forIdentifier: identifier, account: nil)
+    }
+
+    override func delete(_ bookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
+        manager.deleteReadiumBookmark(bookmark, forIdentifier: identifier, account: nil)
+    }
+
+    override func replace(_ oldBookmark: TPPReadiumBookmark, with newBookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
+        manager.replaceReadiumBookmark(oldBookmark, with: newBookmark, forIdentifier: identifier, account: nil)
     }
 }

@@ -357,6 +357,92 @@ final class BookmarkManagerTests: XCTestCase {
         XCTAssertEqual(Double(bookmarks.first?.progressWithinBook ?? 0), 0.6, accuracy: 0.01)
     }
 
+    // MARK: - Replace matches the record, not its location
+
+    /// Sync gives an uploaded bookmark its server ID and replaces it with
+    /// itself; a synced bookmark at the same place must survive that replace.
+    func test_replaceReadiumBookmark_withItself_keepsSyncedSiblingAtSameLocation() {
+        let book = makeBook()
+        addBookToStore(book)
+        let sibling = makeReadiumBookmark(annotationId: "https://svr/ann/other-device")
+        let uploaded = makeReadiumBookmark(annotationId: nil)
+        manager.addReadiumBookmark(sibling, forIdentifier: book.identifier, account: testAccount)
+        manager.addReadiumBookmark(uploaded, forIdentifier: book.identifier, account: testAccount)
+        waitForBarrier()
+
+        uploaded.annotationId = "https://svr/ann/new"
+        manager.replaceReadiumBookmark(uploaded, with: uploaded, forIdentifier: book.identifier, account: testAccount)
+        waitForBarrier()
+
+        let ids = manager.readiumBookmarks(forIdentifier: book.identifier).compactMap(\.annotationId)
+        XCTAssertEqual(ids.sorted(), ["https://svr/ann/new", "https://svr/ann/other-device"])
+    }
+
+    /// Two unsynced bookmarks at the same place: replacing one leaves the other.
+    func test_replaceReadiumBookmark_withoutServerID_keepsUnsyncedSiblingAtSameLocation() {
+        let book = makeBook()
+        addBookToStore(book)
+        let first = makeReadiumBookmark(annotationId: nil, time: "2026-01-01T00:00:00Z")
+        let second = makeReadiumBookmark(annotationId: nil, time: "2026-01-01T00:00:05Z")
+        manager.addReadiumBookmark(first, forIdentifier: book.identifier, account: testAccount)
+        manager.addReadiumBookmark(second, forIdentifier: book.identifier, account: testAccount)
+        waitForBarrier()
+
+        let replacement = makeReadiumBookmark(annotationId: "https://svr/ann/first", time: "2026-01-01T00:00:00Z")
+        manager.replaceReadiumBookmark(first, with: replacement, forIdentifier: book.identifier, account: testAccount)
+        waitForBarrier()
+
+        let stored = manager.readiumBookmarks(forIdentifier: book.identifier)
+        XCTAssertEqual(stored.count, 2)
+        XCTAssertTrue(stored.contains { $0 === second })
+        XCTAssertTrue(stored.contains { $0 === replacement })
+    }
+
+    /// A different instance carrying the stored record's server ID (a record
+    /// re-read from disk) still replaces that record, in place.
+    func test_replaceReadiumBookmark_sameServerIDDifferentInstance_replacesThatRecordOnly() {
+        let book = makeBook()
+        addBookToStore(book)
+        let stored = makeReadiumBookmark(annotationId: "https://svr/ann/one", progressWithinBook: 0.2)
+        let neighbor = makeReadiumBookmark(annotationId: "https://svr/ann/two", progressWithinBook: 0.2)
+        manager.addReadiumBookmark(stored, forIdentifier: book.identifier, account: testAccount)
+        manager.addReadiumBookmark(neighbor, forIdentifier: book.identifier, account: testAccount)
+        waitForBarrier()
+        saveCallCount = 0
+
+        let reread = makeReadiumBookmark(annotationId: "https://svr/ann/one", progressWithinBook: 0.2)
+        let updated = makeReadiumBookmark(annotationId: "https://svr/ann/one", progressWithinBook: 0.7)
+        manager.replaceReadiumBookmark(reread, with: updated, forIdentifier: book.identifier, account: testAccount)
+        waitForBarrier()
+
+        let result = manager.readiumBookmarks(forIdentifier: book.identifier)
+        XCTAssertEqual(result.count, 2)
+        XCTAssertTrue(result.contains { $0 === neighbor })
+        XCTAssertTrue(result.contains { $0 === updated })
+        XCTAssertEqual(saveCallCount, 1)
+        XCTAssertEqual(lastSavedAccount, testAccount)
+    }
+
+    /// A bookmark deleted while its upload was in flight is not written back,
+    /// and nothing is saved.
+    func test_replaceReadiumBookmark_whenRecordIsGone_doesNotReAddOrSave() {
+        let book = makeBook()
+        addBookToStore(book)
+        let neighbor = makeReadiumBookmark(annotationId: "https://svr/ann/two")
+        manager.addReadiumBookmark(neighbor, forIdentifier: book.identifier, account: testAccount)
+        waitForBarrier()
+        saveCallCount = 0
+
+        let deleted = makeReadiumBookmark(annotationId: nil)
+        manager.replaceReadiumBookmark(deleted, with: deleted, forIdentifier: book.identifier, account: testAccount)
+        waitForBarrier()
+
+        let result = manager.readiumBookmarks(forIdentifier: book.identifier)
+        XCTAssertEqual(result.count, 1)
+        XCTAssertTrue(result.first === neighbor)
+        XCTAssertEqual(saveCallCount, 0)
+    }
+
     // (Missing-book readiumBookmarks coverage now lives in
     // test_missingBook_locationAndBookmarkLookups_returnAbsentValues above —
     // covering location, readiumBookmarks AND genericBookmarks together so
