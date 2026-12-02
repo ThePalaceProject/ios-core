@@ -947,13 +947,30 @@ def test_the_hard_stop_cuts_short_the_wait_for_a_finished_pass(env):
     assert r.returncode == 1, "no time to relaunch the interrupted pass"
 
 
-def test_the_hard_stop_ends_by_the_step_deadline_less_the_report_reserve():
-    """With the workflow's values the SIGKILL lands at 2400 - 180 s, leaving the
-    reserve for the report, inside the 40-minute step."""
+def test_the_budget_escalation_and_report_fit_inside_the_step():
+    """The workflow's numbers, end to end: the budget, the wait for a finished
+    pass, the SIGINT/SIGTERM/SIGKILL escalation and the report all finish inside
+    the step's timeout-minutes, and the job limit leaves the uploads room."""
+    import yaml
     text = RUNNER.read_text()
     assert 'SHARD_HARD_STOP=$(( SHARD_DEADLINE - SHARD_INT_GRACE_SECONDS - SHARD_TERM_GRACE_SECONDS ))' in text
-    defaults = dict(re.findall(r'^(SHARD_\w+_SECONDS)="\$\{\1:-(\d+)\}"', text, re.M))
-    assert int(defaults["SHARD_STEP_SECONDS"]) - int(defaults["SHARD_REPORT_RESERVE_SECONDS"]) <= 40 * 60 - 180
+    defaults = {k: int(v) for k, v in re.findall(r'^(SHARD_\w+_SECONDS)="\$\{\1:-(\d+)\}"', text, re.M)}
+    wf = yaml.safe_load((REPO / ".github/workflows/unit-testing.yml").read_text())
+    job = next(j for j in wf["jobs"].values()
+               if any(st.get("name") == "Run test shard" for st in j.get("steps", [])))
+    step = next(st for st in job["steps"] if st.get("name") == "Run test shard")
+    step_s = int(step["env"]["SHARD_STEP_SECONDS"])
+    budget = int(step["env"].get("SHARD_BUDGET_SECONDS", defaults["SHARD_BUDGET_SECONDS"]))
+    reserve = defaults["SHARD_REPORT_RESERVE_SECONDS"]
+    hard_stop = step_s - reserve - defaults["SHARD_INT_GRACE_SECONDS"] - defaults["SHARD_TERM_GRACE_SECONDS"]
+    assert step_s == step["timeout-minutes"] * 60
+    assert budget == 2100 and step_s == 45 * 60
+    # The budget, then the longest wait for a finished pass, come before the hard stop.
+    assert budget + defaults["SHARD_FINISH_GRACE_SECONDS"] <= hard_stop
+    # SIGKILL lands at step - reserve; the reserve is the report's, inside the step.
+    assert hard_stop + defaults["SHARD_INT_GRACE_SECONDS"] + defaults["SHARD_TERM_GRACE_SECONDS"] + reserve == step_s
+    # The job outlives the step by enough for the uploads after it (6 min seen).
+    assert job["timeout-minutes"] >= step["timeout-minutes"] + 10
 
 
 def test_a_budget_marker_left_from_an_earlier_run_is_cleared(env):

@@ -288,12 +288,12 @@ jobs:
     runs-on: macos-26
     name: test (shard ${{ matrix.shard }})
     # The shard budget inside ci-run-test-shard.sh interrupts xcodebuild at
-    # 30 minutes so the result bundle is still written, and the shard step's own
-    # timeout-minutes (40) bounds the relaunch after it. This is the backstop
+    # 35 minutes so the result bundle is still written, and the shard step's own
+    # timeout-minutes (45) bounds the relaunch after it. This is the backstop
     # above that: the package tests or the flag-ON leg and the uploads after the
-    # step took up to 6 minutes on 2026-10-12, so 45 cancelled a job whose step
-    # used its full 40 (run 38278109196).
-    timeout-minutes: 55
+    # step took up to 6 minutes on 2026-10-12, so a job limit 5 minutes over the
+    # step cancelled a job whose step used its full time (run 38278109196).
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -342,7 +342,7 @@ jobs:
 
       - name: Run test shard
         id: tests
-        timeout-minutes: 40
+        timeout-minutes: 45
         shell: bash
         env:
           BUILD_CONTEXT: ci
@@ -351,7 +351,11 @@ jobs:
           # phases inside this so it always reaches its report instead of being
           # killed with shard-report.json unwritten (run 38582762222); the two
           # must agree, and test_ci_run_test_shard.py pins them together.
-          SHARD_STEP_SECONDS: '2400'
+          SHARD_STEP_SECONDS: '2700'
+          # When the running pass is interrupted (see ci-run-test-shard.sh).
+          # A shard ran 21-28 minutes on 2026-12-01, so 35 leaves headroom
+          # for a slow simulator start or the serial pass's launch.
+          SHARD_BUDGET_SECONDS: '2100'
         run: |
           set -o pipefail
           scripts/ci-run-test-shard.sh \
