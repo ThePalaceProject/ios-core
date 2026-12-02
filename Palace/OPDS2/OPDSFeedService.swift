@@ -347,37 +347,6 @@ actor OPDSFeedService: OPDSFeedFetching {
 // MARK: - Convenience Extensions
 
 extension OPDSFeedService {
-    /// Fetches the user's loans feed.
-    ///
-    /// Awaits the account's readiness gate before reading `loansUrl`: a
-    /// synchronous read could run before `loadCatalogs` populated `details`,
-    /// return nil, and take the no-loans path. The gate waits for a terminal
-    /// state (.detailsLoaded or .detailsFailed).
-    ///
-    /// No `withTimeout` around `awaitReady()`; the caller's pipeline owns the
-    /// timeout.
-    func fetchLoans(
-        accountsManager: TPPCurrentLibraryAccountProvider = AppContainer.production().accountsManager
-    ) async throws -> TPPOPDSFeed {
-        guard let currentAccount = accountsManager.currentAccount else {
-            throw PalaceError.authentication(.accountNotFound)
-        }
-
-        let details: AccountDetails
-        do {
-            details = try await currentAccount.awaitReady()
-        } catch {
-            Log.warn(#file, "fetchLoans: awaitReady failed for account \(currentAccount.uuid): \(error)")
-            throw error
-        }
-
-        guard let loansURL = details.loansUrl else {
-            throw PalaceError.authentication(.accountNotFound)
-        }
-
-        return try await fetchFeed(from: loansURL, resetCache: true, useToken: true)
-    }
-
     /// Fetches the catalog root
     func fetchCatalogRoot(accountsManager: AccountsManager = AppContainer.production().accountsManager) async throws -> TPPOPDSFeed {
         guard let catalogURLString = accountsManager.currentAccount?.catalogUrl,

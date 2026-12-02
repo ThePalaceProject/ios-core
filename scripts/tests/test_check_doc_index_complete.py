@@ -59,6 +59,20 @@ def test_unlisted_doc_blocks(tmp_path):
     assert "orphan.md" in r.stdout
 
 
+def test_unlisted_guide_blocks(tmp_path):
+    """docs/guides/ has its own index, checked the same way as architecture/."""
+    root = make_repo(tmp_path, {
+        f"{ARCH}/README.md": "# Index\n",
+        "docs/guides/README.md": "# Guides\n- [a](./add-a-thing.md)\n",
+        "docs/guides/add-a-thing.md": "# Add a thing\n",
+        "docs/guides/unlisted.md": "# Unlisted\n",
+    })
+    r = run(root)
+    assert r.returncode == 1
+    assert "docs/guides/unlisted.md" in r.stdout
+    assert "add-a-thing.md" not in r.stdout
+
+
 def test_index_naming_a_deleted_doc_blocks(tmp_path):
     """The other direction: the index sends a reader somewhere that is not
     there. Same lie as a dangling script reference, one level up."""
