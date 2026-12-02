@@ -212,11 +212,6 @@
       "target": "Palace/Utilities/FileCleanup.swift"
     },
     {
-      "doc": "docs/Testing/accessibility-audit-coverage.md",
-      "kind": "workflow",
-      "target": ".simdrive/journeys/PP-4529-print-page-navigation-voiceover.yaml"
-    },
-    {
       "doc": "docs/architecture/areas/accounts/verification-checklist.md",
       "kind": "source",
       "target": "Palace/Settings/TPPSettingsAccountsList.swift"
