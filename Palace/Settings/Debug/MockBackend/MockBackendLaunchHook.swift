@@ -157,6 +157,8 @@ enum MockBackendLaunchHook {
 
     /// Credentials live in the keychain, which survives an app reinstall on
     /// the simulator, so a clean start has to delete them explicitly.
+    /// Risk: this skips sign-out, so a real patron's Adobe activation on the
+    /// simulator is orphaned, not released; only run the reset on a clean one.
     static func removeAllKeychainItems() {
         let classes = [kSecClassGenericPassword, kSecClassInternetPassword,
                        kSecClassCertificate, kSecClassKey, kSecClassIdentity]
