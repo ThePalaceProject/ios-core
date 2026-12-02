@@ -46,7 +46,9 @@ the cited line, and nothing re-reads it: in a sample of 63 such citations, 14
 still landed on the cited code. A doc names the type or member instead. The
 baseline records how many citations each Markdown doc holds today; a count above
 the baseline fails (a new citation), and a count below it fails until the
-baseline is lowered, so the counts only go down.
+baseline is lowered, so the counts only go down. The baseline is a count, not a
+list: a change that removes one citation and adds another in the same doc
+passes, and review catches that case.
 
 Usage:
     check-doc-references-resolve.py                 # scan every tracked doc
@@ -94,9 +96,11 @@ SOURCE_RE = re.compile(
     r"(?P<path>(?:Palace|PalaceTests|PalaceUIKit|PalaceConfig)/"
     r"[A-Za-z0-9_./+-]+\.(?:swift|m|h|mm))")
 
-# `Foo.swift:120` or `Foo.swift:120-140`: a source line cited by number.
+# A source line cited by number: `Foo.swift:120`, `Foo.swift:120-140`,
+# `Foo.swift#L120` (a link anchor) or "Foo.swift line 120".
 LINE_CITATION_RE = re.compile(
-    r"(?<![A-Za-z0-9_+])[A-Za-z0-9_+]+\.(?:swift|m|mm|h):\d+(?:-\d+)?")
+    r"(?<![A-Za-z0-9_+])[A-Za-z0-9_+]+\.(?:swift|m|mm|h)"
+    r"(?::\d+(?:-\d+)?|#L\d+(?:-L\d+)?|`? line \d+)")
 
 # Never committed by repo rule (see CLAUDE.md "Secrets"). Absence is the rule
 # working, not a broken reference.
@@ -358,7 +362,9 @@ def main() -> int:
     ap.add_argument("--root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--fix", action="store_true",
-                    help="apply the mechanical repairs, then run the check")
+                    help="apply the mechanical repairs (shrink-only), then run "
+                         "the check; with --update-baseline the shrink is "
+                         "written even when the update then refuses")
     ap.add_argument("--accept-new", action="store_true",
                     help="allow --update-baseline to ADD entries (it refuses by default)")
     args = ap.parse_args()

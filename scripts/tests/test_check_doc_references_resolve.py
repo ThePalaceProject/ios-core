@@ -733,3 +733,27 @@ def test_fix_never_raises_a_baselined_count(tmp_path):
     r = _fix(root)
     assert r.returncode == 1
     assert _baseline(root)["line_citations"] == {"docs/a.md": 1}
+
+
+def test_fix_never_raises_a_count_while_lowering_another(tmp_path):
+    """A lowered count makes --fix write the file; a grown count in another doc
+    must not ride along in that write."""
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "`Foo.swift:1` `Bar.swift:2`\n", "docs/b.md": "plain\n"},
+        baseline=[], citations={"docs/a.md": 1, "docs/b.md": 1},
+    )
+    _fix(root)
+    assert _baseline(root)["line_citations"] == {"docs/a.md": 1}
+
+
+def test_link_anchor_and_line_word_citations_are_counted(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "[x](Palace/Foo.swift#L12) and see Bar.swift line 76.\n"},
+        baseline=[], citations={},
+    )
+    r = run(root)
+    assert r.returncode == 1
+    assert "docs/a.md:1: Foo.swift#L12" in r.stdout
+    assert "docs/a.md:1: Bar.swift line 76" in r.stdout

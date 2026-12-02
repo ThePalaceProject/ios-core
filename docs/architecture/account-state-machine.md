@@ -140,7 +140,7 @@ detailsLoading ──auth doc fetch fails────────────→
 detailsFailed ──user-initiated retry─────────────→ detailsLoading
 detailsFailed(authDocumentFetchFailed) ──network reconnect──→ detailsLoading
 prior account ──library switch (currentAccount set)──→ detailsEvicted(libraryDeselected)
-detailsEvicted ──UUID becomes current again──────→ basicInfoLoaded, then detailsLoading
+detailsEvicted ──UUID becomes current again──────→ detailsLoading
 any but detailsLoading/detailsEvicted ──direct loadAuthenticationDocument success──→ detailsLoaded(Details)
 ```
 
