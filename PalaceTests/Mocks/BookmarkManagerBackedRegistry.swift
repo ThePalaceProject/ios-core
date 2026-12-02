@@ -15,9 +15,17 @@ import PalaceBookModel
 final class BookmarkManagerBackedRegistry: TPPBookRegistryMock, @unchecked Sendable {
     private let store = BookRegistryStore()
     private let manager: BookmarkManager
+    private let saves = LockIsolated(0)
+    /// Account passed with Readium bookmark changes, so the manager reports their saves.
+    private let readiumAccount = "urn:uuid:bookmark-backed-registry"
+
+    /// Registry saves the production manager requested for Readium bookmark changes.
+    var readiumSaveCount: Int { saves.value }
 
     override init() {
-        manager = BookmarkManager(store: store, save: { _ in }, savePosition: { _, _ in }, saveSync: { _ in })
+        let saves = self.saves
+        manager = BookmarkManager(store: store, save: { _ in saves.withValue { $0 += 1 } },
+                                  savePosition: { _, _ in }, saveSync: { _ in })
         super.init()
     }
 
@@ -60,14 +68,14 @@ final class BookmarkManagerBackedRegistry: TPPBookRegistryMock, @unchecked Senda
     }
 
     override func add(_ bookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
-        manager.addReadiumBookmark(bookmark, forIdentifier: identifier, account: nil)
+        manager.addReadiumBookmark(bookmark, forIdentifier: identifier, account: readiumAccount)
     }
 
     override func delete(_ bookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
-        manager.deleteReadiumBookmark(bookmark, forIdentifier: identifier, account: nil)
+        manager.deleteReadiumBookmark(bookmark, forIdentifier: identifier, account: readiumAccount)
     }
 
     override func replace(_ oldBookmark: TPPReadiumBookmark, with newBookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
-        manager.replaceReadiumBookmark(oldBookmark, with: newBookmark, forIdentifier: identifier, account: nil)
+        manager.replaceReadiumBookmark(oldBookmark, with: newBookmark, forIdentifier: identifier, account: readiumAccount)
     }
 }

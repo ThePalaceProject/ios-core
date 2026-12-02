@@ -194,8 +194,8 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
     }
 
     /// Through the production bookmark store: uploading a new bookmark next to
-    /// an already-synced one at the same place keeps both, locally and on the
-    /// server (no delete request).
+    /// an already-synced one at the same place keeps both, saves the new server
+    /// ID, and sends no delete request.
     func testSyncBookmarks_WhenUploadedBookmarkSharesLocationWithSyncedOne_KeepsBoth() async throws {
         configurePatron(signedIn: true, syncPermitted: true)
         let backed = BookmarkManagerBackedRegistry()
@@ -228,12 +228,17 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
         }
 
+        _ = backed.readiumBookmarks(forIdentifier: bookID)
+        let savesBeforeSync = backed.readiumSaveCount
+
         let result = await syncAndWait()
 
         XCTAssertEqual(result.success, true)
         XCTAssertEqual(result.bookmarks.compactMap(\.annotationId).sorted(), [syncedID, uploadedID])
         XCTAssertEqual(backed.readiumBookmarks(forIdentifier: bookID).compactMap(\.annotationId).sorted(),
                        [syncedID, uploadedID])
+        // The new server ID reaches disk through the replace's save.
+        XCTAssertEqual(backed.readiumSaveCount, savesBeforeSync + 1)
         XCTAssertEqual(MockAnnotationsURLProtocol.capturedRequests.map(\.httpMethod), ["POST", "GET"])
     }
 
