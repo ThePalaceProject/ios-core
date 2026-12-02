@@ -30,6 +30,10 @@ final class ManagedLibraryConfigurationWatcher {
 
     private var token: NSObjectProtocol?
 
+    /// Bumped by every `start` and `stop`, so a change queued for main under an
+    /// earlier watch is dropped instead of reaching a stopped or newer callback.
+    private var generation = 0
+
     init(
         defaults: UserDefaults,
         preconfigurator: ManagedLibraryPreconfigurator,
@@ -54,26 +58,47 @@ final class ManagedLibraryConfigurationWatcher {
     /// Idempotent: calling twice does not stack observers.
     func start(onDecision: @escaping (ManagedLibraryDecision) -> Void) {
         guard token == nil else { return }
+        generation += 1
+        let delivery = MainQueueDelivery(watcher: self, generation: generation, onDecision: onDecision)
         // The block runs on the posting thread and only schedules the work on
         // main. With `queue: .main` a background defaults writer would wait for
         // the main thread, which deadlocks when main is waiting synchronously on
-        // that writer. `lastSeenIdentity` and `onDecision` stay main-only.
+        // that writer.
         token = notificationCenter.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: defaults,
             queue: nil
-        ) { [weak self] _ in
-            DispatchQueue.main.async {
-                // A change scheduled before `stop()` must not act after it.
-                guard let self, self.token != nil else { return }
-                self.reevaluate(onDecision: onDecision)
-            }
+        ) { _ in
+            DispatchQueue.main.async { delivery.deliver() }
         }
     }
 
     func stop() {
         if let token { notificationCenter.removeObserver(token) }
         token = nil
+        generation += 1
+    }
+
+    /// Carries the watcher and its callback from the posting thread to main.
+    /// `@unchecked Sendable` because nothing in it is touched until `deliver()`,
+    /// which runs only on the main queue, where `start` and `stop` also run.
+    private final class MainQueueDelivery: @unchecked Sendable {
+        private weak var watcher: ManagedLibraryConfigurationWatcher?
+        private let generation: Int
+        private let onDecision: (ManagedLibraryDecision) -> Void
+
+        init(watcher: ManagedLibraryConfigurationWatcher,
+             generation: Int,
+             onDecision: @escaping (ManagedLibraryDecision) -> Void) {
+            self.watcher = watcher
+            self.generation = generation
+            self.onDecision = onDecision
+        }
+
+        func deliver() {
+            guard let watcher, watcher.generation == generation else { return }
+            watcher.reevaluate(onDecision: onDecision)
+        }
     }
 
     /// The filter, then the apply. Exposed for tests so the decision can be
