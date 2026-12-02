@@ -138,7 +138,7 @@ inversion.
 - **Reducers extracted on the critical paths**: `BorrowReducer` (integrated into `BookDetailViewModel` via snapshot/apply), `HoldsReducer`, `AuthReducer` (in the PalaceAuth package, integrated into `TPPSignInBusinessLogic` through `authState`), `AccountStateMachine` *(not built)*. `Store.swift` (~70 LOC, `Effect`-returning pure reduce) is the settled shape.
 - **Contract-snapshot safety net exists and is populated**: `PalaceTests/Contract/` has `CallLog.swift` + `ContractSnapshot.swift` and **11 snapshot suites** — BorrowOperation, BookReturnService, DownloadStartCoordinator, BorrowReducer, AudiobookPositionAdapter, PositionWriter, three Reader2 suites, SideloadImport, StreamingReaderPresentation. Extraction can be gated on "snapshot unchanged."
 - **MyBooksDownloadCenter is further decomposed than its LOC suggests.** `Palace/MyBooks/` already contains ~25 extracted collaborators (BackgroundDownloadHandler, DownloadQueueOrchestrator, DownloadThrottlingService, DownloadTaskPersistence, DownloadStartDispatcher/Coordinator, TokenRefreshInterceptor delegate wiring, BorrowErrorPresenter, CredentialPromptCoordinator, BookReturnService, LCPFulfillmentHandler, OverdriveDownloadHandler, DiskBudgetManager, …). MBDC's tail is fourteen `*Delegate` conformances that mostly forward. The remaining god-mass is the URLSession delegate plumbing, background-session identity/reconciliation (Reliability WS-A), and error-announcement glue — a **boundary problem, not a carving problem**.
-- **A layer model already exists.** The layers are Infrastructure, Domain, Presentation and Application. Application may depend on Presentation and Domain, Presentation on Domain, and Domain on Infrastructure. A dependency-graph check in CI measured the app folders against these layers when the plan was written. The target below uses the same layer names.
+- **A layer model already exists.** The layers are Infrastructure, Domain, Presentation and Application. Application may depend on Presentation and Domain, Presentation on Domain, and Domain on Infrastructure. A dependency-graph check in CI measured the app folders against these layers when the plan was written; that check and its configuration were removed from this repository on 2026-12-02. The target below uses the same layer names.
 
 ### What is broken
 
@@ -255,7 +255,7 @@ Key inversions that make this acyclic (each is a protocol defined *in the lower 
 ### 2.4 How the compiler + CI enforce it
 
 1. **SwiftPM (hard, structural):** cyclic package dependencies are a manifest-resolution error; a package cannot import the app target at all. Once code is in a package, the cycle it participated in *cannot recur*.
-2. **Layer check (soft, for the shrinking app-target remainder):** the dependency-graph check keeps the in-target folders within the layer rules during transition; each wave moves a folder's Domain half out and re-tags the remainder Presentation/Application. Name-inferred edges get a confidence tag (see §3b cycle 9).
+2. **Layer check (soft, for the shrinking app-target remainder):** the layer rules were meant to keep the in-target folders in line during transition (the dependency-graph check that enforced them no longer runs); each wave moves a folder's Domain half out and re-tags the remainder Presentation/Application. Name-inferred edges get a confidence tag (see §3b cycle 9).
 3. **New ratchet gates (Wave 0):** god-class LOC freeze per file (**RETIRED 2026-09-25** — see the Wave 0 note below; replaced by a generic file-size ceiling, `scripts/check-file-size-ceiling.sh`); `.shared`-read count monotone-down; `AppContainer.production()` call-site count outside an allowlist (composition roots, `@Environment` default, test bootstrap) monotone-down. All three are dumb greps — cheap, ungameable, wired into `verify-pr.sh` + a tooling-checks-style workflow per CLAUDE.md's "don't land a gate faster than you can verify it."
 
 ### 2.5 Why each root 2-cycle becomes structurally impossible (summary; full map in §3b)
@@ -498,7 +498,7 @@ deliberately left alone — the real package DAG has same-layer edges
 (`PalaceBookModel → PalaceCatalog`, `PalaceBookRegistry → both`) and
 the layer rules permit none, so hand-assigning layers would either invent
 violations or show the layer model needs an intra-layer rule. That is a question
-for a dependency-graph run, and the run is in CI.
+for an analysis run.
 
 *The two counts — not met, and they are the wave.* Measured on bf7b12d82:
 **162** `.shared` reads and **249** out-of-allowlist locator uses across 93 files,
@@ -509,7 +509,7 @@ win exists in the distribution; it is a long tail, not a few hot spots.
 *ADR — not written, deliberately.* It is the "declare" half of "sweep + declare"
 and the sweep is not done; an ADR written now would record an incomplete state
 and be rewritten. The before/after dependency-graph evidence it calls for also does not
-exist yet; the check runs only in CI.
+exist yet.
 
 *Inherited from Wave 5:* cycle 7's navigation inversion, in the two shapes
 described above — the destination provider, and relocating the
