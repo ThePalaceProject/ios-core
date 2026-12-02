@@ -155,6 +155,25 @@ requests (the merge commit's tree, the pull request's file list) and, with
 `--failures`, checks every test that failed all iterations of a first attempt
 against the selection.
 
+## The audit after each nightly
+
+`.github/workflows/test-selection-audit.yml` runs after each nightly full Unit
+Tests run on develop (`workflow_run`), and by hand. It reads the tests that
+failed every iteration of the nightly and the `selection.json` of every pull
+request merged since the previous green nightly (48 hours when there is
+none). A failing test whose class a `selected` or `lint-only` run left out is a
+miss, and a selection that cannot be found is unproven; either ends the audit
+red. A test that failed some iterations only is listed, not counted.
+
+When any stage is switched on, the `changes` job reads the audit's runs
+(`ci-test-selection-audit.py state`). Red, older than 48 hours, absent or
+unreadable runs the full suite. After a red audit, a later green scheduled run
+does not restore selection: a person dispatches the audit with
+`reviewed=true`, that run lists the findings and passes, and selection resumes.
+GitHub starts `workflow_run` only for a workflow on the default branch, so
+until the file reaches `main` the audit runs only by hand, and with no run the
+state is absent and selection stays off.
+
 ## Switches
 
 - `CI_TEST_SELECTION`: `off` (or unset) < `lint-only` < `package` < `impact`.

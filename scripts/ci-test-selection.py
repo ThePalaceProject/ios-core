@@ -20,9 +20,11 @@ coverage. The guards, in order:
   3. base is not develop, or the head is a feature branch   -> full
   4. the `full-ci` label, or the labels cannot be read      -> full
   5. CI_TEST_SELECTION is unset, `off`, or unknown          -> full
-  6. no proposal, or every proposal is invalid, `full`,
+  6. the post-nightly selection audit is not `ok` (red,
+     stale or missing; scripts/ci-test-selection-audit.py)  -> full
+  7. no proposal, or every proposal is invalid, `full`,
      or from a stage the switch has not reached             -> full
-  7. otherwise                                              -> the first allowed proposal
+  8. otherwise                                              -> the first allowed proposal
 
 A proposal is a JSON file that a selector step writes before `decide` runs:
 
@@ -127,7 +129,7 @@ def read_proposal(path: str) -> tuple[dict | None, str]:
 
 def decide(changed: list[str] | None, *, event: str, base_ref: str, head_ref: str,
            switch: str | None, labels: list[str] | None, proposals: list[str],
-           relevant: set[str] | None = None) -> dict:
+           relevant: set[str] | None = None, audit_state: str | None = None) -> dict:
     """-> the selection document. The module docstring lists the guards in order."""
     paths = [p.strip() for p in changed or [] if p.strip()]
     switch_value = (switch or "").strip().lower() or "off"
@@ -162,6 +164,9 @@ def decide(changed: list[str] | None, *, event: str, base_ref: str, head_ref: st
                     **common)
     if switch_value == "off":
         return full(["CI_TEST_SELECTION is off"], **common)
+    if audit_state != "ok":
+        return full([f"the selection audit is {audit_state or 'unknown'}; "
+                     "scripts/ci-test-selection-audit.py state says why"], **common)
 
     allowed = STAGES[1:STAGES.index(switch_value) + 1]
     reasons = []
@@ -263,6 +268,8 @@ def main(argv: list[str]) -> int:
     d.add_argument("--labels", help="one label per line; a path that does not exist "
                    "means the labels could not be read")
     d.add_argument("--proposal", action="append", default=[])
+    d.add_argument("--audit-state", default=None,
+                   help="first word of `ci-test-selection-audit.py state`; anything but ok runs full")
     d.add_argument("--out", required=True)
     d.add_argument("--github-output", action="store_true")
     c = sub.add_parser("check-plan")
@@ -294,7 +301,8 @@ def main(argv: list[str]) -> int:
             print(f"::warning::cannot read the changed-file list: {exc}")
     try:
         sel = decide(changed, event=args.event, base_ref=args.base_ref, head_ref=args.head_ref,
-                     switch=args.switch, labels=read_labels(args.labels), proposals=args.proposal)
+                     switch=args.switch, labels=read_labels(args.labels), proposals=args.proposal,
+                     audit_state=args.audit_state)
     except Exception as exc:  # a selector defect costs minutes, not coverage
         sel = full([f"the selection step failed: {type(exc).__name__}: {exc}"],
                    switch=(args.switch or "off"), changed_files=len(changed or []))
