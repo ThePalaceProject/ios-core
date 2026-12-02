@@ -1,5 +1,8 @@
 ---
 name: account-state-machine
+purpose: Why library load state is a state machine kept per library UUID, and how readers wait for it.
+read_when: You read AccountDetails, change Account.LoadState, or change what happens on a library switch.
+related: [domain-model.md]
 type: evolving
 status: active
 created: 2026-05-19
@@ -286,3 +289,12 @@ Phase 3 — Bucket D + Mutation gate (2 days, 1 agent)
 1. **Single-flight enforcement** lives in `AccountsManager.fetchAuthDoc`, not in `Account.awaitReady`. Phase 1 must verify a single-flight policy when wiring the transition seam. Concretely: if two callers ask for the same UUID's details concurrently while `.detailsLoading`, only one HTTP request fires.
 2. **Library reselect.** Resolved: the `AccountsManager.currentAccount` setter writes `.detailsEvicted(.libraryDeselected)` for the previous UUID, so its awaiters throw `AccountLoadError.evicted` instead of hanging. `.detailsFailed(.accountNotFound)` was not used because it reads as a real 404. Pinned by `AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected` and `AccountStateMachineTests.testDetailsEvicted_libraryDeselected_throwsEvictionError_fromAwaitReady`.
 3. **`Account.details` legacy backing** stays available unchanged — Phase 1 wiring writes to BOTH `Account.details` (legacy backing) AND `AccountStateStore` so Bucket C consumers see no behavior change.
+
+<!-- anchors
+type: Account AccountStateStore AccountsManager AccountLoadError AccountEvictionReason BookRegistrySync NotificationService AudiobookSessionManager
+member: Account.awaitReady Account.loadState Account.stateStream AccountStateStore.setState AccountStateStore.reset AccountsManager.currentAccount
+cases: Account.LoadState = notLoaded basicInfoLoaded detailsLoading detailsLoaded detailsFailed detailsEvicted
+cases: AccountLoadError = authDocumentFetchFailed malformedAuthDocument accountNotFound evicted readinessTimedOut
+cases: AccountEvictionReason = libraryDeselected
+test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
+-->
