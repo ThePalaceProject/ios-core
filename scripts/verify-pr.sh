@@ -1047,17 +1047,18 @@ else
   record "comment_hygiene" "skip" "check-comment-hygiene.py not found"
 fi
 
-# 3b2-ter. Fixed font sizes — no NEW `.system(size:)`, `UIFont(name:size:)` or
-# `systemFont(ofSize:)` in Palace/ on lines changed since the merge-base with
-# $BASE. The sizes already in the tree are the baseline.
-echo "--- Fixed font sizes ---"
+# 3b2-ter. Accessibility diff check — no NEW fixed font size (`.system(size:)`,
+# `UIFont(name:size:)`, `systemFont(ofSize:)`), screen without a navigation
+# title, or animation that ignores Reduce Motion in Palace/ on lines changed
+# since the merge-base with $BASE. Cases already in the tree are the baseline.
+echo "--- Fixed font sizes, screen titles, Reduce Motion ---"
 if [ "$MUTATION_ONLY" = "true" ]; then
   record "fixed_font_size" "skip" "Skipped (--mutation-only)"
 elif [ -f scripts/check-fixed-font-size.py ]; then
   FF_OUT=$(python3 scripts/check-fixed-font-size.py --base "$BASE" --quiet 2>&1)
   FF_RC=$?
   if [ "$FF_RC" -eq 0 ]; then
-    record "fixed_font_size" "pass" "No new fixed font sizes on changed lines"
+    record "fixed_font_size" "pass" "No new fixed font sizes, untitled screens or unguarded animations on changed lines"
   else
     record "fixed_font_size" "fail" "$(printf '%s\n' "$FF_OUT" | sed -n '1p')"
   fi
