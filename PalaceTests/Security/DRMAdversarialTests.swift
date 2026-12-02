@@ -90,16 +90,12 @@ final class DRMAdversarialTests: XCTestCase {
         let account = TPPUserAccountMock()
         account.setUserID("adobe-user-1")
         account.setDeviceID("adobe-device-1")
-        let adobe = AdobeActivationSpy(activationError: nil)
-        let fulfilled = expectation(description: "ACSM fulfilled")
-        adobe.onFulfill = { fulfilled.fulfill() }
-        let fixture = try AdobeDispatchFixture(account: account, adobe: adobe)
+        let fixture = try AdobeDispatchFixture(account: account, activationError: nil)
         defer { fixture.cleanUp() }
 
-        _ = await fixture.dispatchAdobe()
-        await fulfillment(of: [fulfilled], timeout: 5)
+        await fixture.dispatchAdobeAndAwaitTerminalCall()
 
-        XCTAssertEqual(adobe.calls, [
+        XCTAssertEqual(fixture.adobe.calls, [
             .activate(licensorGracePeriod: 0),
             .fulfill(acsm: fixture.acsmData, tag: fixture.book.identifier,
                      userID: "adobe-user-1", deviceID: "adobe-device-1")
@@ -114,16 +110,13 @@ final class DRMAdversarialTests: XCTestCase {
     /// ACSM is never fulfilled; the book is marked failed and the typed error reaches the alert.
     func testAdobe_fulfillmentPath_whenActivationFails_failsDownloadWithoutFulfilling() async throws {
         #if FEATURE_DRM_CONNECTOR
-        let adobe = AdobeActivationSpy(activationError: PalaceError.drm(.noActivation))
-        let fixture = try AdobeDispatchFixture(account: TPPUserAccountMock(), adobe: adobe)
+        let fixture = try AdobeDispatchFixture(account: TPPUserAccountMock(),
+                                               activationError: PalaceError.drm(.noActivation))
         defer { fixture.cleanUp() }
-        let alerted = expectation(description: "activation failure alerted")
-        fixture.delegate.onAlert = { alerted.fulfill() }
 
-        _ = await fixture.dispatchAdobe()
-        await fulfillment(of: [alerted], timeout: 5)
+        await fixture.dispatchAdobeAndAwaitTerminalCall()
 
-        XCTAssertEqual(adobe.calls, [.activate(licensorGracePeriod: 0)])
+        XCTAssertEqual(fixture.adobe.calls, [.activate(licensorGracePeriod: 0)])
         XCTAssertEqual(fixture.registry.state(for: fixture.book.identifier), .downloadFailed)
         guard case .drm(.noActivation)? = fixture.delegate.alertErrors.first as? PalaceError else {
             return XCTFail("expected PalaceError.drm(.noActivation) at the alert; got \(fixture.delegate.alertErrors)")
@@ -200,12 +193,13 @@ private final class AdobeActivationSpy: AdobeDRMService, @unchecked Sendable {
     private let callLock = NSLock()
     private var recorded: [Call] = []
     private let activationError: Error?
-    var onFulfill: (() -> Void)?
+    private let terminalCall: TerminalCallLatch
 
     var calls: [Call] { callLock.withLock { recorded } }
 
-    init(activationError: Error?) {
+    init(activationError: Error?, terminalCall: TerminalCallLatch) {
         self.activationError = activationError
+        self.terminalCall = terminalCall
         super.init(activationCoordinator: AdobeActivationCoordinator())
     }
 
@@ -216,20 +210,24 @@ private final class AdobeActivationSpy: AdobeDRMService, @unchecked Sendable {
 
     override func fulfill(withACSMData acsmData: Data, tag: String, userID: String?, deviceID: String?) {
         callLock.withLock { recorded.append(.fulfill(acsm: acsmData, tag: tag, userID: userID, deviceID: deviceID)) }
-        onFulfill?()
+        terminalCall.signal()
     }
 }
 
 private final class AlertRecordingDispatchDelegate: RightsManagementDispatcherDelegate {
     private(set) var alertErrors: [Error?] = []
-    var onAlert: (() -> Void)?
+    private let terminalCall: TerminalCallLatch
+
+    init(terminalCall: TerminalCallLatch) {
+        self.terminalCall = terminalCall
+    }
 
     func logBookDownloadFailure(_ book: TPPBook, reason: String, downloadTask: URLSessionTask, metadata: [String: Any]?) {}
     func fulfillLCPLicense(fileUrl: URL, forBook book: TPPBook, downloadTask: URLSessionDownloadTask) {}
     func failDownloadWithAlert(for book: TPPBook, withMessage message: String?) {}
     func alertForProblemDocument(_ problemDoc: TPPProblemDocument?, error: Error?, book: TPPBook) {
         alertErrors.append(error)
-        onAlert?()
+        terminalCall.signal()
     }
 }
 
@@ -238,13 +236,17 @@ private final class AlertRecordingDispatchDelegate: RightsManagementDispatcherDe
 private struct AdobeDispatchFixture {
     let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
     let registry = TPPBookRegistryMock()
-    let delegate = AlertRecordingDispatchDelegate()
+    let terminalCall = TerminalCallLatch()
+    let adobe: AdobeActivationSpy
+    let delegate: AlertRecordingDispatchDelegate
     let acsmData = Data("<fulfillmentToken><dc:format>application/epub+zip</dc:format></fulfillmentToken>".utf8)
     let acsmURL = FileManager.default.temporaryDirectory
         .appendingPathComponent("drm-adversarial-\(UUID().uuidString).acsm")
     let dispatcher: RightsManagementDispatcher
 
-    init(account: TPPUserAccountMock, adobe: AdobeDRMService) throws {
+    init(account: TPPUserAccountMock, activationError: Error?) throws {
+        adobe = AdobeActivationSpy(activationError: activationError, terminalCall: terminalCall)
+        delegate = AlertRecordingDispatchDelegate(terminalCall: terminalCall)
         try acsmData.write(to: acsmURL)
         registry.addBook(book, state: .downloading)
         dispatcher = RightsManagementDispatcher(
@@ -257,8 +259,10 @@ private struct AdobeDispatchFixture {
         dispatcher.delegate = delegate
     }
 
-    func dispatchAdobe() async -> RightsManagementDispatchResult {
-        await dispatcher.dispatch(
+    /// Dispatches the `.adobe` arm, then joins the activation Task it starts. That
+    /// Task ends in exactly one terminal call (`fulfill` or the alert), so no deadline is needed.
+    func dispatchAdobeAndAwaitTerminalCall() async {
+        _ = await dispatcher.dispatch(
             book: book,
             task: URLSession(configuration: .ephemeral).downloadTask(with: acsmURL),
             location: acsmURL,
@@ -266,10 +270,39 @@ private struct AdobeDispatchFixture {
             rights: .adobe,
             failureError: nil
         )
+        await terminalCall.wait()
     }
 
     func cleanUp() {
         try? FileManager.default.removeItem(at: acsmURL)
+    }
+}
+
+/// One-shot join: `wait()` returns once `signal()` has been called, before or after the wait starts.
+private final class TerminalCallLatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var signalled = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func signal() {
+        let pending: CheckedContinuation<Void, Never>? = lock.withLock {
+            guard !signalled else { return nil }
+            signalled = true
+            defer { waiter = nil }
+            return waiter
+        }
+        pending?.resume()
+    }
+
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let alreadySignalled = lock.withLock {
+                if signalled { return true }
+                waiter = continuation
+                return false
+            }
+            if alreadySignalled { continuation.resume() }
+        }
     }
 }
 
