@@ -282,6 +282,419 @@ def find_line_citations(root: str) -> dict[str, list[tuple[int, str]]]:
     return found
 
 
+# --- Anchors: claims a doc makes about the Swift tree --------------------------
+#
+# A doc declares its claims in one block:
+#
+#   <!-- anchors
+#   type: AccountStateStore TPPBookRegistry
+#   member: Account.awaitReady
+#   cases: Account.LoadState = notLoaded basicInfoLoaded detailsLoading
+#   test: AccountStateMachineTests AccountStateMachineTests.testInitialState_freshUUID_isNotLoaded
+#   -->
+#
+# and a Mermaid stateDiagram may declare what it draws with a `%%` comment:
+#
+#   %% transitions: TPPBookState.allowedTransitions   (edges == the code's table)
+#   %% states: Account.LoadState                       (states == the enum's cases)
+#
+# Only the block and the `%%` lines are claims. Prose names planned, SDK and
+# removed types too, and scanning it would be mostly noise.
+
+# The block opens on its own line, so prose that mentions `<!-- anchors -->`
+# is not read as a block.
+ANCHOR_BLOCK_RE = re.compile(r"^<!--[ \t]*anchors[ \t]*\n(.*?)^-->", re.S | re.M)
+MERMAID_RE = re.compile(r"```mermaid\n(.*?)```", re.S)
+DIAGRAM_CLAIM_RE = re.compile(r"^\s*%%\s*(transitions|states)\s*:\s*(\S+)\s*$", re.M)
+ANCHOR_KINDS = ("type", "member", "cases", "test")
+
+SWIFT_STRIP_RE = re.compile(
+    r'//[^\n]*|/\*.*?\*/|#?"""[\s\S]*?"""#?|#?"(?:\\.|[^"\\\n])*"#?', re.S)
+DECL_RE = re.compile(
+    r"\b(class|struct|enum|actor|protocol|extension)\s+([A-Za-z_][A-Za-z0-9_.]*)")
+NOT_A_NAME = {"func", "var", "let", "subscript", "init", "deinit", "typealias",
+              "case", "static", "final", "override", "convenience", "required"}
+MEMBER_RE = re.compile(
+    r"\b(?:func|var|let|init|subscript|typealias|associatedtype|case)\s+"
+    r"`?([A-Za-z_][A-Za-z0-9_]*)`?")
+TRANSITION_RE = re.compile(r"\(\s*from:\s*\.(\w+)\s*,\s*to:\s*\.(\w+)\s*\)")
+IDENT_RE = re.compile(r"`?([A-Za-z_][A-Za-z0-9_]*)`?")
+
+
+def _blank(m):
+    return re.sub(r"[^\n]", " ", m.group(0))
+
+
+class SwiftDecl:
+    def __init__(self, kind, path, file, local):
+        self.kind = kind      # class / struct / enum / actor / protocol / extension
+        self.path = path      # qualified name parts, e.g. ("Account", "LoadState")
+        self.file = file
+        self.local = local    # body text at the body's own depth (no nested bodies)
+
+
+def scan_swift(text: str, rel: str) -> list:
+    """Every type and extension body in one file, with its depth-local text."""
+    clean = SWIFT_STRIP_RE.sub(_blank, text)
+    tokens = []
+    for m in re.finditer(r"[{}]|" + DECL_RE.pattern, clean):
+        tokens.append(m)
+    decls, stack, pending = [], [], None
+    # stack entries: [decl or None, body_start, child_spans]
+    for m in tokens:
+        tok = m.group(0)
+        if tok == "{":
+            parent_path = next((e[0].path for e in reversed(stack) if e[0]), ())
+            if pending:
+                kind, name = pending
+                parts = tuple(name.split("."))
+                path = parts if kind == "extension" else parent_path + parts
+                stack.append([SwiftDecl(kind, path, rel, ""), m.end(), []])
+                pending = None
+            else:
+                stack.append([None, m.end(), []])
+        elif tok == "}":
+            if not stack:
+                continue
+            decl, start, children = stack.pop()
+            if stack:
+                stack[-1][2].append((start - 1, m.end()))
+            if decl:
+                pieces, pos = [], start
+                for a, b in children:
+                    pieces.append(clean[pos:a])
+                    pos = b
+                pieces.append(clean[pos:m.start()])
+                decl.local = "".join(pieces)
+                decls.append(decl)
+        else:
+            if m.group(2) in NOT_A_NAME or m.group(2).split(".")[0] in NOT_A_NAME:
+                continue
+            pending = (m.group(1), m.group(2))
+    return decls
+
+
+def enum_cases(local: str) -> list:
+    """Case names declared directly in an enum body (not in nested switches,
+    which sit inside nested braces and so are not in `local`)."""
+    names, lines, i = [], local.split("\n"), 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:indirect\s+)?case\s+(.*)$", line)
+        if not m:
+            i += 1
+            continue
+        body = m.group(1)
+        depth = body.count("(") - body.count(")")
+        while (body.rstrip().endswith(",") or depth > 0) and i + 1 < len(lines):
+            i += 1
+            body += " " + lines[i]
+            depth = body.count("(") - body.count(")")
+        part, d, items = "", 0, []
+        for ch in body:
+            if ch in "([":
+                d += 1
+            elif ch in ")]":
+                d -= 1
+            if ch == "," and d == 0:
+                items.append(part)
+                part = ""
+            else:
+                part += ch
+        items.append(part)
+        for item in items:
+            im = IDENT_RE.match(item.strip())
+            if im:
+                names.append(im.group(1))
+        i += 1
+    return names
+
+
+class SwiftIndex:
+    def __init__(self, root: str, tracked: set):
+        self.app, self.tests = [], []
+        for rel in sorted(tracked):
+            if not rel.endswith(".swift"):
+                continue
+            is_test = rel.startswith("PalaceTests/") or "/Tests/" in rel
+            if not (is_test or rel.startswith("Palace/")):
+                continue
+            try:
+                with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                    text = fh.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            (self.tests if is_test else self.app).extend(scan_swift(text, rel))
+
+    @staticmethod
+    def _match(decls, name, include_extensions=False):
+        parts = tuple(name.split("."))
+        return [d for d in decls
+                if d.path[-len(parts):] == parts
+                and (include_extensions or d.kind != "extension")]
+
+    def types(self, name):
+        return self._match(self.app, name)
+
+    def members(self, type_name, tests=False):
+        out = set()
+        for d in self._match(self.tests if tests else self.app, type_name, True):
+            out.update(MEMBER_RE.findall(d.local))
+            out.update(d2.path[-1] for d2 in (self.tests if tests else self.app)
+                       if d2.path[:-1] == d.path and d2.kind != "extension")
+        return out
+
+    def test_types(self, name):
+        return self._match(self.tests, name)
+
+    def enum(self, name):
+        """(cases, error). Fails closed: missing, ambiguous or empty is an error."""
+        found = [d for d in self._match(self.app, name) if d.kind == "enum"]
+        if not found:
+            return None, f"no enum named {name} under Palace/"
+        sets = {tuple(sorted(enum_cases(d.local))) for d in found}
+        if len(sets) > 1:
+            where = ", ".join(sorted({".".join(d.path) + " in " + d.file for d in found}))
+            return None, f"{name} matches more than one enum ({where}); qualify it"
+        cases = enum_cases(found[0].local)
+        if not cases:
+            return None, (f"could not read any case of {name} in {found[0].file} "
+                          "(cases built by a macro or another file are not supported)")
+        return cases, None
+
+    def transitions(self, qualified):
+        """(set of (from, to), error) for `Type.staticTable`."""
+        type_name, _, table = qualified.rpartition(".")
+        if not type_name:
+            return None, f"{qualified}: write it as Type.table"
+        for d in self._match(self.app, type_name, True):
+            m = re.search(r"\bstatic\s+let\s+" + re.escape(table) + r"\b[^=]*=\s*\[", d.local)
+            if not m:
+                continue
+            depth, j = 1, m.end()
+            while j < len(d.local) and depth:
+                depth += {"[": 1, "]": -1}.get(d.local[j], 0)
+                j += 1
+            pairs = set(TRANSITION_RE.findall(d.local[m.end():j]))
+            if not pairs:
+                return None, f"{qualified} in {d.file} has no (from: .a, to: .b) pairs"
+            return pairs, None
+        return None, f"no static table {table} on {type_name} under Palace/"
+
+
+def parse_anchor_block(body: str) -> tuple[list, list]:
+    """(anchors, errors). Each anchor is (kind, name, expected_cases_or_None)."""
+    anchors, errors = [], []
+    for raw in body.split("\n"):
+        line = raw.strip()
+        if not line:
+            continue
+        kind, sep, rest = line.partition(":")
+        kind = kind.strip()
+        if not sep or kind not in ANCHOR_KINDS:
+            errors.append(f"unreadable anchor line '{line}' (kinds: {', '.join(ANCHOR_KINDS)})")
+            continue
+        if kind == "cases":
+            name, eq, listed = rest.partition("=")
+            if not eq or not name.strip() or not listed.split():
+                errors.append(f"unreadable cases anchor '{line}' (write: cases: Enum = a b c)")
+                continue
+            anchors.append(("cases", name.strip(), listed.split()))
+        else:
+            names = rest.split()
+            if not names:
+                errors.append(f"empty anchor line '{line}'")
+            anchors.extend((kind, n, None) for n in names)
+    return anchors, errors
+
+
+def mermaid_states_and_edges(diagram: str) -> tuple[set, set]:
+    states, edges = set(), set()
+    for line in diagram.split("\n"):
+        line = line.split("%%")[0].strip()
+        m = re.match(r"([\w\[\]*]+)\s*-->\s*([\w\[\]*]+)", line)
+        if m:
+            a, b = m.group(1), m.group(2)
+            for s in (a, b):
+                if s != "[*]":
+                    states.add(s)
+            if "[*]" not in (a, b):
+                edges.add((a, b))
+            continue
+        m = re.match(r"state\s+(?:\"[^\"]*\"\s+as\s+)?(\w+)", line)
+        if m:
+            states.add(m.group(1))
+    return states, edges
+
+
+def check_anchors(root: str, tracked: set) -> list[str]:
+    """Every anchor claim that does not hold, as 'doc: message' lines."""
+    docs = anchored_docs(root)
+    if not docs:
+        return []
+    index = SwiftIndex(root, tracked)
+    problems = []
+    for rel, text in docs:
+        if ANCHOR_BLOCK_RE.search(text):
+            problems += [f"{rel}: {e}" for e in check_front_matter(root, rel, text)]
+        for block in ANCHOR_BLOCK_RE.finditer(text):
+            anchors, errors = parse_anchor_block(block.group(1))
+            problems += [f"{rel}: {e}" for e in errors]
+            for kind, name, listed in anchors:
+                problems += [f"{rel}: {e}" for e in
+                             verify_anchor(index, kind, name, listed)]
+        for diagram in MERMAID_RE.finditer(text):
+            body = diagram.group(1)
+            for claim in DIAGRAM_CLAIM_RE.finditer(body):
+                problems += [f"{rel}: {e}" for e in
+                             verify_diagram(index, claim.group(1), claim.group(2), body)]
+    return problems
+
+
+def verify_anchor(index, kind, name, listed) -> list[str]:
+    if kind == "type":
+        return [] if index.types(name) else [f"type {name} is not declared under Palace/"]
+    if kind == "member":
+        type_name, _, member = name.rpartition(".")
+        if not type_name:
+            return [f"member {name}: write it as Type.member"]
+        if not index._match(index.app, type_name, True):
+            return [f"member {name}: type {type_name} is not declared under Palace/"]
+        if member not in index.members(type_name):
+            return [f"member {name}: {type_name} declares no {member}"]
+        return []
+    if kind == "test":
+        cls, _, method = name.partition(".")
+        if not index.test_types(cls):
+            return [f"test class {cls} is not declared under PalaceTests/ or a package's Tests/"]
+        if method and method not in index.members(cls, tests=True):
+            return [f"test {name}: {cls} declares no {method}"]
+        return []
+    if kind == "cases":
+        cases, err = index.enum(name)
+        if err:
+            return [f"cases {name}: {err}"]
+        missing = [c for c in cases if c not in listed]
+        extra = [c for c in listed if c not in cases]
+        if missing or extra:
+            msg = f"cases {name} differ from the code:"
+            if missing:
+                msg += f" the doc lacks {' '.join(missing)};"
+            if extra:
+                msg += f" the code has no {' '.join(extra)};"
+            return [msg + f" code order: {' '.join(cases)}"]
+        return []
+    return [f"unknown anchor kind {kind}"]
+
+
+def verify_diagram(index, claim, name, body) -> list[str]:
+    states, edges = mermaid_states_and_edges(body)
+    if claim == "states":
+        cases, err = index.enum(name)
+        if err:
+            return [f"diagram states {name}: {err}"]
+        missing, extra = set(cases) - states, states - set(cases)
+        if missing or extra:
+            return [f"diagram states {name} differ from the enum:"
+                    f" missing {' '.join(sorted(missing)) or '-'};"
+                    f" not in code {' '.join(sorted(extra)) or '-'}"]
+        return []
+    pairs, err = index.transitions(name)
+    if err:
+        return [f"diagram transitions {name}: {err}"]
+    missing, extra = pairs - edges, edges - pairs
+    if missing or extra:
+        fmt = lambda s: ", ".join(f"{a} --> {b}" for a, b in sorted(s)) or "-"
+        return [f"diagram transitions {name} differ from the code: missing {fmt(missing)};"
+                f" not in code {fmt(extra)}"]
+    return []
+
+
+# A doc with anchors also carries its reader levels in front matter:
+#   purpose:   one line, what the doc is for (the index line, level 0)
+#   read_when: one line, when to read it
+#   related:   [other.md, ...], each must resolve next to the doc
+FRONT_MATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
+REQUIRED_LEVEL_KEYS = ("purpose", "read_when")
+
+
+def front_matter(text: str) -> dict:
+    m = FRONT_MATTER_RE.match(text)
+    out = {}
+    if m:
+        for line in m.group(1).split("\n"):
+            k, sep, v = line.partition(":")
+            if sep and not line.startswith((" ", "\t")):
+                out[k.strip()] = v.strip()
+    return out
+
+
+def check_front_matter(root: str, rel: str, text: str) -> list[str]:
+    meta, problems = front_matter(text), []
+    for k in REQUIRED_LEVEL_KEYS:
+        if not meta.get(k):
+            problems.append(f"front matter lacks `{k}:` (a doc with anchors states "
+                            "its purpose and when to read it)")
+    related = meta.get("related", "").strip("[] ")
+    for name in filter(None, (r.strip() for r in related.split(","))):
+        if not os.path.exists(os.path.normpath(os.path.join(root, os.path.dirname(rel), name))):
+            problems.append(f"front matter `related:` names {name}, which does not exist")
+    return problems
+
+
+def anchored_docs(root: str) -> list:
+    docs = []
+    for rel in tracked_docs(root):
+        if not rel.endswith(".md"):
+            continue
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                text = fh.read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if ANCHOR_BLOCK_RE.search(text) or DIAGRAM_CLAIM_RE.search(text):
+            docs.append((rel, text))
+    return docs
+
+
+def fix_doc_text(index, text: str) -> str:
+    """Rewrite what follows from the code: `cases:` lists and the arrows of a
+    diagram that declares `%% transitions:`. Anything else is left alone."""
+    def fix_block(block):
+        lines = []
+        for line in block.group(0).split("\n"):
+            m = re.match(r"(\s*cases:\s*)([^=]+?)(\s*=\s*)(.*)$", line)
+            if m:
+                cases, err = index.enum(m.group(2).strip())
+                if not err:
+                    line = f"{m.group(1)}{m.group(2)}{m.group(3)}{' '.join(cases)}"
+            lines.append(line)
+        return "\n".join(lines)
+    text = ANCHOR_BLOCK_RE.sub(fix_block, text)
+
+    def fix_diagram(diagram):
+        body = diagram.group(1)
+        claim = re.search(r"^\s*%%\s*transitions\s*:\s*(\S+)\s*$", body, re.M)
+        if not claim:
+            return diagram.group(0)
+        pairs, err = index.transitions(claim.group(1))
+        cases, _ = index.enum(claim.group(1).rpartition(".")[0])
+        if err or not cases:
+            return diagram.group(0)
+        order = {c: i for i, c in enumerate(cases)}
+        kept, indent = [], "    "
+        for line in body.rstrip("\n").split("\n"):
+            m = re.match(r"(\s*)(\w+)\s*-->\s*(\w+)", line)
+            if m:
+                indent = m.group(1) or indent
+                continue
+            kept.append(line)
+        edges = [f"{indent}{a} --> {b}" for a, b in
+                 sorted(pairs, key=lambda p: (order.get(p[0], 99), order.get(p[1], 99)))]
+        return "```mermaid\n" + "\n".join(kept + edges) + "\n```"
+    return MERMAID_RE.sub(fix_diagram, text)
+
+
 def read_baseline_file(root: str) -> dict:
     path = os.path.join(root, "scripts", BASELINE_NAME)
     if not os.path.exists(path):
@@ -357,6 +770,21 @@ def fix_baseline(root: str, found: list, citation_counts: dict) -> list[str]:
     return changes
 
 
+def fix_anchored_docs(root: str) -> list[str]:
+    docs = anchored_docs(root)
+    if not docs:
+        return []
+    index = SwiftIndex(root, tracked_paths(root))
+    changes = []
+    for rel, text in docs:
+        fixed = fix_doc_text(index, text)
+        if fixed != text:
+            with open(os.path.join(root, rel), "w", encoding="utf-8") as fh:
+                fh.write(fixed)
+            changes.append(f"rewrote state lists or diagram arrows in {rel} from the code")
+    return changes
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -376,6 +804,8 @@ def main() -> int:
 
     if args.fix:
         for change in fix_baseline(root, found, citation_counts):
+            print(f"fixed: {change}")
+        for change in fix_anchored_docs(root):
             print(f"fixed: {change}")
 
     if args.update_baseline:
@@ -444,12 +874,21 @@ def main() -> int:
         for doc, was, now in shrunk:
             print(f"  {doc}  ->  {now} line citation(s), baseline {was}")
 
-    if new or grown:
-        print("\nThe lines above need an edit by hand; `--fix` does not write prose.")
-    if new or stale or grown or shrunk:
+    anchor_problems = check_anchors(root, tracked_paths(root))
+    if anchor_problems:
+        print("\nA doc's anchors do not match the code. `" + FIX_HINT + "` rewrites "
+              "`cases:` lists and `%% transitions:` diagrams from the code; edit the "
+              "rest by hand (a removed or renamed type, a test, front matter):\n")
+        for problem in anchor_problems:
+            print(f"  {problem}")
+
+    if new or grown or anchor_problems:
+        print("\nThe lines above that --fix did not repair need an edit by hand; "
+              "`--fix` does not write prose.")
+    if new or stale or grown or shrunk or anchor_problems:
         return 1
     print(f"doc references resolve ({len(baseline)} baselined, 0 new; "
-          f"{sum(citation_counts.values())} line citations, 0 new)")
+          f"{sum(citation_counts.values())} line citations, 0 new; anchors hold)")
     return 0
 
 

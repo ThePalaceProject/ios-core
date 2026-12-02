@@ -12,6 +12,7 @@ survive the admission test below, index them, and delete the rest**.
 
 | I need… | Go to |
 |---|---|
+| What a domain word means (library, patron, loan, hold) and how the state machines fit | [`architecture/domain-model.md`](./architecture/domain-model.md) |
 | Why the code is shaped this way — a decision and its rationale | [`architecture/`](./architecture/) — start at its [index](./architecture/README.md) |
 | Whether an area is safe to change, and what to re-verify | `architecture/areas/<area>/verification-checklist.md` |
 | How this project tests, and what a good test looks like | [`Testing/`](./Testing/) — [`TESTING_POSTURE.md`](./Testing/TESTING_POSTURE.md) first |
@@ -64,7 +65,12 @@ it to account. All three run in `tooling-checks.yml` on every PR and in
   baseline entry that starts resolving also fails, so the amnesty cannot grow or
   go stale. This exists because the decomposition waves moved files into
   `Palace/Packages/*` and left 37 doc pointers aimed at addresses that no longer
-  existed.
+  existed. The same check holds `File.swift:NNN` line citations to a per-doc
+  count that only goes down (name the type or member instead), and verifies a
+  doc's `<!-- anchors -->` block: each named type, member and test class exists,
+  each `cases:` list equals the enum in code, and a Mermaid state diagram that
+  declares `%% transitions:` draws exactly the code's table. `--fix` rewrites
+  those lists and diagrams from the code; it never writes prose.
 - **`check-doc-index-complete.py`** — every doc in an indexed directory must be
   named in that directory's index. An unindexed doc is one nobody will find,
   which makes it indistinguishable from a deleted one while still costing every

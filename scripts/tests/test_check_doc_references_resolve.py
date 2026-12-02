@@ -757,3 +757,268 @@ def test_link_anchor_and_line_word_citations_are_counted(tmp_path):
     assert r.returncode == 1
     assert "docs/a.md:1: Foo.swift#L12" in r.stdout
     assert "docs/a.md:1: Bar.swift line 76" in r.stdout
+# --- Anchors: claims a doc makes about the Swift tree ----------------------
+
+SWIFT_STATE = """\
+import Foundation
+
+public enum BookState: Int, CaseIterable {
+    case idle = 0
+    // case commentedOut
+    case loading,
+         loaded
+    case failed(reason: String,
+                code: Int)
+    @available(*, deprecated)
+    case legacy
+
+    enum Kind {
+        case ebook, audio
+    }
+
+    var label: String {
+        switch self {
+        case .idle: return "idle"
+        default: return "other"
+        }
+    }
+}
+
+public extension BookState {
+    static let allowedTransitions: Set<Pair> = [
+        .init(from: .idle, to: .loading),
+        .init(from: .loading, to: .loaded),
+        .init(from: .loading, to: .failed),
+    ]
+    struct Pair: Hashable { let from: BookState; let to: BookState }
+}
+
+final class Shelf {
+    enum State { case empty, full }
+    func setState(_ s: BookState) {}
+}
+
+extension Shelf {
+    var count: Int { 0 }
+}
+
+enum Other { enum State { case on, off } }
+"""
+
+SWIFT_TEST = """\
+import XCTest
+final class ShelfTests: XCTestCase {
+    func testSetState_moves() {}
+}
+"""
+
+FRONT = "---\npurpose: A test doc.\nread_when: Testing.\n---\n\n"
+
+DOC_OK = FRONT + """\
+# Model
+
+```mermaid
+stateDiagram-v2
+    %% transitions: BookState.allowedTransitions
+    idle --> loading
+    loading --> loaded
+    loading --> failed
+```
+
+```mermaid
+stateDiagram-v2
+    %% states: Shelf.State
+    [*] --> empty
+    empty --> full : add
+```
+
+<!-- anchors
+type: Shelf BookState
+member: Shelf.setState Shelf.count BookState.allowedTransitions
+cases: BookState = idle loading loaded failed legacy
+cases: Shelf.State = empty full
+test: ShelfTests ShelfTests.testSetState_moves KitTests
+-->
+"""
+
+
+def anchored_repo(tmp_path, doc=DOC_OK, swift=SWIFT_STATE, extra=None):
+    files = {
+        "docs/model.md": doc,
+        "Palace/Model/BookState.swift": swift,
+        "PalaceTests/ShelfTests.swift": SWIFT_TEST,
+        # A package's own test target counts as tests, not as app code.
+        "Palace/Packages/Kit/Tests/KitTests/KitTests.swift":
+            "import XCTest\nfinal class KitTests: XCTestCase {}\n",
+        # Swift outside the app's source roots is not part of the tree's model.
+        "tools/Scratch/Gone.swift": "struct Gone {}\n",
+    }
+    files.update(extra or {})
+    return make_repo(tmp_path, docs=files, baseline=[], citations={})
+
+
+def test_anchors_that_hold_pass(tmp_path):
+    r = run(anchored_repo(tmp_path))
+    assert r.returncode == 0, r.stdout
+    assert "anchors hold" in r.stdout
+
+
+def test_added_enum_case_turns_the_cases_anchor_red(tmp_path):
+    """The reintroduction case: a PR adds a state and the doc's list fails until
+    it names it."""
+    swift = SWIFT_STATE.replace("    case legacy\n", "    case legacy\n    case paused\n")
+    r = run(anchored_repo(tmp_path, swift=swift))
+    assert r.returncode == 1
+    assert "cases BookState differ from the code: the doc lacks paused" in r.stdout
+
+
+def test_listed_case_missing_from_code_is_red(tmp_path):
+    doc = DOC_OK.replace("failed legacy", "failed legacy archived")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "the code has no archived" in r.stdout
+
+
+def test_cases_parse_skips_comments_and_nested_switch_cases(tmp_path):
+    """`case .idle:` inside a switch and a commented-out case are not enum cases;
+    a multi-line case with associated values is one case."""
+    r = run(anchored_repo(tmp_path))
+    assert "commentedOut" not in r.stdout
+    assert r.returncode == 0, r.stdout
+
+
+def test_qualified_nested_enum_resolves_to_its_parent(tmp_path):
+    """`Shelf.State` and `Other.State` share a name; the qualifier picks one, and
+    the bare name is ambiguous, so it fails rather than guessing."""
+    doc = DOC_OK.replace("cases: Shelf.State = empty full", "cases: State = empty full")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "matches more than one enum" in r.stdout
+
+
+def test_missing_type_member_and_test_are_red(tmp_path):
+    doc = (DOC_OK.replace("type: Shelf BookState", "type: Shelf Gone")
+           .replace("member: Shelf.setState", "member: Shelf.setStatus")
+           .replace("test: ShelfTests ShelfTests.testSetState_moves",
+                    "test: GoneTests ShelfTests.testNothing"))
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "type Gone is not declared" in r.stdout
+    assert "Shelf declares no setStatus" in r.stdout
+    assert "test class GoneTests is not declared" in r.stdout
+    assert "ShelfTests declares no testNothing" in r.stdout
+
+
+def test_member_declared_in_an_extension_counts(tmp_path):
+    r = run(anchored_repo(tmp_path))
+    assert "count" not in r.stdout.replace("line citations", "")
+    assert r.returncode == 0
+
+
+def test_a_type_declared_only_in_tests_is_not_an_app_type(tmp_path):
+    doc = DOC_OK.replace("type: Shelf BookState", "type: ShelfTests")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "type ShelfTests is not declared under Palace/" in r.stdout
+
+
+def test_unreadable_anchor_line_fails_closed(tmp_path):
+    doc = DOC_OK.replace("type: Shelf BookState", "types Shelf\nkind: Shelf")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "unreadable anchor line 'types Shelf'" in r.stdout
+    assert "unreadable anchor line 'kind: Shelf'" in r.stdout
+
+
+def test_enum_with_no_readable_case_fails_closed(tmp_path):
+    swift = SWIFT_STATE + "\nenum Built {\n    #generateCases\n}\n"
+    doc = DOC_OK.replace("cases: Shelf.State = empty full", "cases: Built = a")
+    r = run(anchored_repo(tmp_path, doc=doc, swift=swift))
+    assert r.returncode == 1
+    assert "could not read any case of Built" in r.stdout
+
+
+def test_transition_diagram_must_equal_the_code_table(tmp_path):
+    doc = DOC_OK.replace("    loading --> failed\n", "    loaded --> idle\n")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "missing loading --> failed" in r.stdout
+    assert "not in code loaded --> idle" in r.stdout
+
+
+def test_added_transition_in_code_turns_the_diagram_red(tmp_path):
+    swift = SWIFT_STATE.replace(
+        "        .init(from: .loading, to: .failed),\n",
+        "        .init(from: .loading, to: .failed),\n        .init(from: .failed, to: .idle),\n")
+    r = run(anchored_repo(tmp_path, swift=swift))
+    assert r.returncode == 1
+    assert "missing failed --> idle" in r.stdout
+
+
+def test_state_diagram_states_must_equal_the_enum(tmp_path):
+    doc = DOC_OK.replace("    empty --> full : add\n", "    empty --> half\n")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "diagram states Shelf.State differ" in r.stdout
+    assert "missing full" in r.stdout and "not in code half" in r.stdout
+
+
+def test_anchored_doc_needs_purpose_and_read_when(tmp_path):
+    doc = DOC_OK.replace("read_when: Testing.\n", "related: [nowhere.md]\n")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "front matter lacks `read_when:`" in r.stdout
+    assert "names nowhere.md, which does not exist" in r.stdout
+
+
+def test_fix_rewrites_cases_and_transitions_from_the_code(tmp_path):
+    swift = (SWIFT_STATE.replace("    case legacy\n", "    case legacy\n    case paused\n")
+             .replace("        .init(from: .loading, to: .failed),\n",
+                      "        .init(from: .loading, to: .failed),\n"
+                      "        .init(from: .failed, to: .paused),\n"))
+    root = anchored_repo(tmp_path, swift=swift)
+    r = _fix(root)
+    assert r.returncode == 0, r.stdout
+    doc = (root / "docs/model.md").read_text()
+    assert "cases: BookState = idle loading loaded failed legacy paused" in doc
+    assert "    failed --> paused\n" in doc
+    assert "%% transitions: BookState.allowedTransitions" in doc
+
+
+def test_fix_is_idempotent_on_anchored_docs(tmp_path):
+    swift = SWIFT_STATE.replace("    case legacy\n", "    case legacy\n    case paused\n")
+    root = anchored_repo(tmp_path, swift=swift)
+    _fix(root)
+    first = (root / "docs/model.md").read_text()
+    r = _fix(root)
+    assert "fixed:" not in r.stdout
+    assert (root / "docs/model.md").read_text() == first
+
+
+def test_fix_leaves_non_mechanical_breaks_and_names_them(tmp_path):
+    doc = DOC_OK.replace("type: Shelf BookState", "type: Shelf Gone")
+    root = anchored_repo(tmp_path, doc=doc)
+    r = _fix(root)
+    assert r.returncode == 1
+    assert "type Gone is not declared" in r.stdout
+    assert "type: Shelf Gone" in (root / "docs/model.md").read_text()
+
+
+def test_check_without_fix_never_rewrites_a_doc(tmp_path):
+    swift = SWIFT_STATE.replace("    case legacy\n", "    case legacy\n    case paused\n")
+    root = anchored_repo(tmp_path, swift=swift)
+    before = (root / "docs/model.md").read_text()
+    r = run(root)
+    assert r.returncode == 1
+    assert "--fix" in r.stdout
+    assert (root / "docs/model.md").read_text() == before
+
+
+def test_prose_that_mentions_the_anchor_marker_is_not_a_block(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "Declare claims in a `<!-- anchors -->` block.\n"},
+        baseline=[], citations={},
+    )
+    r = run(root)
+    assert r.returncode == 0, r.stdout
