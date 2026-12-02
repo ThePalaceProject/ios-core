@@ -106,6 +106,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
     private let stateDirectory: URL
     private let currentAppVersion: String?
     private let nowProvider: @Sendable () -> Date
+    private let maxPages: Int
 
     weak var delegate: LibraryRegistryCrawlerDelegate?
 
@@ -114,9 +115,11 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
         hash: String,
         stateDirectory: URL? = nil,
         currentAppVersion: String? = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = Date.init,
+        maxPages: Int = CrawlPaginationGuard.defaultMaxPages
     ) {
         self.fetcher = fetcher
+        self.maxPages = maxPages
         self.hash = hash
         self.stateDirectory = stateDirectory ?? {
             (try? FileManager.default.url(
@@ -196,6 +199,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             var currentPage = firstPage
             var pageCount = 0
             var reachedEnd = false
+            var pagination = CrawlPaginationGuard(maxPages: maxPages, startURL: startURL)
 
             while true {
                 // Cooperative cancellation checkpoint at the top of every page
@@ -252,6 +256,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
                     break
                 }
 
+                try pagination.admit(nextURL)
                 let (nextData, _) = try await fetcher.fetchData(from: nextURL)
                 try Task.checkCancellation()
                 currentPage = try OPDS2CatalogsFeed.fromData(nextData)
@@ -414,11 +419,13 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             } else {
                 // Fall back to sequential pagination
                 var currentNextURL: URL? = nextURL
+                var pagination = CrawlPaginationGuard(maxPages: maxPages, startURL: nil)
                 while let url = currentNextURL {
                     // Cooperative cancellation at the top of each pagination step
                     // and immediately after the fetch — same DEBUG/XCTest-only
                     // effect as the crawl() checkpoints above.
                     try Task.checkCancellation()
+                    try pagination.admit(url)
                     let (data, _) = try await fetcher.fetchData(from: url)
                     try Task.checkCancellation()
                     let page = try OPDS2CatalogsFeed.fromData(data)
@@ -632,12 +639,41 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
 
     enum CrawlerError: Error, LocalizedError {
         case serializationFailed
+        /// The feed's `next` links led back to a page already read, or past
+        /// the page budget. The crawl fails and the cached registry is kept.
+        case paginationDidNotEnd
 
         var errorDescription: String? {
             switch self {
             case .serializationFailed:
                 return "Failed to serialize merged catalog feed"
+            case .paginationDidNotEnd:
+                return "Registry feed pagination did not end"
             }
+        }
+    }
+}
+
+/// Stops a `next`-link walk that never ends: a link back to a page already
+/// read, or more pages than the registry can hold. Without it a looping feed
+/// keeps the crawl fetching for as long as the app runs.
+struct CrawlPaginationGuard {
+    /// Far above the registry's real page count, so it only ends a runaway walk.
+    static let defaultMaxPages = 1_000
+
+    private let maxPages: Int
+    private var visited: Set<URL> = []
+
+    init(maxPages: Int, startURL: URL?) {
+        self.maxPages = maxPages
+        if let startURL { visited.insert(startURL) }
+    }
+
+    /// Records `url` as the next page to fetch, or throws when it was already
+    /// fetched or the page budget is spent.
+    mutating func admit(_ url: URL) throws {
+        guard visited.count < maxPages, visited.insert(url).inserted else {
+            throw LibraryRegistryCrawler.CrawlerError.paginationDidNotEnd
         }
     }
 }

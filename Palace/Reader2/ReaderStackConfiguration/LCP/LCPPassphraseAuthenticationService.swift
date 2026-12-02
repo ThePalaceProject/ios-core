@@ -3,6 +3,7 @@ import PalaceBookRegistry
 
 import Foundation
 import PalacePreferences
+import PalaceLogging
 // `@preconcurrency`: ReadiumLCP's license types are not Sendable-audited upstream.
 @preconcurrency import ReadiumLCP
 import PalaceCatalog
@@ -18,17 +19,22 @@ final class LCPPassphraseAuthenticationService: LCPAuthenticating, @unchecked Se
     private let accountsManager: AccountsManager
     private let networkExecutor: TPPNetworkExecutor
     private let settings: TPPSettings
+    private let presentAlert: @MainActor (UIAlertController, @escaping () -> Void) -> Void
 
     init(
         bookRegistry: TPPBookRegistryProvider = AppContainer.production().bookRegistry,
         accountsManager: AccountsManager = AppContainer.production().accountsManager,
         networkExecutor: TPPNetworkExecutor = AppContainer.production().networkExecutor,
-        settings: TPPSettings = AppContainer.production().settings
+        settings: TPPSettings = AppContainer.production().settings,
+        presentAlert: @escaping @MainActor (UIAlertController, @escaping () -> Void) -> Void = { alert, completion in
+            TPPAlertUtils.presentFromViewControllerOrNil(alertController: alert, viewController: nil, animated: true, completion: completion)
+        }
     ) {
         self.bookRegistry = bookRegistry
         self.accountsManager = accountsManager
         self.networkExecutor = networkExecutor
         self.settings = settings
+        self.presentAlert = presentAlert
     }
 
     private func retrievePassphraseFromLoan(for license: LCPAuthenticatedLicense, reason: LCPAuthenticationReason, allowUserInteraction: Bool) async -> String? {
@@ -125,20 +131,33 @@ final class LCPPassphraseAuthenticationService: LCPAuthenticating, @unchecked Se
     func retrievePassphrase(for license: ReadiumLCP.LCPAuthenticatedLicense, reason: ReadiumLCP.LCPAuthenticationReason, allowUserInteraction: Bool, sender: Any?) async -> String? {
 
         if settings.enterLCPPassphraseManually {
-            return await withCheckedContinuation { continuation in
-                // The continuation body runs on the cooperative pool, not main, so
-                // hop explicitly to build and present the alert.
-                DispatchQueue.main.async {
+            return await askForPassphrase(hint: license.hint)
+        } else {
+            return await retrievePassphraseFromLoan(for: license, reason: reason, allowUserInteraction: allowUserInteraction)
+        }
+    }
+
+    /// Asks the patron for the passphrase. Returns nil on Cancel, and also
+    /// when the alert could not be shown (no presenter, or the presenter
+    /// stayed busy): the presenting helper then calls its completion without
+    /// showing the alert, and no button can ever end the wait.
+    func askForPassphrase(hint: String?) async -> String? {
+        let presentAlert = self.presentAlert
+        return await withCheckedContinuation { continuation in
+            let resume = PassphraseResume(continuation)
+            // The continuation body runs on the cooperative pool, not main, so
+            // hop explicitly to build and present the alert.
+            DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         var passphraseField: UITextField?
-                        let ac = UIAlertController(title: "Enter LCP Passphrase", message: license.hint, preferredStyle: .alert)
+                        let ac = UIAlertController(title: "Enter LCP Passphrase", message: hint, preferredStyle: .alert)
 
                         let doneAction = UIAlertAction(title: "Done", style: .default) { _ in
-                            continuation.resume(returning: passphraseField?.text)
+                            resume.resume(returning: passphraseField?.text)
                         }
 
                         let cancelAction = UIAlertAction(title: "Cancel", style: .cancel) { _ in
-                            continuation.resume(returning: nil)
+                            resume.resume(returning: nil)
                         }
 
                         ac.addAction(doneAction)
@@ -155,13 +174,17 @@ final class LCPPassphraseAuthenticationService: LCPAuthenticating, @unchecked Se
                             passphraseField = textField
                         }
 
-                        TPPAlertUtils.presentFromViewControllerOrNil(alertController: ac, viewController: nil, animated: true, completion: nil)
+                        presentAlert(ac) {
+                            // Runs after a successful presentation and also when
+                            // the alert was not shown at all.
+                            if ac.presentingViewController == nil {
+                                Log.warn(#file, "LCP passphrase alert could not be shown; the open fails and can be retried")
+                                resume.resume(returning: nil)
+                            }
+                        }
                     }
                 }
             }
-        } else {
-            return await retrievePassphraseFromLoan(for: license, reason: reason, allowUserInteraction: allowUserInteraction)
-        }
     }
 
     /// Creates a logger function
@@ -177,6 +200,26 @@ final class LCPPassphraseAuthenticationService: LCPAuthenticating, @unchecked Se
             )
         }
         return logError
+    }
+}
+
+/// Resumes the passphrase continuation exactly once: from Done, Cancel, or the
+/// "alert was not shown" path, whichever comes first.
+private final class PassphraseResume: @unchecked Sendable {
+    // `continuation` is taken under `lock`, so it resumes at most once.
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<String?, Never>?
+
+    init(_ continuation: CheckedContinuation<String?, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume(returning value: String?) {
+        let pending = lock.withLock { () -> CheckedContinuation<String?, Never>? in
+            defer { continuation = nil }
+            return continuation
+        }
+        pending?.resume(returning: value)
     }
 }
 

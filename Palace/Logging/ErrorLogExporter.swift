@@ -70,17 +70,26 @@ actor ErrorLogExporter {
         let logData = await collectAllLogs()
 
         // Dismiss loading alert and wait for completion
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            loadingAlert.dismiss(animated: true) {
-                continuation.resume()
-            }
-        }
+        await Self.dismissIfPresented(loadingAlert)
 
         // Small delay to ensure dismiss is fully complete
         try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
 
         // Present mail composer
         await presentMailComposer(with: logData, from: presentingViewController)
+    }
+
+    /// Dismisses `controller` and waits for the dismissal, if it is on screen.
+    /// When the presenter was busy the controller was never shown, and UIKit
+    /// does not call a dismissal completion for it, so waiting would not end.
+    @MainActor
+    static func dismissIfPresented(_ controller: UIViewController) async {
+        guard controller.presentingViewController != nil else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            controller.dismiss(animated: true) {
+                continuation.resume()
+            }
+        }
     }
 
     // MARK: - Log Collection

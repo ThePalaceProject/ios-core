@@ -380,8 +380,10 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
             // On a library switch, give lingering `awaitReady()` callers on the
             // prior account a definitive terminal. `.notLoaded` would leave them
             // hanging; `.detailsFailed(.accountNotFound)` would read as a real
-            // 404 (PR #1021). Awaiters throw `AccountLoadError.evicted`. The marker
-            // is overwritten via `.basicInfoLoaded` if the UUID becomes current again.
+            // 404 (PR #1022). Awaiters throw `AccountLoadError.evicted`. If the UUID
+            // becomes current again, `driveCurrentAccountAuthDocIfNeeded` treats the
+            // marker as stale and re-fetches, which moves it to `.detailsLoading` and
+            // then a terminal state.
             if let prev = previousAccountId, prev != newAccountId {
                 switchDeps.accountStateStore.setState(.detailsEvicted(.libraryDeselected(uuid: prev)),
                                                       for: prev)

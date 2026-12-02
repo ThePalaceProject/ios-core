@@ -215,9 +215,13 @@ extension Notification.Name {
         )
     }
 
-    private func loadContentDictionary(completion: @escaping @Sendable (_ json: NSDictionary?, _ error: NSError?) -> Void) {
+    private func loadContentDictionary(completion deliver: @escaping @Sendable (_ json: NSDictionary?, _ error: NSError?) -> Void) {
+        // Every path below ends in exactly one delivery: the Task's early
+        // returns (cancelled, instance gone) deliver a cancellation error when
+        // the Task releases `completion`, so the caller's wait always ends.
+        let completion = LCPContentDictionaryCompletion(deliver)
         if isReleasedSnapshot() {
-            completion(nil, Self.releasedError())
+            completion.fire(nil, Self.releasedError())
             return
         }
 
@@ -229,7 +233,7 @@ extension Notification.Name {
             guard let self else { return }
             if Task.isCancelled { return }
             if self.isReleasedSnapshot() {
-                completion(nil, Self.releasedError())
+                completion.fire(nil, Self.releasedError())
                 return
             }
 
@@ -240,7 +244,7 @@ extension Notification.Name {
                 } else if let httpUrl = HTTPURL(url: licenseUrl) {
                     urlToOpen = httpUrl
                 } else {
-                    completion(nil, NSError(domain: "LCPAudiobooks", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid license URL"]))
+                    completion.fire(nil, NSError(domain: "LCPAudiobooks", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid license URL"]))
                     return
                 }
             }
@@ -315,7 +319,7 @@ extension Notification.Name {
 
                     if let jsonManifestString = publication.jsonManifest, let jsonData = jsonManifestString.data(using: .utf8),
                        let jsonObject = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? NSDictionary {
-                        completion(jsonObject, nil)
+                        completion.fire(jsonObject, nil)
                     } else {
                         let links = publication.readingOrder.map { link in
                             let hrefString = String(describing: link.href)
@@ -332,14 +336,14 @@ extension Notification.Name {
                             ],
                             "readingOrder": links
                         ]
-                        completion(minimal as NSDictionary, nil)
+                        completion.fire(minimal as NSDictionary, nil)
                     }
                 case .failure(let error):
-                    completion(nil, LCPAudiobooks.nsError(for: error))
+                    completion.fire(nil, LCPAudiobooks.nsError(for: error))
                 }
 
             case .failure(let error):
-                completion(nil, LCPAudiobooks.nsError(for: error))
+                completion.fire(nil, LCPAudiobooks.nsError(for: error))
             }
 
             self.publicationCacheQueue.async {
@@ -1236,6 +1240,40 @@ private struct SendableDecryptCompletion: @unchecked Sendable {
 
     func fire(_ error: Error?) {
         completion(error)
+    }
+}
+
+/// Delivers a content-dictionary result exactly once. If the load ends
+/// without one (its Task was cancelled by a newer load, `cancelPrefetch` or
+/// `releaseResources`, or the instance went away), releasing this object
+/// delivers a cancellation error, so the caller's wait always ends.
+final class LCPContentDictionaryCompletion: @unchecked Sendable {
+    // `deliver` is taken under `lock`, so it runs at most once from any thread.
+    private let lock = NSLock()
+    private var deliver: (@Sendable (NSDictionary?, NSError?) -> Void)?
+
+    init(_ deliver: @escaping @Sendable (NSDictionary?, NSError?) -> Void) {
+        self.deliver = deliver
+    }
+
+    func fire(_ json: NSDictionary?, _ error: NSError?) {
+        take()?(json, error)
+    }
+
+    deinit {
+        take()?(nil, Self.cancelledError())
+    }
+
+    private func take() -> (@Sendable (NSDictionary?, NSError?) -> Void)? {
+        lock.withLock {
+            defer { deliver = nil }
+            return deliver
+        }
+    }
+
+    static func cancelledError() -> NSError {
+        NSError(domain: "Palace.LCPAudiobooks", code: NSUserCancelledError,
+                userInfo: [NSLocalizedDescriptionKey: "LCP content load ended without a result"])
     }
 }
 
