@@ -1,0 +1,28 @@
+[
+  {
+    "args" : {
+      "infoMapped" : "true",
+      "registryState" : "download-needed",
+      "taskMapped" : "true"
+    },
+    "method" : "task.resume"
+  },
+  {
+    "args" : {
+      "state" : "downloading"
+    },
+    "method" : "registry.addBook"
+  },
+  {
+    "args" : {
+
+    },
+    "method" : "announce.downloadStarted"
+  },
+  {
+    "args" : {
+      "infoMapped" : "true"
+    },
+    "method" : "pump.schedulePendingStarts"
+  }
+]

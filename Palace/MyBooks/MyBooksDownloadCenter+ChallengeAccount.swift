@@ -14,9 +14,39 @@
 //
 
 import Foundation
+import PalaceBookModel
 import PalaceNetwork
 
 extension MyBooksDownloadCenter {
+
+    /// Whether `accountID`'s library needs a signed-in patron, over all of its
+    /// auth methods (`AccountDetails.needsAuth`); nil until its details load.
+    func libraryNeedsSignIn(_ accountID: String) -> Bool? {
+        guard let account = accountsManager.account(accountID),
+              case .detailsLoaded(let details) = account.loadState else { return nil }
+        return details.needsAuth
+    }
+
+    /// Whether `accountID`'s library holds credentials as a download starts;
+    /// nil for no library. Taken at start, not at completion: a library's
+    /// details can be unloaded by then, and only a change from signed in to
+    /// signed out may discard the download.
+    func startedWithCredentials(forAccount accountID: String) -> Bool? {
+        accountID.isEmpty ? nil : userAccount(forCapturedId: accountID).hasCredentials()
+    }
+
+    /// Records a transfer retry's new task under the library the download
+    /// started in: the saved record's account carries over to the new record
+    /// and is stamped on the new task, rather than whichever library is
+    /// current when the retry fires.
+    func persistReissuedTransferRecord(task: URLSessionDownloadTask, book: TPPBook, request: URLRequest?) {
+        guard let url = task.originalRequest?.url ?? request?.url else { return }
+        stateManager.persistReissuedTask(
+            bookID: book.identifier,
+            taskIdentifier: task.taskIdentifier,
+            downloadURL: url,
+            stampingAccountOn: task)
+    }
 
     /// The account whose credentials should answer an authentication challenge on
     /// `task` — the account the download was STARTED for, not whichever is

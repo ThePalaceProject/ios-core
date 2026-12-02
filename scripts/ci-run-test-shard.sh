@@ -144,7 +144,7 @@ SAMPLER=$!
 # Bound the whole shard below the step's timeout-minutes, with SIGINT rather
 # than the runner's SIGKILL: xcodebuild finalizes the result bundle on SIGINT,
 # so a wedged run still uploads its spindumps and the tests that did finish.
-SHARD_BUDGET_SECONDS="${SHARD_BUDGET_SECONDS:-1800}"
+SHARD_BUDGET_SECONDS="${SHARD_BUDGET_SECONDS:-2100}"
 BUDGET_MARK="$OUT/budget-exceeded"  # written before the interrupt; see interrupted below
 
 # One wall-clock deadline for the whole script, derived from the step's
@@ -158,7 +158,7 @@ BUDGET_MARK="$OUT/budget-exceeded"  # written before the interrupt; see interrup
 # step's timeout-minutes in seconds, and the reserve is what the report, the
 # memory summary and the uploads after the step need. SHARD_START is read at
 # the top of the script, so the simulator warm-up spends this budget too.
-SHARD_STEP_SECONDS="${SHARD_STEP_SECONDS:-2400}"
+SHARD_STEP_SECONDS="${SHARD_STEP_SECONDS:-2700}"
 SHARD_REPORT_RESERVE_SECONDS="${SHARD_REPORT_RESERVE_SECONDS:-180}"
 SHARD_DEADLINE=$(( SHARD_START + SHARD_STEP_SECONDS - SHARD_REPORT_RESERVE_SECONDS ))
 # Observed phase costs, from the runs each recovery path came from: a relaunch

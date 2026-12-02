@@ -21,6 +21,9 @@ import PalaceUtilities
 /// per-book download workflow once a queued book has been dequeued.
 protocol DownloadQueueOrchestratorDelegate: AnyObject {
     func startDownloadAsync(for book: TPPBook, withRequest request: URLRequest?) async
+    /// The start for a dequeued book that has a resume state. It goes ahead
+    /// only while the registry still shows the queue's `.downloading`.
+    func startDownloadAsync(for book: TPPBook, withRequest request: URLRequest?, resumingFrom state: TPPBookState) async
 }
 
 // MARK: - DownloadQueueOrchestrator
@@ -64,14 +67,25 @@ final class DownloadQueueOrchestrator: @unchecked Sendable {
     /// state to `.downloading` first so the UI shows a "Downloading"
     /// label immediately — without this the borrow button looks
     /// unresponsive once the active-cap is hit.
-    func enqueuePending(_ book: TPPBook) {
+    ///
+    /// - parameter resumeState: the state the dequeued start resumes from.
+    ///   Defaults to the registry state read before the `.downloading` write.
+    func enqueuePending(_ book: TPPBook, resumeState: TPPBookState? = nil) {
+        let displacedState = resumeState ?? bookRegistry.state(for: book.identifier)
         // CRITICAL UI FIX: Update book state so button shows "Downloading" feedback
         // Otherwise button appears unresponsive when hitting queue limit
         bookRegistry.setState(.downloading, for: book.identifier)
 
         Task { [weak self] in
-            await self?.enqueuePendingAsync(book)
+            await self?.enqueuePendingAsync(book, displacedState: displacedState)
         }
+    }
+
+    /// `enqueuePending` for async callers: the same state write, with the
+    /// enqueue awaited rather than left to a `Task`.
+    func enqueuePendingAndWait(_ book: TPPBook, resumeState: TPPBookState) async {
+        bookRegistry.setState(.downloading, for: book.identifier)
+        await enqueuePendingAsync(book, displacedState: resumeState)
     }
 
     /// Async body of `enqueuePending`: the actor-hopping portion (coordinator
@@ -82,10 +96,23 @@ final class DownloadQueueOrchestrator: @unchecked Sendable {
     /// the `schedulePendingStartsIfPossible()` → `schedulePendingStartsAsync()`
     /// split. The synchronous `.downloading` state broadcast stays in
     /// `enqueuePending` (it runs before the Task hop, same as before).
-    func enqueuePendingAsync(_ book: TPPBook) async {
-        await self.downloadCoordinator.enqueuePending(book)
+    func enqueuePendingAsync(_ book: TPPBook, displacedState: TPPBookState? = nil) async {
+        let resumeState = recordableResumeState(for: book, displacedState)
+        await self.downloadCoordinator.enqueuePending(book, resumeState: resumeState)
         let queueSize = await self.downloadCoordinator.queueCount
         Log.debug(#file, "📋 Enqueued '\(book.title)' for download, queue size: \(queueSize)")
+    }
+
+    /// No resume state for a book the registry does not hold: the
+    /// `.downloading` write does not apply to it, so it still reads as
+    /// unregistered and starts like a new request. A held `.unregistered`
+    /// book (an evicted expired loan, for example) does get one, so it resumes
+    /// through the borrow route. `.downloading` itself is the queue's own
+    /// state and is never resumed from.
+    private func recordableResumeState(for book: TPPBook, _ state: TPPBookState?) -> TPPBookState? {
+        guard let state, state != .downloading,
+              bookRegistry.book(forIdentifier: book.identifier) != nil else { return nil }
+        return state
     }
 
     // MARK: - Schedule pending starts
@@ -115,8 +142,12 @@ final class DownloadQueueOrchestrator: @unchecked Sendable {
         let queueRemaining = await downloadCoordinator.queueCount
         Log.info(#file, "📋 Starting \(toStart.count) pending downloads (capacity: \(capacity), queue remaining: \(queueRemaining))")
 
-        for book in toStart {
-            await delegate?.startDownloadAsync(for: book, withRequest: nil)
+        for entry in toStart {
+            if let resumeState = entry.resumeState {
+                await delegate?.startDownloadAsync(for: entry.book, withRequest: nil, resumingFrom: resumeState)
+            } else {
+                await delegate?.startDownloadAsync(for: entry.book, withRequest: nil)
+            }
         }
     }
 }
