@@ -53,8 +53,8 @@ def test_changes_job_runs_the_relevance_script_and_exposes_its_decision():
 
 
 @pytest.mark.parametrize("job,cond", [
-    ("build", "needs.changes.outputs.run == 'true'"),
-    # The merge queue builds only; the shards ran on the pull request.
+    # The merge queue runs neither: the pull request's build and shards did.
+    ("build", "needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'"),
     ("test", "needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'"),
 ])
 def test_build_and_test_run_only_when_the_changes_require_it(job, cond):

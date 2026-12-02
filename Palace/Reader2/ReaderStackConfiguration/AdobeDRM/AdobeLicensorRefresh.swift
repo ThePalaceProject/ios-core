@@ -28,19 +28,34 @@ enum AdobeLicensorRefresh {
     /// Whether the licensor's token is already past its expiry.
     ///
     /// Returns false when the expiry cannot be read, so a malformed token is
-    /// not reported as stale. Used for logging and tests; it does not gate the
-    /// refresh.
+    /// not reported as stale. Used for logging.
     static func isExpired(_ licensor: [String: Any]?, now: Date = Date()) -> Bool {
-        guard let clientToken = licensor?["clientToken"] as? String,
-              let expiry = AdobeClientToken.expiry(clientToken) else { return false }
+        guard let expiry = expiry(of: licensor) else { return false }
         return expiry < now
+    }
+
+    private static func expiry(of licensor: [String: Any]?) -> Date? {
+        guard let clientToken = licensor?["clientToken"] as? String else { return nil }
+        return AdobeClientToken.expiry(clientToken)
+    }
+
+    /// Whether the stored licensor outlives the fetched one. Compares the two
+    /// CM-issued expiries with each other, not with the device clock, so a
+    /// fast clock cannot discard a newly minted token. Ties and an unreadable
+    /// expiry go to the fetched licensor.
+    private static func storedOutlivesFetched(stored: [String: Any]?, fetched: [String: Any]?) -> Bool {
+        guard isUsable(stored),
+              let storedExpiry = expiry(of: stored),
+              let fetchedExpiry = expiry(of: fetched) else { return false }
+        return storedExpiry > fetchedExpiry
     }
 
     /// Chooses the licensor to activate with, preferring a freshly minted one.
     ///
     /// Falls back to `stored` when the fetch yields nothing usable — offline,
     /// a server error, or a library with no Adobe DRM: a stored token may still
-    /// be inside its hour.
+    /// be inside its hour. Also keeps `stored` when it expires later than the
+    /// fetched one, which happens when the profile came from the URL cache.
     ///
     /// - Returns: the licensor to use, and whether it came from the fetch
     ///   (the caller persists only in that case).
@@ -54,16 +69,20 @@ enum AdobeLicensorRefresh {
         }
 
         let fetched = await fetch()
-        if isUsable(fetched) {
-            Log.info(#file, "Refreshed Adobe licensor before activation")
-            return (fetched, true)
+        guard isUsable(fetched) else {
+            if isExpired(stored) {
+                Log.error(#file, "Refresh failed and the stored Adobe licensor is EXPIRED — activation will be rejected as bad credentials (PP-3649)")
+            }
+            // Logged unconditionally; when nothing is stored, `ensureDeviceActivated`
+            // logs that at error level next.
+            Log.info(#file, "Licensor refresh yielded nothing usable — falling back to the stored licensor")
+            return (stored, false)
         }
-        if isExpired(stored) {
-            Log.error(#file, "Refresh failed and the stored Adobe licensor is EXPIRED — activation will be rejected as bad credentials (PP-3649)")
+        if storedOutlivesFetched(stored: stored, fetched: fetched) {
+            Log.warn(#file, "Fetched Adobe licensor expires before the stored one — keeping the stored licensor")
+            return (stored, false)
         }
-        // Logged unconditionally; when nothing is stored, `ensureDeviceActivated`
-        // logs that at error level next.
-        Log.info(#file, "Licensor refresh yielded nothing usable — falling back to the stored licensor")
-        return (stored, false)
+        Log.info(#file, "Refreshed Adobe licensor before activation")
+        return (fetched, true)
     }
 }

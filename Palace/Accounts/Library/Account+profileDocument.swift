@@ -9,7 +9,21 @@
 import Foundation
 import PalaceLogging
 
+/// What a profile-document fetch produced, for callers that must know
+/// whether a failure was already reported.
+enum ProfileDocumentFetch: Equatable {
+    case document(UserProfileDocument)
+    /// The request failed and the failure was reported (an error, or an
+    /// outcome event for a 401).
+    case failedAndReported
+    /// The library's authentication document has no profile URL.
+    case skippedNoProfileURL
+    /// No request was sent: the stored credentials cannot authenticate it.
+    case skippedCredentialsCannotAuthenticate
+}
+
 extension Account {
+
 
     /// Whether stored credentials can authenticate a `/patrons/me/` request
     /// *right now*.
@@ -51,6 +65,10 @@ extension Account {
     ///   (PP-3649) instead of a 401 and a stale stored licensor. The executor
     ///   only refreshes token/OAuth credentials with a `tokenURL`, so this is a
     ///   no-op for basic auth and for a healthy session.
+    /// - Parameter cachePolicy: the request's cache policy. The production
+    ///   executor caches header-less responses for three hours, so a caller
+    ///   that needs the current Adobe client token passes
+    ///   `.reloadIgnoringLocalCacheData`.
     ///
     /// `async` (PP-5301). This used to take a completion and hop it to the main
     /// queue itself, because the network layer delivers off the main actor
@@ -68,13 +86,35 @@ extension Account {
     func getProfileDocument(
         performRequest: (@Sendable (URLRequest, Bool) async -> NYPLResult<Data>)? = nil,
         userAccount injectedUserAccount: TPPUserAccount? = nil,
-        enableTokenRefresh: Bool = false
+        enableTokenRefresh: Bool = false,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
     ) async -> UserProfileDocument? {
+        let result = await fetchProfileDocument(performRequest: performRequest,
+                                                userAccount: injectedUserAccount,
+                                                enableTokenRefresh: enableTokenRefresh,
+                                                cachePolicy: cachePolicy)
+        if case .document(let document) = result { return document }
+        return nil
+    }
+
+    /// `getProfileDocument`, keeping why no document came back. Token
+    /// registration uses it to tell a reported failure from a request that
+    /// was never sent.
+    /// - Parameter unauthorizedIsOutcome: record a 401 as an outcome event
+    ///   instead of an error. Only for a caller that reports the failure
+    ///   itself when it persists.
+    func fetchProfileDocument(
+        performRequest: (@Sendable (URLRequest, Bool) async -> NYPLResult<Data>)? = nil,
+        userAccount injectedUserAccount: TPPUserAccount? = nil,
+        enableTokenRefresh: Bool = false,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        unauthorizedIsOutcome: Bool = false
+    ) async -> ProfileDocumentFetch {
         guard let profileHref = self.details?.userProfileUrl,
               let profileUrl = URL(string: profileHref)
         else {
             // Can be a normal situation, no active user account
-            return nil
+            return .skippedNoProfileURL
         }
 
         // The user-profile endpoint is authenticated; without credentials it
@@ -88,10 +128,11 @@ extension Account {
             hasCredentials: userAccount.hasCredentials(),
             tokenHasExpired: userAccount.authTokenHasExpired,
             tokenRefreshWillRepair: userAccount.isTokenRefreshRequired()) {
-            return nil
+            return .skippedCredentialsCannotAuthenticate
         }
 
         var request = URLRequest(url: profileUrl)
+        request.cachePolicy = cachePolicy
         // PP-4986: this is `self.uuid`'s profile, fetched with that library's
         // credentials — and `getProfileDocument` is called for non-current
         // libraries (LibrariesSectionViewModel). Naming the account keeps a 401
@@ -105,14 +146,24 @@ extension Account {
         switch await send(request.applyCustomUserAgent(), enableTokenRefresh) {
         case .success(let data, _):
             do {
-                return try UserProfileDocument.fromData(data)
+                return .document(try UserProfileDocument.fromData(data))
             } catch {
                 self.errorReporter.report(error, summary: "Error parsing user profile document")
             }
-        case .failure(let error, _):
-            self.errorReporter.report(error, summary: "Error retrieveing user profile document")
+        case .failure(let error, let response):
+            // A 401 means the server no longer accepts the stored credentials.
+            // It is an outcome only for a caller that files its own error when
+            // the failure persists; for the others (the Adobe licensor refresh
+            // on borrow) this report is the only record of it.
+            if unauthorizedIsOutcome, let status = (response as? HTTPURLResponse)?.statusCode, status == 401 {
+                self.outcomeRecorder.record(OutcomeEvent(name: "profile_document_unauthorized", parameters: [
+                    "status": String(status), "library_uuid": self.uuid
+                ]))
+            } else {
+                self.errorReporter.report(error, summary: "Error retrieveing user profile document")
+            }
         }
-        return nil
+        return .failedAndReported
     }
 
 }
