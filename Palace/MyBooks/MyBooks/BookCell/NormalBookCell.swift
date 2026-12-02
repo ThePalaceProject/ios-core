@@ -340,7 +340,7 @@ struct NormalBookCell: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("\(expirationDate.timeUntil().value) \(expirationDate.timeUntil().unit)")
+                Text(LoanTimeRemaining(dueDate: expirationDate).displayText)
                     .foregroundStyle(colorScheme == .dark ? Color.palaceSuccessLight : Color.palaceSuccessDark)
             }
             .palaceFont(size: 12)
