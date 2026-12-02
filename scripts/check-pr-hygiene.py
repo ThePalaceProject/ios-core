@@ -201,6 +201,10 @@ _A11Y_ASPECT = re.compile(
     r"|text size|dynamic type|largest text|\bAX\d|accessibility (?:size|text|inspector|audit)"
     r"|\baudit\b|contrast|colou?r|reduce(?:d)? motion|switch control|voice control"
     r"|tap target|hit target", re.I)
+# A line that names an aspect but says it was not checked.
+_A11Y_NOT_CHECKED = re.compile(
+    r"\b(?:not|never|didn'?t|haven'?t|wasn'?t)\b(?:\W+\w+){0,3}?\W+(?:check|test|verif|run|audit|tri)\w*"
+    r"|\bskip(?:ped)?\b|\buntested\b|\bunchecked\b", re.I)
 
 
 def check_accessibility_evidence(section: str | None, ui_paths: list[str]) -> list[str]:
@@ -225,7 +229,7 @@ def check_accessibility_evidence(section: str | None, ui_paths: list[str]) -> li
                 "which a patron can reach"]
     if not value:
         return ["Evidence 'Accessibility:' is empty"]
-    if (_NOT_IN_APP.search(value) or not _A11Y_ASPECT.search(value)
+    if (_A11Y_NOT_CHECKED.search(value) or not _A11Y_ASPECT.search(value)
             or len(value.split()) < _MIN_STEP_WORDS):
         return [f"Evidence 'Accessibility:' needs what was checked (VoiceOver labels and order, "
                 f"the largest text size, contrast and color, Reduce Motion) and the result: "

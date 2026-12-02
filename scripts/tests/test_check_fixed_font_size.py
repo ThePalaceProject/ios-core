@@ -71,6 +71,8 @@ def _staged_diff(repo: Path, tmp_path: Path) -> Path:
     ("label.font = .boldSystemFont(ofSize: 14)", "UIFont.systemFont(ofSize:)"),
     ("label.font = .monospacedSystemFont(ofSize: 11, weight: .regular)", "UIFont.systemFont(ofSize:)"),
     ("label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)", "UIFont.systemFont(ofSize:)"),
+    ("let f = UIFont(descriptor: d, size: 15)", "UIFont(descriptor:size:)"),
+    ("let f = label.font.withSize(15)", "withSize(_:) with a literal size"),
 ])
 def test_base_mode_fails_on_each_added_fixed_size(tmp_path, line, label):
     repo = _repo(tmp_path)
@@ -84,6 +86,7 @@ def test_base_mode_fails_on_each_added_fixed_size(tmp_path, line, label):
     "label.font = [UIFont systemFontOfSize:14];",
     "label.font = [UIFont boldSystemFontOfSize:14];",
     "label.font = [UIFont fontWithName:@\"Georgia\" size:14];",
+    "label.font = [UIFont fontWithDescriptor:d size:14];",
 ])
 def test_objc_fixed_sizes_fail(tmp_path, line):
     repo = _repo(tmp_path)
@@ -195,3 +198,87 @@ def test_tracked_pre_commit_hook_blocks_a_new_fixed_size(tmp_path):
 def test_tracked_pre_commit_hook_passes_a_text_style(tmp_path):
     r = _run_hook(_hook_repo(tmp_path, "let title = Font.title2"))
     assert "fixed_font_size" not in r.stderr, r.stderr
+
+
+def test_a_same_line_escape_does_not_cover_the_next_line(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Reader2/Probe.swift",
+          "import UIKit\n"
+          "let a = UIFont(name: n, size: 12) // fixed-font-size: reader font sized in reader settings\n"
+          "let b = UIFont.systemFont(ofSize: 13)\n")
+    r = run(repo, "--base", "base")
+    assert r.returncode == 1, r.stdout
+    assert "Palace/Reader2/Probe.swift:3: fixed font size" in r.stdout
+    assert "Probe.swift:2:" not in r.stdout
+
+
+def test_added_line_that_looks_like_a_file_header_is_still_scanned(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Old.swift",
+          "import SwiftUI\nlet old = Font.system(size: 16)\n++ let x = 1\nlet y = Font.system(size: 9)\n")
+    diff = _staged_diff(repo, tmp_path)
+    r = run(repo, "--diff", str(diff))
+    assert r.returncode == 1
+    assert "Palace/Old.swift:4: fixed font size" in r.stdout
+
+
+def test_base_mode_reports_a_committed_change(tmp_path):
+    # CI's case: every change is committed, so findings come from `git diff`.
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Old.swift", "import SwiftUI\nlet old = Font.system(size: 16)\nlet t = Font.system(size: 20)\n")
+    write(repo, "Palace/New.swift", "import UIKit\nlet f = UIFont.systemFont(ofSize: 9)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "pr")
+    r = run(repo, "--base", "base")
+    assert r.returncode == 1, r.stdout
+    assert "Palace/Old.swift:3: fixed font size" in r.stdout
+    assert "Palace/New.swift:2: fixed font size" in r.stdout
+    assert "Old.swift:2:" not in r.stdout
+
+
+def test_removed_lines_do_not_shift_the_reported_line(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Old.swift", "import SwiftUI\nlet t = Font.system(size: 20)\n")
+    diff = _staged_diff(repo, tmp_path)
+    r = run(repo, "--diff", str(diff))
+    assert r.returncode == 1
+    assert "Palace/Old.swift:2: fixed font size" in r.stdout
+
+
+def test_a_deleted_file_is_not_scanned(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / "Palace/Old.swift").unlink()
+    diff = _staged_diff(repo, tmp_path)
+    assert "+++ /dev/null" in diff.read_text()
+    r = run(repo, "--diff", str(diff))
+    assert r.returncode == 0, r.stdout
+
+
+def test_doc_comment_lines_are_not_code(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Doc.swift", "/**\n * Avoid .system(size: 12) here.\n */\nlet x = 1\n")
+    r = run(repo, "--base", "base")
+    assert r.returncode == 0, r.stdout
+
+
+def test_an_escape_on_the_last_line_does_not_cover_line_one(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Wrap.swift", "let f = UIFont.systemFont(ofSize: 9)\n// fixed-font-size: unrelated note\n")
+    r = run(repo, "--base", "base")
+    assert r.returncode == 1, r.stdout
+    assert "Palace/Wrap.swift:1: fixed font size" in r.stdout
+
+
+def test_preview_content_is_ignored(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/Preview Content/Sample.swift", "let f = UIFont.systemFont(ofSize: 12)\n")
+    r = run(repo, "--base", "base")
+    assert r.returncode == 0, r.stdout
+
+
+def test_diff_mode_ignores_paths_outside_palace(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Other/Tool.swift", "let f = UIFont.systemFont(ofSize: 12)\n")
+    diff = _staged_diff(repo, tmp_path)
+    r = run(repo, "--diff", str(diff))
+    assert r.returncode == 0, r.stdout

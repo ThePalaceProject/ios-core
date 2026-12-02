@@ -3,7 +3,8 @@
 
 A font built with a point size (`.system(size:)`, `UIFont(name:size:)`,
 `UIFont.systemFont(ofSize:)` and its bold, italic and monospaced variants,
-`Font.custom(_:fixedSize:)`) does not grow with the patron's text-size setting.
+`UIFont(descriptor:size:)`, `withSize(_:)`, `Font.custom(_:fixedSize:)`) does
+not grow with the patron's text-size setting.
 Use a text style (`.font(.body)`, `UIFont.preferredFont(forTextStyle:)`) or
 scale the font (`UIFontMetrics.default.scaledFont(for:)` on the same line).
 
@@ -13,8 +14,13 @@ scale the font (`UIFontMetrics.default.scaledFont(for:)` on the same line).
 
 The fixed sizes already in the tree are the baseline: only diff and base modes
 fail, and only on added lines. A size that must stay fixed (for example a
-reader font the patron sizes in the reader's own settings) takes a
-`// fixed-font-size: <reason>` comment on the same line or the line above.
+reader font the patron sizes in the reader's own settings, or a size read from
+an `@ScaledMetric` property) takes a `// fixed-font-size: <reason>` comment on
+the same line or on a comment-only line above.
+
+Limits: the patterns match one line, so a call split with `size:` on the next
+line is not seen; diff mode reads the working-tree file, so after a partial
+stage the line numbers can differ from the staged text.
 
 Exit codes: 0 clean, 1 findings (diff and base modes), 2 input error.
 """
@@ -40,6 +46,9 @@ PATTERNS = [
     (re.compile(rf"\b{_VARIANT}[sS]ystemFont\(\s*ofSize\s*:"), "UIFont.systemFont(ofSize:)"),
     (re.compile(rf"\b{_VARIANT}[sS]ystemFontOfSize\s*:"), "[UIFont systemFontOfSize:]"),
     (re.compile(r"\bfontWithName\s*:.*\bsize\s*:"), "[UIFont fontWithName:size:]"),
+    (re.compile(r"\bUIFont\(\s*descriptor\s*:.*\bsize\s*:"), "UIFont(descriptor:size:)"),
+    (re.compile(r"\bfontWithDescriptor\s*:.*\bsize\s*:"), "[UIFont fontWithDescriptor:size:]"),
+    (re.compile(r"\.withSize\(\s*\d"), "withSize(_:) with a literal size"),
 ]
 # A fixed size wrapped in UIFontMetrics on the same line scales with the setting.
 SCALED = re.compile(r"\bUIFontMetrics\b|\bscaledFont\s*\(")
@@ -62,7 +71,8 @@ def scan_lines(rel: str, lines: list[str], only: set[int] | None = None) -> list
         code = code_part(line)
         if code.lstrip().startswith("*") or SCALED.search(code):
             continue
-        if ESCAPE.search(line) or (idx > 1 and ESCAPE.search(lines[idx - 2])):
+        prev = lines[idx - 2] if idx > 1 else ""
+        if ESCAPE.search(line) or (ESCAPE.search(prev) and not code_part(prev).strip()):
             continue
         for rx, label in PATTERNS:
             if rx.search(code):
@@ -89,8 +99,11 @@ def added_lines(diff_text: str) -> dict[str, set[int]]:
     files: dict[str, set[int]] = {}
     current = None
     new_line = 0
+    prev = ""
     for raw in diff_text.splitlines():
-        if raw.startswith("+++ "):
+        is_header = raw.startswith("+++ ") and prev.startswith("--- ")
+        prev = raw
+        if is_header:
             target = raw[4:].strip()
             current = target[2:] if target.startswith("b/") else None
             if current is not None:
@@ -174,8 +187,8 @@ def main(argv=None) -> int:
     if findings:
         if not args.quiet:
             print(f"check-fixed-font-size: {len(findings)} new fixed font size(s). Use a text "
-                  "style or UIFontMetrics so text grows with the patron's text-size setting, "
-                  "or add `// fixed-font-size: <reason>`.")
+                  "style, @ScaledMetric or UIFontMetrics so text grows with the patron's "
+                  "text-size setting, or add `// fixed-font-size: <reason>`.")
         return 1
     if not args.quiet:
         print("check-fixed-font-size: no new fixed font sizes")

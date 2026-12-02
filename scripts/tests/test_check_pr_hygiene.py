@@ -774,6 +774,13 @@ def test_ui_change_without_an_accessibility_line_fails(tmp_path):
     "checked, all fine",
     "looks good to me overall",
     "`not applicable`: tooling",
+    "VoiceOver was not checked here",
+    "did not check color or contrast",
+    "skipped VoiceOver, no time today",
+    "largest text size untested for now",
+    "haven't tried VoiceOver on this screen",
+    "VoiceOver fine",
+    "not run: no VoiceOver device here",
 ])
 def test_ui_change_with_a_skipped_or_vague_accessibility_line_fails(tmp_path, value):
     r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility(value), UI_FILES)
@@ -835,4 +842,27 @@ def test_tooling_change_may_skip_accessibility(tmp_path):
 def test_workflow_step_fails_ui_pr_without_an_accessibility_line(tmp_path):
     r = _run_step(tmp_path, CLEAN_BODY + _with_accessibility(None), UI_FILES, CLEAN_DIFF)
     assert r.returncode == 1, r.stdout + r.stderr
+    assert "missing the 'Accessibility:' line" in r.stdout
+
+
+def test_evidence_limit_is_750_characters(tmp_path):
+    lines = ("- Red first: x\n- Mutation: not run: tooling\n- Simulator: not applicable: tooling\n"
+             "- Reviews: none\n- Known behavior kept: none\n- Accessibility: not applicable: ")
+    for size, code in ((750, 0), (751, 1)):
+        section = lines + "y" * (size - len(lines))
+        assert len(countable(section)) == size
+        r = run_ev(tmp_path, CLEAN_BODY + "\n## Evidence\n" + section + "\n", TOOLING_FILES)
+        assert r.returncode == code, (size, r.stdout)
+
+
+def test_non_ui_marked_up_skip_without_a_reason_fails(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility("`n/a`"), PRODUCT_FILES)
+    assert r.returncode == 1
+    assert "needs a reason after it" in r.stdout
+
+
+def test_accessibility_line_inside_an_html_comment_does_not_count(tmp_path):
+    evidence = _with_accessibility(None) + "\n<!-- - Accessibility: VoiceOver reads it in order -->\n"
+    r = run_ev(tmp_path, CLEAN_BODY + evidence, UI_FILES)
+    assert r.returncode == 1
     assert "missing the 'Accessibility:' line" in r.stdout
