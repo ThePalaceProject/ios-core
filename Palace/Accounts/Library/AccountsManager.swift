@@ -173,6 +173,12 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
         authDocLoader._inflightAuthDocContainsForTesting(uuid: uuid)
     }
 
+    /// Test-only: holds the library-switch flag so callers that skip work
+    /// during a switch can be driven without running a switch.
+    func _setAccountSwitchingForTesting(_ switching: Bool) {
+        isAccountSwitching = switching
+    }
+
     /// The loader's `isTornDown` binding; release binds `{ false }` (the flag is DEBUG-only).
     static func tornDownProbe(_ owner: AccountsManagerOwnerRef) -> @Sendable () -> Bool {
         { owner.manager?._explicitCancelCalled ?? true }
