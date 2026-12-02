@@ -112,21 +112,6 @@
       "target": "recording.yaml"
     },
     {
-      "doc": "docs/Testing/Test_Patterns.md",
-      "kind": "source",
-      "target": "PalaceTests/Fixtures/FixtureLoader.swift"
-    },
-    {
-      "doc": "docs/Testing/Test_Patterns.md",
-      "kind": "source",
-      "target": "PalaceTests/Snapshots/SnapshotTestConfiguration.swift"
-    },
-    {
-      "doc": "docs/Testing/Test_Patterns.md",
-      "kind": "source",
-      "target": "PalaceTests/TestSupport/TPPBookMocker.swift"
-    },
-    {
       "doc": "docs/Testing/Test_Seams_Refactor_Plan.md",
       "kind": "source",
       "target": "Palace/Accounts/User/TPPUserAccountProviding.swift"
@@ -367,13 +352,11 @@
     "docs/Testing/REGRESSION_TEST_MATRIX.md": 3,
     "docs/Testing/SRS_Testing.md": 2,
     "docs/Testing/Test_Seams_Refactor_Plan.md": 2,
-    "docs/architecture/architectural-triad.md": 1,
     "docs/architecture/areas/audiobook/verification-checklist.md": 5,
     "docs/architecture/areas/holds/verification-checklist.md": 1,
     "docs/architecture/areas/mybooks/verification-checklist.md": 4,
     "docs/architecture/areas/reader/verification-checklist.md": 2,
     "docs/architecture/audiobook-systemic-overhaul.md": 9,
-    "docs/architecture/god-class-decomposition-plan.md": 3,
     "docs/architecture/in-app-navigation-during-playback.md": 9,
     "docs/architecture/reviews/2026-08-remedy-ladder-review.md": 17,
     "docs/architecture/state-management-doctrine.md": 8,

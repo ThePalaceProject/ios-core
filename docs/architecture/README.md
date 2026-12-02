@@ -25,7 +25,7 @@ where a new document belongs.
 
 | Doc | What it covers |
 |---|---|
-| [`architectural-triad.md`](./architectural-triad.md) | The post-modernization "honesty epic": closing the gap between the refactor's claimed state and its actual state, across DI adoption, the Store reducer pattern, and the singleton/god-class purge. Plan, phases, exit criteria, decision log. |
+| [`architectural-triad.md`](./architectural-triad.md) | The 3.0.0 plan for dependency injection, the `Store` reducer pattern and the singleton purge, with a status section for what landed and what did not. Read it when you need to know why `AppContainer`, `Store` and the critical-path reducers have their shape. |
 | [`domain-model.md`](./domain-model.md) | The domain vocabulary (library, patron, loan, hold, fulfillment) mapped to code names, the main entities, and each state machine with its enum, reducer and test. Read it before changing a state enum or a reducer; its anchors are checked against the code. |
 | [`state-management-doctrine.md`](./state-management-doctrine.md) | Accepted rules for where state lives and who may mutate it. Supersedes the ambient convention that preceded it. |
 | [`release-merge-policy.md`](./release-merge-policy.md) | Why merges into `main` use `--no-ff` and never squash — with the 296-conflict forensic that established the rule, and the recovery recipe. |
@@ -51,7 +51,7 @@ Refresh the relevant one before changing code in that area.
 
 | Doc | What it covers |
 |---|---|
-| [`god-class-decomposition-plan.md`](./god-class-decomposition-plan.md) | The wave plan for breaking up the god classes into `Palace/Packages/*`. Extends the triad's Phases 6–7. The map for why files now live where they do. |
+| [`god-class-decomposition-plan.md`](./god-class-decomposition-plan.md) | The wave plan for splitting the large classes into `Palace/Packages/*` and smaller types, with a status section per wave. Read it when you change one of those classes or a package boundary, or need to know why a file lives where it does. |
 | [`singleton-census.md`](./singleton-census.md) | Captured inventory of `.shared` declarations and reads; feeds the `.shared`-read ratchet. |
 | [`wave3-coupling-map.md`](./wave3-coupling-map.md) | Write-ahead characterization scouting for the decomposition — which seams are genuinely coupled versus incidentally adjacent. |
 | [`swift-concurrency-doctrine.md`](./swift-concurrency-doctrine.md) | How to resolve a concurrency diagnostic: fix by isolation, never `nonisolated(unsafe)`; map shared types before fixing sites. Lifted from the six Swift 6 migration plans when the migration finished at #1199 (`SWIFT_VERSION 6.0` + `complete` on every config, so a violation is now a compile error). Those plans are in git history. |
