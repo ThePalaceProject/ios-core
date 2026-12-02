@@ -1,4 +1,5 @@
 import Foundation
+import PalaceFeatureFlags
 
 protocol DataSourceDelegate: AnyObject {
   func refresh()
@@ -13,6 +14,7 @@ class TPPAccountListDataSource: NSObject {
   private var nationalAccounts: [Account]!
   private let accountsProvider: () -> [Account]
   private let nationalAccountUUIDs: [String]
+  private let addedAccountUUIDs: () -> Set<String>
   /// The search bar's current text. Every reload applies it, so a refresh or a
   /// finished catalog load does not show the full list under a filled search bar.
   private var filterString = ""
@@ -24,45 +26,72 @@ class TPPAccountListDataSource: NSObject {
   private let configurationChanges: NotificationCenter?
 
   override convenience init() {
+    let container = AppContainer.production()
     self.init(
-      accountsProvider: { AppContainer.production().accountsManager.accounts() },
+      addLibraryListWith: { container.accountsManager.accounts() },
+      addedAccountUUIDs: { [] },
+      featureFlags: container.featureFlags
+    )
+  }
+
+  /// The Add Library list as the app shows it: registry libraries, minus the
+  /// ones the patron already added, limited by the managed configuration when
+  /// it restricts them. `managedConfiguration` defaults to the dictionary an
+  /// MDM writes into the app's defaults.
+  convenience init(
+    addLibraryListWith accountsProvider: @escaping () -> [Account],
+    addedAccountUUIDs: @escaping () -> Set<String>,
+    featureFlags: FeatureFlagProviding,
+    managedConfiguration: @escaping () -> [String: Any]? = {
+      UserDefaults.standard.dictionary(forKey: ManagedAppConfiguration.userDefaultsKey)
+    }
+  ) {
+    self.init(
+      accountsProvider: accountsProvider,
       nationalAccountUUIDs: AccountsManager.TPPNationalAccountUUIDs,
+      addedAccountUUIDs: addedAccountUUIDs,
       allowlistProvider: {
         ManagedAppConfiguration.libraryAllowlist(
-          managedDictionary: UserDefaults.standard.dictionary(forKey: ManagedAppConfiguration.userDefaultsKey),
-          featureEnabled: AppContainer.production().featureFlags.isManagedLibraryConfigurationEnabled
+          managedDictionary: managedConfiguration(),
+          featureEnabled: featureFlags.isManagedLibraryConfigurationEnabled
         )
       },
       configurationChanges: .default,
       configurationSender: UserDefaults.standard
     )
   }
-  
+
   init(
     accountsProvider: @escaping () -> [Account],
     nationalAccountUUIDs: [String],
+    addedAccountUUIDs: @escaping () -> Set<String> = { [] },
     allowlistProvider: @escaping () -> ManagedLibraryAllowlist = { .unrestricted },
     configurationChanges: NotificationCenter? = nil,
-    configurationSender: AnyObject? = nil
+    configurationSender: AnyObject? = nil,
+    scheduleReload: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void = {
+      DispatchQueue.main.async(execute: $0)
+    }
   ) {
     self.accountsProvider = accountsProvider
     self.nationalAccountUUIDs = nationalAccountUUIDs
+    self.addedAccountUUIDs = addedAccountUUIDs
     self.allowlistProvider = allowlistProvider
     self.configurationChanges = configurationChanges
     super.init()
     loadData()
     // An MDM writes its configuration into UserDefaults, which posts this
     // notification; so does every other defaults write, hence the comparison.
-    // The block runs on the posting thread and only schedules the reload: with
-    // `queue: .main` a background writer would wait for the main thread, which
-    // deadlocks when the main thread is waiting synchronously on that writer.
+    // The block runs on the posting thread and only schedules the reload on
+    // the main queue: with `queue: .main` a background writer would wait for
+    // the main thread, which deadlocks when the main thread is waiting
+    // synchronously on that writer.
     let reference = WeakReference(self)
     configurationObserver = configurationChanges?.addObserver(
       forName: UserDefaults.didChangeNotification,
       object: configurationSender,
       queue: nil
     ) { _ in
-      DispatchQueue.main.async {
+      scheduleReload {
         reference.value?.reloadIfRestrictionChanged()
       }
     }
@@ -91,9 +120,13 @@ class TPPAccountListDataSource: NSObject {
 
   /// Reloads the accounts and applies the current search text.
   func loadData() {
+    // Libraries the patron already has stay out of the list. The set is
+    // read on every reload; Add Library builds a new list, with the current
+    // set, each time its sheet opens.
+    let added = addedAccountUUIDs()
     allowlist = allowlistProvider()
     let allowlist = allowlist
-    accounts = accountsProvider().filter { allowlist.permits($0) }
+    accounts = accountsProvider().filter { !added.contains($0.uuid) && allowlist.permits($0) }
     accounts.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     
     let filter = filterString

@@ -75,7 +75,11 @@ struct LibrariesView: View {
         }
         .sheet(isPresented: $viewModel.showAddLibrarySheet) {
             UIViewControllerWrapper(
-                TPPAccountList { account in
+                TPPAccountList(
+                    addedAccountUUIDs: viewModel.addedLibraryUUIDs(),
+                    accountsManager: appContainer.accountsManager,
+                    featureFlags: appContainer.featureFlags
+                ) { account in
                     DispatchQueue.main.async {
                         // Adding a library goes through the same switch chain
                         // as the selection control: dismiss the picker, show

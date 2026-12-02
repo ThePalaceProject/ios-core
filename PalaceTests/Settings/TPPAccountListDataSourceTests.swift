@@ -245,8 +245,26 @@ class TPPAccountListDataSourceTests: XCTestCase {
   }
 
   private final class RefreshSpy: DataSourceDelegate {
-    var onRefresh: (() -> Void)?
-    func refresh() { onRefresh?() }
+    var refreshes = 0
+    func refresh() { refreshes += 1 }
+  }
+
+  /// Holds the reloads the observer schedules, so a test runs them at a point
+  /// it chooses instead of waiting for the main queue.
+  private final class ManualScheduler: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: [@Sendable () -> Void] = []
+    var pendingCount: Int { lock.withLock { pending.count } }
+    func schedule(_ block: @escaping @Sendable () -> Void) {
+      lock.withLock { pending.append(block) }
+    }
+    func runPending() {
+      let blocks = lock.withLock { () -> [@Sendable () -> Void] in
+        defer { pending = [] }
+        return pending
+      }
+      blocks.forEach { $0() }
+    }
   }
 
   private func schoolAccounts() -> [Account] {
@@ -261,14 +279,16 @@ class TPPAccountListDataSourceTests: XCTestCase {
     source: ManagedSource,
     accounts: [Account],
     center: NotificationCenter? = nil,
-    sender: AnyObject? = nil
+    sender: AnyObject? = nil,
+    scheduler: ManualScheduler = ManualScheduler()
   ) -> TPPAccountListDataSource {
     TPPAccountListDataSource(
       accountsProvider: { accounts },
       nationalAccountUUIDs: [],
       allowlistProvider: { source.allowlist() },
       configurationChanges: center,
-      configurationSender: sender
+      configurationSender: sender,
+      scheduleReload: { scheduler.schedule($0) }
     )
   }
 
@@ -372,16 +392,18 @@ class TPPAccountListDataSourceTests: XCTestCase {
     let source = ManagedSource()
     source.managed = ["defaultLibraryId": lowerId]
     let center = NotificationCenter()
-    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+    let scheduler = ManualScheduler()
+    let dataSource = makeRestrictableDataSource(
+      source: source, accounts: schoolAccounts(), center: center, scheduler: scheduler
+    )
     let spy = RefreshSpy()
     dataSource.delegate = spy
-    let reloaded = expectation(description: "list reloaded")
-    spy.onRefresh = { reloaded.fulfill() }
 
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
     center.post(name: UserDefaults.didChangeNotification, object: nil)
+    scheduler.runPending()
 
-    wait(for: [reloaded], timeout: 2)
+    XCTAssertEqual(spy.refreshes, 1)
     XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
   }
 
@@ -389,16 +411,18 @@ class TPPAccountListDataSourceTests: XCTestCase {
     let source = ManagedSource()
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
     let center = NotificationCenter()
-    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+    let scheduler = ManualScheduler()
+    let dataSource = makeRestrictableDataSource(
+      source: source, accounts: schoolAccounts(), center: center, scheduler: scheduler
+    )
     let spy = RefreshSpy()
     dataSource.delegate = spy
-    let reloaded = expectation(description: "list reloaded")
-    spy.onRefresh = { reloaded.fulfill() }
 
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": false]
     center.post(name: UserDefaults.didChangeNotification, object: nil)
+    scheduler.runPending()
 
-    wait(for: [reloaded], timeout: 2)
+    XCTAssertEqual(spy.refreshes, 1)
     XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School", "Other Public Library"])
   }
 
@@ -408,16 +432,17 @@ class TPPAccountListDataSourceTests: XCTestCase {
     let source = ManagedSource()
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
     let center = NotificationCenter()
-    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+    let scheduler = ManualScheduler()
+    let dataSource = makeRestrictableDataSource(
+      source: source, accounts: schoolAccounts(), center: center, scheduler: scheduler
+    )
     let spy = RefreshSpy()
     dataSource.delegate = spy
-    let reloaded = expectation(description: "list reloaded")
-    reloaded.isInverted = true
-    spy.onRefresh = { reloaded.fulfill() }
 
     center.post(name: UserDefaults.didChangeNotification, object: nil)
+    scheduler.runPending()
 
-    wait(for: [reloaded], timeout: 0.5)
+    XCTAssertEqual(spy.refreshes, 0)
   }
 
   func testLoadData_WhenRestrictionOnAndConfiguredByCatalogURL_ShowsTheMatchingLibrary() {
@@ -443,19 +468,19 @@ class TPPAccountListDataSourceTests: XCTestCase {
     source.managed = ["defaultLibraryId": lowerId]
     let center = NotificationCenter()
     let managedStore = NSObject()
+    let scheduler = ManualScheduler()
     let dataSource = makeRestrictableDataSource(
-      source: source, accounts: schoolAccounts(), center: center, sender: managedStore
+      source: source, accounts: schoolAccounts(), center: center, sender: managedStore, scheduler: scheduler
     )
     let spy = RefreshSpy()
     dataSource.delegate = spy
-    let reloaded = expectation(description: "list reloaded")
-    reloaded.isInverted = true
-    spy.onRefresh = { reloaded.fulfill() }
 
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
     center.post(name: UserDefaults.didChangeNotification, object: NSObject())
+    scheduler.runPending()
 
-    wait(for: [reloaded], timeout: 0.5)
+    XCTAssertEqual(scheduler.pendingCount, 0)
+    XCTAssertEqual(spy.refreshes, 0)
     XCTAssertEqual(allNames(from: dataSource).count, 3)
   }
 
@@ -464,18 +489,18 @@ class TPPAccountListDataSourceTests: XCTestCase {
     source.managed = ["defaultLibraryId": lowerId]
     let center = NotificationCenter()
     let managedStore = NSObject()
+    let scheduler = ManualScheduler()
     let dataSource = makeRestrictableDataSource(
-      source: source, accounts: schoolAccounts(), center: center, sender: managedStore
+      source: source, accounts: schoolAccounts(), center: center, sender: managedStore, scheduler: scheduler
     )
     let spy = RefreshSpy()
     dataSource.delegate = spy
-    let reloaded = expectation(description: "list reloaded")
-    spy.onRefresh = { reloaded.fulfill() }
 
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
     center.post(name: UserDefaults.didChangeNotification, object: managedStore)
+    scheduler.runPending()
 
-    wait(for: [reloaded], timeout: 2)
+    XCTAssertEqual(spy.refreshes, 1)
     XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
   }
 
@@ -485,13 +510,14 @@ class TPPAccountListDataSourceTests: XCTestCase {
     let source = ManagedSource()
     source.managed = ["defaultLibraryId": lowerId]
     let center = NotificationCenter()
-    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+    let scheduler = ManualScheduler()
+    let dataSource = makeRestrictableDataSource(
+      source: source, accounts: schoolAccounts(), center: center, scheduler: scheduler
+    )
 
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
     center.post(name: UserDefaults.didChangeNotification, object: nil)
-    let drained = expectation(description: "main queue drained")
-    DispatchQueue.main.async { drained.fulfill() }
-    wait(for: [drained], timeout: 2)
+    scheduler.runPending()
     XCTAssertEqual(allNames(from: dataSource).count, 3)
 
     dataSource.loadData()
@@ -522,17 +548,18 @@ class TPPAccountListDataSourceTests: XCTestCase {
   }
 
   /// Defaults are written from background queues that the main thread may be
-  /// waiting on synchronously; the observer must not make that writer wait for
-  /// the main thread.
+  /// waiting on synchronously; the observer must hand the reload off without
+  /// making that writer wait for the main thread.
   func testConfigurationChange_PostedOffMainWhileMainIsBusy_DoesNotBlockThePoster() {
     let source = ManagedSource()
     source.managed = ["defaultLibraryId": lowerId]
     let center = NotificationCenter()
-    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+    let scheduler = ManualScheduler()
+    let dataSource = makeRestrictableDataSource(
+      source: source, accounts: schoolAccounts(), center: center, scheduler: scheduler
+    )
     let spy = RefreshSpy()
     dataSource.delegate = spy
-    let reloaded = expectation(description: "list reloaded")
-    spy.onRefresh = { reloaded.fulfill() }
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
 
     let posted = DispatchSemaphore(value: 0)
@@ -541,9 +568,108 @@ class TPPAccountListDataSourceTests: XCTestCase {
       posted.signal()
     }
     let postResult = posted.wait(timeout: .now() + 2)
-
     XCTAssertEqual(postResult, .success)
-    wait(for: [reloaded], timeout: 2)
+    XCTAssertEqual(spy.refreshes, 0, "the reload is scheduled, not run on the posting thread")
+
+    scheduler.runPending()
+
+    XCTAssertEqual(spy.refreshes, 1)
     XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
+  }
+
+  /// The Add Library list built for the app applies the managed restriction
+  /// and the already-added filter together.
+  func testAddLibraryList_WhenRestrictionOn_ShowsOnlyConfiguredLibrariesNotYetAdded() {
+    let flags = MockFeatureFlagProvider()
+    flags.isManagedLibraryConfigurationEnabled = true
+    let accounts = schoolAccounts()
+    let dataSource = TPPAccountListDataSource(
+      addLibraryListWith: { accounts },
+      addedAccountUUIDs: { [self.lowerId] },
+      featureFlags: flags,
+      managedConfiguration: {
+        [
+          "defaultLibraryId": self.lowerId,
+          "additionalLibraryIds": [self.middleId],
+          "restrictToConfiguredLibraries": true
+        ]
+      }
+    )
+
+    XCTAssertEqual(allNames(from: dataSource), ["Middle School"])
+  }
+
+  func testAddLibraryList_WhenFeatureFlagOff_IgnoresTheRestriction() {
+    let flags = MockFeatureFlagProvider()
+    flags.isManagedLibraryConfigurationEnabled = false
+    let accounts = schoolAccounts()
+    let dataSource = TPPAccountListDataSource(
+      addLibraryListWith: { accounts },
+      addedAccountUUIDs: { [] },
+      featureFlags: flags,
+      managedConfiguration: {
+        ["defaultLibraryId": self.lowerId, "restrictToConfiguredLibraries": true]
+      }
+    )
+
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School", "Other Public Library"])
+  }
+
+  // MARK: - Already-added libraries
+
+  private func makeAddLibraryAccounts() -> [Account] {
+    [
+      makeAccount(name: "Palace Bookshelf", uuid: "urn:uuid:national-1"),
+      makeAccount(name: "Austin Public Library", uuid: "austin"),
+      makeAccount(name: "Baltimore County Library", uuid: "baltimore"),
+      makeAccount(name: "Austin Kids Library", uuid: "austin-kids"),
+    ]
+  }
+
+  /// Libraries the patron already has are left out of both sections.
+  func testLoadData_LeavesOutAddedLibraries() {
+    let accounts = makeAddLibraryAccounts()
+    let dataSource = TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: ["urn:uuid:national-1"],
+      addedAccountUUIDs: { ["austin", "urn:uuid:national-1"] }
+    )
+
+    XCTAssertEqual(dataSource.accounts(in: 0), 0)
+    XCTAssertEqual(allNames(from: dataSource), ["Austin Kids Library", "Baltimore County Library"])
+  }
+
+  /// Search results leave out added libraries too, and keep the search text.
+  func testSearch_LeavesOutAddedLibraries() {
+    let accounts = makeAddLibraryAccounts()
+    let dataSource = TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: ["urn:uuid:national-1"],
+      addedAccountUUIDs: { ["austin"] }
+    )
+
+    dataSource.searchBar(UISearchBar(), textDidChange: "austin")
+    dataSource.loadData()
+
+    XCTAssertEqual(allNames(from: dataSource), ["Austin Kids Library"])
+  }
+
+  /// Each reload reads the added set again: a library added since drops out,
+  /// and a library removed since comes back.
+  func testLoadData_RereadsAddedLibraries() {
+    let accounts = makeAddLibraryAccounts()
+    var added: Set<String> = ["austin"]
+    let dataSource = TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: ["urn:uuid:national-1"],
+      addedAccountUUIDs: { added }
+    )
+    XCTAssertFalse(allNames(from: dataSource).contains("Austin Public Library"), "precondition")
+
+    added = ["baltimore"]
+    dataSource.loadData()
+
+    XCTAssertTrue(allNames(from: dataSource).contains("Austin Public Library"))
+    XCTAssertFalse(allNames(from: dataSource).contains("Baltimore County Library"))
   }
 }
