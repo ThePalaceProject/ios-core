@@ -9,11 +9,15 @@
 # scripts/tests/test_ci_test_safety_set.py fails when a rule matches no class,
 # so a renamed suite cannot drop out of the set without a red test.
 
-# Sign-in
+# Sign-in, including OIDC, SAML and sign-out
+dir PalaceTests/SignInLogic/
 class SignIn
+class SignOut
 class Login
 class Auth
 class Credential
+class OIDC
+class SAML
 
 # Borrow and return
 class Borrow

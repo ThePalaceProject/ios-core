@@ -76,3 +76,60 @@ def test_safety_classes_NamesTheRuleForEachClass(tmp_path):
     got = imp.safety_classes([("class", "SignIn"), ("dir", "PalaceTests/Contract/")], index, tmp_path)
     assert got == {"SignInTests": "safety set: class SignIn",
                    "XContractTests": "safety set: dir PalaceTests/Contract/"}
+
+
+# Each rule and the number of classes it held on develop at 2026-12-02. A rule
+# that disappears, or a pattern that narrows, fails here; new classes may only
+# raise a count. Raise a floor when a suite grows; lower one only on purpose.
+RULE_FLOORS = [
+    ('dir', 'PalaceTests/SignInLogic/', 89),
+    ('class', 'SignIn', 38),
+    ('class', 'SignOut', 7),
+    ('class', 'Login', 5),
+    ('class', 'Auth', 59),
+    ('class', 'Credential', 24),
+    ('class', 'OIDC', 24),
+    ('class', 'SAML', 17),
+    ('class', 'Borrow', 23),
+    ('class', 'Return', 8),
+    ('class', 'Download', 74),
+    ('class', 'DRM', 12),
+    ('class', 'Adobe', 21),
+    ('class', 'LCP', 36),
+    ('class', 'Fulfill', 7),
+    ('class', 'Audiobook', 116),
+    ('class', 'Playback', 17),
+    ('class', 'Migration', 10),
+    ('dir', 'PalaceTests/Contract/', 28),
+    ('class', '^AccessibilityTraversalAuditTests$', 1),
+    ('class', '^CriticalScreensVoiceOverAuditTests$', 1),
+    ('class', 'LintTests$', 23),
+    ('reads-sources', '', 117),
+]
+
+
+def test_the_rule_list_is_exactly_the_pinned_one():
+    assert [(k, v) for k, v, _ in RULE_FLOORS] == RULES
+
+
+@pytest.mark.parametrize("kind,value,floor", RULE_FLOORS, ids=lambda x: str(x))
+def test_no_rule_holds_fewer_classes_than_its_floor(kind, value, floor):
+    assert len(imp.safety_classes([(kind, value)], INDEX, REPO)) >= floor
+
+
+def test_reads_sources_takes_the_files_that_read_sources_and_no_others(tmp_path):
+    (tmp_path / "PalaceTests").mkdir()
+    (tmp_path / "PalaceTests/ReadsTests.swift").write_text(
+        "final class ReadsTests: XCTestCase {\n    func testA() { _ = URL(fileURLWithPath: #filePath) }\n}\n")
+    (tmp_path / "PalaceTests/PlainTests.swift").write_text(
+        "final class PlainTests: XCTestCase {\n    func testA() {}\n}\n")
+    ix = imp.build_test_index(tmp_path)
+    assert imp.safety_classes([("reads-sources", "")], ix, tmp_path) == {
+        "ReadsTests": "safety set: reads-sources"}
+
+
+def test_every_sign_in_logic_suite_is_in_the_set():
+    got = imp.safety_classes(RULES, INDEX, REPO)
+    sign_in = [c for f, cs in INDEX.classes_by_file.items() if f.startswith("PalaceTests/SignInLogic/")
+               for c in cs]
+    assert sign_in and [c for c in sign_in if c not in got] == []
