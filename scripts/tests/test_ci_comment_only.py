@@ -1,0 +1,297 @@
+"""scripts/ci-comment-only.py accepts a change only when it touches comments alone.
+
+The adversarial pairs below are edits a regex comment-stripper would call
+comment-only although the program changes: comment markers inside strings,
+raw strings and regex literals, operator spacing, joined lines, `#if`,
+attributes, and whitespace that is part of a multi-line string. Each must be
+refused. Every failure of the tool must also be refused (fail closed).
+
+The token dumper is built from scripts/swift-token-dump. Set SWIFT_TOKEN_DUMP
+to a built binary; without one the tool-dependent tests skip locally and fail
+in CI, where tooling-checks builds it.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("ci_comment_only", REPO / "scripts/ci-comment-only.py")
+co = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(co)
+
+_DEFAULT_TOOL = REPO / "scripts/swift-token-dump/.build/release/swift-token-dump"
+
+
+@pytest.fixture(scope="module")
+def tool() -> str:
+    path = os.environ.get("SWIFT_TOKEN_DUMP") or str(_DEFAULT_TOOL)
+    if not os.access(path, os.X_OK):
+        if os.environ.get("CI"):
+            pytest.fail(f"SWIFT_TOKEN_DUMP is not a built tool in CI: {path}")
+        pytest.skip("token dumper not built (swift build -c release in scripts/swift-token-dump)")
+    return path
+
+
+def verdict(tool, before: str | bytes, after: str | bytes) -> str:
+    enc = lambda s: s if isinstance(s, bytes) else s.encode()  # noqa: E731
+    return co.compare_pairs(tool, [(enc(before), enc(after))])[0]
+
+
+# --- comment edits are accepted ---------------------------------------------
+
+ACCEPT = {
+    "add a line comment": ("let a = 1\n", "// why\nlet a = 1\n"),
+    "edit a doc comment": ("/// Old.\nfunc f() {}\n", "/// New, longer.\n/// Two lines.\nfunc f() {}\n"),
+    "edit a block comment": ("/* a */ let a = 1\n", "/* b c */ let a = 1\n"),
+    "remove a trailing comment": ("let a = 1 // note\n", "let a = 1\n"),
+    "comment between tokens on one line": ("let a = b + c\n", "let a = b /* x */ + c\n"),
+    "nested block comment": ("let a = 1\n", "/* outer /* inner */ still */ let a = 1\n"),
+    "lint directive in a comment": ("let a = 1\n", "// swiftlint:disable:next identifier_name\nlet a = 1\n"),
+    "comment that looks like code": ("func f() {}\n", "// func g() { fatalError() }\nfunc f() {}\n"),
+    "comment inside a function body": ("func f() {\n  g()\n}\n", "func f() {\n  // step one\n  g()\n}\n"),
+    "re-indented line with same breaks": ("func f() {\n  g()\n}\n", "func f() {\n      g()\n}\n"),
+    "comment inside an inactive #if": ("#if false\nlet a = 1\n#endif\n", "#if false\n// note\nlet a = 1\n#endif\n"),
+    "comment after a string literal": ('let s = "a" // old\n', 'let s = "a" // new\n'),
+    "comment before a string literal": ('let s = /* x */ "a"\n', 'let s = /* y */ "a"\n'),
+    "comment beside a line-continued string": ('let s = """\n  a \\\n  b\n  """\n', '// x\nlet s = """\n  a \\\n  b\n  """\n'),
+    "comment after a multi-line string": ('let s = """\n  a\n  """ // x\n', 'let s = """\n  a\n  """\n'),
+}
+
+
+@pytest.mark.parametrize("name", sorted(ACCEPT))
+def test_comment_edits_are_comment_only(tool, name):
+    before, after = ACCEPT[name]
+    assert verdict(tool, before, after) == "comment-only"
+
+
+# --- code edits disguised as comment edits are refused ----------------------
+
+REJECT = {
+    "// inside a string": ('let s = "a // b"\n', 'let s = "a "\n'),
+    "/* */ inside a string": ('let s = "a /* b */ c"\n', 'let s = "a  c"\n'),
+    "// inside a raw string": ('let s = #"a // b"#\n', 'let s = #"a "#\n'),
+    "// inside a multi-line string": ('let s = """\n  a // b\n  """\n', 'let s = """\n  a\n  """\n'),
+    "line continuation removed": ('let s = """\n  a \\\n  b\n  """\n', 'let s = """\n  a \n  b\n  """\n'),
+    "content line indentation": ('let s = """\n    a\n  """\n', 'let s = """\n      a\n  """\n'),
+    "closing delimiter indentation": ('let s = """\n    a\n  """\n', 'let s = """\n    a\n    """\n'),
+    "// inside a regex literal": ("let r = #/a//b/#\n", "let r = #/a/#\n"),
+    "binary to prefix operator": ("let x = a - b\n", "let x = a -b\n"),
+    "postfix to binary operator": ("let x = a! + b\n", "let x = a ! + b\n"),
+    "join a call onto one line": ("foo\n(x)\n", "foo(x)\n"),
+    "split a call over two lines": ("foo(x)\n", "foo\n(x)\n"),
+    "remove a multi-line block comment between tokens": ("foo/*\n*/(x)\n", "foo(x)\n"),
+    "comment out a statement": ("g()\nh()\n", "g()\n// h()\n"),
+    "uncomment a statement": ("g()\n// h()\n", "g()\nh()\n"),
+    "#if condition": ("#if DEBUG\nlet a = 1\n#endif\n", "#if !DEBUG\nlet a = 1\n#endif\n"),
+    "code inside an inactive #if": ("#if false\nlet a = 1\n#endif\n", "#if false\nlet a = 2\n#endif\n"),
+    "attribute added": ("func f() {}\n", "@MainActor func f() {}\n"),
+    "@available changed": ("@available(iOS 16, *)\nfunc f() {}\n", "@available(iOS 17, *)\nfunc f() {}\n"),
+    "comment inside an interpolation": ('let s = "\\(a /* x */)"\n', 'let s = "\\(a)"\n'),
+    "string content": ('let s = "a"\n', 'let s = "b"\n'),
+    "identifier": ("let a = 1\n", "let b = 1\n"),
+    "escaped identifier": ("let `class` = 1\n", "let `klass` = 1\n"),
+    "#sourceLocation": ('#sourceLocation(file: "a", line: 1)\n', '#sourceLocation(file: "a", line: 2)\n'),
+    "close a block comment early": ("/* a */ let a = 1\n", "/* a */ let a = 1 /* */\nlet b = 2\n"),
+    "syntax error after": ("let a = 1\n", "let a = = 1 // oops\n"),
+    "syntax error before": ("let a = = 1\n", "let a = = 1 // same error\n"),
+    "unterminated block comment after": ("let a = 1\n", "/* let a = 1\n"),
+    "shebang": ("let a = 1\n", "#!/usr/bin/env swift\nlet a = 1\n"),
+    "form feed trivia": ("let a = 1\n", "let a = 1\f\n"),
+    "byte-order mark": ("let a = 1\n", "\ufefflet a = 1\n"),
+    "non-UTF-8 bytes in a comment": (b"let a = 1\n", b"// \xff\xfe\nlet a = 1\n"),
+    "semicolon": ("g()\nh()\n", "g();\nh()\n"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(REJECT))
+def test_disguised_code_edits_are_refused(tool, name):
+    before, after = REJECT[name]
+    assert verdict(tool, before, after) != "comment-only"
+
+
+def test_identical_files_compare_as_comment_only(tool):
+    """The comparison itself; the repo-level classifier never sees an unchanged file."""
+    assert verdict(tool, "let a = 1\n", "let a = 1\n") == "comment-only"
+
+
+# --- every tool failure is refused ------------------------------------------
+
+def _fake_tool(tmp_path, body: str) -> str:
+    p = tmp_path / "fake-dump"
+    p.write_text(f"#!/bin/sh\n{body}\n")
+    p.chmod(p.stat().st_mode | stat.S_IXUSR)
+    return str(p)
+
+
+@pytest.mark.parametrize("body", [
+    "exit 3",
+    "echo not json",
+    "echo '[]'",
+    'echo \'[{"path": "x", "ok": true, "tokens": []}, {"path": "y", "ok": true, "tokens": []}]\'',
+])
+def test_a_broken_tool_raises(tmp_path, body):
+    with pytest.raises(RuntimeError):
+        co.compare_pairs(_fake_tool(tmp_path, body), [(b"a", b"b")])
+
+
+def test_a_tool_that_hangs_raises(tmp_path):
+    with pytest.raises(RuntimeError, match="timed out"):
+        co.compare_pairs(_fake_tool(tmp_path, "sleep 30"), [(b"a", b"b")], timeout_s=1)
+
+
+def test_a_missing_tool_raises(tmp_path):
+    with pytest.raises(RuntimeError, match="not found"):
+        co.compare_pairs(str(tmp_path / "absent"), [(b"a", b"b")])
+
+
+def test_a_tool_reporting_empty_tokens_is_refused(tmp_path):
+    """Two empty streams compare equal; that must not read as comment-only."""
+    script = ('python3 -c \'import json,sys; print(json.dumps([{"path": p, "ok": True, "tokens": []} '
+              'for p in sys.argv[1:]]))\' "$@"')
+    assert co.compare_pairs(_fake_tool(tmp_path, script), [(b"a", b"b")]) == ["no tokens"]
+
+
+# --- the repository-level decision -------------------------------------------
+
+def _git(cwd, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd,
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path):
+    r = tmp_path / "repo"
+    (r / "Palace/A").mkdir(parents=True)
+    (r / "PalaceTests").mkdir()
+    (r / "scripts").mkdir()
+    (r / "Palace/A/One.swift").write_text("let a = 1\n")
+    (r / "Palace/A/Two.swift").write_text("let b = 2\n")
+    (r / "PalaceTests/T.swift").write_text("let t = 3\n")
+    (r / "Palace/A/Package.swift").write_text("// swift-tools-version: 5.9\nlet p = 1\n")
+    (r / "scripts/s.swift").write_text("let s = 1\n")
+    (r / "README.md").write_text("x\n")
+    _git(r, "init", "-q")
+    _git(r, "add", ".")
+    _git(r, "commit", "-qm", "base")
+    return r
+
+
+def _commit(r, msg="head"):
+    _git(r, "add", "-A")
+    _git(r, "commit", "-qm", msg)
+    return _git(r, "rev-parse", "HEAD")
+
+
+def _classify(r, tool):
+    return co.classify(str(r), "HEAD~1", "HEAD", tool)
+
+
+def test_comment_edits_in_app_and_test_files_are_comment_only(repo, tool):
+    (repo / "Palace/A/One.swift").write_text("// note\nlet a = 1\n")
+    (repo / "PalaceTests/T.swift").write_text("let t = 3 // why\n")
+    _commit(repo)
+    rep = _classify(repo, tool)
+    assert rep["comment_only"] is True, rep
+    assert [f["path"] for f in rep["files"]] == ["Palace/A/One.swift", "PalaceTests/T.swift"]
+
+
+@pytest.mark.parametrize("change", [
+    "code in a second file", "a markdown file too", "a new Swift file", "a deleted Swift file",
+    "a rename", "a mode change", "a Package.swift comment", "a Swift file outside the app",
+])
+def test_anything_else_in_the_change_is_not_comment_only(repo, tool, change):
+    (repo / "Palace/A/One.swift").write_text("// note\nlet a = 1\n")
+    if change == "code in a second file":
+        (repo / "Palace/A/Two.swift").write_text("let b = 3\n")
+    elif change == "a markdown file too":
+        (repo / "README.md").write_text("y\n")
+    elif change == "a new Swift file":
+        (repo / "Palace/A/Three.swift").write_text("// only a comment\n")
+    elif change == "a deleted Swift file":
+        (repo / "Palace/A/Two.swift").unlink()
+    elif change == "a rename":
+        (repo / "Palace/A/Two.swift").rename(repo / "Palace/A/Renamed.swift")
+    elif change == "a mode change":
+        p = repo / "Palace/A/Two.swift"
+        p.chmod(p.stat().st_mode | stat.S_IXUSR)
+    elif change == "a Package.swift comment":
+        (repo / "Palace/A/Package.swift").write_text("// swift-tools-version: 5.10\nlet p = 1\n")
+    elif change == "a Swift file outside the app":
+        (repo / "scripts/s.swift").write_text("// c\nlet s = 1\n")
+    _commit(repo)
+    rep = _classify(repo, tool)
+    assert rep["comment_only"] is False, rep
+
+
+def test_no_change_is_not_comment_only(repo, tool):
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "empty")
+    assert _classify(repo, tool)["comment_only"] is False
+
+
+def test_an_unknown_ref_is_not_comment_only(repo, tool):
+    rep = co.classify(str(repo), "deadbeef", "HEAD", tool)
+    assert rep["comment_only"] is False
+    assert "could not list the changes" in rep["reason"]
+
+
+def test_a_missing_tool_is_not_comment_only(repo, tmp_path):
+    (repo / "Palace/A/One.swift").write_text("// note\nlet a = 1\n")
+    _commit(repo)
+    rep = _classify(repo, str(tmp_path / "absent"))
+    assert rep["comment_only"] is False
+    assert "not found" in rep["reason"]
+
+
+def test_cli_writes_the_verdict_for_the_workflow(repo, tool, tmp_path):
+    (repo / "Palace/A/One.swift").write_text("// note\nlet a = 1\n")
+    _commit(repo)
+    out = tmp_path / "gh-out"
+    out.write_text("")
+    r = subprocess.run([sys.executable, str(REPO / "scripts/ci-comment-only.py"), "--repo", str(repo),
+                        "--base", "HEAD~1", "--head", "HEAD", "--tool", tool, "--github-output"],
+                       capture_output=True, text=True, env={**os.environ, "GITHUB_OUTPUT": str(out)})
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["comment_only"] is True
+    assert out.read_text() == "comment_only=true\n"
+
+
+def test_cli_writes_false_when_the_classifier_breaks(repo, tmp_path):
+    out = tmp_path / "gh-out"
+    out.write_text("")
+    r = subprocess.run([sys.executable, str(REPO / "scripts/ci-comment-only.py"), "--repo",
+                        str(tmp_path / "not-a-repo"), "--base", "a", "--head", "b", "--github-output"],
+                       capture_output=True, text=True, env={**os.environ, "GITHUB_OUTPUT": str(out)})
+    assert r.returncode == 0
+    assert out.read_text() == "comment_only=false\n"
+
+
+# --- CI builds the tool, so these tests run there -----------------------------
+
+def test_tooling_checks_builds_the_dumper_before_the_pytest_step():
+    """Without the build the tool-dependent tests would fail in CI, not skip."""
+    import yaml
+    steps = yaml.safe_load((REPO / ".github/workflows/tooling-checks.yml").read_text())[
+        "jobs"]["tooling-integrity"]["steps"]
+    names = [s.get("name", "") for s in steps]
+    build = names.index("Build the token dumper")
+    pytest_step = names.index("pytest detector suite")
+    assert build < pytest_step
+    assert "--package-path scripts/swift-token-dump" in steps[build]["run"]
+    assert steps[pytest_step]["env"]["SWIFT_TOKEN_DUMP"].endswith(
+        "scripts/swift-token-dump/.build/release/swift-token-dump")
+
+
+def test_the_swift_syntax_version_is_pinned_exactly():
+    manifest = (REPO / "scripts/swift-token-dump/Package.swift").read_text()
+    assert 'exact: "603.0.2"' in manifest
+    resolved = json.loads((REPO / "scripts/swift-token-dump/Package.resolved").read_text())
+    pins = {p["identity"]: p["state"].get("version") for p in resolved["pins"]}
+    assert pins == {"swift-syntax": "603.0.2"}

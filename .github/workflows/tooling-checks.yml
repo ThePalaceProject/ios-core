@@ -81,7 +81,24 @@ jobs:
 
       # 2. Detector logic suite. These are the Phase 3.5 class-detectable
       #    detectors + the M1 checks that have pytest coverage.
+      # scripts/tests/test_ci_comment_only.py runs the swift-syntax token dumper
+      # (scripts/swift-token-dump). The runner image's Swift builds it; the key
+      # holds the Swift version and the package sources, so a hit is the same
+      # binary. A cold build takes about 4 minutes.
+      - name: Swift version for the token dumper cache
+        id: swiftver
+        run: echo "v=$(swift --version 2>&1 | head -1 | tr -cd '[:alnum:]._-')" >> "$GITHUB_OUTPUT"
+      - name: Cache the token dumper
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: scripts/swift-token-dump/.build
+          key: token-dump-${{ runner.os }}-${{ runner.arch }}-${{ steps.swiftver.outputs.v }}-${{ hashFiles('scripts/swift-token-dump/Package.swift', 'scripts/swift-token-dump/Package.resolved', 'scripts/swift-token-dump/Sources/**') }}
+      - name: Build the token dumper
+        run: swift build -c release --package-path scripts/swift-token-dump
+
       - name: pytest detector suite
+        env:
+          SWIFT_TOKEN_DUMP: ${{ github.workspace }}/scripts/swift-token-dump/.build/release/swift-token-dump
         run: |
           # TRACKED directory: its absence is a deleted test suite, not an opt-out.
           if [ ! -d scripts/tests ]; then
