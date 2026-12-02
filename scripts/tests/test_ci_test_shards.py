@@ -1125,3 +1125,29 @@ def test_cli_plan_WithASelection_WritesASelectedPlan(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "extra", "--plan", str(out), "--shard", "0",
                         "streaming-on"], capture_output=True, text=True)
     assert r.stdout.strip() == "false"
+
+
+def test_plan_for_selection_APerRunClassInTheSelection_FallsBackToFull():
+    """It is never enumerated, so the planner cannot plan it; full runs more."""
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(classes[:3] + ["PalaceTests/EgressAuditGateCase"]))
+    assert plan["mode"] == "full" and "EgressAuditGateCase" in plan["fallback"]
+
+
+def test_plan_for_selection_AShardHoldingOnlyAnExtraLegIsNotPlanned():
+    """The shard runner refuses a shard with no class, extra or not."""
+    classes = [f"PalaceTests/C{i}" for i in range(50)] + ["TenPrintCoverTests/T"]
+    timings = {"classes": {}, "extras": {"packages": 5000.0, "streaming-on": 5000.0}}
+    plan = shards.plan_for_selection(classes, _counts(classes, 1), timings, 4, [],
+                                     _select(classes[:2], extras=["packages", "streaming-on"]))
+    assert set(plan["classes"].values()) == set(range(plan["shards"]))
+    assert all(k in set(plan["classes"].values()) for k in plan["extras"].values() if k is not None)
+
+
+def test_plan_for_selection_ExactlySixtyPercentIsStillSelected():
+    classes = [f"PalaceTests/C{i}" for i in range(9)] + ["TenPrintCoverTests/T"]
+    timings = {"classes": {}, "extras": {}}
+    at = shards.plan_for_selection(classes, _counts(classes), timings, 4, [], _select(classes[:6]))
+    over = shards.plan_for_selection(classes, _counts(classes), timings, 4, [], _select(classes[:7]))
+    assert at["mode"] == "selected" and over["mode"] == "full"

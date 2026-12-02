@@ -248,7 +248,8 @@ def test_check_plan_APlannerFallbackToFull_PassesOnlyWithItsReason():
 
 
 def test_check_plan_ANoneSelectionHasNoPlan():
-    assert sel.check_plan({"mode": "none"}, _plan())
+    problems = sel.check_plan({"mode": "none"}, _plan())
+    assert problems == ["selection mode 'none' cannot have a shard plan"]
 
 
 # --------------------------------------------------------------------------
@@ -308,3 +309,35 @@ def test_cli_CheckPlanExitStatus(tmp_path):
     assert _cli(tmp_path, "check-plan", "--selection", str(s), "--plan", str(p))[0].returncode == 1
     assert _cli(tmp_path, "check-plan", "--selection", str(tmp_path / "x"),
                 "--plan", str(p))[0].returncode == 1
+
+
+def test_decide_ATruncatedListOfSkippablePaths_RunsTheFullSuite(tmp_path):
+    """The API returns at most 3000 files; the ones after the cap are unseen,
+    so a docs-only first page must not skip the tests. Holds with the switch off."""
+    changed = [f"docs/x{i}.md" for i in range(sel.MAX_CHANGED_FILES)]
+    doc = _decide(tmp_path, changed=changed, switch=None)
+    assert doc["mode"] == "full" and "may be truncated" in doc["reasons"][0]
+
+
+def test_decide_AProposalNamingAPerRunClass_RunsTheFullSuite(tmp_path):
+    p = _proposal(tmp_path, classes={"PalaceTests/EgressAuditGateCase": "x", "PalaceTests/A": "y"})
+    doc = _decide(tmp_path, proposals=[p])
+    assert doc["mode"] == "full" and "EgressAuditGateCase" in doc["reasons"][0]
+
+
+def test_the_per_run_class_sets_agree():
+    spec = importlib.util.spec_from_file_location("ci_test_shards_for_sel", REPO / "scripts" / "ci-test-shards.py")
+    shards = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shards)
+    assert sel.PER_RUN_CLASSES == shards.PER_RUN_CLASSES
+
+
+def test_main_ASelectorExceptionWritesAFullSelection(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("selector defect")
+    monkeypatch.setattr(sel, "decide", boom)
+    out = tmp_path / "s.json"
+    assert sel.main(["x", "decide", "--event", "pull_request", "--switch", "package",
+                     "--out", str(out)]) == 0
+    doc = json.loads(out.read_text())
+    assert doc["mode"] == "full" and "selector defect" in doc["reasons"][0]

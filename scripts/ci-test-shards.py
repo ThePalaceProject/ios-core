@@ -370,7 +370,7 @@ def plan_for_selection(classes: list[str], counts: dict[str, int], timings: dict
     fallback = None
     if mode in ("selected", "lint-only"):
         wanted = sorted((selection or {}).get("classes") or {})
-        unknown = sorted(set(wanted) - set(all_classes) - PER_RUN_CLASSES)
+        unknown = sorted(set(wanted) - set(all_classes))
         if not wanted:
             fallback = "the selection names no class"
         elif unknown:
@@ -390,7 +390,6 @@ def plan_for_selection(classes: list[str], counts: dict[str, int], timings: dict
         return plan
 
     check_targets(all_classes)
-    wanted = [c for c in wanted if c not in PER_RUN_CLASSES]
     extras_run = tuple(e for e in EXTRAS if e in (selection.get("extras") or []))
     iso = [c for c in isolated if c in set(wanted)]
     est = estimated_seconds(wanted, counts, timings, extras_run, iso)
@@ -398,11 +397,12 @@ def plan_for_selection(classes: list[str], counts: dict[str, int], timings: dict
     shards = max(1, min(max_shards, units, -(-int(est) // int(SHARD_TARGET_SECONDS))))
     while True:
         plan = build_plan(wanted, timings, shards, iso, extras_run, check_bundles=False)
-        used = set(plan["classes"].values()) | {k for k in plan["extras"].values() if k is not None}
+        used = set(plan["classes"].values())
         if len(used) == shards or shards == 1:
             break
-        # A shard with no unit would run xcodebuild with no -only-testing
-        # argument, which runs everything; plan one shard fewer instead.
+        # A shard with no class would run xcodebuild with no -only-testing
+        # argument, which runs everything, and the shard runner refuses one;
+        # an extra leg alone does not give a shard a class. Plan one fewer.
         shards -= 1
     plan.update(mode=mode, enumerated=len(all_classes), estimated_total_seconds=round(est, 1))
     return plan

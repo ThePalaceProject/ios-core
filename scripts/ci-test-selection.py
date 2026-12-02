@@ -14,15 +14,15 @@ a selector that is off, missing, unreadable or wrong costs minutes, never
 coverage. The guards, in order:
 
   1. not a pull request (nightly, dispatch, merge queue),
-     or the changed files could not be listed               -> full
+     the changed files could not be listed, or 3,000 or
+     more of them (the API's cap; the list may be cut)      -> full
   2. nothing relevant changed                               -> none
   3. base is not develop, or the head is a feature branch   -> full
   4. the `full-ci` label, or the labels cannot be read      -> full
-  5. 3,000 or more changed files                            -> full
-  6. CI_TEST_SELECTION is unset, `off`, or unknown          -> full
-  7. no proposal, or every proposal is invalid, `full`,
+  5. CI_TEST_SELECTION is unset, `off`, or unknown          -> full
+  6. no proposal, or every proposal is invalid, `full`,
      or from a stage the switch has not reached             -> full
-  8. otherwise                                              -> the first allowed proposal
+  7. otherwise                                              -> the first allowed proposal
 
 A proposal is a JSON file that a selector step writes before `decide` runs:
 
@@ -70,6 +70,9 @@ SELECTION_BASE = "develop"
 MAX_CHANGED_FILES = 3000
 FULL_CI_LABEL = "full-ci"
 CLASS_NAME = re.compile(r"^(PalaceTests|TenPrintCoverTests)/[A-Za-z_][A-Za-z0-9_]*$")
+# Runs in every test process whatever the filter, so the planner never plans
+# it; the same set as ci-test-shards.py PER_RUN_CLASSES.
+PER_RUN_CLASSES = frozenset({"PalaceTests/EgressAuditGateCase"})
 
 
 def _load_relevance():
@@ -113,6 +116,9 @@ def read_proposal(path: str) -> tuple[dict | None, str]:
     bad = sorted(str(c) for c in classes if not isinstance(c, str) or not CLASS_NAME.match(c))
     if bad:
         return None, f"proposal {path} has malformed class names: {bad[:5]}"
+    per_run = sorted(set(classes) & PER_RUN_CLASSES)
+    if per_run:
+        return None, f"proposal {path} names {per_run[0]}, which runs in every test process and is never planned"
     extras = doc.get("extras", [])
     if not isinstance(extras, list) or set(extras) - set(EXTRAS):
         return None, f"proposal {path} names unknown extras: {extras!r}"
@@ -131,6 +137,10 @@ def decide(changed: list[str] | None, *, event: str, base_ref: str, head_ref: st
         return full([f"not a pull request ({event or 'unknown event'}); every class runs"], **common)
     if changed is None:
         return full(["the changed files could not be listed"], **common)
+    # Before the relevance check: a list at the API's cap may be truncated, and
+    # a truncated list of skippable paths proves nothing about the rest.
+    if len(paths) >= MAX_CHANGED_FILES:
+        return full([f"{len(paths)} changed files; the file list may be truncated"], **common)
     rel = _load_relevance()
     if relevant is None:
         relevant = rel.relevant_scripts(REPO)
@@ -147,8 +157,6 @@ def decide(changed: list[str] | None, *, event: str, base_ref: str, head_ref: st
         return full(["the pull request's labels could not be read"], **common)
     if FULL_CI_LABEL in labels:
         return full([f"the pull request has the {FULL_CI_LABEL} label"], **common)
-    if len(paths) >= MAX_CHANGED_FILES:
-        return full([f"{len(paths)} changed files; the file list may be truncated"], **common)
     if switch_value not in STAGES:
         return full([f"CI_TEST_SELECTION={switch_value!r} is not one of {', '.join(STAGES)}"],
                     **common)

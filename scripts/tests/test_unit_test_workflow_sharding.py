@@ -80,6 +80,12 @@ def test_the_selection_is_uploaded_and_read_by_the_build_and_the_gate():
         assert "test-selection" in names, job
     plan = _run_text("build")
     assert '--selection "$RUNNER_TEMP/selection/selection.json"' in plan
+    # Each download lands where its reader looks.
+    build_dl = next(s for s in _steps("build") if s.get("with", {}).get("name") == "test-selection")
+    assert build_dl["with"]["path"] == "${{ runner.temp }}/selection"
+    gate_dl = next(s for s in _steps("build-and-test") if s.get("with", {}).get("name") == "test-selection")
+    assert gate_dl["with"]["path"] == "selection"
+    assert "--selection selection/selection.json" in _run_text("build-and-test")
 
 
 def test_the_shard_count_and_mode_come_from_the_plan():
