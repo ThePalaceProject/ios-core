@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Propose the unit-test classes a pull request's changes can affect.
+
+This is the selector behind CI_TEST_SELECTION's `package` and `impact` stages.
+It writes a proposal for scripts/ci-test-selection.py, which decides whether to
+use it. A proposal is `full` unless every changed path is understood.
+
+Every changed path falls in one of these kinds:
+
+  ignored        cannot change the unit-test result (ci-unit-test-relevance.py)
+  package        a .swift file under Palace/Packages/<P>/Sources or Tests
+  test           a PalaceTests .swift file that declares test classes
+  app            a .swift file anywhere else under Palace/
+  project        Palace.xcodeproj/project.pbxproj, when its diff only adds
+                 Swift files (file references, build files, group entries)
+  build          a UI-test source (PalaceUITests/): every selected run still
+                 builds it, and no unit-test class lives there
+  full           anything else, with the reason
+
+These always run the full suite (`full` kind):
+
+  - a project file change that is not an addition of Swift files, an
+    unreadable or absent project diff, any other Palace.xcodeproj file
+    (schemes, Package.resolved)
+  - any Package.swift or Package.resolved
+  - any submodule path
+  - a file on the unit-test path: the workflow, its actions, a script it runs
+  - PalaceTests/Mocks/, a PalaceTests .swift file with no test class, a test
+    base class (a class another test class inherits from), any non-Swift file
+    under PalaceTests (fixtures, localized strings)
+  - any non-Swift file that can affect the tests: resources, .strings, plists,
+    xcconfig, Objective-C sources and headers, bridging headers
+  - any path this script does not know
+
+    python3 scripts/ci-test-impact.py propose --stage package|impact \\
+        --changed FILE [--pbxproj-diff FILE] --out proposal.json
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+PROJECT_FILE = "Palace.xcodeproj/project.pbxproj"
+PACKAGES_DIR = "Palace/Packages/"
+TEST_ROOT = "PalaceTests/"
+TEST_BUNDLE = "PalaceTests"
+STAGES = ("package", "impact")
+
+
+def _load(name: str, file: str):
+    spec = importlib.util.spec_from_file_location(name, REPO / "scripts" / file)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# --------------------------------------------------------------------------
+# The project file diff
+# --------------------------------------------------------------------------
+
+_ID = r"[0-9A-Z]{24}"
+_SWIFT = r"[^/*\n]+\.swift"
+_BUILD_FILE = re.compile(
+    rf"^\t\t(?P<id>{_ID}) /\* (?P<name>{_SWIFT}) in Sources \*/ = \{{isa = PBXBuildFile; "
+    rf"fileRef = (?P<ref>{_ID}) /\* (?P=name) \*/; \}};$")
+_FILE_REF = re.compile(
+    rf"^\t\t(?P<id>{_ID}) /\* (?P<name>{_SWIFT}) \*/ = \{{isa = PBXFileReference; "
+    r"(?:includeInIndex = 1; )?(?:fileEncoding = 4; )?lastKnownFileType = sourcecode\.swift; "
+    r'(?:name = [^;]+; )?path = (?P<path>"[^"\n]+\.swift"|[^;"\n]+\.swift); sourceTree = "<group>"; \};$')
+_SWIFT_CHILD = re.compile(rf"^\t+(?P<id>{_ID}) /\* (?P<name>{_SWIFT})(?: in Sources)? \*/,$")
+_ANY_CHILD = re.compile(rf"^\t+(?P<id>{_ID}) /\* [^*\n]+ \*/,$")
+_GROUP_OPEN = re.compile(rf"^\t\t(?P<id>{_ID}) /\* [^*\n]+ \*/ = \{{$")
+_GROUP_BODY = (
+    re.compile(r"^\t\t\tisa = PBXGroup;$"),
+    re.compile(r"^\t\t\tchildren = \($"),
+    re.compile(rf"^\t\t\t\t{_ID} /\* [^*\n]+ \*/,$"),
+    re.compile(r"^\t\t\t\);$"),
+    re.compile(r"^\t\t\t(?:path|name) = [^;\n]+;$"),
+    re.compile(r'^\t\t\tsourceTree = "<group>";$'),
+)
+_GROUP_CLOSE = re.compile(r"^\t\t\};$")
+
+
+@dataclass
+class ProjectDiff:
+    ok: bool
+    reason: str = ""
+    new_swift: list[str] = field(default_factory=list)
+
+
+def parse_project_diff(diff: str) -> ProjectDiff:
+    """-> whether the project-file diff only adds Swift files.
+
+    Accepted added lines: a PBXBuildFile for a .swift file in a Sources phase,
+    a PBXFileReference of type sourcecode.swift, a .swift entry in a group or a
+    Sources phase, and a whole new PBXGroup (its open line, body and close
+    line), plus a group entry that names a group the same diff adds. Any
+    removed line, any other added line, and a diff with no added line are not
+    accepted: the caller then runs the full suite.
+    """
+    added: list[str] = []
+    for line in diff.splitlines():
+        if line.startswith(("diff --git", "index ", "--- ", "+++ ", "@@", "new file mode",
+                            "old mode", "new mode", "similarity", "rename ")):
+            continue
+        if line.startswith("Binary files"):
+            return ProjectDiff(False, "the project diff is binary")
+        if line.startswith("-"):
+            return ProjectDiff(False, f"the project diff removes or edits a line: {line[1:].strip()[:120]}")
+        if line.startswith("+"):
+            added.append(line[1:])
+        elif line.startswith("\\"):
+            continue
+        elif line and not line.startswith(" "):
+            return ProjectDiff(False, f"unrecognised project diff line: {line[:120]}")
+    if not added:
+        return ProjectDiff(False, "the project diff adds no line")
+
+    new_groups: set[str] = set()
+    group_children: list[str] = []
+    new_swift: list[str] = []
+    file_refs: set[str] = set()
+    build_files: dict[str, str] = {}     # build file id -> the file reference it names
+    swift_entries: list[str] = []
+    i = 0
+    while i < len(added):
+        line = added[i]
+        m = _GROUP_OPEN.match(line)
+        if m and i + 1 < len(added) and _GROUP_BODY[0].match(added[i + 1]):
+            j = i + 1
+            while j < len(added) and not _GROUP_CLOSE.match(added[j]):
+                if not any(p.match(added[j]) for p in _GROUP_BODY):
+                    return ProjectDiff(False, f"a new group holds an unexpected line: {added[j].strip()[:120]}")
+                j += 1
+            if j == len(added):
+                return ProjectDiff(False, "a new group is not closed in the diff")
+            new_groups.add(m.group("id"))
+            i = j + 1
+            continue
+        if m2 := _BUILD_FILE.match(line):
+            build_files[m2.group("id")] = m2.group("ref")
+            i += 1
+            continue
+        if m2 := _FILE_REF.match(line):
+            file_refs.add(m2.group("id"))
+            new_swift.append(m2.group("path").strip('"'))
+            i += 1
+            continue
+        if m2 := _SWIFT_CHILD.match(line):
+            swift_entries.append(m2.group("id"))
+            i += 1
+            continue
+        if m3 := _ANY_CHILD.match(line):
+            group_children.append(m3.group("id"))
+            i += 1
+            continue
+        return ProjectDiff(False, f"the project diff adds a line that is not a Swift file: {line.strip()[:120]}")
+    # Every entry must name an object this diff creates. A build file for an
+    # existing file reference adds that file to another target, which changes
+    # what a target compiles; an entry for an existing object moves it.
+    unknown = [g for g in group_children if g not in new_groups]
+    if unknown:
+        return ProjectDiff(False, f"the project diff adds a group entry for an existing object {unknown[0]}")
+    old_refs = sorted(r for r in build_files.values() if r not in file_refs)
+    if old_refs:
+        return ProjectDiff(False, f"the project diff adds an existing file {old_refs[0]} to a target")
+    stray = [e for e in swift_entries if e not in file_refs and e not in build_files]
+    if stray:
+        return ProjectDiff(False, f"the project diff adds an entry for an existing object {stray[0]}")
+    return ProjectDiff(True, "", sorted(set(new_swift)))
+
+
+# --------------------------------------------------------------------------
+# The test sources
+# --------------------------------------------------------------------------
+
+_CLASS_DECL = re.compile(
+    r"^(?:@[A-Za-z]+(?:\([^)]*\))?\s+)*(?:(?:final|open|public|internal|private|fileprivate)\s+)*"
+    r"class\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*:\s*(?P<base>[A-Za-z_][A-Za-z0-9_.]*)",
+    re.M)
+_TEST_FUNC = re.compile(r"^\s+(?:@[A-Za-z]+\s+)*(?:(?:override|public|internal|open|final)\s+)*func\s+test[A-Za-z0-9_]*\s*\(", re.M)
+
+
+@dataclass
+class TestIndex:
+    """Test classes declared in the test sources, by file."""
+    classes_by_file: dict[str, list[str]]
+    bases: set[str]               # classes a test class inherits from (not XCTestCase)
+    declared_in: dict[str, str]   # every class declared in the test sources -> its file
+
+
+def build_test_index(repo: Path = REPO) -> TestIndex:
+    """Top-level classes in PalaceTests that inherit, through any chain of
+    classes declared there, from XCTestCase, and that have a test method of
+    their own or through a base. A class this misses is not lost: the planner
+    falls back to the full suite when a selected name is not in the bundles,
+    and a changed file whose class this misses reads as test support (full)."""
+    decls: dict[str, tuple[str, str, bool]] = {}   # name -> (base, file, has tests)
+    for f in sorted((repo / TEST_ROOT).rglob("*.swift")):
+        rel = str(f.relative_to(repo))
+        text = f.read_text(encoding="utf-8", errors="replace")
+        matches = list(_CLASS_DECL.finditer(text))
+        for k, m in enumerate(matches):
+            end = matches[k + 1].start() if k + 1 < len(matches) else len(text)
+            body = text[m.end():end]
+            base = m.group("base").split(".")[-1]
+            decls[m.group("name")] = (base, rel, bool(_TEST_FUNC.search(body)))
+
+    def is_test_case(name: str, seen=()) -> bool:
+        if name == "XCTestCase":
+            return True
+        if name not in decls or name in seen:
+            return False
+        return is_test_case(decls[name][0], (*seen, name))
+
+    def has_tests(name: str, seen=()) -> bool:
+        if name not in decls or name in seen:
+            return False
+        return decls[name][2] or has_tests(decls[name][0], (*seen, name))
+
+    tests = {n for n in decls if is_test_case(n) and has_tests(n)}
+    bases = {decls[n][0] for n in decls if is_test_case(n)} & set(decls)
+    by_file: dict[str, list[str]] = {}
+    for n in sorted(tests):
+        by_file.setdefault(decls[n][1], []).append(n)
+    return TestIndex(by_file, bases, {n: d[1] for n, d in decls.items()})
+
+
+# --------------------------------------------------------------------------
+# Classifying the changed paths
+# --------------------------------------------------------------------------
+
+@dataclass
+class Change:
+    path: str
+    kind: str            # ignored | package | test | app | project | build | full
+    detail: str = ""     # the package, or the reason for full
+
+
+def submodule_paths(repo: Path = REPO) -> list[str]:
+    try:
+        text = (repo / ".gitmodules").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return re.findall(r"^\s*path\s*=\s*(\S+)\s*$", text, flags=re.M)
+
+
+def classify_path(path: str, *, relevant: set[str], rel_mod, submodules: list[str],
+                  index: TestIndex, project: ProjectDiff | None) -> Change:
+    if not rel_mod.classify([path], relevant)[0]:
+        return Change(path, "ignored")
+    if any(path == s or path.startswith(s + "/") for s in submodules):
+        return Change(path, "full", "a submodule changed")
+    name = path.rsplit("/", 1)[-1]
+    if name in ("Package.swift", "Package.resolved"):
+        return Change(path, "full", f"{name} changed")
+    if path == PROJECT_FILE:
+        if project is None:
+            return Change(path, "full", "the project file changed and its diff is not available")
+        if not project.ok:
+            return Change(path, "full", project.reason)
+        return Change(path, "project", f"adds {len(project.new_swift)} Swift file(s)")
+    if path.startswith("Palace.xcodeproj/"):
+        return Change(path, "full", "a project setting, scheme or package pin changed")
+    if path.startswith((".github/", "scripts/")):
+        return Change(path, "full", "the unit-test workflow or a script it runs changed")
+    if not path.endswith(".swift"):
+        return Change(path, "full", "a resource, setting, string or Objective-C file changed")
+    if path.startswith(PACKAGES_DIR):
+        parts = path[len(PACKAGES_DIR):].split("/")
+        if len(parts) >= 3 and parts[1] in ("Sources", "Tests"):
+            return Change(path, "package", parts[0])
+        return Change(path, "full", "a package file outside Sources and Tests changed")
+    if path.startswith("PalaceUITests/") and path.endswith(".swift"):
+        return Change(path, "build")
+    if path.startswith(TEST_ROOT):
+        if path.startswith(TEST_ROOT + "Mocks/"):
+            return Change(path, "full", "a shared test mock changed")
+        classes = index.classes_by_file.get(path, [])
+        bases = sorted(c for c in index.bases if index.declared_in.get(c) == path)
+        if bases:
+            return Change(path, "full", f"a test base class changed ({bases[0]})")
+        if not classes:
+            return Change(path, "full", "a test support file with no test class changed")
+        return Change(path, "test", ",".join(classes))
+    if path.startswith("Palace/"):
+        return Change(path, "app")
+    return Change(path, "full", "a path the selector does not know")
+
+
+def classify(paths: list[str], *, project_diff: str | None, repo: Path = REPO,
+             index: TestIndex | None = None, relevant: set[str] | None = None) -> list[Change]:
+    rel_mod = _load("ci_unit_test_relevance", "ci-unit-test-relevance.py")
+    if relevant is None:
+        relevant = rel_mod.relevant_scripts(repo)
+    if index is None:
+        index = build_test_index(repo)
+    project = parse_project_diff(project_diff) if project_diff is not None else None
+    subs = submodule_paths(repo)
+    return [classify_path(p, relevant=relevant, rel_mod=rel_mod, submodules=subs,
+                          index=index, project=project)
+            for p in (x.strip() for x in paths) if p]
+
+
+# --------------------------------------------------------------------------
+# Proposal
+# --------------------------------------------------------------------------
+
+def full_proposal(stage: str, reasons: list[str]) -> dict:
+    return {"stage": stage, "mode": "full", "classes": {}, "extras": [], "reasons": reasons}
+
+
+def propose(stage: str, changes: list[Change]) -> dict:
+    """-> a proposal. Any `full` change, or an app change before the impact
+    stage, gives a full proposal naming every reason. The selection rules for
+    the remaining changes are not built yet, so those propose `full` too."""
+    reasons = [f"{c.path}: {c.detail}" for c in changes if c.kind == "full"]
+    if stage == "package":
+        reasons += [f"{c.path}: an app source change needs the impact stage"
+                    for c in changes if c.kind == "app"]
+    if not [c for c in changes if c.kind != "ignored"]:
+        reasons.append("no changed path can affect the tests")
+    if reasons:
+        return full_proposal(stage, reasons)
+    return full_proposal(stage, ["no selection rule for these changes yet"])
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("propose")
+    p.add_argument("--stage", choices=STAGES, required=True)
+    p.add_argument("--changed", required=True)
+    p.add_argument("--pbxproj-diff", help="git diff of the project file; absent means unavailable")
+    p.add_argument("--out", required=True)
+    args = ap.parse_args(argv[1:])
+    try:
+        paths = Path(args.changed).read_text(encoding="utf-8").splitlines()
+        diff = None
+        if args.pbxproj_diff and Path(args.pbxproj_diff).is_file():
+            diff = Path(args.pbxproj_diff).read_text(encoding="utf-8", errors="replace")
+        doc = propose(args.stage, classify(paths, project_diff=diff))
+    except Exception as exc:  # a selector defect costs minutes, not coverage
+        doc = full_proposal(args.stage, [f"the selector failed: {type(exc).__name__}: {exc}"])
+    Path(args.out).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"{args.stage} proposal: {doc['mode']}, {len(doc['classes'])} class(es)")
+    for r in doc["reasons"][:30]:
+        print(f"  {r}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,246 @@
+"""Tests for scripts/ci-test-impact.py: the full-suite triggers and the project-file diff parser.
+
+A path the selector does not understand must give a full proposal. Each trigger
+has a test that it does, and the project-file parser has a test for each kind of
+line it accepts and for each way a diff can do more than add Swift files.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "ci-test-impact.py"
+spec = importlib.util.spec_from_file_location("ci_test_impact", SCRIPT)
+imp = importlib.util.module_from_spec(spec)
+sys.modules["ci_test_impact"] = imp
+spec.loader.exec_module(imp)
+
+INDEX = imp.TestIndex(
+    classes_by_file={"PalaceTests/Book/TPPBookTests.swift": ["TPPBookTests"],
+                     "PalaceTests/Two/TwoTests.swift": ["FirstTests", "SecondTests"]},
+    bases={"PalaceTestCase"},
+    declared_in={"TPPBookTests": "PalaceTests/Book/TPPBookTests.swift",
+                 "FirstTests": "PalaceTests/Two/TwoTests.swift",
+                 "SecondTests": "PalaceTests/Two/TwoTests.swift",
+                 "PalaceTestCase": "PalaceTests/PalaceTestCase.swift"})
+
+
+def _classify(paths, project_diff=None):
+    return imp.classify(paths, project_diff=project_diff, index=INDEX, relevant=set())
+
+
+def _one(path, project_diff=None):
+    (c,) = _classify([path], project_diff)
+    return c
+
+
+# --------------------------------------------------------------------------
+# Path kinds
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("path,kind,detail", [
+    ("Palace/Packages/PalaceAuth/Sources/PalaceAuth/Token.swift", "package", "PalaceAuth"),
+    ("Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/TokenTests.swift", "package", "PalaceAuth"),
+    ("Palace/Book/TPPBook.swift", "app", ""),
+    ("PalaceTests/Book/TPPBookTests.swift", "test", "TPPBookTests"),
+    ("PalaceTests/Two/TwoTests.swift", "test", "FirstTests,SecondTests"),
+    ("PalaceUITests/Support/JourneyTestCase.swift", "build", ""),
+    ("docs/README.md", "ignored", ""),
+    ("README.md", "ignored", ""),
+])
+def test_classify_path_kinds(path, kind, detail):
+    c = _one(path)
+    assert (c.kind, c.detail) == (kind, detail)
+
+
+@pytest.mark.parametrize("path,reason", [
+    ("Palace/Packages/PalaceAuth/Package.swift", "Package.swift changed"),
+    ("Palace/Packages/PalaceAuth/Package.resolved", "Package.resolved changed"),
+    ("Palace.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved", "Package.resolved"),
+    ("Palace.xcodeproj/xcshareddata/xcschemes/Palace.xcscheme", "scheme"),
+    ("ios-audiobooktoolkit", "submodule"),
+    ("mobile-specs/bookmarks/x.json", "submodule"),
+    (".github/workflows/unit-testing.yml", "unit-test workflow"),
+    (".github/actions/checkout-adobe/action.yml", "unit-test workflow"),
+    ("scripts/xcode-test-optimized.sh", "unit-test workflow"),
+    ("PalaceTests/Mocks/TPPBookRegistryMock.swift", "shared test mock"),
+    ("PalaceTests/PalaceTestCase.swift", "test base class"),
+    ("PalaceTests/Helpers/Fixture.swift", "no test class"),
+    ("PalaceTests/Fixtures/feed.json", "resource"),
+    ("PalaceTests/en.lproj/Localizable.strings", "resource"),
+    ("Palace/en.lproj/Localizable.strings", "resource"),
+    ("Palace/Info.plist", "resource"),
+    ("Palace/Palace-Bridging-Header.h", "Objective-C"),
+    ("Palace/OPDS/TPPOPDSFeed.m", "Objective-C"),
+    ("PalaceConfig/Debug.xcconfig", "setting"),
+    ("Palace/Assets.xcassets/Contents.json", "resource"),
+    ("Palace/Packages/PalaceAuth/Sources/PalaceAuth/Resources/x.json", "resource"),
+    ("Palace/Packages/PalaceAuth/README.swift", "outside Sources and Tests"),
+    ("Tools/Something.swift", "does not know"),
+    ("Palace.xcodeproj/project.pbxproj", "diff is not available"),
+])
+def test_classify_full_triggers(path, reason):
+    c = _one(path)
+    assert c.kind == "full", c
+    assert reason in c.detail, c.detail
+
+
+# --------------------------------------------------------------------------
+# Project-file diffs
+# --------------------------------------------------------------------------
+
+A, B, C, D, G = ("A" * 24, "B" * 24, "C" * 24, "D" * 24, "E" * 24)
+HEADER = ("diff --git a/Palace.xcodeproj/project.pbxproj b/Palace.xcodeproj/project.pbxproj\n"
+          "index 1..2 100644\n--- a/Palace.xcodeproj/project.pbxproj\n"
+          "+++ b/Palace.xcodeproj/project.pbxproj\n")
+BUILD = f"+\t\t{A} /* New.swift in Sources */ = {{isa = PBXBuildFile; fileRef = {B} /* New.swift */; }};"
+REF = (f'+\t\t{B} /* New.swift */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; '
+       f'path = New.swift; sourceTree = "<group>"; }};')
+REF_QUOTED = (f'+\t\t{B} /* New+X.swift */ = {{isa = PBXFileReference; includeInIndex = 1; '
+              f'lastKnownFileType = sourcecode.swift; path = "New+X.swift"; sourceTree = "<group>"; }};')
+GROUP_ENTRY = f"+\t\t\t\t{B} /* New.swift */,"
+PHASE_ENTRY = f"+\t\t\t\t{A} /* New.swift in Sources */,"
+NEW_GROUP = "\n".join([
+    f"+\t\t{G} /* Dir */ = {{", "+\t\t\tisa = PBXGroup;", "+\t\t\tchildren = (",
+    f"+\t\t\t\t{B} /* New.swift */,", "+\t\t\t);", "+\t\t\tpath = Dir;",
+    '+\t\t\tsourceTree = "<group>";', "+\t\t};"])
+GROUP_IN_PARENT = f"+\t\t\t\t{G} /* Dir */,"
+
+
+def _diff(*lines, context=True):
+    body = "@@ -1,3 +1,4 @@\n"
+    if context:
+        body += " \t\t/* Begin PBXBuildFile section */\n"
+    return HEADER + body + "\n".join(lines) + "\n"
+
+
+def test_project_diff_AddingASwiftFile_IsAccepted():
+    r = imp.parse_project_diff(_diff(BUILD, REF, GROUP_ENTRY, PHASE_ENTRY))
+    assert r.ok and r.new_swift == ["New.swift"]
+
+
+def test_project_diff_AQuotedPath_IsAccepted():
+    r = imp.parse_project_diff(_diff(BUILD.replace("New.swift", "New+X.swift"), REF_QUOTED))
+    assert r.ok and r.new_swift == ["New+X.swift"]
+
+
+def test_project_diff_ANewGroupHoldingTheFile_IsAccepted():
+    r = imp.parse_project_diff(_diff(BUILD, REF, NEW_GROUP, GROUP_IN_PARENT, PHASE_ENTRY))
+    assert r.ok, r.reason
+
+
+@pytest.mark.parametrize("lines,reason", [
+    ((BUILD, REF, f"-\t\t\t\t{C} /* Old.swift */,"), "removes or edits"),
+    ((), "adds no line"),
+    ((BUILD,), "existing file"),     # an existing file added to another target
+    ((f"+\t\t\t\t{C} /* Old.swift in Sources */,",), "existing object"),
+    ((GROUP_IN_PARENT,), "existing object"),
+    ((f"+\t\t\t\tSWIFT_VERSION = 6.0;",), "not a Swift file"),
+    ((f"+\t\t\t\tOTHER_SWIFT_FLAGS = \"-DDEBUG\";",), "not a Swift file"),
+    ((f'+\t\t{B} /* x.json */ = {{isa = PBXFileReference; lastKnownFileType = text.json; '
+      f'path = x.json; sourceTree = "<group>"; }};',), "not a Swift file"),
+    ((f"+\t\t{A} /* New.swift in Resources */ = {{isa = PBXBuildFile; fileRef = {B} /* New.swift */; }};",
+      REF), "not a Swift file"),
+    ((f"+\t\t{A} /* X.framework in Frameworks */ = {{isa = PBXBuildFile; fileRef = {B} /* X.framework */; }};",),
+     "not a Swift file"),
+    ((f"+\t\t{G} /* Dir */ = {{", "+\t\t\tisa = PBXGroup;", "+\t\t\tchildren = ("), "not closed"),
+    ((f"+\t\t{G} /* Dir */ = {{", "+\t\t\tisa = PBXGroup;", "+\t\t\tsettings = x;", "+\t\t};"),
+     "unexpected line"),
+    ((f"+\t\t{G} /* Palace */ = {{", "+\t\t\tisa = PBXNativeTarget;", "+\t\t};"), "not a Swift file"),
+])
+def test_project_diff_AnythingButAddingSwiftFiles_IsRejected(lines, reason):
+    r = imp.parse_project_diff(_diff(*lines))
+    assert not r.ok and reason in r.reason, r.reason
+
+
+def test_project_diff_ABinaryDiff_IsRejected():
+    assert not imp.parse_project_diff("Binary files a/x and b/x differ\n").ok
+
+
+def test_project_diff_AnUnrecognisedLine_IsRejected():
+    assert not imp.parse_project_diff(_diff(BUILD, REF) + "garbage\n").ok
+
+
+def test_classify_UsesTheProjectDiff():
+    good = _one("Palace.xcodeproj/project.pbxproj", _diff(BUILD, REF, GROUP_ENTRY, PHASE_ENTRY))
+    assert good.kind == "project"
+    bad = _one("Palace.xcodeproj/project.pbxproj", _diff(BUILD))
+    assert bad.kind == "full" and "existing file" in bad.detail
+
+
+# --------------------------------------------------------------------------
+# Proposals
+# --------------------------------------------------------------------------
+
+def test_propose_AnyFullTrigger_GivesAFullProposalWithEveryReason():
+    doc = imp.propose("package", _classify([
+        "Palace/Packages/PalaceAuth/Sources/PalaceAuth/Token.swift",
+        "PalaceTests/Mocks/M.swift", "Palace/Info.plist"]))
+    assert doc["mode"] == "full" and doc["stage"] == "package"
+    assert len(doc["reasons"]) == 2
+
+
+def test_propose_AnAppChangeBeforeTheImpactStage_GivesFull():
+    doc = imp.propose("package", _classify(["Palace/Book/TPPBook.swift"]))
+    assert doc["mode"] == "full" and "impact stage" in doc["reasons"][0]
+
+
+def test_propose_NothingRelevant_GivesFull():
+    doc = imp.propose("package", _classify(["docs/README.md"]))
+    assert doc["mode"] == "full"
+
+
+def test_cli_ASelectorFailure_WritesAFullProposal(tmp_path):
+    out = tmp_path / "p.json"
+    r = subprocess.run([sys.executable, str(SCRIPT), "propose", "--stage", "package",
+                        "--changed", str(tmp_path / "absent.txt"), "--out", str(out)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    doc = json.loads(out.read_text())
+    assert doc["mode"] == "full" and "selector failed" in doc["reasons"][0]
+
+
+def test_cli_AProjectChangeWithoutItsDiff_IsFull(tmp_path):
+    changed = tmp_path / "c.txt"
+    changed.write_text("Palace.xcodeproj/project.pbxproj\n")
+    out = tmp_path / "p.json"
+    subprocess.run([sys.executable, str(SCRIPT), "propose", "--stage", "package", "--changed",
+                    str(changed), "--pbxproj-diff", str(tmp_path / "absent.diff"), "--out", str(out)],
+                   check=True, capture_output=True)
+    assert "diff is not available" in json.loads(out.read_text())["reasons"][0]
+
+
+# --------------------------------------------------------------------------
+# The test index against the tree
+# --------------------------------------------------------------------------
+
+def test_build_test_index_FindsTheTreesTestClassesAndBases():
+    """Guards the index against matching nothing: the tree has over a thousand
+    test classes and the shared base classes."""
+    ix = imp.build_test_index(REPO)
+    total = sum(len(v) for v in ix.classes_by_file.values())
+    assert total > 1000
+    assert {"PalaceTestCase", "PalaceWiringTestCase"} <= ix.bases
+    assert "PalaceTestCase" not in {c for v in ix.classes_by_file.values() for c in v}
+
+
+def test_build_test_index_InheritedTestsMakeATestClass(tmp_path):
+    root = tmp_path / "PalaceTests"
+    root.mkdir()
+    (root / "Base.swift").write_text(
+        "class SharedTests: XCTestCase {\n    func testShared() {}\n}\n"
+        "class Helper: XCTestCase {\n}\n")
+    (root / "Sub.swift").write_text("final class OnTests: SharedTests {\n}\n"
+                                    "@MainActor final class OwnTests: XCTestCase {\n"
+                                    "    func testA() async throws {}\n}\n"
+                                    "class NotATest: NSObject {\n    func testX() {}\n}\n")
+    ix = imp.build_test_index(tmp_path)
+    assert ix.classes_by_file == {"PalaceTests/Base.swift": ["SharedTests"],
+                                  "PalaceTests/Sub.swift": ["OnTests", "OwnTests"]}
+    assert ix.bases == {"SharedTests"}
