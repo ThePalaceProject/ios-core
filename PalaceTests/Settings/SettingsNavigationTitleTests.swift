@@ -24,10 +24,10 @@ final class SettingsNavigationTitleTests: XCTestCase {
         super.tearDown()
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         host?.tearDown()
         host = nil
-        super.tearDown()
+        try await super.tearDown()
     }
 
     /// Mounts Settings in the same tab navigation host the app uses and reads
