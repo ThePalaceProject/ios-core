@@ -201,4 +201,8 @@ private final class SpyDelegate: DownloadQueueOrchestratorDelegate {
     func startDownloadAsync(for book: TPPBook, withRequest request: URLRequest?) async {
         startCalls.append((book, request))
     }
+
+    func startDownloadAsync(for book: TPPBook, withRequest request: URLRequest?, resumingFrom state: TPPBookState) async {
+        startCalls.append((book, request))
+    }
 }

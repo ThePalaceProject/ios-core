@@ -36,6 +36,10 @@
 #   * One wall-clock deadline for all of the above, from SHARD_STEP_SECONDS
 #     (the step's timeout-minutes). A recovery phase that would not finish
 #     before it is skipped, so the shard reaches its report (see phase_fits).
+#     Before it, a hard stop ends any xcodebuild still running, escalating to
+#     SIGKILL, and no pass starts after it (see the watchdog).
+#   * The budget does not interrupt a pass that has logged its last suite and
+#     is only saving its results (see the watchdog).
 #   * The simulator template is booted before xcodebuild clones it.
 #
 # Why not xcode-test-optimized.sh: it builds and tests in one `xcodebuild test`
@@ -69,6 +73,14 @@ if ! SIMULATOR_ID=$(python3 "$HERE/reference_toolchain.py" select-sim --profile 
 fi
 python3 "$HERE/reference_toolchain.py" report --profile reference \
     --udid "$SIMULATOR_ID" --configuration Debug --strict
+# xcodebuild starts in the background (see run_xcodebuild), where a
+# non-interactive bash leaves SIGINT ignored; perl restores the default so the
+# budget's SIGINT reaches it. No perl, no interrupt: refuse to run blind.
+PERL="${SHARD_PERL:-/usr/bin/perl}"   # by absolute path; the override is for this script's tests
+if [ ! -x "$PERL" ]; then
+    echo "🔴 ERROR: $PERL is missing on this runner; the shard budget could not interrupt xcodebuild"
+    exit 1
+fi
 WORKERS="${CI_TEST_WORKERS:-2}"
 echo "Shard $SHARD on simulator $SIMULATOR_ID, $WORKERS parallel worker(s)"
 
@@ -132,7 +144,7 @@ SAMPLER=$!
 # Bound the whole shard below the step's timeout-minutes, with SIGINT rather
 # than the runner's SIGKILL: xcodebuild finalizes the result bundle on SIGINT,
 # so a wedged run still uploads its spindumps and the tests that did finish.
-SHARD_BUDGET_SECONDS="${SHARD_BUDGET_SECONDS:-1800}"
+SHARD_BUDGET_SECONDS="${SHARD_BUDGET_SECONDS:-2100}"
 BUDGET_MARK="$OUT/budget-exceeded"  # written before the interrupt; see interrupted below
 
 # One wall-clock deadline for the whole script, derived from the step's
@@ -146,7 +158,7 @@ BUDGET_MARK="$OUT/budget-exceeded"  # written before the interrupt; see interrup
 # step's timeout-minutes in seconds, and the reserve is what the report, the
 # memory summary and the uploads after the step need. SHARD_START is read at
 # the top of the script, so the simulator warm-up spends this budget too.
-SHARD_STEP_SECONDS="${SHARD_STEP_SECONDS:-2400}"
+SHARD_STEP_SECONDS="${SHARD_STEP_SECONDS:-2700}"
 SHARD_REPORT_RESERVE_SECONDS="${SHARD_REPORT_RESERVE_SECONDS:-180}"
 SHARD_DEADLINE=$(( SHARD_START + SHARD_STEP_SECONDS - SHARD_REPORT_RESERVE_SECONDS ))
 # Observed phase costs, from the runs each recovery path came from: a relaunch
@@ -163,12 +175,74 @@ phase_fits() {  # $1 = seconds the phase needs, $2 = what it is -> 0 when it fit
     echo "::warning title=Recovery phase skipped at the step deadline::shard $SHARD: $what needs about ${needed}s and ${remaining}s of the ${SHARD_STEP_SECONDS}s step budget remain. Skipping it so the shard writes its report instead of being killed mid-flight; re-run the shard."
     return 1
 }
+# The watchdog, in two stages.
+#
+# At the budget it interrupts the pass that is running, unless that pass has
+# already logged its last test suite ("Test Suite 'Selected tests' passed|failed",
+# which only a serial pass prints): it is saving its bundle and coverage, and an
+# interrupt then sets aside a pass whose every test ran (#1922: 11 s after the
+# line; #1918: 17 s). Such a pass gets up to SHARD_FINISH_GRACE_SECONDS to end on
+# its own. A pass with no such line is interrupted at the budget as before.
+#
+# At the hard stop it ends whatever xcodebuild still runs: SIGINT, then SIGTERM,
+# then SIGKILL, each only if one is still alive. On #1923 shard 2, xcodebuild
+# kept testing for 5 minutes after the budget's SIGINT, and GitHub's step timeout
+# killed the step with no shard-report.json. The hard stop is placed so the
+# SIGKILL lands at SHARD_DEADLINE, which leaves SHARD_REPORT_RESERVE_SECONDS for
+# the report; no pass starts after it (see run_xcodebuild).
+SHARD_FINISH_GRACE_SECONDS="${SHARD_FINISH_GRACE_SECONDS:-120}"
+SHARD_INT_GRACE_SECONDS="${SHARD_INT_GRACE_SECONDS:-60}"
+SHARD_TERM_GRACE_SECONDS="${SHARD_TERM_GRACE_SECONDS:-30}"
+SHARD_HARD_STOP=$(( SHARD_DEADLINE - SHARD_INT_GRACE_SECONDS - SHARD_TERM_GRACE_SECONDS ))
+HARD_STOP_MARK="$OUT/hard-stop"     # written before the hard stop's first signal
+CURRENT_PASS="$OUT/current-pass"    # the running pass's log path; absent between passes
+XCB_PATTERN="xcodebuild test-without-building"
+XCB_RUN_FINISHED="^Test Suite '(Selected tests|All tests)' (passed|failed) at "
 ( trap 'kill "$sleeper" 2>/dev/null; exit 0' TERM
-  sleep "$SHARD_BUDGET_SECONDS" & sleeper=$!
-  wait "$sleeper"
-  echo "🔴 shard $SHARD exceeded ${SHARD_BUDGET_SECONDS}s; interrupting xcodebuild so the result bundle is written"
-  : > "$BUDGET_MARK"
-  pkill -INT -f "xcodebuild test-without-building" || true ) &
+  nap() { sleep "$1" & sleeper=$!; wait "$sleeper"; }
+  until_epoch() { local left=$(( $1 - $(date +%s) )); if [ "$left" -gt 0 ]; then nap "$left"; fi; }
+  running_log() { cat "$CURRENT_PASS" 2>/dev/null || true; }
+
+  until_epoch $(( SHARD_START + SHARD_BUDGET_SECONDS ))
+  pass=$(running_log)
+  if [ -n "$pass" ] && grep -qE "$XCB_RUN_FINISHED" "$pass" 2>/dev/null; then
+      echo "⏳ shard $SHARD reached ${SHARD_BUDGET_SECONDS}s after the running pass logged its last suite; giving it up to ${SHARD_FINISH_GRACE_SECONDS}s to save its results"
+      waited=0
+      while [ "$(running_log)" = "$pass" ] && [ "$waited" -lt "$SHARD_FINISH_GRACE_SECONDS" ] \
+            && [ "$(date +%s)" -lt "$SHARD_HARD_STOP" ]; do
+          nap 1; waited=$(( waited + 1 ))
+      done
+      [ "$(running_log)" = "$pass" ] || pass=""
+  fi
+  if [ -n "$pass" ]; then
+      echo "🔴 shard $SHARD exceeded ${SHARD_BUDGET_SECONDS}s; interrupting xcodebuild so the result bundle is written"
+      : > "$BUDGET_MARK"
+      pkill -INT -f "$XCB_PATTERN" || true
+  fi
+
+  until_epoch "$SHARD_HARD_STOP"
+  : > "$HARD_STOP_MARK"
+  if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
+      echo "🔴 shard $SHARD: xcodebuild still running at the hard stop, $(( SHARD_STEP_SECONDS - SHARD_REPORT_RESERVE_SECONDS - SHARD_INT_GRACE_SECONDS - SHARD_TERM_GRACE_SECONDS ))s into the ${SHARD_STEP_SECONDS}s step; stopping it so the shard can write its report"
+      pkill -INT -f "$XCB_PATTERN" || true
+      nap "$SHARD_INT_GRACE_SECONDS"
+      if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
+          echo "🔴 shard $SHARD: xcodebuild ignored SIGINT for ${SHARD_INT_GRACE_SECONDS}s; sending SIGTERM"
+          pkill -TERM -f "$XCB_PATTERN" || true
+          nap "$SHARD_TERM_GRACE_SECONDS"
+      fi
+      if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
+          echo "🔴 shard $SHARD: xcodebuild ignored SIGTERM for ${SHARD_TERM_GRACE_SECONDS}s; sending SIGKILL"
+          pkill -KILL -f "$XCB_PATTERN" || true
+      fi
+  fi
+  # A pass that checked for the mark just before it was written can start just
+  # after it; it is already past the hard stop, so a second look kills it.
+  nap 2
+  if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
+      echo "🔴 shard $SHARD: a pass started as the hard stop fell; sending SIGKILL"
+      pkill -KILL -f "$XCB_PATTERN" || true
+  fi ) &
 WATCHDOG=$!
 # A crashed pass leaves a bundle that may not be finalized, and a failing shard
 # exits before its bundles are merged into TestResults.xcresult. Either way the
@@ -211,10 +285,19 @@ cleanup() {
     # them. Written from whatever results exist: with no tests.json the report
     # lists every assigned class as missing, which is what happened.
     if [ ! -f "$OUT/shard-report.json" ]; then
-        [ -f "$OUT/tests.json" ] || echo '{"testNodes": []}' > "$OUT/tests.json"
+        # A bundle SIGKILLed at the hard stop cannot be read, and the read that
+        # failed may have left tests.json empty: that is no results, not a
+        # reason to write no report.
+        if ! python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$OUT/tests.json" 2>/dev/null; then
+            echo '{"testNodes": []}' > "$OUT/tests.json"
+        fi
         python3 "$SHARDS_PY" verify-shard --plan "$PLAN" --shard "$SHARD" \
             --tests-json "$OUT/tests.json" --out "$OUT/shard-report.json" || true
-        echo "Shard $SHARD: wrote shard-report.json from the results it had when it stopped"
+        if [ -f "$OUT/shard-report.json" ]; then
+            echo "Shard $SHARD: wrote shard-report.json from the results it had when it stopped"
+        else
+            echo "🔴 shard $SHARD: could not write shard-report.json"
+        fi
     fi
     # The build-input manifest (scripts/build_manifest.py) ties the report to
     # the commit, pinned inputs, toolchain and runner image it ran on. A pass
@@ -271,20 +354,41 @@ PASS_EXIT=0
 PASS_INTERRUPTED=0
 RECOVERED_BY=""  # each recovery that turned a failure into a pass, for the manifest
 run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
-    local bundle="$1" log="$2" fired_before=0; shift 2
+    local bundle="$1" log="$2" fired_before=0 xcb follower; shift 2
+    if [ -e "$HARD_STOP_MARK" ]; then
+        echo "::error title=No time left for another pass::shard $SHARD: the hard stop has passed, so $(basename "$bundle" .xcresult) does not start. The shard report records the classes it would have run as missing; re-run the shard."
+        exit 1
+    fi
     if [ -e "$BUDGET_MARK" ]; then fired_before=1; fi
     rm -rf "$bundle"
+    : > "$log"
+    echo "$log" > "$CURRENT_PASS"
+    # Into the log file, with a follower echoing it, rather than through a pipe
+    # to tee: a SIGKILLed xcodebuild can leave children holding a pipe open,
+    # and the pipeline would then never end. The script waits on xcodebuild only.
+    # Started in the background, it would inherit SIGINT (and SIGQUIT) ignored,
+    # and the budget's interrupt would do nothing; perl resets both to the
+    # default before it execs xcodebuild, in the same process.
     set +e
-    xcodebuild test-without-building \
+    "$PERL" -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n"' \
+        xcodebuild test-without-building \
         -xctestrun "$XCTESTRUN" \
         -destination "id=$SIMULATOR_ID" \
         -resultBundlePath "$bundle" \
         -enableCodeCoverage YES \
-        "$@" 2>&1 | tee "$log"
-    PASS_EXIT=${PIPESTATUS[0]}
+        "$@" > "$log" 2>&1 &
+    xcb=$!
+    tail -n +1 -f "$log" & follower=$!
+    wait "$xcb"
+    PASS_EXIT=$?
     set -e
+    sleep 1
+    kill "$follower" 2>/dev/null || true
+    wait "$follower" 2>/dev/null || true
+    rm -f "$CURRENT_PASS"
     PASS_INTERRUPTED=0
     if [ "$fired_before" -eq 0 ] && [ -e "$BUDGET_MARK" ]; then PASS_INTERRUPTED=1; fi
+    if [ -e "$HARD_STOP_MARK" ]; then PASS_INTERRUPTED=1; fi
     if grep -qF "$XCB_INTERRUPTED" "$log"; then PASS_INTERRUPTED=1; fi
 }
 xcodebuild_crashed() {  # $1 = log; exit status of the pass in PASS_EXIT
