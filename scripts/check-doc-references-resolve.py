@@ -97,10 +97,10 @@ SOURCE_RE = re.compile(
     r"[A-Za-z0-9_./+-]+\.(?:swift|m|h|mm))")
 
 # A source line cited by number: `Foo.swift:120`, `Foo.swift:120-140`,
-# `Foo.swift#L120` (a link anchor) or "Foo.swift line 120".
+# `Foo.swift#L120` (a link anchor), "Foo.swift line 120" or "lines 120, 140".
 LINE_CITATION_RE = re.compile(
     r"(?<![A-Za-z0-9_+])[A-Za-z0-9_+]+\.(?:swift|m|mm|h)"
-    r"(?::\d+(?:-\d+)?|#L\d+(?:-L\d+)?|`? line \d+)")
+    r"(?::\d+(?:-\d+)?|#L\d+(?:-L\d+)?|`? lines? \d+)")
 
 # Never committed by repo rule (see CLAUDE.md "Secrets"). Absence is the rule
 # working, not a broken reference.
@@ -771,7 +771,260 @@ BASELINE_COMMENT = (
 FIX_HINT = "python3 scripts/check-doc-references-resolve.py --fix"
 
 
-def write_baseline(root: str, dangling: list, counts: dict) -> None:
+# --- Coverage: every model type is named in the domain model --------------
+#
+# A reducer, or a state enum on a critical path, that domain-model.md does not
+# anchor is a model nobody has described. Types that predate this rule are in
+# the baseline under `unmodelled_types`; a new one fails, and `--fix` adds a
+# stub entry for it that CI rejects until someone writes the description.
+
+DOMAIN_MODEL_DOC = "docs/architecture/domain-model.md"
+CRITICAL_STATE_DIRS = (
+    "Palace/Accounts/", "Palace/Audiobooks/", "Palace/Book/", "Palace/Holds/",
+    "Palace/MyBooks/", "Palace/Network/", "Palace/Reader2/", "Palace/SignInLogic/",
+    "Palace/Packages/PalaceAuth/", "Palace/Packages/PalaceBookModel/",
+    "Palace/Packages/PalaceBookRegistry/", "Palace/Packages/PalaceDownloads/",
+)
+STUB_MARKER = "STUB:"
+
+
+def model_types(index) -> set:
+    """Qualified names of every reducer under Palace/ and every `*State` or
+    `*Phase` enum declared in a critical-path directory."""
+    out = set()
+    for d in index.app:
+        if d.kind == "extension":
+            continue
+        name = d.path[-1]
+        if "Reducer" in name and d.kind in ("enum", "struct", "class", "actor"):
+            out.add(".".join(d.path))
+        elif (d.kind == "enum" and re.search(r"(State|Phase)$", name)
+              and d.file.startswith(CRITICAL_STATE_DIRS)):
+            out.add(".".join(d.path))
+    return out
+
+
+def anchored_names(text: str) -> set:
+    names = set()
+    for block in ANCHOR_BLOCK_RE.finditer(text):
+        anchors, _ = parse_anchor_block(block.group(1))
+        for kind, name, _ in anchors:
+            if kind == "member":
+                name = name.rpartition(".")[0]
+            if kind != "test" and name:
+                names.add(name)
+    return names
+
+
+def is_anchored(qualified: str, names: set) -> bool:
+    parts = qualified.split(".")
+    return any(parts[-len(n.split(".")):] == n.split(".") for n in names)
+
+
+def load_unmodelled_baseline(root: str) -> list:
+    return read_baseline_file(root).get("unmodelled_types", [])
+
+
+def check_coverage(root: str, index) -> tuple[list, list]:
+    """(new, stale): model types not anchored in the domain model and not
+    baselined; baselined types that are now anchored or gone."""
+    path = os.path.join(root, DOMAIN_MODEL_DOC)
+    if not os.path.exists(path):
+        return [], []
+    with open(path, encoding="utf-8") as fh:
+        names = anchored_names(fh.read())
+    unanchored = {t for t in model_types(index) if not is_anchored(t, names)}
+    baseline = set(load_unmodelled_baseline(root))
+    return sorted(unanchored - baseline), sorted(baseline - unanchored)
+
+
+def stub_lines(root: str) -> list[str]:
+    """`doc:line` for every stub entry left in a doc under docs/."""
+    out = []
+    for rel in tracked_docs(root):
+        if not (rel.startswith("docs/") and rel.endswith(".md")):
+            continue
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                for n, line in enumerate(fh, 1):
+                    if STUB_MARKER in line:
+                        out.append(f"{rel}:{n}")
+        except (OSError, UnicodeDecodeError):
+            continue
+    return out
+
+
+def add_model_stubs(root: str, index, types: list) -> list[str]:
+    """Anchor each new model type in the domain model with a stub entry."""
+    path = os.path.join(root, DOMAIN_MODEL_DOC)
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    blocks = list(ANCHOR_BLOCK_RE.finditer(text))
+    if not blocks:
+        return []
+    files = {".".join(d.path): d.file for d in index.app if d.kind != "extension"}
+    entries = "".join(
+        f"- {STUB_MARKER} `{t}` in `{files.get(t, '?')}`: say what it decides, name "
+        "its test, and move this line to its section.\n" for t in types)
+    heading = "## Awaiting description\n\n"
+    block = blocks[-1]
+    anchor_lines = "".join(f"type: {t}\n" for t in types)
+    end = block.end(1)
+    text = text[:end] + anchor_lines + text[end:]
+    if heading in text:
+        at = text.index(heading) + len(heading)
+        text = text[:at] + entries + text[at:]
+    else:
+        text = text[:block.start()] + heading + entries + "\n" + text[block.start():]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return [f"added a stub for {t} to {DOMAIN_MODEL_DOC}" for t in types]
+
+
+# --- Index rows for new docs -------------------------------------------------
+
+
+def _index_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "doc_index", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "check-doc-index-complete.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def fix_index_rows(root: str) -> list[str]:
+    """Add an index row for each doc its directory index does not name, using
+    the doc's `purpose:` line, or a stub when it has none."""
+    mod, changes = _index_module(), []
+    for prefix, index_rel in sorted(mod.INDEXED.items()):
+        if not os.path.isdir(os.path.join(root, prefix)):
+            continue
+        missing = [p.split(" does not name ", 1)[1]
+                   for p in mod.check_dir(root, prefix, index_rel)
+                   if " does not name " in p]
+        if not missing:
+            continue
+        index_path = os.path.join(root, index_rel)
+        with open(index_path, encoding="utf-8") as fh:
+            text = fh.read()
+        heading = "## Newly added\n\nMove each row to its section above.\n\n| Doc | What it covers |\n|---|---|\n"
+        rows = ""
+        for doc in missing:
+            with open(os.path.join(root, doc), encoding="utf-8") as fh:
+                purpose = front_matter(fh.read()).get("purpose") or (
+                    f"{STUB_MARKER} say what this doc covers and when to read it.")
+            rel = os.path.relpath(doc, os.path.dirname(index_rel))
+            rows += f"| [`{rel}`](./{rel}) | {purpose} |\n"
+            changes.append(f"indexed {doc} in {index_rel}")
+        if heading in text:
+            at = text.index(heading) + len(heading)
+            text = text[:at] + rows + text[at:]
+        else:
+            text = text.rstrip("\n") + "\n\n" + heading + rows
+        with open(index_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    return changes
+
+
+# --- Renames -----------------------------------------------------------------
+#
+# A clear rename is mechanical: the symbol's declaring file at the base commit
+# lost the old name and gained exactly one new name of the same kind. `--fix`
+# rewrites the doc for that case only; anything less certain is left to a
+# person, with the failure naming the anchor.
+
+
+def _git(root, *args):
+    return subprocess.run(["git", "-C", root, *args], capture_output=True, text=True)
+
+
+def _decl_names(decls, tests_only=False):
+    return {(d.kind, d.path[-1]) for d in decls if d.kind != "extension"}
+
+
+def _members_of(decls, type_name):
+    out = set()
+    for d in decls:
+        if d.path[-1] == type_name:
+            out.update(MEMBER_RE.findall(d.local))
+    return out
+
+
+def find_rename(root: str, base: str, kind: str, name: str):
+    """The new name for `name` when the rename is clear, else None."""
+    owner, _, leaf = name.rpartition(".") if kind in ("member",) else ("", "", name)
+    if kind == "test":
+        owner, _, method = name.partition(".")
+        owner, leaf = (owner, method) if method else ("", owner)
+    leaf_simple = leaf.split(".")[-1]
+    hits = _git(root, "grep", "-lw", leaf_simple, base, "--", "*.swift").stdout.split("\n")
+    candidates = set()
+    for hit in filter(None, hits):
+        rel = hit.split(":", 1)[1] if ":" in hit else hit
+        old_text = _git(root, "show", f"{base}:{rel}").stdout
+        full = os.path.join(root, rel)
+        if not os.path.exists(full):
+            continue
+        with open(full, encoding="utf-8") as fh:
+            new_text = fh.read()
+        old_decls, new_decls = scan_swift(old_text, rel), scan_swift(new_text, rel)
+        if owner:
+            before = _members_of(old_decls, owner.split(".")[-1])
+            after = _members_of(new_decls, owner.split(".")[-1])
+            if leaf_simple in before and leaf_simple not in after:
+                added = after - before
+                if len(added) == 1:
+                    candidates.add(next(iter(added)))
+        else:
+            before, after = _decl_names(old_decls), _decl_names(new_decls)
+            gone = [k for k, n in before - after if n == leaf_simple]
+            if gone:
+                added = [n for k, n in after - before if k == gone[0]]
+                if len(added) == 1:
+                    candidates.add(added[0])
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def fix_renames(root: str, base: str = "HEAD") -> list[str]:
+    if _git(root, "rev-parse", "--verify", "-q", base).returncode != 0:
+        return []
+    docs = anchored_docs(root)
+    if not docs:
+        return []
+    index = SwiftIndex(root, tracked_paths(root))
+    changes = []
+    for rel, text in docs:
+        renames = {}
+        for block in ANCHOR_BLOCK_RE.finditer(text):
+            anchors, _ = parse_anchor_block(block.group(1))
+            for kind, name, listed in anchors:
+                if kind == "cases" or not verify_anchor(index, kind, name, listed):
+                    continue
+                if kind == "member":
+                    old = name.rpartition(".")[2]
+                elif kind == "test":
+                    old = name.partition(".")[2] or name.partition(".")[0]
+                else:
+                    old = name.split(".")[-1]
+                new = find_rename(root, base, kind, name)
+                if new and new != old:
+                    renames[old] = new
+        if not renames:
+            continue
+        fixed = text
+        for old, new in renames.items():
+            fixed = re.sub(r"(?<![A-Za-z0-9_])" + re.escape(old) + r"(?![A-Za-z0-9_])", new, fixed)
+        with open(os.path.join(root, rel), "w", encoding="utf-8") as fh:
+            fh.write(fixed)
+        changes += [f"renamed {o} to {n} in {rel}" for o, n in sorted(renames.items())]
+    return changes
+
+
+def write_baseline(root: str, dangling: list, counts: dict, unmodelled=None) -> None:
+    if unmodelled is None:
+        unmodelled = load_unmodelled_baseline(root)
     out = os.path.join(root, "scripts", BASELINE_NAME)
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(
@@ -779,6 +1032,7 @@ def write_baseline(root: str, dangling: list, counts: dict) -> None:
                 "_comment": BASELINE_COMMENT,
                 "known_dangling": dangling,
                 "line_citations": dict(sorted((d, n) for d, n in counts.items() if n)),
+                "unmodelled_types": sorted(unmodelled),
             },
             fh, indent=2, sort_keys=True,
         )
@@ -805,6 +1059,14 @@ def fix_baseline(root: str, found: list, citation_counts: dict) -> list[str]:
     return changes
 
 
+def fix_unmodelled_baseline(root: str, stale: list) -> list[str]:
+    if not stale:
+        return []
+    keep = [t for t in load_unmodelled_baseline(root) if t not in stale]
+    write_baseline(root, load_baseline(root), load_citation_baseline(root), keep)
+    return [f"removed {t} from unmodelled_types (now anchored or gone)" for t in stale]
+
+
 def fix_anchored_docs(root: str) -> list[str]:
     docs = anchored_docs(root)
     if not docs:
@@ -820,28 +1082,81 @@ def fix_anchored_docs(root: str) -> list[str]:
     return changes
 
 
+def _snapshot(root: str, paths) -> dict:
+    out = {}
+    for rel in paths:
+        try:
+            with open(os.path.join(root, rel), "rb") as fh:
+                out[rel] = fh.read()
+        except OSError:
+            out[rel] = None
+    return out
+
+
+def stage_fixes(root: str, before: dict, dirty_before: set) -> bool:
+    """`git add` each file --fix changed. A file that already had unstaged
+    edits is left unstaged, so a commit never takes edits the author did not
+    stage; returns False when that happens."""
+    after = _snapshot(root, before)
+    ok = True
+    for rel in sorted(p for p in before if before[p] != after[p]):
+        if rel in dirty_before:
+            print(f"not staged: {rel} had unstaged edits before --fix; review and stage it")
+            ok = False
+        else:
+            _git(root, "add", "--", rel)
+            print(f"staged: {rel}")
+    return ok
+
+
+def run_fixes(root: str, base: str) -> list[str]:
+    changes = fix_renames(root, base)
+    changes += fix_anchored_docs(root)
+    index = SwiftIndex(root, tracked_paths(root))
+    new_types, stale_types = check_coverage(root, index)
+    if new_types:
+        changes += add_model_stubs(root, index, new_types)
+    changes += fix_unmodelled_baseline(root, stale_types)
+    changes += fix_index_rows(root)
+    found = find_dangling(root)
+    counts = {d: len(h) for d, h in find_line_citations(root).items()}
+    changes += fix_baseline(root, found, counts)
+    return changes
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--fix", action="store_true",
-                    help="apply the mechanical repairs (shrink-only), then run "
-                         "the check; with --update-baseline the shrink is "
-                         "written even when the update then refuses")
+                    help="apply the mechanical repairs, then run the check; it only "
+                         "shrinks baselines, and with --update-baseline the shrink "
+                         "is written even when the update then refuses")
+    ap.add_argument("--allow-stubs", action="store_true",
+                    help="accept stub entries left by --fix (local commits; CI omits it)")
+    ap.add_argument("--stage", action="store_true",
+                    help="with --fix, git-add the files it changed (the pre-commit hook)")
+    ap.add_argument("--base", default="HEAD",
+                    help="commit to compare against when --fix looks for renames")
     ap.add_argument("--accept-new", action="store_true",
                     help="allow --update-baseline to ADD entries (it refuses by default)")
     args = ap.parse_args()
     root = os.path.abspath(args.root)
 
+    staged_ok = True
+    if args.fix:
+        watched = [p for p in tracked_paths(root)
+                   if p.endswith(".md") or p == f"scripts/{BASELINE_NAME}"]
+        dirty = set(_git(root, "diff", "--name-only").stdout.split())
+        before = _snapshot(root, watched)
+        for change in run_fixes(root, args.base):
+            print(f"fixed: {change}")
+        if args.stage:
+            staged_ok = stage_fixes(root, before, dirty)
+
     found = find_dangling(root)
     citations = find_line_citations(root)
     citation_counts = {doc: len(hits) for doc, hits in citations.items()}
-
-    if args.fix:
-        for change in fix_baseline(root, found, citation_counts):
-            print(f"fixed: {change}")
-        for change in fix_anchored_docs(root):
-            print(f"fixed: {change}")
 
     if args.update_baseline:
         # Regenerating silently absorbs any NEW dangling reference, which would
@@ -866,7 +1181,12 @@ def main() -> int:
                   "Fix the reference, or pass --accept-new if it is genuinely "
                   "pre-existing and you intend to record it.")
             return 1
-        write_baseline(root, found, citation_counts)
+        unmodelled = None
+        if args.accept_new:
+            new_types, stale_types = check_coverage(root, SwiftIndex(root, tracked_paths(root)))
+            unmodelled = sorted((set(load_unmodelled_baseline(root)) | set(new_types))
+                                - set(stale_types))
+        write_baseline(root, found, citation_counts, unmodelled)
         print(f"baseline written: {len(found)} known dangling reference(s), "
               f"{sum(citation_counts.values())} line citation(s)")
         return 0
@@ -909,21 +1229,43 @@ def main() -> int:
         for doc, was, now in shrunk:
             print(f"  {doc}  ->  {now} line citation(s), baseline {was}")
 
-    anchor_problems = check_anchors(root, tracked_paths(root))
+    tracked = tracked_paths(root)
+    anchor_problems = check_anchors(root, tracked)
     if anchor_problems:
         print("\nA doc's anchors do not match the code. `" + FIX_HINT + "` rewrites "
-              "`cases:` lists and `%% transitions:` diagrams from the code; edit the "
-              "rest by hand (a removed or renamed type, a test, front matter):\n")
+              "`cases:` lists and `%% transitions:` diagrams from the code and follows "
+              "clear renames; edit the rest by hand (a removed type, a test, front matter):\n")
         for problem in anchor_problems:
             print(f"  {problem}")
 
-    if new or grown or anchor_problems:
-        print("\nThe lines above that --fix did not repair need an edit by hand; "
-              "`--fix` does not write prose.")
-    if new or stale or grown or shrunk or anchor_problems:
+    new_types, stale_types = check_coverage(root, SwiftIndex(root, tracked))
+    if new_types:
+        print(f"\nA reducer or critical-path state enum is not anchored in {DOMAIN_MODEL_DOC}. "
+              "`" + FIX_HINT + "` adds a stub entry; then describe it:\n")
+        for t in new_types:
+            print(f"  {t}")
+    if stale_types:
+        print("\nThese types are anchored or gone; run `" + FIX_HINT + "` to drop them "
+              f"from unmodelled_types in scripts/{BASELINE_NAME}:\n")
+        for t in stale_types:
+            print(f"  {t}")
+
+    stubs = [] if args.allow_stubs else stub_lines(root)
+    if stubs:
+        print(f"\nStub entries left by --fix need a description before merge "
+              f"(replace each `{STUB_MARKER}` line):\n")
+        for where in stubs:
+            print(f"  {where}")
+
+    failed = bool(new or stale or grown or shrunk or anchor_problems
+                  or new_types or stale_types or stubs or not staged_ok)
+    if failed:
+        print("\nMechanical repairs: `" + FIX_HINT + "`. It does not write prose; "
+              "anything it leaves is listed above with the doc to edit.")
         return 1
     print(f"doc references resolve ({len(baseline)} baselined, 0 new; "
-          f"{sum(citation_counts.values())} line citations, 0 new; anchors hold)")
+          f"{sum(citation_counts.values())} line citations, 0 new; anchors hold; "
+          f"{len(load_unmodelled_baseline(root))} model types baselined, 0 new)")
     return 0
 
 
