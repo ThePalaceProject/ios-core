@@ -424,6 +424,17 @@ struct AppContainer: @unchecked Sendable {
         return bootstrapper
     }
 
+    /// The rating prompt's clean-exit marker (PP-5693). One per process, so its
+    /// launch reading is taken once, before this process changes the marker.
+    @MainActor
+    var cleanExitMarker: CleanExitMarker {
+        let services = processServices
+        if let cached = services.cleanExitMarker { return cached }
+        let marker = CleanExitMarker(fileURL: CleanExitMarker.defaultFileURL())
+        services.cleanExitMarker = marker
+        return marker
+    }
+
     /// App-rating service (Epic PP-4086). Owns engagement tracking + eligibility
     /// evaluation; persists through `self.settings` and reads thresholds from
     /// Remote Config. Lazy + cached like the audiobook services above.
@@ -432,6 +443,10 @@ struct AppContainer: @unchecked Sendable {
         let services = processServices
         if let cached = services.appRatingService { return cached }
         let flags = self.featureFlags
+        let crashProbe = LastSessionCrashProbe.make(
+            crashlyticsSaysLastSessionCrashFree: { FirebaseManager.shared.wasLastSessionCrashFree() },
+            marker: self.cleanExitMarker
+        )
         let service = AppRatingService(
             tracker: RatingEngagementTracker(settings: self.settings),
             // appRatingConfig returns RatingConfig (an app-target type), so it
@@ -440,7 +455,7 @@ struct AppContainer: @unchecked Sendable {
             configProvider: { RemoteFeatureFlags.shared.appRatingConfig },
             promptEnabledProvider: { flags.isAppRatingPromptEnabled },
             forceEligibleProvider: { flags.isAppRatingForceEligible },
-            crashFreeProbe: { FirebaseManager.shared.wasLastSessionCrashFree() },
+            crashFreeProbe: { crashProbe.wasLastSessionCrashFree() },
             now: Date.init
         )
         services.appRatingService = service
