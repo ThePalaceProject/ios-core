@@ -155,13 +155,14 @@ def test_stable_shard_does_not_use_the_salted_builtin_hash():
 # Balance
 # --------------------------------------------------------------------------
 
-@pytest.mark.parametrize("n", [2, 3, 4])
+@pytest.mark.parametrize("n", [2, 3, 4, 5])
 def test_shards_are_balanced_on_the_committed_timings(n):
     plan = _plan(n)
     load = plan["estimated_seconds"]
     # Longest-first can miss the optimum by at most the largest single unit.
     scale = TIMINGS["class_scale"]
-    biggest = max(max(TIMINGS["classes"].values()) * scale, *TIMINGS["extras"].values())
+    biggest = max(max(TIMINGS["classes"].values()) * scale, *TIMINGS["extras"].values(),
+                  TIMINGS["serial_launch_seconds"])
     assert max(load) - min(load) <= biggest
     assert max(load) <= 1.10 * (sum(load) / n)
 
@@ -174,6 +175,39 @@ def test_balance_uses_the_timings_rather_than_the_hash():
     plan = shards.build_plan(classes + ["TenPrintCoverTests/T"], timings, 4, ["PalaceTests/C39"])
     heavy = {plan["classes"][f"PalaceTests/C{i}"] for i in range(4)}
     assert heavy == {0, 1, 2, 3}, "the four heavy classes must be spread one per shard"
+
+
+def test_the_isolated_classes_share_one_shard_and_its_launch_is_counted():
+    """#1912, #1918, #1922, #1924: the shard with the serial pass ran out of
+    budget. The pass's xcodebuild launch (~250 s) was in no estimate, and with
+    isolated classes spread by class, every shard holding one paid it."""
+    classes = [f"PalaceTests/C{i}" for i in range(40)] + ["PalaceTests/I1", "PalaceTests/I2",
+                                                          "TenPrintCoverTests/T"]
+    timings = {"class_scale": 1.0, "extras": {"streaming-on": 0.0, "packages": 0.0},
+               "serial_launch_seconds": 200.0,
+               "classes": {**{f"C{i}": 20.0 for i in range(40)}, "I1": 5.0, "I2": 5.0}}
+    plan = shards.build_plan(classes, timings, 4, ["PalaceTests/I1", "PalaceTests/I2"])
+    k = plan["classes"]["PalaceTests/I1"]
+    assert plan["classes"]["PalaceTests/I2"] == k, "one serial pass, on one shard"
+    per_shard = [sum(1 for c, s in plan["classes"].items() if s == i and c.startswith("PalaceTests/C"))
+                 for i in range(4)]
+    # 1010 s over 4 shards: the serial shard carries 210 s of serial pass, so it
+    # takes fewer of the 20 s classes than any other shard.
+    assert per_shard[k] < min(n for i, n in enumerate(per_shard) if i != k)
+    assert plan["estimated_seconds"][k] >= 210.0
+    assert max(plan["estimated_seconds"]) - min(plan["estimated_seconds"]) <= 210.0
+    assert shards.shard_classes(plan, k, "serial") == ["PalaceTests/I1", "PalaceTests/I2"]
+
+
+def test_the_committed_plan_puts_every_isolated_class_on_one_shard():
+    plan = _plan(4)
+    assert len({plan["classes"][c] for c in ISOLATED}) == 1
+
+
+def test_regenerated_timings_keep_the_serial_launch_cost():
+    doc = shards.timings_doc([{"A": 1.0}], [1], {"serial_launch_seconds": 260.0})
+    assert doc["serial_launch_seconds"] == 260.0
+    assert shards.timings_doc([{"A": 1.0}], [1], {})["serial_launch_seconds"] == 250.0
 
 
 def test_class_scale_converts_class_seconds_before_extras_are_weighed():
@@ -402,6 +436,28 @@ def test_verify_union_catches_a_missing_shard_report():
     assert any("ran in no shard" in p for p in problems)
 
 
+def test_a_missing_fifth_report_turns_the_gate_red():
+    """Five shards: the gate expects a report from shard 4 too. Four reports
+    covering shards 0-3 are not enough, whatever classes they carry."""
+    timings = {"class_scale": 1.0, "extras": {"streaming-on": 1.0, "packages": 1.0},
+               "classes": {f"C{i}": 10.0 for i in range(25)}}
+    classes = [f"PalaceTests/C{i}" for i in range(25)] + ["TenPrintCoverTests/T"]
+    plan = shards.build_plan(classes, timings, 5, ["PalaceTests/C0"])
+    assert plan["shards"] == 5
+    reports = [_report(plan, k) for k in range(4)]
+    problems = shards.verify_union(plan, reports)
+    assert any("expected one report from each of shards 0..4, got [0, 1, 2, 3]" in p for p in problems)
+    assert shards.verify_union(plan, reports + [_report(plan, 4)]) == []
+
+
+def test_the_workflow_runs_four_shards():
+    """Four, not five: a fifth shard adds a macOS job per run to a queue that
+    is full most of the time; the longer budget gives the headroom instead."""
+    import yaml
+    doc = yaml.safe_load((REPO / ".github/workflows/unit-testing.yml").read_text())
+    assert doc["env"]["UNIT_TEST_SHARDS"] == 4
+
+
 def test_verify_union_catches_a_class_run_twice():
     plan = _small_plan()
     dup = shards.shard_classes(plan, 1, "all")[0]
@@ -500,6 +556,7 @@ def test_timings_doc_takes_the_median_and_scales_to_a_typical_run():
 def test_the_committed_timings_file_is_well_formed():
     assert TIMINGS["class_scale"] > 0
     assert set(TIMINGS["extras"]) == set(shards.EXTRAS)
+    assert TIMINGS["serial_launch_seconds"] > 0
     assert len(TIMINGS["classes"]) > 500
     assert len(TIMINGS["runs"]) >= shards.MIN_RUNS
 
