@@ -69,8 +69,10 @@ it to account. All three run in `tooling-checks.yml` on every PR and in
   count that only goes down (name the type or member instead), and verifies a
   doc's `<!-- anchors -->` block: each named type, member and test class exists,
   each `cases:` list equals the enum in code, and a Mermaid state diagram that
-  declares `%% transitions:` draws exactly the code's table. `--fix` rewrites
-  those lists and diagrams from the code; it never writes prose.
+  declares `%% transitions:` draws exactly the code's table (`%% states:` checks
+  the drawn states against an enum). A doc with anchors also needs `purpose:`
+  and `read_when:` front matter. `--fix` rewrites those lists and diagrams from
+  the code; it never writes prose.
 - **`check-doc-index-complete.py`** — every doc in an indexed directory must be
   named in that directory's index. An unindexed doc is one nobody will find,
   which makes it indistinguishable from a deleted one while still costing every

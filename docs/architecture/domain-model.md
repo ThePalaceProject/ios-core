@@ -9,8 +9,9 @@ related: [state-management-doctrine.md, account-state-machine.md, per-book-regis
 The code is the model. This page names each concept, maps it to the type that
 holds it, and points at the test that pins its behaviour. It does not restate
 transition tables or rules: those live in the code and tests named here. The
-anchors block at the end lists every claim this page makes about the tree, and
-`scripts/check-doc-references-resolve.py` fails a PR that breaks one.
+anchors block at the end lists the types, members, state lists and tests this
+page relies on, and `scripts/check-doc-references-resolve.py` fails a PR that
+breaks one.
 
 ## Glossary
 
@@ -23,7 +24,7 @@ anchors block at the end lists every claim this page makes about the tree, and
 | Sign-in method | How a library authenticates. | `AuthMethodType`. | "auth type", "IdP" for SAML. |
 | Book | One title from a catalog feed. | `TPPBook`. | "entry", "publication". |
 | Shelf | The books a patron has on loan or on hold at one library. | `TPPBookRegistry`; one `TPPBookRegistryRecord` per book. | "registry", "My Books". |
-| Loan | A book the library has lent to the patron. | A record in `downloadNeeded`, `downloading`, `downloadFailed`, `downloadSuccessful` or `used` (`SAMLStarted` while a SAML download starts). | "checkout". |
+| Loan | A book the library has lent to the patron. | A record in `downloadNeeded`, `downloading`, `downloadFailed`, `downloadSuccessful`, `used` or `returning` (`SAMLStarted` while a SAML download starts); `BorrowReducerCore.alreadyHasActiveLoan` decides. | "checkout". |
 | Borrow | Ask the library for a loan. | `BorrowOperation`, decided by `BorrowReducerCore`. | "check out". |
 | Hold | A place in the queue for a book with no free copy, or a reserved copy ready to borrow. | Record state `holding`; feed availability `reserved` or `ready`; `HoldsReducer`. | The UI says "Holds"; code and server say "reservations" (`AccountDetails.supportsReservations`). |
 | Return | Give a loan back. | `BookReturnService`, planned by `ReturnReducer`. | "revoke" (the server's word). |
@@ -56,9 +57,12 @@ the table. A diagram marked with a `%%` line is checked against the code.
 ### Book state
 
 `TPPBookState`. The legal moves are `TPPBookState.allowedTransitions`, consulted
-by `TPPBookRegistry.setState` on every write: an illegal move calls the
-registry's handler (an assertion in debug builds, a log in release) and is still
-applied. Pinned by `TPPBookRegistryMutationContractTests` and
+on every `TPPBookRegistry.setState` call: an illegal move calls the registry's
+handler (an assertion in debug builds, a log in release) and is still applied.
+Other writers set the state without that check: `TPPBookRegistry.addBook` (a
+borrow records its result state there), `TPPBookRegistry.updateAndRemoveBook`,
+`TPPBookRegistry.validateDownloadedContent`, and the loans-feed merge and
+load-time reconciliation in `BookRegistrySync`. Pinned by `TPPBookRegistryMutationContractTests` and
 `BookRegistryReconciliationTableTests`. Self-transitions are always allowed and
 are not drawn.
 
@@ -213,7 +217,9 @@ sequenceDiagram
 ### Audiobook playback recovery
 
 `AudiobookPlaybackRecoveryReducer.decide` maps one playback failure to an
-`AudiobookPlaybackRecovery` (re-auth, re-fulfil, re-open or terminal).
+`AudiobookPlaybackOutcome`: suppress a follow-on failure, or publish a state
+and run one `AudiobookPlaybackRecovery` (re-auth, re-fulfil, re-open or
+terminal).
 `MediaServicesResetRecoveryReducer` handles the system's media-services reset
 through `MediaServicesResetRecoveryPhase`. The first play waits on
 `PlaybackReadinessGate`. Pinned by `AudiobookPlaybackRecoveryDecisionTableTests`
@@ -242,11 +248,11 @@ so loading-with-error cannot be expressed. Pinned by `CatalogStateTests` and
 
 ## Invariants
 
-- Callers change a book's state through `TPPBookRegistry.setState`, which checks
-  the transition table and still applies an illegal move
+- `TPPBookRegistry.setState` is the checked seam: it checks the transition
+  table and still applies an illegal move
   (`TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies`).
-  Load-time reconciliation in `BookRegistrySync` writes records directly; its
-  table is pinned by `BookRegistryReconciliationTableTests`.
+  The unchecked writers are listed under Book state; the sync merge and
+  reconciliation table is pinned by `BookRegistryReconciliationTableTests`.
 - Library load state is keyed by library UUID, not by `Account` object
   (`AccountStateMachineTests`).
 - A library switch gives waiting readers of the old library a final answer
@@ -261,13 +267,14 @@ so loading-with-error cannot be expressed. Pinned by `CatalogStateTests` and
 type: BookRegistrySync Account AccountsManager AccountDetails AccountStateStore TPPUserAccount TPPBook TPPBookRegistry TPPBookRegistryRecord
 type: BorrowOperation BorrowReducerCore BorrowReducer DownloadStartCoordinator DownloadStartDispatcher DownloadStartReducer MyBooksDownloadCenter
 type: RightsManagementDispatcher LCPFulfillmentHandler BookReturnService ReturnReducer HoldsReducer HoldsState AuthReducer AuthState TPPSignInBusinessLogic
-type: AudiobookPlaybackRecoveryReducer MediaServicesResetRecoveryReducer PlaybackReadinessGate CatalogState ConversationReducer
+type: BorrowAction AuthAction AudiobookPlaybackOutcome AudiobookPlaybackRecoveryReducer MediaServicesResetRecoveryReducer PlaybackReadinessGate CatalogState ConversationReducer
 member: AccountsManager.currentAccount AccountsManager.userAccount Account.awaitReady AccountDetails.supportsReservations TPPBookRegistry.setState
 member: BorrowOperation.borrowAsync BorrowReducerCore.responseState BorrowReducerCore.postResponseEffects BorrowReducerCore.failureEffects
 member: MyBooksDownloadCenter.borrowAsync MyBooksDownloadCenter.startDownloadAsync MyBooksDownloadCenter.markDownloadSuccessful DownloadStartCoordinator.startDownloadAsync
 member: DownloadStartReducer.reduceRegular DownloadStartReducer.routeWithCredentials RightsManagementDispatcher.dispatch LCPFulfillmentHandler.fulfillLCPLicense
 member: ReturnReducer.startRoute ReturnReducer.classifyError ReturnReducer.cleanupEffects HoldsState.reservedBooks HoldsState.heldBooks
-member: BookRegistrySync.armDecision AudiobookPlaybackRecoveryReducer.decide TPPBookRegistryRecord.state TPPBookRegistryRecord.book
+member: BookRegistrySync.armDecision TPPBookRegistry.addBook TPPBookRegistry.updateAndRemoveBook TPPBookRegistry.validateDownloadedContent
+member: BorrowReducerCore.alreadyHasActiveLoan MyBooksDownloadCenter.fulfillLCPLicense MyBooksDownloadCenter.startDownload AudiobookPlaybackRecoveryReducer.decide TPPBookRegistryRecord.state TPPBookRegistryRecord.book
 cases: TPPBookState = unregistered downloadNeeded downloading downloadFailed downloadSuccessful returning holding used unsupported SAMLStarted
 cases: Account.LoadState = notLoaded basicInfoLoaded detailsLoading detailsLoaded detailsFailed detailsEvicted
 cases: AuthMethodType = basic oauthIntermediary saml oidc token

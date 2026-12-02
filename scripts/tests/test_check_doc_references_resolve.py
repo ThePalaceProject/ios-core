@@ -1022,3 +1022,85 @@ def test_prose_that_mentions_the_anchor_marker_is_not_a_block(tmp_path):
     )
     r = run(root)
     assert r.returncode == 0, r.stdout
+
+
+# --- Malformed claims fail instead of being skipped -------------------------
+
+
+def test_block_closed_on_the_last_anchor_line_is_red(tmp_path):
+    doc = DOC_OK.replace("ShelfTests.testSetState_moves KitTests\n-->",
+                         "ShelfTests.testSetState_moves KitTests -->")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "an anchors block could not be read" in r.stdout
+
+
+def test_block_opener_with_trailing_text_is_red(tmp_path):
+    doc = DOC_OK.replace("<!-- anchors\n", "<!-- anchors (checked by CI)\n")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "an anchors block could not be read" in r.stdout
+
+
+def test_mermaid_fence_with_trailing_space_is_still_checked(tmp_path):
+    doc = (DOC_OK.replace("```mermaid\nstateDiagram-v2\n    %% transitions",
+                          "```mermaid  \nstateDiagram-v2\n    %% transitions")
+           .replace("    loading --> failed\n", "    loaded --> idle\n"))
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "not in code loaded --> idle" in r.stdout
+
+
+def test_diagram_claim_outside_a_mermaid_block_is_red(tmp_path):
+    doc = DOC_OK + "\n%% transitions: BookState.allowedTransitions\n"
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "not inside a ```mermaid block" in r.stdout
+
+
+def test_crlf_doc_is_checked(tmp_path):
+    doc = DOC_OK.replace("failed legacy", "failed legacy archived").replace("\n", "\r\n")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "the code has no archived" in r.stdout
+
+
+def test_related_written_as_a_block_list_is_red(tmp_path):
+    doc = DOC_OK.replace("read_when: Testing.\n", "read_when: Testing.\nrelated:\n  - x.md\n")
+    r = run(anchored_repo(tmp_path, doc=doc))
+    assert r.returncode == 1
+    assert "`related:` is empty" in r.stdout
+
+
+def test_type_qualified_transition_pair_is_read(tmp_path):
+    swift = SWIFT_STATE.replace(".init(from: .idle, to: .loading)",
+                                ".init(from: BookState.idle, to: .loading)")
+    r = run(anchored_repo(tmp_path, swift=swift))
+    assert r.returncode == 0, r.stdout
+
+
+def test_unreadable_transition_pair_fails_closed(tmp_path):
+    swift = SWIFT_STATE.replace(".init(from: .idle, to: .loading)",
+                                ".init(from: start, to: .loading)")
+    r = run(anchored_repo(tmp_path, swift=swift))
+    assert r.returncode == 1
+    assert "has a pair this check cannot read" in r.stdout
+
+
+def test_enum_in_a_file_with_unbalanced_braces_fails_closed(tmp_path):
+    swift = SWIFT_STATE + '\nlet pattern = /[{]/\n'
+    r = run(anchored_repo(tmp_path, swift=swift))
+    assert r.returncode == 1
+    assert "could not parse Palace/Model/BookState.swift reliably" in r.stdout
+
+
+def test_fix_keeps_edge_labels_and_note_positions(tmp_path):
+    doc = DOC_OK.replace("    idle --> loading\n", "    idle --> loading : start\n    note right of idle : waits\n")
+    swift = SWIFT_STATE.replace("        .init(from: .loading, to: .failed),\n",
+                                "        .init(from: .loading, to: .failed),\n"
+                                "        .init(from: .failed, to: .idle),\n")
+    root = anchored_repo(tmp_path, doc=doc, swift=swift)
+    assert _fix(root).returncode == 0
+    text = (root / "docs/model.md").read_text()
+    assert "    idle --> loading : start\n    note right of idle : waits\n" in text
+    assert "    loading --> failed\n    failed --> idle\n" in text

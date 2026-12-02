@@ -304,7 +304,11 @@ def find_line_citations(root: str) -> dict[str, list[tuple[int, str]]]:
 # The block opens on its own line, so prose that mentions `<!-- anchors -->`
 # is not read as a block.
 ANCHOR_BLOCK_RE = re.compile(r"^<!--[ \t]*anchors[ \t]*\n(.*?)^-->", re.S | re.M)
-MERMAID_RE = re.compile(r"```mermaid\n(.*?)```", re.S)
+MERMAID_RE = re.compile(r"```mermaid[ \t]*\n(.*?)```", re.S)
+# Loose forms of the two markers. A doc that matches one of these more often
+# than the strict parse finds a block or a diagram holds a claim that would
+# otherwise be skipped, so the check reports it instead of passing.
+LOOSE_BLOCK_RE = re.compile(r"^[ \t]*<!--[ \t]*anchors\b", re.M)
 DIAGRAM_CLAIM_RE = re.compile(r"^\s*%%\s*(transitions|states)\s*:\s*(\S+)\s*$", re.M)
 ANCHOR_KINDS = ("type", "member", "cases", "test")
 
@@ -317,7 +321,8 @@ NOT_A_NAME = {"func", "var", "let", "subscript", "init", "deinit", "typealias",
 MEMBER_RE = re.compile(
     r"\b(?:func|var|let|init|subscript|typealias|associatedtype|case)\s+"
     r"`?([A-Za-z_][A-Za-z0-9_]*)`?")
-TRANSITION_RE = re.compile(r"\(\s*from:\s*\.(\w+)\s*,\s*to:\s*\.(\w+)\s*\)")
+TRANSITION_RE = re.compile(
+    r"\(\s*from:\s*(?:\w+)?\.(\w+)\s*,\s*to:\s*(?:\w+)?\.(\w+)\s*\)")
 IDENT_RE = re.compile(r"`?([A-Za-z_][A-Za-z0-9_]*)`?")
 
 
@@ -331,6 +336,7 @@ class SwiftDecl:
         self.path = path      # qualified name parts, e.g. ("Account", "LoadState")
         self.file = file
         self.local = local    # body text at the body's own depth (no nested bodies)
+        self.balanced = True  # False when the file's braces did not balance
 
 
 def scan_swift(text: str, rel: str) -> list:
@@ -371,6 +377,12 @@ def scan_swift(text: str, rel: str) -> list:
             if m.group(2) in NOT_A_NAME or m.group(2).split(".")[0] in NOT_A_NAME:
                 continue
             pending = (m.group(1), m.group(2))
+    # The scanner strips comments and plain strings but not every Swift form
+    # (a closure inside a string interpolation, a regex literal). When braces do
+    # not balance, no case list read from this file is trusted.
+    if stack:
+        for d in decls:
+            d.balanced = False
     return decls
 
 
@@ -450,6 +462,9 @@ class SwiftIndex:
     def enum(self, name):
         """(cases, error). Fails closed: missing, ambiguous or empty is an error."""
         found = [d for d in self._match(self.app, name) if d.kind == "enum"]
+        if any(not d.balanced for d in found):
+            return None, (f"could not parse {found[0].file} reliably (its braces do not "
+                          "balance after comments and strings are removed)")
         if not found:
             return None, f"no enum named {name} under Palace/"
         sets = {tuple(sorted(enum_cases(d.local))) for d in found}
@@ -475,7 +490,11 @@ class SwiftIndex:
             while j < len(d.local) and depth:
                 depth += {"[": 1, "]": -1}.get(d.local[j], 0)
                 j += 1
-            pairs = set(TRANSITION_RE.findall(d.local[m.end():j]))
+            table_text = d.local[m.end():j]
+            pairs = set(TRANSITION_RE.findall(table_text))
+            if len(re.findall(r"\bfrom:", table_text)) != len(TRANSITION_RE.findall(table_text)):
+                return None, (f"{qualified} in {d.file} has a pair this check cannot read "
+                              "(write each as (from: .a, to: .b))")
             if not pairs:
                 return None, f"{qualified} in {d.file} has no (from: .a, to: .b) pairs"
             return pairs, None
@@ -535,7 +554,13 @@ def check_anchors(root: str, tracked: set) -> list[str]:
     index = SwiftIndex(root, tracked)
     problems = []
     for rel, text in docs:
-        if ANCHOR_BLOCK_RE.search(text):
+        if len(LOOSE_BLOCK_RE.findall(text)) != len(ANCHOR_BLOCK_RE.findall(text)):
+            problems.append(f"{rel}: an anchors block could not be read; open it with a "
+                            "line `<!-- anchors` and close it with a line `-->`")
+        inside = sum(len(DIAGRAM_CLAIM_RE.findall(d.group(1))) for d in MERMAID_RE.finditer(text))
+        if inside != len(DIAGRAM_CLAIM_RE.findall(text)):
+            problems.append(f"{rel}: a `%%` diagram claim is not inside a ```mermaid block")
+        if ANCHOR_BLOCK_RE.search(text) or LOOSE_BLOCK_RE.search(text):
             problems += [f"{rel}: {e}" for e in check_front_matter(root, rel, text)]
         for block in ANCHOR_BLOCK_RE.finditer(text):
             anchors, errors = parse_anchor_block(block.group(1))
@@ -635,6 +660,9 @@ def check_front_matter(root: str, rel: str, text: str) -> list[str]:
         if not meta.get(k):
             problems.append(f"front matter lacks `{k}:` (a doc with anchors states "
                             "its purpose and when to read it)")
+    if "related" in meta and not meta["related"]:
+        problems.append("front matter `related:` is empty; write it on one line as "
+                        "[a.md, b.md]")
     related = meta.get("related", "").strip("[] ")
     for name in filter(None, (r.strip() for r in related.split(","))):
         if not os.path.exists(os.path.normpath(os.path.join(root, os.path.dirname(rel), name))):
@@ -652,7 +680,9 @@ def anchored_docs(root: str) -> list:
                 text = fh.read()
         except (OSError, UnicodeDecodeError):
             continue
-        if ANCHOR_BLOCK_RE.search(text) or DIAGRAM_CLAIM_RE.search(text):
+        text = text.replace("\r\n", "\n")
+        if (ANCHOR_BLOCK_RE.search(text) or LOOSE_BLOCK_RE.search(text)
+                or DIAGRAM_CLAIM_RE.search(text)):
             docs.append((rel, text))
     return docs
 
@@ -682,16 +712,21 @@ def fix_doc_text(index, text: str) -> str:
         if err or not cases:
             return diagram.group(0)
         order = {c: i for i, c in enumerate(cases)}
-        kept, indent = [], "    "
+        lines, seen, last_edge, indent = [], set(), None, "    "
         for line in body.rstrip("\n").split("\n"):
             m = re.match(r"(\s*)(\w+)\s*-->\s*(\w+)", line)
             if m:
                 indent = m.group(1) or indent
-                continue
-            kept.append(line)
-        edges = [f"{indent}{a} --> {b}" for a, b in
-                 sorted(pairs, key=lambda p: (order.get(p[0], 99), order.get(p[1], 99)))]
-        return "```mermaid\n" + "\n".join(kept + edges) + "\n```"
+                if (m.group(2), m.group(3)) not in pairs:
+                    continue  # an edge the code no longer allows
+                seen.add((m.group(2), m.group(3)))
+                last_edge = len(lines)
+            lines.append(line)  # labels, notes and state lines stay where they were
+        missing = [f"{indent}{a} --> {b}" for a, b in
+                   sorted(pairs - seen, key=lambda p: (order.get(p[0], 99), order.get(p[1], 99)))]
+        at = len(lines) if last_edge is None else last_edge + 1
+        lines[at:at] = missing
+        return "```mermaid\n" + "\n".join(lines) + "\n```"
     return MERMAID_RE.sub(fix_diagram, text)
 
 
