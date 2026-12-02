@@ -137,6 +137,46 @@ final class AccountReadinessBoundCallSiteTests: PalaceWiringTestCase {
         assertStillLoading()
     }
 
+    /// Loads the bundled NYPL auth document into the seeded account, with its
+    /// `authentication` list replaced when `authentication` is given.
+    private func loadDetails(authentication: [[String: Any]]? = nil) throws {
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "nypl_authentication_document", withExtension: "json"))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        if let authentication { json["authentication"] = authentication }
+        account.authenticationDocument = try OPDS2AuthenticationDocument.fromData(JSONSerialization.data(withJSONObject: json))
+        account._setState(.detailsLoaded(try XCTUnwrap(account.details)))
+    }
+
+    private func audiobookAuthCheck() async -> Bool {
+        let sut = AudiobookSessionManager(
+            appContainer: makeTestAppContainer(accountsManager: manager, bookRegistry: TPPBookRegistryMock()),
+            accountReadinessTimeout: 0)
+        return await sut.isUserAuthenticated()
+    }
+
+    /// A loaded library that lists no sign-in method lets the audiobook open.
+    func testAudiobookIsUserAuthenticated_whenLoadedWithNoAuthMethod_isTrue() async throws {
+        try loadDetails(authentication: [])
+        let authenticated = await audiobookAuthCheck()
+        XCTAssertTrue(authenticated)
+    }
+
+    /// A loaded library whose only method is anonymous lets the audiobook open without credentials.
+    func testAudiobookIsUserAuthenticated_whenLoadedAnonymousOnly_isTrue() async throws {
+        try loadDetails(authentication: [["type": "http://librarysimplified.org/rel/auth/anonymous"]])
+        XCTAssertFalse(manager.userAccount(for: account.uuid).hasCredentials(), "precondition: no stored credentials")
+        let authenticated = await audiobookAuthCheck()
+        XCTAssertTrue(authenticated)
+    }
+
+    /// A loaded library that requires sign-in refuses the audiobook open when no credentials are stored.
+    func testAudiobookIsUserAuthenticated_whenLoadedNeedsSignInWithoutCredentials_isFalse() async throws {
+        try loadDetails()
+        XCTAssertEqual(account.details?.defaultAuth?.needsAuth, true, "precondition: the NYPL document requires sign-in")
+        let authenticated = await audiobookAuthCheck()
+        XCTAssertFalse(authenticated)
+    }
+
     #if LCP
     /// An LCP open gets no loans URL (and so fails with the reader's retryable error) instead of spinning forever.
     func testLCPLoansURLForPassphrase_whenAccountNeverReady_returnsNilWithinBound() async {
@@ -236,6 +276,20 @@ final class AccountReadinessBoundProviderSiteTests: XCTestCase {
                        "Without the log entry the next sync brings the server copy back")
     }
 
+    /// A sync that finds a logged deletion on the server deletes it there, does not re-add it, and clears the log entry.
+    func testUpdateLocalBookmarks_whenServerHasLoggedDeletion_clearsLogAndDoesNotReAdd() throws {
+        let logic = makeBookmarkLogic()
+        let serverCopy = try XCTUnwrap(makeBookmark())
+        deletionLog.logDeletion(annotationId: "annotation-1", forBook: bookIdentifier)
+
+        logic.updateLocalBookmarks(serverBookmarks: [serverCopy], localBookmarks: [],
+                                   bookmarksFailedToUpload: []) {}
+
+        XCTAssertTrue(deletionLog.pendingDeletions(forBook: bookIdentifier).isEmpty,
+                      "A log entry left behind makes every later sync delete again")
+        XCTAssertTrue(registry.readiumBookmarks(forIdentifier: bookIdentifier).isEmpty)
+    }
+
     /// The age check completes with false (as for a failed load) when the account never loads.
     func testAgeCheck_whenAccountNeverReady_completesFalseWithinBound() async {
         let ageCheck = TPPAgeCheck(ageCheckChoiceStorage: TPPAgeCheckChoiceStorageMock(),
@@ -293,10 +347,14 @@ final class SignInReadinessBoundTests: SignInFlowFixture {
         XCTAssertNotNil(firstFinished)
 
         setLoading()
+        businessLogic.accountReadinessTimeout = 0
         await businessLogic.logIn()
+        let second = try XCTUnwrap(businessLogic.readinessRetryTask)
 
-        XCTAssertNotEqual(businessLogic.readinessRetryTask, first,
-                          "A stuck guard drops the second tap without waiting for the account")
+        XCTAssertNotEqual(second, first, "A stuck guard drops the second tap without waiting for the account")
+        // Join the second wait so it does not outlive the test.
+        let secondFinished = await valueWithinSafetyNet(second)
+        XCTAssertNotNil(secondFinished)
     }
 
     /// A sign-in tap when the auth document fails to load shows the same sign-in error.

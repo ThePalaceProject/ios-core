@@ -36,17 +36,8 @@ extension TPPSignInBusinessLogic: @preconcurrency CLLocationManagerDelegate {
             completion(nil, error)
             return
         }
-        // SHARED-TYPE DEPENDENCY (flagged in handoff): closing the
-        // `complete`-mode "passing closure as a 'sending' parameter" warning on
-        // this `Task` requires either `Account` (owned by the Accounts module)
-        // to become `Sendable`, or `TPPSignInBusinessLogic` to become
-        // `@MainActor` (out of scope for an isolation-only pass). The `Task`
-        // body necessarily captures non-Sendable `self`, `account`, and
-        // `completion`; making it `@MainActor` does not help because a
-        // `@MainActor` Task closure is itself `@Sendable` and still cannot
-        // capture the non-Sendable `self` from this nonisolated `@objc` method.
-        // Left as-is (behavior correct, main-thread hop preserved) pending the
-        // shared-type decision.
+        // The Task inherits the type's main-actor isolation; the completion is
+        // still delivered through `TPPMainThreadRun` as before.
         Task {
             let details: AccountDetails
             do {
