@@ -1,0 +1,67 @@
+---
+name: ci-test-selection
+type: evolving
+status: active
+created: 2026-12-02
+last_refresh: 2026-12-02
+freshness_window: 180d
+owners: [general]
+description: How the Unit Tests workflow decides between the full suite and a selected subset, and why every doubt runs the full suite
+---
+
+# CI test selection
+
+**TL;DR:** The Unit Tests workflow runs in one of four modes: `full`,
+`selected`, `lint-only` or `none`. The repository variable `CI_TEST_SELECTION`
+is unset, so every pull request that can affect the tests runs `full`. A
+selection can only remove tests when the variable switches its stage on, a
+selector proposed it, and every guard passed. Every other path runs the full
+suite.
+
+## Modes
+
+| Mode | What runs | Coverage floors |
+|---|---|---|
+| `full` | Every enumerated class, every extra leg (flag-ON leg, package tests), `UNIT_TEST_SHARDS` shards | Evaluated |
+| `selected` | The selected classes and extras, on `ceil(estimate / 1200 s)` shards, at most `UNIT_TEST_SHARDS` | Not evaluated (they compare whole-suite coverage) |
+| `lint-only` | The source-reading and lint classes, for a change that only edits comments | Not evaluated |
+| `none` | Nothing; no changed path can affect the tests | - |
+
+The estimate for a selected run is the class seconds from
+`scripts/ci-test-timings.json` plus 0.24 s per test (the measured gap between
+tests in the main pass) plus the extra legs. A shard with no class would run
+xcodebuild with no `-only-testing` filter, which runs the whole bundle, so the
+planner uses fewer shards rather than plan an empty one.
+
+## Where each decision is made
+
+1. The `changes` job runs `scripts/ci-test-selection.py decide`. It writes
+   `selection.json` (uploaded as `test-selection`) and the `mode` output. The
+   guards are listed in the script's docstring, in order. Each one that fails
+   gives `full` and names the reason in `selection.json`.
+2. The `build` job's planner (`scripts/ci-test-shards.py plan --selection`)
+   plans only the selected classes. It falls back to `full` when a selected
+   class is not in the built bundles or more than 60% of the classes are
+   selected, and records the reason as `fallback` in the plan.
+3. The required check `build-and-test` runs `ci-test-selection.py check-plan`.
+   A selected plan must hold exactly the selected classes and extras. A full
+   plan must hold every enumerated class. Then `verify-union` proves every
+   planned class ran in exactly one shard.
+
+## Switches
+
+- `CI_TEST_SELECTION`: `off` (or unset) < `lint-only` < `package` < `impact`.
+  A value allows its own stage and every stage before it, in the order the
+  stages are validated. Only the repository owner sets it.
+- The `full-ci` label runs the full suite. The labels are read from the API
+  when the job runs, so a re-run after adding the label sees it.
+- Pull requests into anything other than `develop`, pull requests from a
+  `feature/**` branch, the merge queue, `workflow_dispatch` and the nightly
+  always run `full`.
+
+## Why every doubt runs the full suite
+
+A wrong `full` costs macOS minutes. A wrong `selected` lands a change whose
+failing test never ran, and the board stays green. So an unreadable label list,
+an unlisted file set, an unknown switch value, a missing or malformed proposal,
+an empty selection and a selector exception all give `full`.

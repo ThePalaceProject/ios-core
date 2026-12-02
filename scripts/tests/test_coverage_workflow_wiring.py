@@ -120,9 +120,10 @@ def _evaluate(tmp_path, **results):
     step = next(s for s in _jobs()["build-and-test"]["steps"] if s.get("id") == "eval")
     env_map = {"CHANGES": "changes", "RUN": "run", "BUILD": "build", "TEST": "test",
                "REPORT": "report", "FLOORS": "floors", "FLOORS_STATUS": "floors_status",
-               "EVENT": "event"}
+               "EVENT": "event", "MODE": "mode"}
     assert set(step["env"]) == set(env_map)
     assert step["env"]["EVENT"] == "${{ github.event_name }}"
+    assert step["env"]["MODE"] == "${{ needs.build.outputs.mode }}"
     out = tmp_path / "out"
     out.write_text("")
     env = {"PATH": "/usr/bin:/bin", "GITHUB_OUTPUT": str(out)}
@@ -199,7 +200,22 @@ def test_gate_rejects_a_skip_where_report_still_ran(tmp_path):
     assert rc == 1
 
 
-def _run_floor_step(tmp_path, complete, enforcer_rc):
+@pytest.mark.parametrize("mode,passes", [
+    ("selected", True), ("lint-only", True), ("full", False), ("", False), ("none", False),
+])
+def test_gate_accepts_abstained_floors_only_for_a_partial_run(tmp_path, mode, passes):
+    """The floors compare whole-suite coverage; only a selected or lint-only
+    plan may pass without them."""
+    rc, out, _ = _evaluate(tmp_path, **{**GREEN, "floors_status": "abstained", "mode": mode})
+    assert (rc == 0 and "verify=true" in out) == passes
+
+
+def test_gate_still_fails_a_floor_violation_in_a_selected_run(tmp_path):
+    rc, _, _ = _evaluate(tmp_path, **{**GREEN, "floors": "failure", "mode": "selected"})
+    assert rc == 1
+
+
+def _run_floor_step(tmp_path, complete, enforcer_rc, mode=None):
     """Runs the floor step's script with python3 stubbed to exit `enforcer_rc`.
 
     -> (exit status, step outputs, the enforcer's argv)."""
@@ -213,6 +229,8 @@ def _run_floor_step(tmp_path, complete, enforcer_rc):
     out.write_text("")
     env = {"PATH": f"{stub}:/usr/bin:/bin", "COMPLETE": complete,
            "REASON": "shard 2 lost classes", "GITHUB_OUTPUT": str(out)}
+    if mode is not None:
+        env["MODE"] = mode
     rc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env,
                         capture_output=True, text=True).returncode
     return rc, out.read_text(), argv.read_text().splitlines() if argv.exists() else []
@@ -308,3 +326,20 @@ def test_floor_step_compares_the_recorded_floors():
     run = _step("report", "Enforce Coverage Floors")["run"]
     assert "--floors scripts/coverage-floors.json" in run
     assert "--baseline-only" not in run and "--write-baseline" not in run
+
+
+@pytest.mark.parametrize("mode", ["selected", "lint-only"])
+def test_floor_step_abstains_on_a_partial_run(tmp_path, mode):
+    rc, outputs, argv = _run_floor_step(tmp_path, "true", 4, mode=mode)
+    assert rc == 0 and "floors_status=abstained" in outputs
+    assert f"a {mode} run covers part of the suite" in argv
+
+
+@pytest.mark.parametrize("mode", ["full", ""])
+def test_floor_step_compares_the_floors_on_a_full_run(tmp_path, mode):
+    _, _, argv = _run_floor_step(tmp_path, "true", 0, mode=mode)
+    assert "--incomplete-reason" not in argv
+
+
+def test_floor_step_reads_the_plans_mode():
+    assert _step("report", "Enforce Coverage Floors")["env"]["MODE"] == "${{ needs.build.outputs.mode }}"
