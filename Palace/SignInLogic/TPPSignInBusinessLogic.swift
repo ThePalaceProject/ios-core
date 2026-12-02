@@ -198,13 +198,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
         return uiDelegate?.context ?? "Unknown"
     }
 
-    /// Metadata reported to Crashlytics when sign-in fails. PP-5381: it carries
-    /// no patron identifier, raw or hashed; `loggableString` drops the
-    /// Authorization header.
-    nonisolated static func signInLoggingContext(request: URLRequest, uiContext: String) -> [String: Any] {
-        ["Request": request.loggableString, "Context": uiContext]
-    }
-
     // MARK: - Auth state machine
 
     /// In-flight auth state managed by `AuthReducer`. The legacy `@objc`
