@@ -227,4 +227,198 @@ class TPPAccountListDataSourceTests: XCTestCase {
     XCTAssertEqual(dataSource.accounts(in: 1), 1)
     XCTAssertEqual(dataSource.account(at: IndexPath(row: 0, section: 1)).name, "Palace Public Library")
   }
+
+  // MARK: - Managed configuration restriction
+
+  private let lowerId = "urn:uuid:681710a7-d1c2-4649-a29d-4fbd08e8861e"
+  private let middleId = "urn:uuid:2b4f1a40-5c3e-4d8e-9f0a-1b2c3d4e5f60"
+  private let otherId = "urn:uuid:9e8d7c6b-5a49-4382-a716-151413121110"
+
+  /// The managed configuration and feature flag the list reads, standing in for
+  /// `UserDefaults` and remote config.
+  private final class ManagedSource {
+    var managed: [String: Any]?
+    var featureEnabled = true
+    func allowlist() -> ManagedLibraryAllowlist {
+      ManagedAppConfiguration.libraryAllowlist(managedDictionary: managed, featureEnabled: featureEnabled)
+    }
+  }
+
+  private final class RefreshSpy: DataSourceDelegate {
+    var onRefresh: (() -> Void)?
+    func refresh() { onRefresh?() }
+  }
+
+  private func schoolAccounts() -> [Account] {
+    [
+      makeAccount(name: "Lower School", uuid: lowerId),
+      makeAccount(name: "Middle School", uuid: middleId),
+      makeAccount(name: "Other Public Library", uuid: otherId),
+    ]
+  }
+
+  private func makeRestrictableDataSource(
+    source: ManagedSource,
+    accounts: [Account],
+    center: NotificationCenter? = nil
+  ) -> TPPAccountListDataSource {
+    TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: [],
+      allowlistProvider: { source.allowlist() },
+      configurationChanges: center
+    )
+  }
+
+  func testLoadData_WhenRestrictionOff_ShowsEveryLibrary() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": false]
+
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts())
+
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School", "Other Public Library"])
+  }
+
+  func testLoadData_WhenRestrictionNotSet_ShowsEveryLibrary() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId, "additionalLibraryIds": [middleId]]
+
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts())
+
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School", "Other Public Library"])
+  }
+
+  func testLoadData_WhenRestrictionOn_ShowsOnlyConfiguredLibraries() {
+    let source = ManagedSource()
+    source.managed = [
+      "defaultLibraryId": lowerId,
+      "additionalLibraryIds": [middleId],
+      "restrictToConfiguredLibraries": true
+    ]
+
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts())
+
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School"])
+  }
+
+  func testLoadData_WhenRestrictionOnButFeatureFlagOff_ShowsEveryLibrary() {
+    let source = ManagedSource()
+    source.featureEnabled = false
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts())
+
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School", "Other Public Library"])
+  }
+
+  func testLoadData_WhenRestrictionOnAndNoConfiguredLibraryInRegistry_ShowsNoLibraries() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+    let accounts = [makeAccount(name: "Other Public Library", uuid: otherId)]
+
+    let dataSource = makeRestrictableDataSource(source: source, accounts: accounts)
+
+    XCTAssertEqual(dataSource.accounts(in: 0), 0)
+    XCTAssertEqual(dataSource.accounts(in: 1), 0)
+  }
+
+  /// The restriction filters the national section too, so a national library
+  /// outside the configuration is not offered at the top of the list.
+  func testLoadData_WhenRestrictionOn_HidesNationalLibrariesOutsideTheConfiguration() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+    let accounts = schoolAccounts() + [makeAccount(name: "Palace Bookshelf", uuid: "urn:uuid:national-1")]
+    let dataSource = TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: ["urn:uuid:national-1"],
+      allowlistProvider: { source.allowlist() },
+      configurationChanges: nil
+    )
+
+    XCTAssertEqual(dataSource.accounts(in: 0), 0)
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
+  }
+
+  func testLoadData_WhenRestrictionOnAndSearching_AppliesBoth() {
+    let source = ManagedSource()
+    source.managed = [
+      "defaultLibraryId": lowerId,
+      "additionalLibraryIds": [middleId],
+      "restrictToConfiguredLibraries": true
+    ]
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts())
+
+    dataSource.setFilter("o")
+
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School"])
+  }
+
+  /// The list is built from the registry, not from the patron's own list, so a
+  /// configured library the student removed is still offered to add back.
+  func testLoadData_WhenRestrictionOnAndConfiguredLibraryWasRemoved_StillOffersIt() {
+    let source = ManagedSource()
+    source.managed = [
+      "defaultLibraryId": lowerId,
+      "additionalLibraryIds": [middleId],
+      "restrictToConfiguredLibraries": true
+    ]
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts())
+
+    let offered = (0..<dataSource.accounts(in: 1))
+      .map { dataSource.account(at: IndexPath(row: $0, section: 1)).uuid }
+
+    XCTAssertEqual(offered, [lowerId, middleId])
+  }
+
+  func testConfigurationChange_WhenRestrictionTurnedOnWhileListIsOpen_ReloadsWithOnlyConfiguredLibraries() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId]
+    let center = NotificationCenter()
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+    let spy = RefreshSpy()
+    dataSource.delegate = spy
+    let reloaded = expectation(description: "list reloaded")
+    spy.onRefresh = { reloaded.fulfill() }
+
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+    center.post(name: UserDefaults.didChangeNotification, object: nil)
+
+    wait(for: [reloaded], timeout: 2)
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
+  }
+
+  func testConfigurationChange_WhenRestrictionTurnedOffWhileListIsOpen_ReloadsWithEveryLibrary() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+    let center = NotificationCenter()
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+    let spy = RefreshSpy()
+    dataSource.delegate = spy
+    let reloaded = expectation(description: "list reloaded")
+    spy.onRefresh = { reloaded.fulfill() }
+
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": false]
+    center.post(name: UserDefaults.didChangeNotification, object: nil)
+
+    wait(for: [reloaded], timeout: 2)
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School", "Other Public Library"])
+  }
+
+  /// Every defaults write posts the change notification; one that leaves the
+  /// restriction as it was must not reload the list under the patron.
+  func testConfigurationChange_WhenRestrictionUnchanged_DoesNotReload() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+    let center = NotificationCenter()
+    let dataSource = makeRestrictableDataSource(source: source, accounts: schoolAccounts(), center: center)
+    let spy = RefreshSpy()
+    dataSource.delegate = spy
+    let reloaded = expectation(description: "list reloaded")
+    reloaded.isInverted = true
+    spy.onRefresh = { reloaded.fulfill() }
+
+    center.post(name: UserDefaults.didChangeNotification, object: nil)
+
+    wait(for: [reloaded], timeout: 0.5)
+  }
 }

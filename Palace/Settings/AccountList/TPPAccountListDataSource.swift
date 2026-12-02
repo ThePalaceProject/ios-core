@@ -16,18 +16,60 @@ class TPPAccountListDataSource: NSObject {
   /// The search bar's current text. Every reload applies it, so a refresh or a
   /// finished catalog load does not show the full list under a filled search bar.
   private var filterString = ""
-  
+  /// Which libraries the managed configuration lets the list offer. Read on
+  /// every reload, so a changed configuration applies without a relaunch.
+  private let allowlistProvider: () -> ManagedLibraryAllowlist
+  private var allowlist: ManagedLibraryAllowlist = .unrestricted
+  private var configurationObserver: NSObjectProtocol?
+  private let configurationChanges: NotificationCenter?
+
   override convenience init() {
     self.init(
       accountsProvider: { AppContainer.production().accountsManager.accounts() },
-      nationalAccountUUIDs: AccountsManager.TPPNationalAccountUUIDs
+      nationalAccountUUIDs: AccountsManager.TPPNationalAccountUUIDs,
+      allowlistProvider: {
+        ManagedAppConfiguration.libraryAllowlist(
+          managedDictionary: UserDefaults.standard.dictionary(forKey: ManagedAppConfiguration.userDefaultsKey),
+          featureEnabled: AppContainer.production().featureFlags.isManagedLibraryConfigurationEnabled
+        )
+      },
+      configurationChanges: .default,
+      configurationSender: UserDefaults.standard
     )
   }
   
-  init(accountsProvider: @escaping () -> [Account], nationalAccountUUIDs: [String]) {
+  init(
+    accountsProvider: @escaping () -> [Account],
+    nationalAccountUUIDs: [String],
+    allowlistProvider: @escaping () -> ManagedLibraryAllowlist = { .unrestricted },
+    configurationChanges: NotificationCenter? = nil,
+    configurationSender: AnyObject? = nil
+  ) {
     self.accountsProvider = accountsProvider
     self.nationalAccountUUIDs = nationalAccountUUIDs
+    self.allowlistProvider = allowlistProvider
+    self.configurationChanges = configurationChanges
     super.init()
+    loadData()
+    // An MDM writes its configuration into UserDefaults, which posts this
+    // notification; so does every other defaults write, hence the comparison.
+    configurationObserver = configurationChanges?.addObserver(
+      forName: UserDefaults.didChangeNotification,
+      object: configurationSender,
+      queue: .main
+    ) { [weak self] _ in
+      self?.reloadIfRestrictionChanged()
+    }
+  }
+
+  deinit {
+    if let configurationObserver {
+      configurationChanges?.removeObserver(configurationObserver)
+    }
+  }
+
+  private func reloadIfRestrictionChanged() {
+    guard allowlistProvider() != allowlist else { return }
     loadData()
   }
   
@@ -39,7 +81,9 @@ class TPPAccountListDataSource: NSObject {
 
   /// Reloads the accounts and applies the current search text.
   func loadData() {
-    accounts = accountsProvider()
+    allowlist = allowlistProvider()
+    let allowlist = allowlist
+    accounts = accountsProvider().filter { allowlist.permits($0) }
     accounts.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     
     let filter = filterString
