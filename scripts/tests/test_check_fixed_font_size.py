@@ -155,7 +155,7 @@ def test_tree_mode_lists_the_baseline_and_exits_zero(tmp_path):
     r = run(repo)
     assert r.returncode == 0
     assert "Palace/Old.swift:2: fixed font size: .system(size:)" in r.stdout
-    assert "1 fixed font size(s) in the tree" in r.stdout
+    assert "1 fixed font size(s), 0 untitled screen(s), 0 unguarded animation(s) in the tree" in r.stdout
 
 
 def test_missing_diff_file_is_an_input_error(tmp_path):
