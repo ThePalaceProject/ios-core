@@ -215,11 +215,15 @@ def updated(records: dict[tuple, dict], baseline: dict, allow_new: bool) -> tupl
             if not any(matches(r, f) for r in volatile)
             and (seen[k] >= 1 if k in known
                  else seen[k] >= min(NEW_MIN_PASSES, len(records[k[:2]].get("passes") or [1])))]
+    # A known finding seen only through an element-less finding is not in `found`.
+    keep += [f for f in baseline.get("findings", [])
+             if key(f) not in found and seen[key(f)] >= 1 and key(f)[:2] in records]
+    keep.sort(key=key)
     added = [describe(f) for f in keep if key(f) not in known]
     if added and not allow_new:
         return baseline, [f"refusing to add to the baseline without --allow-new: {a}" for a in added]
     out = dict(baseline)
-    out["findings"] = [{k: f[k] for k in (*KEY_FIELDS, "description")} for f in keep]
+    out["findings"] = [{k: f.get(k, "") for k in (*KEY_FIELDS, "description")} for f in keep]
     versions = sorted({str(d.get("iosVersion")) for d in records.values()})
     devices = sorted({str(d.get("device")) for d in records.values()})
     out["runtime"] = {"iosVersion": versions[0] if versions else "", "device": devices[0] if devices else ""}

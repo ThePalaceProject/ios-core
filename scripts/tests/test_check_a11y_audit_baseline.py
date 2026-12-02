@@ -393,3 +393,37 @@ def test_one_unresolved_finding_cannot_hide_a_fix_among_several(tmp_path):
 def test_report_counts_repeated_audit_passes(tmp_path):
     r = run(tmp_path, [record(auditTimeouts=2)], baseline(), "--report")
     assert "Audit passes repeated after a timeout: 2" in r.stdout
+
+
+@pytest.mark.parametrize("issue", [
+    {**UNRESOLVED_CONTRAST, "label": "X"},
+    {**UNRESOLVED_CONTRAST, "elementType": "button"},
+])
+def test_finding_with_only_part_of_its_element_is_not_element_less(tmp_path, issue):
+    r = run(tmp_path, [record(passes=[[CONTRAST, issue]] * 3)], baseline())
+    assert r.returncode == 1
+    assert "new finding" in r.stdout
+
+
+def test_element_less_finding_stands_only_for_its_own_screen(tmp_path):
+    expected = [{"screen": "settings", "textSize": "default"}, {"screen": "catalog", "textSize": "default"}]
+    known = [{"screen": "catalog", "textSize": "default", "type": "contrast", "elementType": "staticText",
+              "element": "settings.libraryName"}]
+    records = [record(passes=[[UNRESOLVED_CONTRAST]] * 3), record(screen="catalog")]
+    r = run(tmp_path, records, baseline(expected=expected, findings=known))
+    assert r.returncode == 1
+    assert "new finding: settings (default text): contrast on <none> '<none>'" in r.stdout
+
+
+def test_update_keeps_a_known_finding_an_element_less_one_stands_for(tmp_path):
+    r = run(tmp_path, [record(passes=[[UNRESOLVED_CONTRAST]] * 3)], baseline(), "--update")
+    assert r.returncode == 0, r.stdout
+    out = json.loads((tmp_path / "baseline.json").read_text())
+    assert [f["element"] for f in out["findings"]] == ["settings.libraryName"]
+
+
+def test_two_element_less_findings_stand_for_two_known_ones(tmp_path):
+    known = [{"screen": "settings", "textSize": "default", "type": "contrast", "elementType": "staticText",
+              "element": n} for n in ("a", "b")]
+    r = run(tmp_path, [record(passes=[[UNRESOLVED_CONTRAST, UNRESOLVED_CONTRAST]] * 3)], baseline(findings=known))
+    assert r.returncode == 0, r.stdout
