@@ -227,4 +227,62 @@ class TPPAccountListDataSourceTests: XCTestCase {
     XCTAssertEqual(dataSource.accounts(in: 1), 1)
     XCTAssertEqual(dataSource.account(at: IndexPath(row: 0, section: 1)).name, "Palace Public Library")
   }
+
+  // MARK: - Already-added libraries (PP-5591)
+
+  private func makeAddLibraryAccounts() -> [Account] {
+    [
+      makeAccount(name: "Palace Bookshelf", uuid: "urn:uuid:national-1"),
+      makeAccount(name: "Austin Public Library", uuid: "austin"),
+      makeAccount(name: "Baltimore County Library", uuid: "baltimore"),
+      makeAccount(name: "Austin Kids Library", uuid: "austin-kids"),
+    ]
+  }
+
+  /// Libraries the patron already has are left out of both sections.
+  func testLoadData_LeavesOutAddedLibraries() {
+    let accounts = makeAddLibraryAccounts()
+    let dataSource = TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: ["urn:uuid:national-1"],
+      addedAccountUUIDs: { ["austin", "urn:uuid:national-1"] }
+    )
+
+    XCTAssertEqual(dataSource.accounts(in: 0), 0)
+    XCTAssertEqual(allNames(from: dataSource), ["Austin Kids Library", "Baltimore County Library"])
+  }
+
+  /// Search results leave out added libraries too, and keep the search text.
+  func testSearch_LeavesOutAddedLibraries() {
+    let accounts = makeAddLibraryAccounts()
+    let dataSource = TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: ["urn:uuid:national-1"],
+      addedAccountUUIDs: { ["austin"] }
+    )
+
+    dataSource.searchBar(UISearchBar(), textDidChange: "austin")
+    dataSource.loadData()
+
+    XCTAssertEqual(allNames(from: dataSource), ["Austin Kids Library"])
+  }
+
+  /// Each reload reads the added set again: a library added since drops out,
+  /// and a library removed since comes back.
+  func testLoadData_RereadsAddedLibraries() {
+    let accounts = makeAddLibraryAccounts()
+    var added: Set<String> = ["austin"]
+    let dataSource = TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: ["urn:uuid:national-1"],
+      addedAccountUUIDs: { added }
+    )
+    XCTAssertFalse(allNames(from: dataSource).contains("Austin Public Library"), "precondition")
+
+    added = ["baltimore"]
+    dataSource.loadData()
+
+    XCTAssertTrue(allNames(from: dataSource).contains("Austin Public Library"))
+    XCTAssertFalse(allNames(from: dataSource).contains("Baltimore County Library"))
+  }
 }
