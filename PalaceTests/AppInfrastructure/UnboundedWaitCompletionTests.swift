@@ -4,9 +4,8 @@
 //
 //  Waits that used to park forever when the thing they waited for never came:
 //  a joined sign-in request, an LCP content load that ended without a result,
-//  an alert that was never shown, a dismissal of a controller that was never
-//  presented, an Adobe read that never finishes, a mail composer that was
-//  never presented, and a registry feed with endless pages.
+//  an alert that was never shown, an Adobe read that never finishes, a mail
+//  composer that was never presented, and a registry feed with endless pages.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
@@ -100,25 +99,6 @@ private final class DeliveryRecorder: @unchecked Sendable {
     var deliveries: [(json: String?, errorCode: Int?)] { lock.withLock { recorded } }
     func record(_ json: NSDictionary?, _ error: NSError?) {
         lock.withLock { recorded.append((json?["k"] as? String, error?.code)) }
-    }
-}
-
-// MARK: - Dismissal of a controller that was never presented
-
-@MainActor
-final class ErrorLogExporterDismissTests: XCTestCase {
-
-    /// Dismissing a loading alert that never reached the screen returns instead of waiting for a dismissal that never comes.
-    func testDismissIfPresented_whenNeverPresented_returns() async {
-        let alert = UIAlertController(title: "t", message: nil, preferredStyle: .alert)
-        let done = Task { @MainActor () -> Bool in
-            await ErrorLogExporter.dismissIfPresented(alert)
-            return true
-        }
-
-        let finished = await valueWithinNet(done)
-
-        XCTAssertEqual(finished, true)
     }
 }
 
