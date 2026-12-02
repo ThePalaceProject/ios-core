@@ -122,6 +122,7 @@ class AccessibilityAuditTestCase: JourneyTestCase {
             if app.keyboards.count > 0 {
                 app.keyboards.buttons["Done"].firstMatch.tapIfHittable()
             }
+            XCTAssertEqual(app.keyboards.count, 0, "the keyboard covers \(screen); the audit would include it")
             var passes: [[[String: String]]] = []
             for _ in 0..<Self.passes {
                 var issues: [[String: String]] = []

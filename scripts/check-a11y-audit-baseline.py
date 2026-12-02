@@ -15,8 +15,9 @@ PalaceUITests/AccessibilityAudit/baseline.json:
     `volatile` entry are reported, never gated.
 
 A finding is (screen, text size, audit type, element type, element), where the
-element is its identifier with any `.urn:`/uuid suffix removed, else its label,
-else `<none>`. Presence is compared, not counts.
+element is its identifier with any `.urn:`/uuid suffix removed, else its label
+(a date label reads `<date>`: it follows the time zone), else `<none>`. Presence
+is compared, not counts. A reworded label shows as one new and one fixed finding.
 
   check-a11y-audit-baseline.py --findings DIR                 # gate
   check-a11y-audit-baseline.py --findings DIR --report        # markdown summary
@@ -39,6 +40,9 @@ DEFAULT_BASELINE = Path("PalaceUITests/AccessibilityAudit/baseline.json")
 KEY_FIELDS = ("screen", "textSize", "type", "elementType", "element")
 NEW_MIN_PASSES = 2
 _DYNAMIC_SUFFIX = re.compile(r"\.(?:urn:.*|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,})$")
+_DATE_LABEL = re.compile(r"^(?:January|February|March|April|May|June|July|August|September|October"
+                         r"|November|December) \d{1,2}, \d{4}$")
+PROBE_FACTOR = 1.2
 
 
 def element_name(issue: dict) -> str:
@@ -46,6 +50,8 @@ def element_name(issue: dict) -> str:
     if ident:
         return _DYNAMIC_SUFFIX.sub(".*", ident)
     label = (issue.get("label") or "").strip()
+    if _DATE_LABEL.match(label):
+        return "<date>"
     return label or "<none>"
 
 
@@ -89,22 +95,47 @@ def observed(records: dict[tuple, dict], ignore: list[dict]) -> tuple[dict[tuple
     return found, seen
 
 
-def check(records: dict[tuple, dict], baseline: dict) -> tuple[list[str], list[str]]:
-    """(failures, notes)."""
-    failures, notes = [], []
-    expected = [(e["screen"], e["textSize"]) for e in baseline.get("expected", [])]
-    if not expected:
+def completeness(records: dict[tuple, dict], baseline: dict) -> list[str]:
+    """Problems that mean the audit did not run as expected."""
+    failures = []
+    entries = baseline.get("expected", [])
+    if not entries:
         failures.append("the baseline lists no expected screens; nothing would be checked")
-    for screen, size in expected:
+    for e in entries:
+        screen, size = e["screen"], e["textSize"]
         data = records.get((screen, size))
         if data is None:
             failures.append(f"{screen} at the {size} text size: no audit record (the audit did not run)")
-        elif not data.get("completed") or not data.get("elementCount") or not data.get("passes"):
+        elif (not data.get("completed") or not data.get("elementCount") or not data.get("passes")
+              or not data.get("iosVersion")):
             failures.append(f"{screen} at the {size} text size: the record is incomplete (the audit did not run)")
-    probes = {size: records.get(("settings", size), {}).get("probeHeight") for size in ("default", "largest")}
-    if all(probes.values()) and probes["largest"] < probes["default"] * 1.2:
-        failures.append(f"the largest text size did not take effect: settings probe {probes['largest']:.0f}pt "
-                        f"vs {probes['default']:.0f}pt at the default size")
+        elif data["elementCount"] < e.get("minElements", 1):
+            failures.append(f"{screen} at the {size} text size: {data['elementCount']} elements, below the "
+                            f"{e['minElements']} expected (the screen did not load)")
+    sizes = {e["textSize"] for e in entries if e["screen"] == "settings"}
+    if {"default", "largest"} <= sizes:
+        probes = {size: records.get(("settings", size), {}).get("probeHeight") for size in ("default", "largest")}
+        if not all(probes.values()):
+            failures.append("the settings records have no probe height; the text size cannot be confirmed")
+        elif probes["largest"] < probes["default"] * PROBE_FACTOR:
+            failures.append(f"the largest text size did not take effect: settings probe {probes['largest']:.0f}pt "
+                            f"vs {probes['default']:.0f}pt at the default size")
+    for rule in baseline.get("ignore", []) + baseline.get("volatile", []):
+        if not str(rule.get("reason", "")).strip() or not any(k in rule for k in KEY_FIELDS):
+            failures.append(f"an ignore or volatile rule needs a reason and at least one key field: {rule}")
+    return failures
+
+
+def expected_records(records: dict[tuple, dict], baseline: dict) -> dict[tuple, dict]:
+    want = {(e["screen"], e["textSize"]) for e in baseline.get("expected", [])}
+    return {k: v for k, v in records.items() if k in want}
+
+
+def check(records: dict[tuple, dict], baseline: dict) -> tuple[list[str], list[str]]:
+    """(failures, notes)."""
+    notes = []
+    failures = completeness(records, baseline)
+    expected = list(expected_records(records, baseline))
 
     found, seen = observed({k: v for k, v in records.items() if k in expected}, baseline.get("ignore", []))
     volatile = baseline.get("volatile", [])
@@ -129,23 +160,39 @@ def describe(f: dict) -> str:
     return f"{f['screen']} ({f['textSize']} text): {f['type']} on {f['elementType']} '{f['element']}'"
 
 
+def _major_minor(v) -> str:
+    return ".".join(str(v).split(".")[:2])
+
+
 def runtime_mismatch(records: dict[tuple, dict], baseline: dict) -> str | None:
+    # A record with no version is reported as incomplete by completeness().
+    have = {str(d["iosVersion"]) for d in expected_records(records, baseline).values() if d.get("iosVersion")}
+    if len({_major_minor(h) for h in have}) > 1:
+        return f"records are from more than one iOS version: {', '.join(sorted(have))}"
     want = (baseline.get("runtime") or {}).get("iosVersion")
-    if not want:
-        return None
-    have = {d.get("iosVersion") for d in records.values()}
-    major_minor = lambda v: ".".join(str(v).split(".")[:2])
-    if any(major_minor(h) != major_minor(want) for h in have):
-        return f"records are from iOS {', '.join(sorted(map(str, have)))}; the baseline is from iOS {want}"
+    if want and any(_major_minor(h) != _major_minor(want) for h in have):
+        return f"records are from iOS {', '.join(sorted(have))}; the baseline is from iOS {want}"
     return None
 
 
 def updated(records: dict[tuple, dict], baseline: dict, allow_new: bool) -> tuple[dict, list[str]]:
+    """The baseline rewritten from a complete run on the baseline's runtime.
+    A known finding stays while any pass sees it, matching the gate's rule
+    that only a finding seen in no pass is fixed."""
+    problems = completeness(records, baseline)
+    mismatch = runtime_mismatch(records, baseline)
+    if mismatch and not allow_new:
+        problems.append(f"{mismatch}; pass --allow-new to record a baseline on a new runtime")
+    if problems:
+        return baseline, [f"refusing to update: {p}" for p in problems]
+    records = expected_records(records, baseline)
     found, seen = observed(records, baseline.get("ignore", []))
     known = {key(f) for f in baseline.get("findings", [])}
+    volatile = baseline.get("volatile", [])
     keep = [f for k, f in sorted(found.items())
-            if seen[k] >= min(NEW_MIN_PASSES, len(records[k[:2]].get("passes") or [1]))
-            and not any(matches(r, f) for r in baseline.get("volatile", []))]
+            if not any(matches(r, f) for r in volatile)
+            and (seen[k] >= 1 if k in known
+                 else seen[k] >= min(NEW_MIN_PASSES, len(records[k[:2]].get("passes") or [1])))]
     added = [describe(f) for f in keep if key(f) not in known]
     if added and not allow_new:
         return baseline, [f"refusing to add to the baseline without --allow-new: {a}" for a in added]

@@ -32,19 +32,22 @@ The tests record findings and do not fail on them. Each test writes
 compares the records with `PalaceUITests/AccessibilityAudit/baseline.json`:
 
 - A finding is keyed by screen, text size, audit type, element type and element
-  (identifier, else label, else `<none>`). The audit's description text is kept
-  for reading but is not part of the key.
+  (identifier, else label, else `<none>`; a date label reads `<date>` because it
+  follows the time zone). The audit's description text is kept for reading but
+  is not part of the key. Rewording a label shows as one new and one fixed
+  finding.
 - A finding seen in at least two of the three passes and not in the baseline is
   new and fails.
 - A baseline finding seen in no pass is fixed and fails until it is removed with
   `--update`, so the baseline only shrinks. `--update` refuses to add findings
   unless `--allow-new` is passed.
-- An expected screen with no record, or an incomplete record, fails: the audit
-  did not run.
-- If the Settings row at the largest size is not at least 1.2 times its default
-  height, the run fails: the text size did not take effect.
-- Records from another iOS version than the baseline's give no verdict (exit 3);
-  contrast and Dynamic Type results change between iOS releases.
+- An expected screen with no record, an incomplete record, or fewer elements
+  than its `minElements` fails: the audit did not run on a loaded screen.
+- If the Settings row at the largest size is missing or not at least 1.2 times
+  its default height, the run fails: the text size did not take effect.
+- Records from another iOS version than the baseline's, or from more than one,
+  give no verdict (exit 3); contrast and Dynamic Type results change between iOS
+  releases. `--update` refuses an incomplete run or another runtime.
 - `ignore` entries drop findings and `volatile` entries report them without
   gating; each needs a reason.
 

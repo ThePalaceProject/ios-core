@@ -158,11 +158,12 @@ def test_update_removes_fixed_findings(tmp_path):
 
 
 def test_update_with_allow_new_records_the_run(tmp_path):
-    r = run(tmp_path, [record(passes=[[CONTRAST, CLIPPED]] * 3)], baseline(findings=[]), "--update", "--allow-new")
+    r = run(tmp_path, [record(passes=[[CONTRAST, CLIPPED]] * 3, iosVersion="26.3")], baseline(findings=[]),
+            "--update", "--allow-new")
     assert r.returncode == 0, r.stdout
     out = json.loads((tmp_path / "baseline.json").read_text())
     assert {f["element"] for f in out["findings"]} == {"settings.libraryName", "Libraries"}
-    assert out["runtime"]["iosVersion"] == "26.2"
+    assert out["runtime"]["iosVersion"] == "26.3"
 
 
 def test_report_groups_findings_by_screen_and_type(tmp_path):
@@ -188,3 +189,145 @@ def test_checked_in_baseline_is_well_formed():
     assert all((f["screen"], f["textSize"]) in screens for f in data["findings"])
     for rule in data.get("ignore", []) + data.get("volatile", []):
         assert rule.get("reason"), f"rule without a reason: {rule}"
+
+
+BOTH_SETTINGS = [{"screen": "settings", "textSize": "default"}, {"screen": "settings", "textSize": "largest"}]
+
+
+def test_largest_text_size_that_applied_passes(tmp_path):
+    records = [record(probeHeight=44.0), record(size="largest", probeHeight=80.0, passes=[[]] * 3)]
+    r = run(tmp_path, records, baseline(expected=BOTH_SETTINGS))
+    assert r.returncode == 0, r.stdout
+
+
+def test_missing_probe_height_fails(tmp_path):
+    records = [record(probeHeight=44.0), record(size="largest", passes=[[]] * 3)]
+    r = run(tmp_path, records, baseline(expected=BOTH_SETTINGS))
+    assert r.returncode == 1
+    assert "no probe height" in r.stdout
+
+
+def test_record_below_its_minimum_element_count_fails(tmp_path):
+    expected = [{"screen": "settings", "textSize": "default", "minElements": 41}]
+    r = run(tmp_path, [record()], baseline(expected=expected))
+    assert r.returncode == 1
+    assert "40 elements, below the 41 expected" in r.stdout
+
+
+def test_record_without_an_ios_version_is_incomplete(tmp_path):
+    rec = record()
+    del rec["iosVersion"]
+    r = run(tmp_path, [rec], baseline())
+    assert r.returncode == 1
+    assert "the record is incomplete" in r.stdout
+
+
+def test_records_for_screens_not_expected_are_ignored(tmp_path):
+    r = run(tmp_path, [record(), record(screen="foo", passes=[[CLIPPED]] * 3, iosVersion="27.0")], baseline())
+    assert r.returncode == 0, r.stdout
+
+
+def test_one_pass_record_with_a_new_finding_fails(tmp_path):
+    r = run(tmp_path, [record(passes=[[CONTRAST, CLIPPED]])], baseline())
+    assert r.returncode == 1
+    assert "new finding" in r.stdout
+
+
+def test_volatile_baseline_finding_seen_in_no_pass_is_not_fixed(tmp_path):
+    base = baseline(volatile=[{"type": "contrast", "reason": "depends on the cover image"}])
+    r = run(tmp_path, [record(passes=[[]] * 3)], base)
+    assert r.returncode == 0, r.stdout
+
+
+def test_patch_version_difference_still_gives_a_verdict(tmp_path):
+    r = run(tmp_path, [record(iosVersion="26.2.1")], baseline())
+    assert r.returncode == 0, r.stdout
+
+
+def test_mixed_ios_versions_give_no_verdict(tmp_path):
+    expected = [{"screen": "settings", "textSize": "default"}, {"screen": "catalog", "textSize": "default"}]
+    records = [record(), record(screen="catalog", iosVersion="27.0", passes=[[]] * 3)]
+    r = run(tmp_path, records, baseline(expected=expected))
+    assert r.returncode == 3
+    assert "more than one iOS version" in r.stdout
+
+
+def test_rule_without_a_reason_or_without_key_fields_fails(tmp_path):
+    for rule in ({"type": "contrast"}, {"reason": "drops everything"}):
+        r = run(tmp_path, [record()], baseline(ignore=[rule]))
+        assert r.returncode == 1, rule
+        assert "needs a reason and at least one key field" in r.stdout
+
+
+def test_rule_values_match_the_whole_field(tmp_path):
+    base = baseline(ignore=[{"element": "Lib", "reason": "partial value must not match"}])
+    r = run(tmp_path, [record(passes=[[CONTRAST, CLIPPED]] * 3)], base)
+    assert r.returncode == 1
+    assert "new finding" in r.stdout
+
+
+def test_bare_uuid_suffix_is_normalized(tmp_path):
+    row = {**CONTRAST, "identifier": "libraries.row.7f1d8a52-3b0e-4c86-9a5e-1f2a3b4c5d6e"}
+    base = baseline(findings=[{"screen": "settings", "textSize": "default", "type": "contrast",
+                               "elementType": "staticText", "element": "libraries.row.*"}])
+    r = run(tmp_path, [record(passes=[[row]] * 3)], base)
+    assert r.returncode == 0, r.stdout
+
+
+def test_date_label_is_normalized(tmp_path):
+    dated = {**CONTRAST, "identifier": "", "label": "December 31, 2025"}
+    base = baseline(findings=[{"screen": "settings", "textSize": "default", "type": "contrast",
+                               "elementType": "staticText", "element": "<date>"}])
+    r = run(tmp_path, [record(passes=[[{**dated, "label": "January 1, 2026"}]] * 3)], base)
+    assert r.returncode == 0, r.stdout
+
+
+def test_malformed_record_is_an_input_error(tmp_path):
+    d = tmp_path / "records"
+    d.mkdir()
+    (d / "settings.default.json").write_text("{not json")
+    b = tmp_path / "baseline.json"
+    b.write_text(json.dumps(baseline()))
+    r = subprocess.run([sys.executable, str(_SCRIPT), "--findings", str(d), "--baseline", str(b)],
+                       capture_output=True, text=True)
+    assert r.returncode == 2
+
+
+def test_missing_baseline_is_an_input_error(tmp_path):
+    (tmp_path / "records").mkdir()
+    r = subprocess.run([sys.executable, str(_SCRIPT), "--findings", str(tmp_path / "records"),
+                        "--baseline", str(tmp_path / "nope.json")], capture_output=True, text=True)
+    assert r.returncode == 2
+
+
+def test_update_refuses_when_an_expected_screen_has_no_record(tmp_path):
+    expected = [{"screen": "settings", "textSize": "default"}, {"screen": "catalog", "textSize": "default"}]
+    r = run(tmp_path, [record(passes=[[], [], []])], baseline(expected=expected), "--update")
+    assert r.returncode == 1
+    assert "refusing to update" in r.stdout
+    assert json.loads((tmp_path / "baseline.json").read_text())["findings"], "the baseline was rewritten"
+
+
+def test_update_refuses_records_from_another_runtime(tmp_path):
+    r = run(tmp_path, [record(iosVersion="27.0", passes=[[], [], []])], baseline(), "--update")
+    assert r.returncode == 1
+    assert "pass --allow-new to record a baseline on a new runtime" in r.stdout
+
+
+def test_update_keeps_a_known_finding_seen_in_one_pass(tmp_path):
+    r = run(tmp_path, [record(passes=[[CONTRAST], [], []])], baseline(), "--update")
+    assert r.returncode == 0, r.stdout
+    assert len(json.loads((tmp_path / "baseline.json").read_text())["findings"]) == 1
+
+
+def test_update_leaves_volatile_findings_out(tmp_path):
+    base = baseline(findings=[], volatile=[{"type": "textClipped", "reason": "layout timing"}])
+    r = run(tmp_path, [record(passes=[[CONTRAST, CLIPPED]] * 3)], base, "--update", "--allow-new")
+    assert r.returncode == 0, r.stdout
+    out = json.loads((tmp_path / "baseline.json").read_text())
+    assert [f["type"] for f in out["findings"]] == ["contrast"]
+
+
+def test_report_has_a_total_row(tmp_path):
+    r = run(tmp_path, [record(passes=[[CONTRAST, CLIPPED]] * 3)], baseline(), "--report")
+    assert "| **All** | contrast 1, textClipped 1 |" in r.stdout

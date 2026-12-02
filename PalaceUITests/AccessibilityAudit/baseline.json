@@ -1,58 +1,72 @@
 {
   "expected": [
     {
+      "minElements": 82,
       "screen": "settings",
       "textSize": "default"
     },
     {
+      "minElements": 43,
       "screen": "add_library",
       "textSize": "default"
     },
     {
+      "minElements": 35,
       "screen": "sign_in",
       "textSize": "default"
     },
     {
+      "minElements": 23,
       "screen": "catalog",
       "textSize": "default"
     },
     {
+      "minElements": 28,
       "screen": "book_detail",
       "textSize": "default"
     },
     {
+      "minElements": 26,
       "screen": "my_books",
       "textSize": "default"
     },
     {
+      "minElements": 32,
       "screen": "epub_reader",
       "textSize": "default"
     },
     {
+      "minElements": 29,
       "screen": "settings",
       "textSize": "largest"
     },
     {
+      "minElements": 43,
       "screen": "add_library",
       "textSize": "largest"
     },
     {
+      "minElements": 35,
       "screen": "sign_in",
       "textSize": "largest"
     },
     {
+      "minElements": 23,
       "screen": "catalog",
       "textSize": "largest"
     },
     {
+      "minElements": 28,
       "screen": "book_detail",
       "textSize": "largest"
     },
     {
+      "minElements": 27,
       "screen": "my_books",
       "textSize": "largest"
     },
     {
+      "minElements": 32,
       "screen": "epub_reader",
       "textSize": "largest"
     }
@@ -76,6 +90,14 @@
     },
     {
       "description": "Contrast failed",
+      "element": "<date>",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
       "element": "A Field Guide to Quiet Harbors",
       "elementType": "staticText",
       "screen": "book_detail",
@@ -93,14 +115,6 @@
     {
       "description": "Contrast failed",
       "element": "Borrow",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "December 31, 2025",
       "elementType": "staticText",
       "screen": "book_detail",
       "textSize": "default",

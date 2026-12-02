@@ -131,6 +131,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/UIJourneys.xcresult" \
             -collect-test-diagnostics on-failure \
+            -skip-testing:PalaceUITests/AccessibilityAuditTestCase \
             -skip-testing:PalaceUITests/AccessibilityAuditTests \
             -skip-testing:PalaceUITests/AccessibilityAuditLargestTextTests \
             CODE_SIGNING_ALLOWED=YES \
