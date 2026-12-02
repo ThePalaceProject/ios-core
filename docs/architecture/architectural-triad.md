@@ -163,14 +163,14 @@ Tests cover: happy-path auth, auth-error branches, credential persistence, borro
 
 ### Phase 4 — Service-layer singleton purge
 
-Top offender services rewired via injected collaborators. Ran in parallel via 5 agents on disjoint file partitions (see [parallel-agent-rebase-walkthrough.md](./parallel-agent-rebase-walkthrough.md) for the technique):
+Top offender services rewired via injected collaborators, in parallel work on disjoint groups of files:
 
-| Agent | Files |
+| Area | Files |
 |---|---|
-| `audiobook-services` | `AudiobookSessionManager.swift` (13), `PlaybackBootstrapper.swift` (15) |
-| `annotations-bookmarks` | `TPPAnnotations.swift` (13) — uses an `executorOverride` extension pattern |
-| `views-cleanup` | `AppTabHostView.swift` (11), `BookDetailView.swift` (11), `CatalogLaneMoreView.swift` (6), `MyBooksView.swift` (4), `SignInModalView.swift` (3) — all routed through `@Environment(\.appContainer)` |
-| `download-center-decomposition` | `MyBooksDownloadCenter.swift` (38), `MyBooksDownloadCenter+Async.swift` (16) — 3,036 LOC, deferred decomposition to Phase 7 |
+| Audiobook services | `AudiobookSessionManager.swift` (13), `PlaybackBootstrapper.swift` (15) |
+| Annotations and bookmarks | `TPPAnnotations.swift` (13) — uses an `executorOverride` extension pattern |
+| Views | `AppTabHostView.swift` (11), `BookDetailView.swift` (11), `CatalogLaneMoreView.swift` (6), `MyBooksView.swift` (4), `SignInModalView.swift` (3) — all routed through `@Environment(\.appContainer)` |
+| Download center | `MyBooksDownloadCenter.swift` (38), `MyBooksDownloadCenter+Async.swift` (16) — 3,036 LOC, deferred decomposition to Phase 7 |
 | Step 4.5 (post-rebase) | Killed `NavigationCoordinatorHub.shared` + `AppTabRouterHub.shared` — 12 consumer call sites migrated |
 
 **Cycle-breaking pattern:** services that participate in singleton init cycles (anything `MyBooksDownloadCenter.shared` or `TPPBookRegistry.shared` reads from) wrap each other as `() -> Foo` provider closures resolved lazily. This was the keystone for breaking the historical `BookCellModelCache.shared` ↔ `production()` init-cycle deadlock.
@@ -182,7 +182,7 @@ Top offender services rewired via injected collaborators. Ran in parallel via 5 
 Reducer-extract sign-in and borrow flows:
 
 - **`BorrowReducer`** — 12 actions covering borrow / download / return / reserve / cancel + auth-prompt callbacks. 19 reducer-as-pure-function tests. Integrated into `BookDetailViewModel.bindRegistryState` via a `snapshotBorrowState() / reduce / applyBorrowState` round trip — replaces the legacy inline switch. The snapshot/apply pattern preserves the existing 81 `BookDetailViewModelTests` (which directly mutate `@Published` properties) without rewriting them, because the reducer mirrors state through the VM rather than wrapping the VM in a Store.
-- **`AuthReducer`** — 13 actions covering sign-in start, credential validation, success, failure, sign-out, OIDC/SAML browser callbacks. 21 reducer tests. **Integrated** into `TPPSignInBusinessLogic`: `TPPSignInBusinessLogic.authState` is the source of truth for in-flight sign-in state, and the legacy `@objc` properties are computed from it through `dispatch(_:)`. The characterization tests that gated the integration exist under `PalaceTests/Decomp/` (`TPPSignInBusinessLogicCharacterizationTests`, `TPPSignInCapabilitiesCharacterizationTests`, `TPPSignInFlowCharacterizationTests`). `.bearerTokenReceived` returns the credential-validation effect, which `dispatch(_:)` starts; the other branches return `.none`, and the remaining side effects stay in `TPPSignInBusinessLogic` (see [state-management-doctrine.md](./state-management-doctrine.md#tracked-debt--allowed-each-with-a-finish-line)).
+- **`AuthReducer`** — 13 actions covering sign-in start, credential validation, success, failure, sign-out, OIDC/SAML browser callbacks. 21 reducer tests. **Integrated** into `TPPSignInBusinessLogic`: `TPPSignInBusinessLogic.authState` is the source of truth for in-flight sign-in state, and the legacy `@objc` properties are computed from it through `dispatch(_:)`. The characterization tests that gated the integration are in the files `TPPSignInBusinessLogicCharacterizationTests.swift`, `TPPSignInCapabilitiesCharacterizationTests.swift` and `TPPSignInFlowCharacterizationTests.swift` under `PalaceTests/Decomp/`, with classes such as `SignInRequestServiceCharacterizationTests` and `SignInTokenErrorCharacterizationTests`. `.bearerTokenReceived` returns the credential-validation effect, which `dispatch(_:)` starts; the other branches return `.none`, and the remaining side effects stay in `TPPSignInBusinessLogic` (see [state-management-doctrine.md](./state-management-doctrine.md#tracked-debt--allowed-each-with-a-finish-line)).
 
 **Mutation testing on Phase 5 reducers:** 6/6 mutants killed (100% kill rate) — every conditional flip and return-value flip in both reducers is caught by the dedicated reducer tests. Per the project's "critical path tests must be air-tight" rule, this is the bar.
 
