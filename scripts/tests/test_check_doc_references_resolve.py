@@ -24,7 +24,7 @@ DETECTOR = os.path.join(HERE, "..", "check-doc-references-resolve.py")
 
 
 def make_repo(tmp_path, docs: dict, scripts=(), workflows=(), baseline=None,
-              gitignore=()):
+              gitignore=(), citations=None):
     """A throwaway git repo — the detector enumerates via `git ls-files`."""
     (tmp_path / "scripts").mkdir(parents=True, exist_ok=True)
     if gitignore:
@@ -40,8 +40,11 @@ def make_repo(tmp_path, docs: dict, scripts=(), workflows=(), baseline=None,
     for w in workflows:
         (tmp_path / ".github" / "workflows" / w).write_text("on: push\n", encoding="utf-8")
     if baseline is not None:
+        body = {"known_dangling": baseline}
+        if citations is not None:
+            body["line_citations"] = citations
         (tmp_path / "scripts" / "doc-references-baseline.json").write_text(
-            json.dumps({"known_dangling": baseline}), encoding="utf-8")
+            json.dumps(body), encoding="utf-8")
 
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
@@ -551,3 +554,206 @@ def test_gitignored_but_EXTRACTED_workflow_still_blocks(tmp_path):
     r = run(root)
     assert r.returncode == 1, "an extracted-but-gitignored workflow must still block"
     assert "codeatlas.yml" in r.stdout
+
+
+# --- Line-citation ratchet -------------------------------------------------
+
+
+def test_new_line_citation_blocks(tmp_path):
+    """A doc that cites a source line by number fails when no baseline allows it."""
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "See `AccountsManager.swift:241` for the swap.\n"},
+        baseline=[], citations={},
+    )
+    r = run(root)
+    assert r.returncode == 1
+    assert "docs/a.md:1: AccountsManager.swift:241" in r.stdout
+
+
+def test_line_range_and_objc_citations_are_counted(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "`Foo.swift:10-20` and `TPPBar.m:7` and `Baz.h:3`.\n"},
+        baseline=[], citations={"docs/a.md": 2},
+    )
+    r = run(root)
+    assert r.returncode == 1
+    assert "3 line citation(s), baseline 2" in r.stdout
+    assert "docs/a.md:1: Foo.swift:10-20" in r.stdout
+
+
+def test_baselined_citation_count_passes(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "See `Foo.swift:12` and `Bar.swift:40`.\n"},
+        baseline=[], citations={"docs/a.md": 2},
+    )
+    r = run(root)
+    assert r.returncode == 0, r.stdout
+    assert "2 line citations, 0 new" in r.stdout
+
+
+def test_citation_added_to_a_baselined_doc_blocks(tmp_path):
+    """The baseline is a count per doc, so a third citation fails even though two
+    were already tolerated."""
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "`Foo.swift:12` `Bar.swift:40` `Baz.swift:9`\n"},
+        baseline=[], citations={"docs/a.md": 2},
+    )
+    r = run(root)
+    assert r.returncode == 1
+    assert "docs/a.md  ->  3 line citation(s), baseline 2" in r.stdout
+
+
+def test_lower_citation_count_asks_for_a_baseline_update(tmp_path):
+    """Counts only go down: a removed citation must also lower the baseline."""
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "Named by symbol: `Foo.bar`.\n"},
+        baseline=[], citations={"docs/a.md": 1},
+    )
+    r = run(root)
+    assert r.returncode == 1
+    assert "Line citations went down" in r.stdout
+
+
+def test_file_name_without_line_and_non_markdown_are_not_citations(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={
+            "docs/a.md": "The file `Foo.swift` and the ratio 3:1 and `foo.py:12`.\n",
+            "docs/b.json": '{"x": "Foo.swift:12"}\n',
+        },
+        baseline=[], citations={},
+    )
+    r = run(root)
+    assert r.returncode == 0, r.stdout
+
+
+def test_update_baseline_lowers_citation_count(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "`Foo.swift:12`\n"},
+        baseline=[], citations={"docs/a.md": 3},
+    )
+    r = subprocess.run([sys.executable, DETECTOR, "--root", str(root), "--update-baseline"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout
+    data = json.loads((root / "scripts" / "doc-references-baseline.json").read_text())
+    assert data["line_citations"] == {"docs/a.md": 1}
+    assert run(root).returncode == 0
+
+
+def test_update_baseline_refuses_to_absorb_a_new_citation(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "`Foo.swift:12`\n"},
+        baseline=[], citations={},
+    )
+    r = subprocess.run([sys.executable, DETECTOR, "--root", str(root), "--update-baseline"],
+                       capture_output=True, text=True)
+    assert r.returncode == 1
+    data = json.loads((root / "scripts" / "doc-references-baseline.json").read_text())
+    assert data.get("line_citations") == {}
+
+
+# --- --fix: shrink-only repair ---------------------------------------------
+
+
+def _baseline(root):
+    return json.loads((root / "scripts" / "doc-references-baseline.json").read_text())
+
+
+def _fix(root):
+    return subprocess.run([sys.executable, DETECTOR, "--root", str(root), "--fix"],
+                          capture_output=True, text=True)
+
+
+def test_fix_lowers_citation_count_and_drops_resolved_entry(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "`Foo.swift:1` and `scripts/real.sh`.\n"},
+        scripts=["real.sh"],
+        baseline=[{"doc": "docs/a.md", "kind": "script", "target": "scripts/real.sh"}],
+        citations={"docs/a.md": 3, "docs/gone.md": 2},
+    )
+    r = _fix(root)
+    assert r.returncode == 0, r.stdout
+    data = _baseline(root)
+    assert data["line_citations"] == {"docs/a.md": 1}
+    assert data["known_dangling"] == []
+
+
+def test_fix_is_idempotent(tmp_path):
+    root = make_repo(
+        tmp_path, docs={"docs/a.md": "`Foo.swift:1`\n"},
+        baseline=[], citations={"docs/a.md": 2},
+    )
+    _fix(root)
+    first = (root / "scripts" / "doc-references-baseline.json").read_text()
+    r = _fix(root)
+    assert r.returncode == 0
+    assert "fixed:" not in r.stdout
+    assert (root / "scripts" / "doc-references-baseline.json").read_text() == first
+
+
+def test_fix_never_absorbs_a_new_citation(tmp_path):
+    """A new citation needs a prose edit, so --fix leaves the baseline alone and
+    still fails, naming the line to edit."""
+    root = make_repo(
+        tmp_path, docs={"docs/a.md": "`Foo.swift:1`\n"},
+        baseline=[], citations={},
+    )
+    before = (root / "scripts" / "doc-references-baseline.json").read_text()
+    r = _fix(root)
+    assert r.returncode == 1
+    assert "docs/a.md:1: Foo.swift:1" in r.stdout
+    assert (root / "scripts" / "doc-references-baseline.json").read_text() == before
+
+
+def test_check_without_fix_never_writes(tmp_path):
+    root = make_repo(
+        tmp_path, docs={"docs/a.md": "plain\n"},
+        baseline=[], citations={"docs/a.md": 2},
+    )
+    before = (root / "scripts" / "doc-references-baseline.json").read_text()
+    r = run(root)
+    assert r.returncode == 1
+    assert "--fix" in r.stdout
+    assert (root / "scripts" / "doc-references-baseline.json").read_text() == before
+
+
+def test_fix_never_raises_a_baselined_count(tmp_path):
+    root = make_repo(
+        tmp_path, docs={"docs/a.md": "`Foo.swift:1` `Bar.swift:2`\n"},
+        baseline=[], citations={"docs/a.md": 1},
+    )
+    r = _fix(root)
+    assert r.returncode == 1
+    assert _baseline(root)["line_citations"] == {"docs/a.md": 1}
+
+
+def test_fix_never_raises_a_count_while_lowering_another(tmp_path):
+    """A lowered count makes --fix write the file; a grown count in another doc
+    must not ride along in that write."""
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "`Foo.swift:1` `Bar.swift:2`\n", "docs/b.md": "plain\n"},
+        baseline=[], citations={"docs/a.md": 1, "docs/b.md": 1},
+    )
+    _fix(root)
+    assert _baseline(root)["line_citations"] == {"docs/a.md": 1}
+
+
+def test_link_anchor_and_line_word_citations_are_counted(tmp_path):
+    root = make_repo(
+        tmp_path,
+        docs={"docs/a.md": "[x](Palace/Foo.swift#L12) and see Bar.swift line 76.\n"},
+        baseline=[], citations={},
+    )
+    r = run(root)
+    assert r.returncode == 1
+    assert "docs/a.md:1: Foo.swift#L12" in r.stdout
+    assert "docs/a.md:1: Bar.swift line 76" in r.stdout
