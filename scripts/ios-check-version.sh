@@ -8,7 +8,7 @@
 #   ios-check-version.sh
 #
 # PARAMETERS
-#   See xcode-settings.sh for possible parameters.
+#   None. The version comes from Palace.xcodeproj (scripts/palace-version.py).
 #
 # USAGE
 #   Run this script from the root of ios-core repo, e.g.:
@@ -17,7 +17,11 @@
 
 set -eo pipefail
 
-source "$(dirname $0)/xcode-settings.sh"
+# The version and build number come from the project file, not from
+# xcodebuild (xcode-settings.sh), so this runs on Linux: the Palace Build
+# workflow's check-version job took a macOS runner only to read them.
+ARCHIVE_NAME="$(python3 "$(dirname "$0")/palace-version.py" --field archive)"
+UPLOAD_FILENAME="${ARCHIVE_NAME}.zip"
 
 CURL_RESULT=`curl -I -s -o /dev/null -w "%{http_code}"  https://github.com/ThePalaceProject/ios-binaries/blob/master/$UPLOAD_FILENAME`
 

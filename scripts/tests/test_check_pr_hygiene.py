@@ -225,6 +225,7 @@ EVIDENCE = """
 - Red first: ProblemDocumentTests.testShowTitleFalse_DropsTitle
 - Mutation: killed 6, survived 0, errored 0 on changed lines
 - Simulator: signed in to a blocked account; one heading shown
+- Accessibility: VoiceOver reads the heading then the message; no clipping at the largest text size
 - Reviews: 2 independent reviews, approved at 1a2b3c4
 - Known behavior kept: none
 """
@@ -344,7 +345,7 @@ def test_malformed_evidence_value_fails(tmp_path, line, message):
     assert message in r.stdout
 
 
-def test_evidence_over_600_characters_fails(tmp_path):
+def test_evidence_over_the_limit_fails(tmp_path):
     evidence = EVIDENCE.replace("one heading shown", "one heading shown " + "x" * 500)
     r = run_ev(tmp_path, CLEAN_BODY + evidence, PRODUCT_FILES)
     assert r.returncode == 1
@@ -724,3 +725,149 @@ def test_ui_change_empty_simulator_line_reports_only_empty(tmp_path):
     assert r.returncode == 1
     assert "Evidence 'Simulator:' is empty" in r.stdout
     assert "needs in-app steps" not in r.stdout
+
+
+# --- Accessibility line for UI-reachable changes -------------------------------
+
+
+def _with_accessibility(value: str | None) -> str:
+    lines = []
+    for ln in EVIDENCE.splitlines():
+        if ln.startswith("- Accessibility:"):
+            if value is None:
+                continue
+            ln = f"- Accessibility: {value}" if value else "- Accessibility:"
+        lines.append(ln)
+    return "\n".join(lines)
+
+
+def test_evidence_of_exactly_the_limit_passes_and_one_more_fails(tmp_path):
+    mod = _module()
+    base = countable(_with_accessibility("VoiceOver reads it in order; fine at the largest text size"))
+    pad = mod.EVIDENCE_MAX - len(base.split("## Evidence", 1)[1].strip())
+    evidence = _with_accessibility("VoiceOver reads it in order; fine at the largest text size" + "x" * pad)
+    r = run_ev(tmp_path, CLEAN_BODY + evidence, UI_FILES)
+    assert r.returncode == 0, r.stdout
+    r = run_ev(tmp_path, CLEAN_BODY + evidence.replace("size" + "x" * pad, "size" + "x" * (pad + 1)), UI_FILES)
+    assert r.returncode == 1
+    assert "Evidence section is" in r.stdout
+
+
+def test_template_lists_the_accessibility_key():
+    assert "- Accessibility:" in _TEMPLATE.read_text()
+
+
+def test_ui_change_without_an_accessibility_line_fails(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility(None), UI_FILES)
+    assert r.returncode == 1
+    assert "missing the 'Accessibility:' line" in r.stdout
+    assert "Palace/SignInLogic/ProblemDocument.swift" in r.stdout
+
+
+@pytest.mark.parametrize("value", [
+    "not applicable: logic only",
+    "not run: no time",
+    "none; nothing visible",
+    "N/A",
+    "-",
+    "ok",
+    "checked, all fine",
+    "looks good to me overall",
+    "`not applicable`: tooling",
+    "VoiceOver was not checked here",
+    "did not check color or contrast",
+    "skipped VoiceOver, no time today",
+    "largest text size untested for now",
+    "haven't tried VoiceOver on this screen",
+    "VoiceOver fine",
+    "not run: no VoiceOver device here",
+    "not applicable: only color constant renamed here",
+    "n/a: color tokens only, no screen",
+    "none; color asset rename only",
+    "no UI changes, color only refactor",
+])
+def test_ui_change_with_a_skipped_or_vague_accessibility_line_fails(tmp_path, value):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility(value), UI_FILES)
+    assert r.returncode == 1, (value, r.stdout)
+    assert "Accessibility:' needs what was checked" in r.stdout
+
+
+def test_ui_change_with_an_empty_accessibility_line_reports_empty(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility(""), UI_FILES)
+    assert r.returncode == 1
+    assert "Evidence 'Accessibility:' is empty" in r.stdout
+    assert "needs what was checked" not in r.stdout
+
+
+@pytest.mark.parametrize("value", [
+    "VoiceOver reads the new button as 'Return book'; order unchanged",
+    "largest text size (AX5): title wraps, nothing cut off",
+    "Dynamic Type at AX3 and Increase Contrast: badge stays readable",
+    "Reduce Motion on: the sheet fades instead of sliding",
+    "accessibility audit on Settings: 0 new findings",
+    "state is not shown by color alone; icon and text change too",
+    "VoiceOver labels read; title not truncated, checked at AX5",
+])
+def test_ui_change_naming_what_was_checked_passes(tmp_path, value):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility(value), UI_FILES)
+    assert r.returncode == 0, (value, r.stdout)
+
+
+def test_locale_only_change_needs_an_accessibility_line(tmp_path):
+    files = ["Palace/fr.lproj/Localizable.strings"]
+    evidence = _with_simulator("switched to French; the borrow button shows Emprunter").replace(
+        EVIDENCE.split("- Accessibility: ")[1].split("\n")[0], "not applicable: strings only")
+    r = run_ev(tmp_path, CLEAN_BODY + evidence, files)
+    assert r.returncode == 1
+    assert "Accessibility:' needs what was checked" in r.stdout
+
+
+def test_non_ui_product_change_may_leave_out_the_accessibility_line(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility(None), PRODUCT_FILES)
+    assert r.returncode == 0, r.stdout
+
+
+def test_non_ui_product_change_may_skip_accessibility_with_a_reason(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility("not applicable: parser only"), PRODUCT_FILES)
+    assert r.returncode == 0, r.stdout
+
+
+@pytest.mark.parametrize("value", ["not applicable", "not applicable:", "n/a"])
+def test_non_ui_accessibility_skip_without_a_reason_fails(tmp_path, value):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility(value), PRODUCT_FILES)
+    assert r.returncode == 1, (value, r.stdout)
+    assert "needs a reason after it" in r.stdout
+
+
+def test_tooling_change_may_skip_accessibility(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility("not applicable: CI scripts only"), TOOLING_FILES)
+    assert r.returncode == 0, r.stdout
+
+
+def test_workflow_step_fails_ui_pr_without_an_accessibility_line(tmp_path):
+    r = _run_step(tmp_path, CLEAN_BODY + _with_accessibility(None), UI_FILES, CLEAN_DIFF)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "missing the 'Accessibility:' line" in r.stdout
+
+
+def test_evidence_limit_is_750_characters(tmp_path):
+    lines = ("- Red first: x\n- Mutation: not run: tooling\n- Simulator: not applicable: tooling\n"
+             "- Reviews: none\n- Known behavior kept: none\n- Accessibility: not applicable: ")
+    for size, code in ((750, 0), (751, 1)):
+        section = lines + "y" * (size - len(lines))
+        assert len(countable(section)) == size
+        r = run_ev(tmp_path, CLEAN_BODY + "\n## Evidence\n" + section + "\n", TOOLING_FILES)
+        assert r.returncode == code, (size, r.stdout)
+
+
+def test_non_ui_marked_up_skip_without_a_reason_fails(tmp_path):
+    r = run_ev(tmp_path, CLEAN_BODY + _with_accessibility("`n/a`"), PRODUCT_FILES)
+    assert r.returncode == 1
+    assert "needs a reason after it" in r.stdout
+
+
+def test_accessibility_line_inside_an_html_comment_does_not_count(tmp_path):
+    evidence = _with_accessibility(None) + "\n<!-- - Accessibility: VoiceOver reads it in order -->\n"
+    r = run_ev(tmp_path, CLEAN_BODY + evidence, UI_FILES)
+    assert r.returncode == 1
+    assert "missing the 'Accessibility:' line" in r.stdout

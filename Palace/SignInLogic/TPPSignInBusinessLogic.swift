@@ -142,6 +142,8 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// - Parameter appNetwork: the app-wide executor. Bearer-token exchanges
     ///   and the sign-out and reset cache clears go through it rather than
     ///   through `networkExecutor`, which is this flow's own ephemeral one.
+    /// - Parameter websiteDataClearing: wipes the web data store during a
+    ///   full account reset.
     init(libraryAccountID: String,
          libraryAccountsProvider: TPPLibraryAccountsProvider,
          urlSettingsProvider: NYPLUniversalLinksSettings & NYPLFeedURLProvider,
@@ -151,9 +153,11 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
          networkExecutor: TPPRequestExecuting,
          uiDelegate: TPPSignInOutBusinessLogicUIDelegate?,
          drmAuthorizer: TPPDRMAuthorizing?,
-         appNetwork: SignInAppNetworking) {
+         appNetwork: SignInAppNetworking,
+         websiteDataClearing: WebsiteDataClearing = WebKitWebsiteDataClearer()) {
         self.uiDelegate = uiDelegate
         self.appNetwork = appNetwork
+        self.websiteDataClearing = websiteDataClearing
         self.libraryAccountID = libraryAccountID
         self.libraryAccountsProvider = libraryAccountsProvider
         self.urlSettingsProvider = urlSettingsProvider
@@ -201,13 +205,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
     private var uiContext: String {
         return uiDelegate?.context ?? "Unknown"
-    }
-
-    /// Metadata reported to Crashlytics when sign-in fails. PP-5381: it carries
-    /// no patron identifier, raw or hashed; `loggableString` drops the
-    /// Authorization header.
-    nonisolated static func signInLoggingContext(request: URLRequest, uiContext: String) -> [String: Any] {
-        ["Request": request.loggableString, "Context": uiContext]
     }
 
     // MARK: - Auth state machine
@@ -331,6 +328,9 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
     /// See `init(...appNetwork:)`.
     let appNetwork: SignInAppNetworking
+
+    /// See `init(...websiteDataClearing:)`.
+    let websiteDataClearing: WebsiteDataClearing
 
     @objc var libraryAccount: Account? {
         return libraryAccountsProvider.account(libraryAccountID)

@@ -347,6 +347,44 @@ if [ "$CH_CLEAN_EXIT" -ne 0 ]; then
   exit 1
 fi
 
+# --- Assert 13: FIXED_FONT_SIZE blocks a new fixed font size, and clears ---
+# when the text uses a text style that grows with the patron's setting.
+cat > Palace/Title.swift <<'EOF'
+import SwiftUI
+struct Title: View {
+    var body: some View { Text("Hi").font(.system(size: 22, weight: .bold)) }
+}
+EOF
+git add Palace/Title.swift
+set +e
+FF_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+FF_EXIT=$?
+set -e
+if [ "$FF_EXIT" -eq 0 ] || ! echo "$FF_OUT" | grep -q "FIXED_FONT_SIZE" \
+   || ! echo "$FF_OUT" | grep -q "Palace/Title.swift:3: fixed font size"; then
+  echo "FAIL: a new fixed font size did not block (exit $FF_EXIT)"
+  echo "$FF_OUT" | sed 's/^/    /'
+  exit 1
+fi
+cat > Palace/Title.swift <<'EOF'
+import SwiftUI
+struct Title: View {
+    var body: some View { Text("Hi").font(.title2.bold()) }
+}
+EOF
+git add Palace/Title.swift
+set +e
+FF_CLEAN_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+FF_CLEAN_EXIT=$?
+set -e
+if [ "$FF_CLEAN_EXIT" -ne 0 ] || echo "$FF_CLEAN_OUT" | grep -q "FIXED_FONT_SIZE"; then
+  echo "FAIL: a text style spuriously blocked (exit $FF_CLEAN_EXIT)"
+  echo "$FF_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git rm -q --cached Palace/Title.swift
+rm -f Palace/Title.swift
+
 # --- Assert 11: FORMATTER_IN_FUNCTION blocks a date formatter built inside a ---
 # function body, and clears when the formatter moves to a configured-
 # once static.
@@ -505,9 +543,10 @@ fi
 git rm -q --cached Palace/RawSession.swift
 rm -f Palace/RawSession.swift
 
-echo "PASS: 12 assertions — hook blocks violations, identifies detector, honors both"
+echo "PASS: 13 assertions — hook blocks violations, identifies detector, honors both"
 echo "      bypass envvars, passes a clean diff (no detector spuriously blocks),"
 echo "      and the unsynchronized-sendable-mock, auth-challenge-async-form,"
-echo "      opaque-blob-egress, formatter-in-function, no-raw-urlsession and swift-sources-compiled"
+echo "      opaque-blob-egress, formatter-in-function, fixed-font-size, no-raw-urlsession"
+echo "      and swift-sources-compiled"
 echo "      detectors each fire on a violation and clean-pass on the fix."
 exit 0

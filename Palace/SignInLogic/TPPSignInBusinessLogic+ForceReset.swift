@@ -36,15 +36,14 @@ private final class ForceResetDefaultsBox: @unchecked Sendable {
 }
 private let forceResetDefaultsBox = ForceResetDefaultsBox()
 
-/// Sendable carrier for the non-Sendable `() -> Void` `completion` closure
-/// captured by WebKit's `@Sendable` `removeData` completion closure (and the
-/// `DispatchQueue.main.async` inside it) in `performForceReset`. Boxing avoids
-/// marking `performForceReset(completion:)` `@Sendable` — which would ripple to
-/// the `Settings/` call site whose closure captures non-Sendable UI state (per
-/// the lane's RIPPLES §3). INVARIANT — the boxed closure is invoked exactly
-/// once, on the main queue (the `DispatchQueue.main.async` inside `removeData`'s
-/// completion). `performForceReset` is driven from the main-thread
-/// developer-settings VC. Mirrors `VoidWorkBox` in `AccountsManager`.
+/// Sendable carrier for the non-Sendable `() -> Void` `completion` closure,
+/// captured by the `@Sendable` completion of
+/// `WebsiteDataClearing.removeAllWebsiteData` (and the `DispatchQueue.main.async`
+/// inside it) in `performForceReset`. Boxing avoids marking
+/// `performForceReset(completion:)` `@Sendable`, which would ripple to the
+/// `Settings/` call site whose closure captures non-Sendable UI state.
+/// INVARIANT: the boxed closure is invoked once per removal callback, on the
+/// main queue. Mirrors `VoidWorkBox` in `AccountsManager`.
 private final class ForceResetCompletionBox: @unchecked Sendable {
     let call: () -> Void
     init(_ call: @escaping () -> Void) { self.call = call }
@@ -181,25 +180,15 @@ extension TPPSignInBusinessLogic {
 
         // 6. WKWebsiteDataStore — ALL data types, unconditionally. This is
         //    the big one Sign Out gates on auth-type routing; reset doesn't.
-        //    `WKWebsiteDataStore.default()`/`.allWebsiteDataTypes()`/`.removeData`
-        //    are `@MainActor`-isolated. `performForceReset` is driven from the
-        //    main-thread developer-settings VC, so assert the isolation for the
-        //    `complete`-mode checker. The `removeData` completion-capture of the
-        //    non-Sendable `completion` param is boxed (`completionBox`) so the
-        //    `@Sendable` closure captures a Sendable carrier rather than the raw
-        //    closure — avoiding a `@Sendable` completion signature that would
-        //    ripple into the non-owned `Settings/` call site.
-        MainActor.assumeIsolated {
-        let dataStore = WKWebsiteDataStore.default()
-        let dataTypes = WKWebsiteDataStore.allWebsiteDataTypes()
-        let epoch = Date(timeIntervalSince1970: 0)
-        dataStore.removeData(ofTypes: dataTypes, modifiedSince: epoch) {
+        //    The completion is boxed (`completionBox`) so the `@Sendable`
+        //    closure captures a Sendable carrier rather than the raw closure,
+        //    which keeps the `Settings/` call site's signature unchanged.
+        websiteDataClearing.removeAllWebsiteData {
             Log.info(#file, "[RESET_ACCOUNT] step 6 ok — WKWebsiteDataStore wiped (all types, since epoch)")
             Log.info(#file, "[RESET_ACCOUNT] complete — patron should be returned to sign-in flow")
             DispatchQueue.main.async {
                 completionBox.call()
             }
-        }
         }
     }
 

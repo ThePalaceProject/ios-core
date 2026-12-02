@@ -9,7 +9,8 @@ the check require the Evidence section when the PR changes Palace/ or
 PalaceTests/, and match `// Known:` markers the diff adds against the
 "Known behavior kept:" line. Without either, the section is optional. A PR
 that changes a path a patron can reach (UI_REACHABLE_*) must name in-app steps
-on its "Simulator:" line.
+on its "Simulator:" line, and what it checked for accessibility on its
+"Accessibility:" line.
 
 Exit codes: 0 clean or exempt, 1 findings, 2 input error.
 """
@@ -26,7 +27,8 @@ from pathlib import Path
 
 TITLE_MAX = 72
 BODY_MAX = 1500
-EVIDENCE_MAX = 600
+# 750 leaves room for the Accessibility line next to the five other keys.
+EVIDENCE_MAX = 750
 EVIDENCE_REQUIRED_ROOTS = ("Palace/", "PalaceTests/")
 EXEMPT_AUTHORS = {"dependabot[bot]"}
 
@@ -110,8 +112,11 @@ def countable_body(body: str) -> str:
 _EVIDENCE_HEADING = re.compile(r"^##[ \t]+Evidence[ \t]*$", re.I | re.M)
 _NEXT_HEADING = re.compile(r"^#{1,6}[ \t]", re.M)
 EVIDENCE_KEYS = ("Red first", "Mutation", "Simulator", "Reviews", "Known behavior kept")
+# Required only when the PR changes a path a patron can reach.
+UI_EVIDENCE_KEYS = ("Accessibility",)
 _KEY_LINE = re.compile(
-    r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(" + "|".join(EVIDENCE_KEYS) + r"):(?:\*\*)?[ \t]*(.*)$",
+    r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(" + "|".join(EVIDENCE_KEYS + UI_EVIDENCE_KEYS)
+    + r"):(?:\*\*)?[ \t]*(.*)$",
     re.I | re.M,
 )
 # "not run: <reason>", "not applicable: <reason>" or "none; <reason>".
@@ -190,6 +195,48 @@ def check_in_app_evidence(section: str | None, ui_paths: list[str]) -> list[str]
     return []
 
 
+# What an Accessibility line can name as checked.
+_A11Y_ASPECT = re.compile(
+    r"voice\s*over|\blabels?\b|reading order|focus order|rotor"
+    r"|text size|dynamic type|largest text|\bAX\d|accessibility (?:size|text|inspector|audit)"
+    r"|\baudit\b|contrast|colou?r|reduce(?:d)? motion|switch control|voice control"
+    r"|tap target|hit target", re.I)
+# A line that names an aspect but says it was not checked.
+_A11Y_NOT_CHECKED = re.compile(
+    r"\b(?:not|never|didn'?t|haven'?t|wasn'?t)\s+(?:been\s+)?(?:check|test|verif|run|audit|tri)\w*"
+    r"|\bskip(?:ped)?\b|\buntested\b|\bunchecked\b", re.I)
+
+
+def check_accessibility_evidence(section: str | None, ui_paths: list[str]) -> list[str]:
+    """A UI-reachable change says on 'Accessibility:' what it checked (VoiceOver,
+    the largest text size, contrast and color, Reduce Motion) and the result.
+    Any other PR may leave the line out, or skip it with a reason."""
+    if section is None:
+        return []
+    values = [m.group(2).strip() for m in _KEY_LINE.finditer(countable_body(section))
+              if m.group(1).lower() == "accessibility"]
+    value = values[0].lstrip("`*_ ").replace("`", "").replace("*", "") if values else None
+    if not ui_paths:
+        if value and (_SKIP.match(value) or value.lower().strip(" .;:") in _BARE_SKIPS):
+            m = _SKIP.match(value)
+            if not m or not m.group(2).strip(" .;"):
+                return [f"Evidence 'Accessibility: {value}' needs a reason after it, "
+                        "e.g. 'not applicable: <reason>'"]
+        return []
+    shown = ", ".join(ui_paths[:3]) + (f" and {len(ui_paths) - 3} more" if len(ui_paths) > 3 else "")
+    if value is None:
+        return [f"Evidence is missing the 'Accessibility:' line; the PR changes {shown}, "
+                "which a patron can reach"]
+    if not value:
+        return ["Evidence 'Accessibility:' is empty"]
+    if (_NOT_IN_APP.search(value) or _A11Y_NOT_CHECKED.search(value) or not _A11Y_ASPECT.search(value)
+            or len(value.split()) < _MIN_STEP_WORDS):
+        return [f"Evidence 'Accessibility:' needs what was checked (VoiceOver labels and order, "
+                f"the largest text size, contrast and color, Reduce Motion) and the result: "
+                f"the PR changes {shown}, which a patron can reach"]
+    return []
+
+
 def check_evidence(section: str | None, required: bool, marker_keys: list[str],
                    ui_change: bool = False) -> list[str]:
     """Findings for the Evidence section. Every key is required, and must be
@@ -209,7 +256,7 @@ def check_evidence(section: str | None, required: bool, marker_keys: list[str],
                         "one line per key")
     values: dict[str, str] = {}
     for m in _KEY_LINE.finditer(visible):
-        key = next(k for k in EVIDENCE_KEYS if k.lower() == m.group(1).lower())
+        key = next(k for k in EVIDENCE_KEYS + UI_EVIDENCE_KEYS if k.lower() == m.group(1).lower())
         values.setdefault(key, m.group(2).strip())
     for key in EVIDENCE_KEYS:
         value = values.get(key)
@@ -288,6 +335,7 @@ def check(title: str, body: str, changed_files: list[str] | None = None,
     ui_paths = ui_reachable_paths(changed_files)
     findings += check_evidence(section, evidence_required(changed_files), marker_keys, bool(ui_paths))
     findings += check_in_app_evidence(section, ui_paths)
+    findings += check_accessibility_evidence(section, ui_paths)
     return findings
 
 
