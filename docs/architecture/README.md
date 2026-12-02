@@ -83,6 +83,7 @@ Refresh the relevant one before changing code in that area.
 
 | Doc | What it covers |
 |---|---|
+| [`ci-test-selection.md`](./ci-test-selection.md) | How the Unit Tests workflow chooses between the full suite and a selected subset, the switches, and the guards that send every doubt to the full suite. |
 | [`testing-rules-rationale.md`](./testing-rules-rationale.md) | The incidents behind the full-suite, green-board, mutation and detector-admission rules in `CLAUDE.md`. |
 | [`mutation-testing.md`](./mutation-testing.md) | First-principles rationale for the mutation-testing system (`palace_mutate.py` and friends) — and what a mutation score cannot tell you. |
 | [`critical-path-mutation-coverage.md`](./critical-path-mutation-coverage.md) | The regex methodology for deciding which surfaces are critical-path, with the recorded run that established the baseline. |

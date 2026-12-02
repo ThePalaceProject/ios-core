@@ -377,7 +377,11 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     selecting and recording the reference toolchain (one line fewer), and from
     242 to 243 when the PalaceAccounts package gained its `swift test` step, and
     from 243 to 244 when the PalaceDownloads one was added, and from 244 to 252
-    when the gate gained its 8-line merge-queue branch. That is
+    when the gate gained its 8-line merge-queue branch, and from 252 to 265
+    when the changes job began writing the test selection (it reads the
+    labels and the switch), the plan step began reading the plan's shard count
+    and mode, the gate began accepting abstained floors only on a partial run,
+    and the floor step began abstaining on one. That is
     the cost of the arm, and it
     is the point: a silent change to what the gate can see is exactly what the
     other two forms failed to catch.
@@ -385,8 +389,8 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     from pathlib import Path
     wf = Path(__file__).resolve().parent.parent.parent / ".github" / "workflows" / "unit-testing.yml"
     runs = effective_runs(wf.read_text())
-    assert len(runs) == 252, (
-        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 252. "
+    assert len(runs) == 265, (
+        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 265. "
         "If a step was added or removed this is correct — update the number. "
         "If nothing changed in the workflow, the extractor's view of it did."
     )
