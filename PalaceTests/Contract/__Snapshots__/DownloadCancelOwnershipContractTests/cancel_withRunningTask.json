@@ -1,0 +1,21 @@
+[
+  {
+    "args" : {
+      "lcpTransferActive" : "false",
+      "state" : "download-needed"
+    },
+    "method" : "registry.setState"
+  },
+  {
+    "args" : {
+      "registryState" : "download-needed"
+    },
+    "method" : "task.cancelByProducingResumeData"
+  },
+  {
+    "args" : {
+      "infoMapped" : "false"
+    },
+    "method" : "pump.schedulePendingStarts"
+  }
+]

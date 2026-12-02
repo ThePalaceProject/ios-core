@@ -12,6 +12,10 @@ on:
     # check applies to pull requests into the branch that requires it, and no
     # feature/** branch requires `build-and-test`.
     branches-ignore: ['feature/**']
+  # The merge queue runs `build` only; the test shards and `report` skip, and
+  # `build-and-test` passes on a green build. The shards already ran on the PR.
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
     inputs:
       shards:
@@ -281,16 +285,16 @@ jobs:
   # against the build artifact above; nothing is rebuilt.
   test:
     needs: [changes, build]
-    if: needs.changes.outputs.run == 'true'
+    if: needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
     runs-on: macos-26
     name: test (shard ${{ matrix.shard }})
     # The shard budget inside ci-run-test-shard.sh interrupts xcodebuild at
-    # 30 minutes so the result bundle is still written, and the shard step's own
-    # timeout-minutes (40) bounds the relaunch after it. This is the backstop
+    # 35 minutes so the result bundle is still written, and the shard step's own
+    # timeout-minutes (45) bounds the relaunch after it. This is the backstop
     # above that: the package tests or the flag-ON leg and the uploads after the
-    # step took up to 6 minutes on 2026-10-12, so 45 cancelled a job whose step
-    # used its full 40 (run 38278109196).
-    timeout-minutes: 55
+    # step took up to 6 minutes on 2026-10-12, so a job limit 5 minutes over the
+    # step cancelled a job whose step used its full time (run 38278109196).
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -339,7 +343,7 @@ jobs:
 
       - name: Run test shard
         id: tests
-        timeout-minutes: 40
+        timeout-minutes: 45
         shell: bash
         env:
           BUILD_CONTEXT: ci
@@ -348,7 +352,11 @@ jobs:
           # phases inside this so it always reaches its report instead of being
           # killed with shard-report.json unwritten (run 38582762222); the two
           # must agree, and test_ci_run_test_shard.py pins them together.
-          SHARD_STEP_SECONDS: '2400'
+          SHARD_STEP_SECONDS: '2700'
+          # When the running pass is interrupted (see ci-run-test-shard.sh).
+          # A shard ran 21-28 minutes on 2026-12-01, so 35 leaves headroom
+          # for a slow simulator start or the serial pass's launch.
+          SHARD_BUDGET_SECONDS: '2100'
         run: |
           set -o pipefail
           scripts/ci-run-test-shard.sh \
@@ -693,6 +701,7 @@ jobs:
   # report job measured complete coverage that meets every floor; or when the
   # `changes` job found nothing that can affect the tests (build, test and
   # report then report `skipped`, which this job reads as a pass only then).
+  # In the merge queue it passes on a green build with test and report skipped.
   build-and-test:
     needs: [changes, build, test, report]
     if: always()
@@ -707,12 +716,21 @@ jobs:
           BUILD: ${{ needs.build.result }}
           TEST: ${{ needs.test.result }}
           REPORT: ${{ needs.report.result }}
+          EVENT: ${{ github.event_name }}
           FLOORS: ${{ needs.report.outputs.coverage_floors }}
           FLOORS_STATUS: ${{ needs.report.outputs.coverage_floors_status }}
         run: |
           echo "changes=$CHANGES run=$RUN build=$BUILD test=$TEST report=$REPORT floors=$FLOORS/$FLOORS_STATUS"
           if [ "$CHANGES" != "success" ]; then
             echo "::error::could not decide whether the tests must run (changes job: $CHANGES)"; exit 1
+          fi
+          if [ "$EVENT" = "merge_group" ]; then
+            if [ "$BUILD" = "success" ] && [ "$TEST" = "skipped" ] && [ "$REPORT" = "skipped" ]; then
+              echo "Merge queue: the build passed; the test shards ran on the pull request."
+              echo "verify=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::merge queue: build=$BUILD test=$TEST report=$REPORT"; exit 1
           fi
           if [ "$RUN" = "false" ]; then
             if [ "$BUILD" = "skipped" ] && [ "$TEST" = "skipped" ] && [ "$REPORT" = "skipped" ]; then
@@ -775,7 +793,7 @@ jobs:
   # publishing to Pages happens on Linux in `publish-report`.
   report:
     needs: [changes, build, test]
-    if: always() && needs.changes.outputs.run == 'true' && needs.build.result != 'skipped' && needs.build.result != 'cancelled'
+    if: always() && github.event_name != 'merge_group' && needs.changes.outputs.run == 'true' && needs.build.result != 'skipped' && needs.build.result != 'cancelled'
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
