@@ -387,12 +387,36 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
             center.post(name: UserDefaults.didChangeNotification, object: self.defaults)
             posted.signal()
         }
-        _ = posted.wait(timeout: .now() + 2)
+        XCTAssertEqual(posted.wait(timeout: .now() + 2), .success)
         watcher.stop()
         let drained = expectation(description: "main queue drained")
         DispatchQueue.main.async { drained.fulfill() }
         wait(for: [drained], timeout: 2)
 
         XCTAssertEqual(selected, [])
+    }
+
+    /// A change queued under an earlier `start` must not reach the callback of a later one.
+    func testRestarting_BeforeAPendingChangeReachesMain_DropsItForBothCallbacks() {
+        registry.accounts = [account(lower)]
+        let center = NotificationCenter()
+        let watcher = makeWatcher(center: center)
+        watcher.start { _ in XCTFail("the first watch was stopped") }
+        setConfiguration(lower)
+
+        let posted = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            center.post(name: UserDefaults.didChangeNotification, object: self.defaults)
+            posted.signal()
+        }
+        XCTAssertEqual(posted.wait(timeout: .now() + 2), .success)
+        watcher.stop()
+        watcher.start { _ in XCTFail("this watch saw no change of its own") }
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
+
+        XCTAssertEqual(selected, [])
+        watcher.stop()
     }
 }
