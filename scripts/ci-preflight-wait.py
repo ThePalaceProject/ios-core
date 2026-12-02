@@ -38,10 +38,11 @@ class ApiError(Exception):
 
 
 def newest(runs: list[dict]) -> dict | None:
-    """The run that started last; a re-run or an edit supersedes earlier runs."""
+    """The run created last (highest id); a re-run or an edit supersedes earlier
+    runs. A queued re-run has no start time yet, so the id is the only order."""
     if not runs:
         return None
-    return max(runs, key=lambda r: (str(r.get("started_at") or ""), int(r.get("id") or 0)))
+    return max(runs, key=lambda r: int(r.get("id") or 0))
 
 
 def state(run: dict | None) -> str:
@@ -59,11 +60,12 @@ def state(run: dict | None) -> str:
     return "pending"
 
 
-def poll_once(fetch: Callable[[str], list[dict]], checks: list[str]) -> dict[str, str]:
-    return {name: state(newest(fetch(name))) for name in checks}
+def poll_once(fetch: Callable[[], list[dict]], checks: list[str]) -> dict[str, str]:
+    runs = fetch()
+    return {name: state(newest([r for r in runs if r.get("name") == name])) for name in checks}
 
 
-def wait(fetch: Callable[[str], list[dict]], checks: list[str], *, deadline_s: float,
+def wait(fetch: Callable[[], list[dict]], checks: list[str], *, deadline_s: float,
          interval_s: float, now: Callable[[], float] = time.monotonic,
          sleep: Callable[[float], None] = time.sleep,
          log: Callable[[str], None] = print) -> int:
@@ -82,9 +84,9 @@ def wait(fetch: Callable[[str], list[dict]], checks: list[str], *, deadline_s: f
         if now() - start >= deadline_s:
             red = sorted(k for k, v in states.items() if v == "red")
             if red:
-                log(f"::error::red at the deadline: {', '.join(red)}. After the fix (a push, "
-                    "a PR text edit or a re-run), use 'Re-run failed jobs' here if no new "
-                    "run started.")
+                log(f"::error::red at the deadline: {', '.join(red)}. After the fix (a PR "
+                    "text edit or a re-run), use 'Re-run failed jobs' on both Unit Tests "
+                    "and NonDRM Build; a push starts new runs of both.")
                 return 1
             log(f"::warning::deadline reached with no red check ({summary}); "
                 "starting the macOS jobs")
@@ -92,10 +94,18 @@ def wait(fetch: Callable[[str], list[dict]], checks: list[str], *, deadline_s: f
         sleep(interval_s)
 
 
+MAX_PAGES = 5
+
+
 def github_fetch(api: str, repo: str, sha: str, token: str,
-                 timeout_s: float = 30) -> Callable[[str], list[dict]]:
-    def fetch(name: str) -> list[dict]:
-        query = urllib.parse.urlencode({"check_name": name, "filter": "all", "per_page": 100})
+                 timeout_s: float = 30) -> Callable[[], list[dict]]:
+    """Every check run on the commit, in one request per 100 runs.
+
+    The token's rate limit is per repository and shared by every workflow, so
+    one listing per poll replaces a request per check name. `filter=all` keeps
+    superseded runs, which `newest` orders itself."""
+    def page(n: int) -> dict:
+        query = urllib.parse.urlencode({"filter": "all", "per_page": 100, "page": n})
         req = urllib.request.Request(
             f"{api}/repos/{repo}/commits/{sha}/check-runs?{query}",
             headers={"Accept": "application/vnd.github+json",
@@ -106,10 +116,18 @@ def github_fetch(api: str, repo: str, sha: str, token: str,
                 body = json.load(resp)
         except (urllib.error.URLError, OSError, ValueError) as exc:
             raise ApiError(str(exc)) from exc
-        runs = body.get("check_runs") if isinstance(body, dict) else None
-        if not isinstance(runs, list):
+        if not isinstance(body, dict) or not isinstance(body.get("check_runs"), list):
             raise ApiError("the response has no check_runs list")
-        return [r for r in runs if isinstance(r, dict) and r.get("name") == name]
+        return body
+
+    def fetch() -> list[dict]:
+        runs: list[dict] = []
+        for n in range(1, MAX_PAGES + 1):
+            body = page(n)
+            runs.extend(r for r in body["check_runs"] if isinstance(r, dict))
+            if len(runs) >= int(body.get("total_count") or 0) or not body["check_runs"]:
+                return runs
+        raise ApiError(f"more than {MAX_PAGES * 100} check runs on the commit")
     return fetch
 
 
@@ -120,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--check", action="append", required=True,
                    help="check run name; repeat for each")
     p.add_argument("--deadline-minutes", type=float, default=20)
-    p.add_argument("--interval-seconds", type=float, default=30)
+    p.add_argument("--interval-seconds", type=float, default=60)
     a = p.parse_args(argv)
     token = os.environ.get("GH_TOKEN", "")
     if not token:

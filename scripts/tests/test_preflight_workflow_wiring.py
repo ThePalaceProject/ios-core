@@ -5,10 +5,10 @@ scripts/ci-preflight-wait.py. These tests read the workflow YAML and evaluate
 the real `if:` conditions and gate script, so a condition that reads right but
 evaluates wrong fails here.
 
-The property that makes skipping safe: `build-nodrm` is a required check and a
-skipped job reports as passed. So a red cheap check must also leave a required
-check red: tooling-integrity or flake-lint are themselves required, and a red
-pr-text must make Unit Tests' `build-and-test` red.
+A skipped job reports as passed, so a red cheap check must leave the required
+checks red, not skipped: Unit Tests' `build-and-test` fails on a red preflight,
+and `build-nodrm` runs on Ubuntu and fails in its first step. Each workflow
+then stays red until it is re-run, whatever the other one saw.
 """
 from __future__ import annotations
 
@@ -101,22 +101,66 @@ def _ctx(event="pull_request", run="true", changes="success", pre="success"):
             "needs.changes.result": changes, "needs.preflight.result": pre}
 
 
-@pytest.mark.parametrize("wf", MACOS)
+NODRM_RUNS_ON = "${{ needs.preflight.result == 'success' && 'macos-26' || 'ubuntu-latest' }}"
+
+
+def nodrm_runner(pre: str) -> str:
+    """The runner the build-nodrm job gets for a preflight result."""
+    build = load("non-drm-build.yml")["jobs"]["build"]
+    assert build["runs-on"] == NODRM_RUNS_ON
+    return "macos-26" if pre == "success" else "ubuntu-latest"
+
+
+def nodrm_stop_step():
+    return load("non-drm-build.yml")["jobs"]["build"]["steps"][0]
+
+
+def run_nodrm_stop_step(pre: str):
+    step = nodrm_stop_step()
+    assert step["env"]["PREFLIGHT"] == "${{ needs.preflight.result }}"
+    return subprocess.run(["bash", "-c", step["run"]], capture_output=True, text=True,
+                          env={**os.environ, "PREFLIGHT": pre})
+
+
+PRS = [("pull_request", "true", "success"),
+       ("pull_request", "", "failure"),          # noDRM builds when `changes` failed
+       ("workflow_dispatch", "true", "success")]
+
+
 @pytest.mark.parametrize("pre", ["failure", "cancelled", "skipped"])
-@pytest.mark.parametrize("event,run,changes", [
-    ("pull_request", "true", "success"),
-    ("pull_request", "", "failure"),          # noDRM builds when `changes` failed
-    ("workflow_dispatch", "true", "success"),
-])
-def test_no_macos_build_unless_preflight_succeeded(wf, pre, event, run, changes):
-    build = load(wf)["jobs"]["build"]
+@pytest.mark.parametrize("event,run,changes", PRS)
+def test_unit_tests_build_skips_unless_preflight_succeeded(pre, event, run, changes):
+    build = load("unit-testing.yml")["jobs"]["build"]
     assert "preflight" in needs(build)
     assert not evaluate(build["if"], _ctx(event, run, changes, pre))
 
 
-@pytest.mark.parametrize("wf", MACOS)
-def test_a_green_preflight_keeps_the_build_running_on_a_pull_request(wf):
-    assert evaluate(load(wf)["jobs"]["build"]["if"], _ctx())
+@pytest.mark.parametrize("pre", ["failure", "cancelled", "skipped"])
+@pytest.mark.parametrize("event,run,changes", PRS)
+def test_build_nodrm_fails_on_ubuntu_unless_preflight_succeeded(pre, event, run, changes):
+    """The job runs (so its required check reports) but never on macOS."""
+    build = load("non-drm-build.yml")["jobs"]["build"]
+    assert "preflight" in needs(build)
+    assert evaluate(build["if"], _ctx(event, run, changes, pre))
+    assert nodrm_runner(pre) == "ubuntu-latest"
+    step = nodrm_stop_step()
+    assert evaluate(step["if"], {"needs.preflight.result": pre})
+    r = run_nodrm_stop_step(pre)
+    assert r.returncode == 1
+    assert f"preflight: {pre}" in r.stdout
+
+
+def test_a_green_preflight_keeps_both_builds_running_on_macos():
+    assert evaluate(load("unit-testing.yml")["jobs"]["build"]["if"], _ctx())
+    assert evaluate(load("non-drm-build.yml")["jobs"]["build"]["if"], _ctx())
+    assert nodrm_runner("success") == "macos-26"
+    assert not evaluate(nodrm_stop_step()["if"], {"needs.preflight.result": "success"})
+
+
+def test_build_nodrm_still_skips_when_no_input_changed():
+    build = load("non-drm-build.yml")["jobs"]["build"]
+    assert not evaluate(build["if"], _ctx(run="false", pre="failure"))
+    assert not evaluate(build["if"], _ctx(event="merge_group", pre="success"))
 
 
 # --- a red cheap check leaves a required check red ---------------------------
@@ -143,20 +187,22 @@ def test_the_gate_reads_the_preflight_result():
 
 @pytest.mark.parametrize("red", CHEAP)
 @pytest.mark.parametrize("run", ["true", "false"])
-def test_a_red_cheap_check_leaves_build_and_test_red(tmp_path, red, run):
-    """The chain end to end: the poll ends red, so preflight fails, the build is
-    skipped, build-nodrm reports skipped (passed), and build-and-test is red."""
+def test_a_red_cheap_check_leaves_the_required_checks_red(tmp_path, red, run):
+    """The chain end to end: the poll ends red, so preflight fails, the Unit Tests
+    build is skipped and build-and-test is red, and build-nodrm fails on Ubuntu."""
     runs = {n: [{"name": n, "id": 1, "status": "completed", "conclusion": "success"}] for n in CHEAP}
     runs[red] = [{"name": red, "id": 1, "status": "completed", "conclusion": "failure"}]
-    rc = pw.wait(lambda n: runs[n], CHEAP, deadline_s=0, interval_s=0,
+    rc = pw.wait(lambda: [r for rs in runs.values() for r in rs], CHEAP, deadline_s=0, interval_s=0,
                  now=lambda: 0, sleep=lambda _s: None, log=lambda _m: None)
     assert rc == 1
     pre = "failure"
-    for wf in MACOS:
-        assert not evaluate(load(wf)["jobs"]["build"]["if"], _ctx(pre=pre))
+    assert not evaluate(load("unit-testing.yml")["jobs"]["build"]["if"], _ctx(pre=pre))
     r = _gate(tmp_path, RUN=run, PREFLIGHT=pre)
     assert r.returncode == 1, r.stdout
     assert "preflight: failure" in r.stdout
+    if run == "true":
+        assert nodrm_runner(pre) == "ubuntu-latest"
+        assert run_nodrm_stop_step(pre).returncode == 1
 
 
 def test_build_and_test_still_passes_a_docs_only_pull_request(tmp_path):

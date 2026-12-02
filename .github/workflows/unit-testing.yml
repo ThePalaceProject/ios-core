@@ -121,7 +121,8 @@ jobs:
   # (scripts/ci-preflight-wait.py). An API error, or a check still absent or
   # running at the deadline, starts macOS. The merge queue, a dispatch and a
   # Dependabot pull request (no pr-text run) pass at once. After a red
-  # preflight with no new push, "Re-run failed jobs" starts the build.
+  # preflight with no new push, "Re-run failed jobs" on both macOS workflows
+  # (Unit Tests and NonDRM Build) starts their builds.
   preflight:
     runs-on: ubuntu-latest
     timeout-minutes: 25

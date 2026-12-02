@@ -95,7 +95,7 @@ def test_build_runs_unless_the_changes_job_found_no_input():
     build = _doc()["jobs"]["build"]
     assert build["needs"] == ["changes", "preflight"]
     cond = " ".join(build["if"].split())
-    assert cond == ("needs.preflight.result == 'success' && github.event_name != 'merge_group' "
+    assert cond == ("github.event_name != 'merge_group' "
                     "&& !cancelled() && (needs.changes.result != 'success' "
                     "|| needs.changes.outputs.run == 'true' || github.event_name != 'pull_request')")
 

@@ -46,8 +46,8 @@ def drive(script, deadline=600, interval=30):
     """`script(poll_index)` returns {name: [runs]} for that poll, or raises."""
     clock, polls, lines = Clock(), [0], []
 
-    def fetch(name):
-        return script(clock.sleeps).get(name, [])
+    def fetch():
+        return [r for runs in script(clock.sleeps).values() for r in runs]
 
     rc = pw.wait(fetch, CHECKS, deadline_s=deadline, interval_s=interval,
                  now=clock.now, sleep=clock.sleep, log=lines.append)
@@ -97,9 +97,17 @@ def test_the_newest_run_decides_even_when_listed_first():
     assert pw.state(pw.newest(runs)) == "red"
 
 
-def test_equal_start_times_fall_back_to_the_higher_id():
-    runs = [run("x", "success", rid=5), run("x", "failure", rid=4)]
+def test_the_higher_id_decides_whatever_the_start_times():
+    runs = [run("x", "success", "2026-12-02T09:00:00Z", rid=5),
+            run("x", "failure", "2026-12-02T10:00:00Z", rid=4)]
     assert pw.state(pw.newest(runs)) == "green"
+
+
+def test_a_queued_rerun_supersedes_an_older_red_run():
+    """A re-run that has not started has no start time; it is still the newest."""
+    runs = [run("pr-text", "failure", rid=7),
+            {"name": "pr-text", "id": 8, "status": "queued", "conclusion": None, "started_at": None}]
+    assert pw.state(pw.newest(runs)) == "pending"
 
 
 def test_an_absent_check_at_the_deadline_starts_macos():
@@ -182,6 +190,10 @@ class _Stub(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 - http.server API
         _Stub.seen.append((self.path, self.headers.get("Authorization")))
         status, body = _Stub.responses.get("status", 200), _Stub.responses.get("body")
+        pages = _Stub.responses.get("pages")
+        if pages is not None:
+            n = int(self.path.rsplit("page=", 1)[1])
+            body = pages[n - 1] if n <= len(pages) else {"total_count": 0, "check_runs": []}
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -211,24 +223,47 @@ def _cli(api, *extra, token="t0ken"):
                           capture_output=True, text=True, env=env, timeout=60)
 
 
-def test_cli_reads_the_check_runs_of_the_head_commit(stub_api):
+def test_cli_reads_all_check_runs_of_the_head_commit_in_one_request(stub_api):
+    """One listing per poll: the token's rate limit is shared by every workflow."""
     _, api = stub_api
-    _Stub.responses = {"body": {"check_runs": [
+    _Stub.responses = {"body": {"total_count": 3, "check_runs": [
         run("tooling-integrity", "success"), run("pr-text", "success"),
         run("flake-lint", "failure")]}}
     r = _cli(api)
     assert r.returncode == 0, r.stdout + r.stderr
-    paths = [p for p, _ in _Stub.seen]
-    assert any(p.startswith("/repos/o/r/commits/abc123/check-runs?check_name=tooling-integrity")
-               for p in paths), paths
+    assert [p for p, _ in _Stub.seen] == [
+        "/repos/o/r/commits/abc123/check-runs?filter=all&per_page=100&page=1"]
     assert all(auth == "Bearer t0ken" for _, auth in _Stub.seen)
+
+
+def test_cli_reads_every_page_when_the_commit_has_more_runs(stub_api):
+    _, api = stub_api
+    filler = [run(f"other-{i}", "success", rid=i) for i in range(100)]
+    _Stub.responses = {"pages": [
+        {"total_count": 102, "check_runs": filler},
+        {"total_count": 102, "check_runs": [run("tooling-integrity", "failure", rid=500),
+                                            run("pr-text", "success", rid=501)]}]}
+    r = _cli(api)
+    assert r.returncode == 1, r.stdout
+    assert "red at the deadline: tooling-integrity" in r.stdout
+    assert len(_Stub.seen) == 2
+
+
+def test_cli_fails_open_past_the_page_limit(stub_api):
+    _, api = stub_api
+    _Stub.responses = {"body": {"total_count": 10_000,
+                                "check_runs": [run("pr-text", "failure", rid=1)] * 100}}
+    r = _cli(api)
+    assert r.returncode == 0, r.stdout
+    assert "could not read the check runs" in r.stdout
+    assert len(_Stub.seen) == pw.MAX_PAGES
 
 
 def test_cli_filters_runs_by_exact_name(stub_api):
     """A run named differently in the response cannot stand in for the check."""
     _, api = stub_api
-    _Stub.responses = {"body": {"check_runs": [run("pr-text-other", "failure"),
-                                                run("tooling-integrity", "failure")]}}
+    _Stub.responses = {"body": {"total_count": 2, "check_runs": [
+        run("pr-text-other", "failure"), run("tooling-integrity", "failure")]}}
     r = _cli(api)
     assert r.returncode == 1, r.stdout
     assert "red at the deadline: tooling-integrity" in r.stdout
