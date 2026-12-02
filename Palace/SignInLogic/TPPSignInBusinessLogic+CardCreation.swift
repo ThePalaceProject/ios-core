@@ -10,6 +10,7 @@ import Foundation
 import CoreLocation
 import SafariServices
 import PalaceUtilities
+import PalaceLogging
 
 // `@preconcurrency`: `CLLocationManagerDelegate` is a nonisolated system
 // protocol; `TPPSignInBusinessLogic` is `@MainActor`. CoreLocation delivers
@@ -20,12 +21,12 @@ import PalaceUtilities
 extension TPPSignInBusinessLogic: @preconcurrency CLLocationManagerDelegate {
     @objc
     func startRegularCardCreation(completion: @escaping (UINavigationController?, Error?) -> Void) {
-        // Bucket A migration: card creation is user-initiated (Sign Up button
-        // tap), so the await window is acceptable. Per contract: wrap in
-        // `Task` because the enclosing `@objc` signature is sync. The await
-        // blocks until details are loaded or the auth doc fetch fails; on
-        // failure we surface the same `nilSignUpURL` error the legacy
-        // `details?.signUpUrl == nil` path produced.
+        // Card creation is user-initiated (Sign Up button tap). Wrap in `Task`
+        // because the enclosing `@objc` signature is sync. The wait for account
+        // readiness is bounded by `accountReadinessTimeout`; if the account
+        // does not load, the patron sees the "can't get your library" error
+        // and can tap again, instead of a "sign-up not supported" message that
+        // is not true.
         guard let account = libraryAccount else {
             let error = NSError(
                 domain: TPPErrorLogger.clientDomain,
@@ -47,7 +48,20 @@ extension TPPSignInBusinessLogic: @preconcurrency CLLocationManagerDelegate {
         // Left as-is (behavior correct, main-thread hop preserved) pending the
         // shared-type decision.
         Task {
-            let details = try? await account.awaitReady()
+            let details: AccountDetails
+            do {
+                details = try await account.awaitReady()
+            } catch {
+                Log.warn(#file, "Card creation: account not ready: \(error)")
+                let notReady = NSError(
+                    domain: TPPErrorLogger.clientDomain,
+                    code: TPPErrorCode.authDocLoadFail.rawValue,
+                    userInfo: [NSLocalizedDescriptionKey: Strings.MyDownloadCenter.libraryLoadError,
+                               NSUnderlyingErrorKey: error]
+                )
+                TPPMainThreadRun.asyncIfNeeded { completion(nil, notReady) }
+                return
+            }
             TPPMainThreadRun.asyncIfNeeded {
                 self.continueRegularCardCreation(with: details, completion: completion)
             }
@@ -59,10 +73,10 @@ extension TPPSignInBusinessLogic: @preconcurrency CLLocationManagerDelegate {
     /// out keeps the existing location-manager flow intact and isolated
     /// from the await boundary.
     private func continueRegularCardCreation(
-        with details: AccountDetails?,
+        with details: AccountDetails,
         completion: @escaping (UINavigationController?, Error?) -> Void
     ) {
-        guard let signUpURL = details?.signUpUrl else {
+        guard let signUpURL = details.signUpUrl else {
             let error = NSError(
                 domain: TPPErrorLogger.clientDomain,
                 code: TPPErrorCode.nilSignUpURL.rawValue,

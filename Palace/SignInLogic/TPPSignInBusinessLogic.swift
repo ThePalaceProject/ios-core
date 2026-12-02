@@ -414,6 +414,14 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// (where `selectedAuthentication` stays nil) could loop the retry.
     private var isAwaitingReadinessForLogIn = false
 
+    /// Bound on the account-readiness waits in sign-in and card creation. On
+    /// timeout the patron sees the sign-in error and can tap again.
+    var accountReadinessTimeout: TimeInterval = Account.defaultReadinessTimeout
+
+    /// The wait started by the latest deferred sign-in tap. Tests join it
+    /// instead of waiting on a deadline.
+    private(set) var readinessRetryTask: Task<Void, Never>?
+
     @objc var selectedAuthentication: AccountDetails.Authentication? {
         get {
             guard _selectedAuthentication == nil else { return _selectedAuthentication }
@@ -691,10 +699,12 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     ///   returns immediately and we re-enter `logIn` on the same run loop turn,
     ///   so manual sign-in (where details have long since loaded) is unchanged.
     /// - Failure path: if readiness resolves to `.detailsFailed` /
-    ///   `.detailsEvicted` (or `selectedAuthentication` is still nil after a
-    ///   successful load — e.g. a genuinely auth-less library), we clear the
-    ///   "signing in" state so the UI is not left spinning. The re-entrancy
-    ///   guard makes this await-then-retry happen at most once per tap.
+    ///   `.detailsEvicted`, or does not resolve within `accountReadinessTimeout`,
+    ///   the patron sees the sign-in error and can tap again. If
+    ///   `selectedAuthentication` is still nil after a successful load (e.g. a
+    ///   genuinely auth-less library), we clear the "signing in" state so the
+    ///   UI is not left spinning. The re-entrancy guard makes this
+    ///   await-then-retry happen at most once per tap.
     private func awaitReadyThenRetryLogIn(with tokenURL: URL?) {
         guard !isAwaitingReadinessForLogIn else { return }
         guard let account = libraryAccount else { return }
@@ -721,13 +731,20 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
         // main thread via the non-`@Sendable` `asyncIfNeeded`.
         // `progressReporter` is held strongly so the finished report still goes
         // out if this object is released while readiness is awaited.
-        Task { [weak self, progressReporter = libraryAccountsProvider] in
+        let readinessTimeout = accountReadinessTimeout
+        readinessRetryTask = Task { [weak self, progressReporter = libraryAccountsProvider] in
             do {
                 _ = try await account.awaitReady()
             } catch {
                 Log.warn(#file, "Sign-in awaited readiness but the auth document did not load: \(error)")
                 progressReporter.reportSignInProgress(.finished)
                 self?.isAwaitingReadinessForLogIn = false
+                if let self {
+                    self.uiDelegate?.businessLogic(self,
+                                                   didEncounterValidationError: error,
+                                                   userFriendlyErrorTitle: Strings.Error.loginErrorTitle,
+                                                   andMessage: Strings.MyDownloadCenter.libraryLoadError)
+                }
                 return
             }
 

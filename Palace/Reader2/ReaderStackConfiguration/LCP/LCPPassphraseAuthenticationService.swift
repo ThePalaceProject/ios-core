@@ -3,6 +3,7 @@ import PalaceBookRegistry
 
 import Foundation
 import PalacePreferences
+import PalaceLogging
 // `@preconcurrency`: ReadiumLCP's license types are not Sendable-audited upstream.
 @preconcurrency import ReadiumLCP
 import PalaceCatalog
@@ -18,37 +19,45 @@ final class LCPPassphraseAuthenticationService: LCPAuthenticating, @unchecked Se
     private let accountsManager: AccountsManager
     private let networkExecutor: TPPNetworkExecutor
     private let settings: TPPSettings
+    private let readinessTimeout: TimeInterval
 
     init(
         bookRegistry: TPPBookRegistryProvider = AppContainer.production().bookRegistry,
         accountsManager: AccountsManager = AppContainer.production().accountsManager,
         networkExecutor: TPPNetworkExecutor = AppContainer.production().networkExecutor,
-        settings: TPPSettings = AppContainer.production().settings
+        settings: TPPSettings = AppContainer.production().settings,
+        readinessTimeout: TimeInterval = Account.defaultReadinessTimeout
     ) {
         self.bookRegistry = bookRegistry
         self.accountsManager = accountsManager
         self.networkExecutor = networkExecutor
         self.settings = settings
+        self.readinessTimeout = readinessTimeout
+    }
+
+    /// The current library's loans URL, read after the account is ready, so an
+    /// LCP open during cold launch does not fail only because the auth document
+    /// is still loading. Nothing upstream bounds this wait (the reader opens the
+    /// publication from a plain `Task`), so it is bounded here; on failure or
+    /// timeout this returns nil and the open fails with the reader's ordinary
+    /// error, which the patron can retry.
+    func loansURLForPassphrase() async -> URL? {
+        guard let currentAccount = accountsManager.currentAccount else {
+            return nil
+        }
+        do {
+            return try await currentAccount.awaitReady().loansUrl
+        } catch {
+            Log.warn(#file, "LCP passphrase: account not ready (\(error)); the open fails and can be retried")
+            return nil
+        }
     }
 
     private func retrievePassphraseFromLoan(for license: LCPAuthenticatedLicense, reason: LCPAuthenticationReason, allowUserInteraction: Bool) async -> String? {
         let licenseId = license.document.id
         let registry = bookRegistry
 
-        // Await `Account.awaitReady()` before reading `loansUrl`, so an LCP open
-        // during cold launch does not fail just because the auth document is
-        // still loading. The LCP fulfillment timeout bounds this (single-timeout
-        // policy).
-        guard let currentAccount = accountsManager.currentAccount else {
-            return nil
-        }
-        let details: AccountDetails
-        do {
-            details = try await currentAccount.awaitReady()
-        } catch {
-            return nil
-        }
-        guard let loansUrl = details.loansUrl else {
+        guard let loansUrl = await loansURLForPassphrase() else {
             return nil
         }
 

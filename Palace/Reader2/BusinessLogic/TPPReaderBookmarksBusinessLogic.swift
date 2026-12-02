@@ -31,6 +31,11 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
     private let currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider
     private let bookmarksFactory: TPPBookmarkFactory
     private let reauthenticator: Reauthenticator
+    private let readinessTimeout: TimeInterval
+
+    /// The latest server post or delete started by `addBookmark` or
+    /// `deleteBookmark`. Tests join it instead of waiting on a deadline.
+    private(set) var serverSyncTask: Task<Void, Never>?
 
     /// Tracks if we've already attempted re-auth during current sync to prevent infinite loops
     private var hasAttemptedReauthDuringSync = false
@@ -40,7 +45,8 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
          drmDeviceID: String?,
          bookRegistryProvider: TPPBookRegistryProvider,
          currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
-         reauthenticator: Reauthenticator = TPPReauthenticator()) {
+         reauthenticator: Reauthenticator = TPPReauthenticator(),
+         readinessTimeout: TimeInterval = Account.defaultReadinessTimeout) {
         self.book = book
         self.publication = r2Publication
         self.drmDeviceID = drmDeviceID
@@ -51,6 +57,7 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
                                                    publication: publication,
                                                    drmDeviceID: drmDeviceID)
         self.reauthenticator = reauthenticator
+        self.readinessTimeout = readinessTimeout
 
         super.init()
     }
@@ -119,7 +126,8 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
         return bookmark
     }
 
-    private func postBookmark(_ bookmark: TPPReadiumBookmark) {
+    // Internal so tests can drive the post without building a Readium locator.
+    func postBookmark(_ bookmark: TPPReadiumBookmark) {
         guard let currentAccount = currentLibraryAccountProvider.currentAccount else {
             self.bookRegistry.add(bookmark, forIdentifier: book.identifier)
             return
@@ -129,9 +137,11 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
         let bookmarkBox = ReadiumBookmarkBox(bookmark)
 
         // Bookmark posting is best-effort: on `AccountLoadError` we log and keep
-        // the bookmark local only. The Task lets us await `Account.awaitReady()`
-        // so the post is not skipped just because the auth document is loading.
-        Task { [weak self] in
+        // the bookmark local only. The Task lets us await account readiness so
+        // the post is not skipped just because the auth document is loading.
+        // The wait is bounded because the registry write below runs only after
+        // it returns; an unbounded wait would never save the bookmark.
+        serverSyncTask = Task { [weak self] in
             guard let self else { return }
             let details: AccountDetails
             do {
@@ -200,10 +210,10 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
             return
         }
 
-        // Best-effort, like `postBookmark`: on `AccountLoadError` we log and skip
-        // the server delete. The deletion log persists so the next successful
-        // sync cleans up; the local delete above has already run.
-        Task { [weak self] in
+        // Best-effort, like `postBookmark`: on `AccountLoadError` (including a
+        // readiness timeout) we log and skip the server delete; the local delete
+        // above has already run.
+        serverSyncTask = Task { [weak self] in
             guard let self else { return }
             let details: AccountDetails
             do {

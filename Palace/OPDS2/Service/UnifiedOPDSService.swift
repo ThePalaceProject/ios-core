@@ -341,33 +341,6 @@ extension UnifiedOPDSService {
         return try await fetchFeed(from: catalogURL, preferOPDS2: true, useToken: false)
     }
 
-    /// Fetches user's loans feed.
-    ///
-    /// Awaits the account's readiness gate before reading `loansUrl`; see
-    /// `OPDSFeedService.fetchLoans`. No `withTimeout` around `awaitReady()`;
-    /// the caller's pipeline owns the timeout.
-    public func fetchLoans(
-        accountsManager: TPPCurrentLibraryAccountProvider = AppContainer.production().accountsManager
-    ) async throws -> UnifiedOPDSFeed {
-        guard let currentAccount = accountsManager.currentAccount else {
-            throw PalaceError.authentication(.accountNotFound)
-        }
-
-        let details: AccountDetails
-        do {
-            details = try await currentAccount.awaitReady()
-        } catch {
-            Log.warn(#file, "fetchLoans: awaitReady failed for account \(currentAccount.uuid): \(error)")
-            throw error
-        }
-
-        guard let loansURL = details.loansUrl else {
-            throw PalaceError.authentication(.accountNotFound)
-        }
-
-        return try await fetchFeed(from: loansURL, preferOPDS2: true, useToken: true, forceRefresh: true)
-    }
-
     /// Fetches a specific page/lane
     public func fetchPage(at url: URL) async throws -> UnifiedOPDSFeed {
         return try await fetchFeed(from: url, preferOPDS2: true, useToken: true)

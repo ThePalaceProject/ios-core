@@ -278,6 +278,10 @@ public final class AudiobookSessionManager: ObservableObject {
     /// `startPlaybackAndSyncPosition`).
     private let readinessTimeout: TimeInterval
 
+    /// Bound on the account-readiness wait in `isUserAuthenticated()`. Nothing
+    /// else bounds that wait: the open monitor only reports a stalled open.
+    private let accountReadinessTimeout: TimeInterval
+
     /// PP-5241: recovers the session after iOS resets its media services
     /// (AVError -11819 / `mediaServicesWereResetNotification`). Observes the
     /// injected `NotificationCenter`; this manager is its host. See
@@ -326,6 +330,7 @@ public final class AudiobookSessionManager: ObservableObject {
         readinessProbeFactory: @escaping @MainActor (Player) -> PlaybackReadinessProbing,
         playbackCommandFactory: @escaping @MainActor (Player) -> PlaybackEngineCommanding,
         readinessTimeout: TimeInterval,
+        accountReadinessTimeout: TimeInterval,
         notificationCenter: NotificationCenter,
         overdriveRefulfillStarter: @escaping @MainActor (TPPBook) -> Void,
         showOpenFailureAlert: @escaping @MainActor (TPPBook, [String: Any]) -> Void,
@@ -350,6 +355,7 @@ public final class AudiobookSessionManager: ObservableObject {
         self.readinessProbeFactory = readinessProbeFactory
         self.playbackCommandFactory = playbackCommandFactory
         self.readinessTimeout = readinessTimeout
+        self.accountReadinessTimeout = accountReadinessTimeout
         self.mediaServicesResetRecovery = MediaServicesResetRecovery(notificationCenter: notificationCenter)
         self.overdriveRefulfillStarter = overdriveRefulfillStarter
         self.showOpenFailureAlert = showOpenFailureAlert
@@ -396,6 +402,7 @@ public final class AudiobookSessionManager: ObservableObject {
             ToolkitPlayerCommand(player: player)
         },
         readinessTimeout: TimeInterval = 2.0,
+        accountReadinessTimeout: TimeInterval = Account.defaultReadinessTimeout,
         notificationCenter: NotificationCenter = .default,
         overdriveRefulfillStarter: @escaping @MainActor (TPPBook) -> Void = { book in
             AppContainer.production().downloadCenter.startDownload(for: book, withRequest: nil)
@@ -422,6 +429,7 @@ public final class AudiobookSessionManager: ObservableObject {
             readinessProbeFactory: readinessProbeFactory,
             playbackCommandFactory: playbackCommandFactory,
             readinessTimeout: readinessTimeout,
+            accountReadinessTimeout: accountReadinessTimeout,
             notificationCenter: notificationCenter,
             overdriveRefulfillStarter: overdriveRefulfillStarter,
             showOpenFailureAlert: showOpenFailureAlert ?? AudiobookOpenFailureAlert.presenter(bookRegistry: appContainer.bookRegistry, openDependencies: appContainer.bookOpenDependencies),
@@ -1583,10 +1591,11 @@ public final class AudiobookSessionManager: ObservableObject {
         )
     }
 
-    /// Awaits `account.awaitReady()` so nil `Account.details` during cold
-    /// launch is not read as "no auth required" (see
-    /// docs/architecture/account-state-machine.md). The 20s session-manager
-    /// timeout is the only timeout on this path.
+    /// Awaits account readiness so nil `Account.details` during cold launch is
+    /// not read as "no auth required" (see
+    /// docs/architecture/account-state-machine.md). The wait is bounded by
+    /// `accountReadinessTimeout`; a timeout takes the stored-credentials
+    /// fallback below, like any other readiness failure.
     // `internal` for AudiobookPositionRestoreTests.
     func isUserAuthenticated() async -> Bool {
         guard let account = accountsManager.currentAccount else {

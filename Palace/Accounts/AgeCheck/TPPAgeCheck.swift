@@ -40,18 +40,24 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
     private var isPresenting = false
     private let ageCheckChoiceStorage: TPPAgeCheckChoiceStorage
     private let presentAgeVerification: @MainActor (UIViewController) -> Void
+    private let readinessTimeout: TimeInterval
     var ageCheckCompleted: Bool = false
 
     let minYear: Int
     let currentYear: Int
     let birthYearList: [Int]
 
-    /// - Parameter presentAgeVerification: shows the age-check screen. Tests
-    ///   pass a spy so the screen never reaches the host app's window.
+    /// - Parameters:
+    ///   - presentAgeVerification: shows the age-check screen. Tests pass a spy
+    ///     so the screen never reaches the host app's window.
+    ///   - readinessTimeout: bound on the account-readiness wait; on timeout
+    ///     the check completes with `false`, as for a failed load.
     init(ageCheckChoiceStorage: TPPAgeCheckChoiceStorage,
-         presentAgeVerification: @escaping @MainActor (UIViewController) -> Void = { TPPPresentationUtils.safelyPresent($0) }) {
+         presentAgeVerification: @escaping @MainActor (UIViewController) -> Void = { TPPPresentationUtils.safelyPresent($0) },
+         readinessTimeout: TimeInterval = Account.defaultReadinessTimeout) {
         self.ageCheckChoiceStorage = ageCheckChoiceStorage
         self.presentAgeVerification = presentAgeVerification
+        self.readinessTimeout = readinessTimeout
         minYear = 1900
         currentYear = Calendar.current.component(.year, from: Date())
         birthYearList = Array(minYear...currentYear)
@@ -66,7 +72,8 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
         //   1. `.detailsLoaded`: queue `continueAgeRequirementCheck` on
         //      `serialQueue` directly.
         //   2. `.detailsFailed`: complete false on `serialQueue`.
-        //   3. Otherwise: await `awaitReady()` in a Task.
+        //   3. Otherwise: await `awaitReady(timeout:)` in a Task; a timeout
+        //      completes false, like a failed load.
         // The fast path must enqueue immediately so `didCompleteAgeCheck`'s
         // serial-queue work sees the queued handlers (TPPAgeCheckTests.testAge*).
         // The non-Sendable provider and completion travel in one box.
@@ -102,6 +109,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
             // `AgeCheckCallbacks`): the account is only read inside the
             // Task via `awaitReady()`, never mutated concurrently here.
             let accountBox = AgeCheckAccountBox(account: currentAccount)
+            let readinessTimeout = self.readinessTimeout
             Task { [weak self] in
                 let accountDetails: AccountDetails
                 do {
