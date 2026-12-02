@@ -160,6 +160,7 @@ jobs:
       # than the baseline's give no verdict: a warning, until it is recorded again.
       - name: Accessibility audit compared with the baseline
         if: ${{ !cancelled() }}
+        shell: bash
         env:
           A11Y_AUDIT_DIR: ${{ runner.temp }}/a11y-audit
         run: |

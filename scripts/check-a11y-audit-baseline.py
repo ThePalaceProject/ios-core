@@ -284,10 +284,17 @@ def main(argv=None) -> int:
         print(f"check-a11y-audit-baseline: wrote {len(out['findings'])} finding(s) to {args.baseline}")
         return 0
 
+    # A screen the audit did not reach fails on any runtime.
+    missing = completeness(records, baseline)
     mismatch = runtime_mismatch(records, baseline)
-    if mismatch:
+    if mismatch and not missing:
         print(f"check-a11y-audit-baseline: no verdict: {mismatch}. Record a new baseline on that runtime.")
         return 3
+    if mismatch:
+        for m in missing:
+            print(m)
+        print(f"check-a11y-audit-baseline: {len(missing)} problem(s); the audit did not run as expected.")
+        return 1
     failures, notes = check(records, baseline)
     for n in notes:
         print(n)

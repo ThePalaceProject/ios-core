@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -137,3 +139,49 @@ def test_accesslint_download_is_pinned_to_its_checksum():
     text = _LEDGER.read_text()
     assert "88dc0d8587df03036d7f3d3e90f7e689b4332ff97577b78d8a8d84499aeb9e7c  ./tools/bin/accesslint" in text
     assert "shasum -a 256 -c -" in text
+
+
+def _code_lines(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def test_no_skip_testing_argument_names_an_audit_class():
+    body = _code_lines(_step("Build and run the journeys")["run"]).replace("\\\n", " ")
+    tokens = shlex.split(body, comments=True)
+    skipped = [tokens[i + 1] if t == "-skip-testing" else t.split(":", 1)[1]
+               for i, t in enumerate(tokens) if t == "-skip-testing" or t.startswith("-skip-testing:")]
+    assert not [s for s in skipped if s.endswith(("AccessibilityAuditTests", "AccessibilityAuditLargestTextTests"))]
+
+
+def test_export_is_on_a_live_line():
+    body = _step("Build and run the journeys")["run"]
+    assert re.search(r'^\s*export TEST_RUNNER_A11Y_AUDIT_OUTPUT="\$A11Y_AUDIT_DIR"', body, re.M)
+
+
+def test_accesslint_checksum_and_cleanup_are_one_live_chain():
+    code = _code_lines(_LEDGER.read_text()).replace("\\\n", " ")
+    chain = next(line for line in code.splitlines() if "accesslint-macos-arm64" in line)
+    assert "shasum -a 256 -c -" in chain.split("||")[0]
+    assert "rm -f ./tools/bin/accesslint" in chain.split("||", 1)[1]
+
+
+def test_gate_fails_without_a_warning_when_the_audit_directory_is_missing(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(_REPO / _CHECKER, repo / _CHECKER)
+    (repo / "PalaceUITests/AccessibilityAudit").mkdir(parents=True)
+    (repo / "PalaceUITests/AccessibilityAudit/baseline.json").write_text(json.dumps(_baseline(KNOWN)))
+    env = {**os.environ, "A11Y_AUDIT_DIR": str(tmp_path / "missing"), "GITHUB_STEP_SUMMARY": str(tmp_path / "s.md")}
+    r = subprocess.run(["bash", "-c", _step("Accessibility audit compared with the baseline")["run"]],
+                       cwd=repo, env=env, capture_output=True, text=True)
+    assert r.returncode == 2
+    assert "::warning" not in r.stdout
+
+
+def test_gate_fails_a_partial_run_on_another_device(tmp_path):
+    base = _baseline(KNOWN)
+    base["expected"].append({"screen": "catalog", "textSize": "default"})
+    r = _run_gate(tmp_path, base, [_record([[ISSUE]] * 3, device="iPhone18,2")])
+    assert r.returncode == 1
+    assert "the audit did not run" in r.stdout
+    assert "::warning" not in r.stdout

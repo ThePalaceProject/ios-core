@@ -433,3 +433,15 @@ def test_records_from_another_device_give_no_verdict(tmp_path):
     r = run(tmp_path, [record(device="iPhone18,2")], baseline())
     assert r.returncode == 3
     assert "the baseline is from iPhone17,1" in r.stdout
+
+
+def test_records_from_two_devices_give_no_verdict(tmp_path):
+    expected = [{"screen": "settings", "textSize": "default"}, {"screen": "catalog", "textSize": "default"}]
+    records = [record(), record(screen="catalog", device="iPhone18,2", passes=[[]] * 3)]
+    r = run(tmp_path, records, baseline(expected=expected))
+    assert r.returncode == 3
+
+
+def test_device_of_a_screen_not_expected_is_ignored(tmp_path):
+    r = run(tmp_path, [record(), record(screen="foo", device="iPhone18,2")], baseline())
+    assert r.returncode == 0, r.stdout

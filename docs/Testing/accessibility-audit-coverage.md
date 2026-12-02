@@ -13,8 +13,8 @@ runtime audit and its baseline work.
 | New fixed font sizes in app code | `scripts/check-fixed-font-size.py` (pre-commit, `verify-pr.sh`, Tooling Checks) | active, blocks added lines |
 | What a screen change checked for accessibility | `Accessibility:` line in the PR template, required by `scripts/check-pr-hygiene.py` | active |
 | Static WCAG 2.1 AA analysis of Swift sources: Reduce Motion, screen titles, touch target sizes | AccessLint, via `.github/workflows/ledger.yml` | non-blocking; the v0.9.5 asset, pinned by SHA-256 |
-| Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run against the baseline |
-| Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | recorded; first screenful only |
+| Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run once the baseline is recorded on the CI device; warns until then |
+| Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | same gate; first screenful only |
 
 ## Runtime audit
 
@@ -75,6 +75,9 @@ verdict. Pull requests into `develop` that change a screen do not run it yet;
 that trigger waits for measured run times and volatility, since each run takes
 a macOS runner. The baseline is recorded from a CI run's `a11y-audit`
 artifact (`--update`, with `--allow-new` only for a new runtime or device).
+The first baseline came from an iPhone 17 Pro Max simulator, and CI uses an
+iPhone 17 Pro, so CI runs warn without a verdict until it is recorded again
+from a CI run. A missing or incomplete record fails on any device.
 
 AccessLint stays: it is the only check for Reduce Motion and screen titles. On
 2 December 2026 it reported 28 findings: 9 Reduce Motion, 11 screen title, 6
