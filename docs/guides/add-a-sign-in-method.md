@@ -46,8 +46,8 @@ sign-in. Sign-in is a critical path, so every branch needs a test.
    `TPPSignInBusinessLogic+SignOut.swift`.
 4. **Re-auth during borrow and download.** `BorrowOperation.failureAuthKind`
    turns the method into `BorrowReducerCore.FailureAuthKind`, which decides
-   what a failed borrow does next. It is an `if` chain, as is
-   `needsAuth`, so the compiler does not flag a missing method in either.
+   what a failed borrow does next. It is an `if` chain, and `needsAuth` is a
+   hand-written `||` list, so the compiler flags a missing method in neither.
    Check `TokenRefreshInterceptor` for
    per-method branches, and the `DownloadUserAccount` protocol (package
    `PalaceDownloads`, conformed by `TPPUserAccount`), which exposes the
