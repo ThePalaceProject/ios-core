@@ -95,6 +95,23 @@ enum TaskProvenance {
         parse(task.taskDescription)[accountKey]
     }
 
+    /// Whether the download's starting library held credentials when it
+    /// started; see `BackgroundDownloadHandler.startingLibraryKeepsDownload`.
+    private static let startedWithCredentialsKey = "cred"
+
+    static func setStartedWithCredentials(_ held: Bool?, on task: URLSessionTask) {
+        guard let held else { return }
+        set(held ? "1" : "0", forKey: startedWithCredentialsKey, on: task)
+    }
+
+    static func startedWithCredentials(of task: URLSessionTask) -> Bool? {
+        switch value(forKey: startedWithCredentialsKey, of: task) {
+        case "1": return true
+        case "0": return false
+        default: return nil
+        }
+    }
+
     /// The co-tenant entry point. `DownloadTaskPersistence` instructs a future
     /// book-id author to add their key *through here* rather than assigning
     /// `taskDescription` directly — but that instruction was unfollowable until
@@ -1071,7 +1088,6 @@ extension TPPNetworkExecutor {
                         Log.info(#file, "Token refresh successful for account \(capturedAccountId ?? "current"), expires in \(tokenResponse.expiresIn)s")
 
                         let queuedTasks = await self.tokenCoordinator.finish(ownedBy: refreshGeneration) ?? []
-                        let retryCount = queuedTasks.count
                         var newTasks = [URLSessionTask]()
 
                         for queued in queuedTasks {
@@ -1123,7 +1139,15 @@ extension TPPNetworkExecutor {
                             // account switch can cancel it while it is in flight.
                             if let registration = TaskProvenance.value(forKey: TaskProvenance.registrationKey, of: oldTask) {
                                 TaskProvenance.set(registration, forKey: TaskProvenance.registrationKey, on: newTask)
-                                self.transport.activeTasksStore.add(newTask)
+                                // An account switch retired the request while the
+                                // refresh ran: its caller hears a cancellation, as
+                                // for a request cancelled in flight.
+                                guard self.transport.activeTasksStore.addRetry(newTask, replacing: oldTask) else {
+                                    newTask.cancel()
+                                    self.failQueuedRetry(oldTask, error: NSError(domain: NSURLErrorDomain,
+                                                                                 code: NSURLErrorCancelled))
+                                    continue
+                                }
                             }
                             // The responder keys completions by identifier, which
                             // another session's task can share with a live request here.
@@ -1134,7 +1158,7 @@ extension TPPNetworkExecutor {
                             oldTask.cancel()
                         }
 
-                        Log.info(#file, "Retrying \(retryCount) failed request(s) with new token")
+                        Log.info(#file, "Retrying \(newTasks.count) failed request(s) with new token")
                         newTasks.forEach { $0.resume() }
 
                         if ownTask == nil {

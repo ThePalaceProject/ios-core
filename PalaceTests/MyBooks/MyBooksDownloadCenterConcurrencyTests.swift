@@ -737,6 +737,10 @@ private final class StartSpyDelegate: DownloadQueueOrchestratorDelegate {
     func startDownloadAsync(for book: TPPBook, withRequest request: URLRequest?) async {
         startCalls.append((book, request))
     }
+
+    func startDownloadAsync(for book: TPPBook, withRequest request: URLRequest?, resumingFrom state: TPPBookState) async {
+        startCalls.append((book, request))
+    }
 }
 
 private final class CancellationSpyDelegate: DownloadCancellationHandlerDelegate {

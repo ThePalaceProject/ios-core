@@ -819,6 +819,73 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         XCTAssertNil(registry.book(forIdentifier: book.identifier))
     }
 
+    /// The composed path: a patron return in A queues on an unreachable server;
+    /// it is held while B (holding the same book id) is current and while A's
+    /// shelf reloads; A's first replay is deferred without a copy, alert or
+    /// spent retry; the next drain confirms it once, under A only.
+    func testQueuedReturn_acrossSwitchAndUnreachableServer_isHeldThenDeferredThenConfirmedOnce() async throws {
+        let book = makeBookWithRevokeURL()
+        registry.addBook(book, state: .downloadSuccessful)
+        let queue = self.queue!
+        let enqueued = LockIsolated<[OfflineAction]>([])
+        let alerts = AlertSpy()
+        let unreachable = NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost)
+        circulation.returnService = makeReturnService(
+            userAccountProvider: { TPPUserAccountMock(libraryUUID: Self.libraryA) },
+            // A revoke response the parser rejects is treated as a completed return.
+            feedFetcher: SequencedFeedFetcher(errors: [unreachable, unreachable, PalaceError.parsing(.opdsFeedInvalid)]),
+            enqueuer: { action in
+                enqueued.withValue { $0.append(action) }
+                await queue.enqueue(action)
+            },
+            alerts: alerts)
+
+        // The patron returns in A while the server is unreachable.
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            circulation.returnService!.returnBook(withIdentifier: book.identifier) { done.resume() }
+        }
+        await joinReturnTasks(circulation.returnService!)
+        let queued = try XCTUnwrap(enqueued.value.first)
+        XCTAssertEqual(enqueued.value.map(\.libraryID), [Self.libraryA])
+        XCTAssertEqual(alerts.count(titled: AlertSpy.returnQueued), 1)
+
+        // B is current and loaded, and its shelf has a book with the same id.
+        switchLibrary(to: Self.libraryB)
+        finishRegistryLoad()
+        await makeCoordinator().registerExecutor()
+        await queue.drainIfOnline()
+        XCTAssertEqual(circulation.returnCalls, [], "A's return does not run while B is current")
+
+        // A is selected again, but its shelf has not reloaded yet.
+        switchLibrary(to: Self.libraryA)
+        await queue.drainIfOnline()
+        XCTAssertEqual(circulation.returnCalls, [], "A's return waits for A's shelf")
+        let held = await queue.actions(withState: .pending)
+        XCTAssertEqual(held.map(\.id), [queued.id])
+        XCTAssertEqual(held.first?.retryCount, 0)
+
+        // A's shelf loads: the replay finds the server still unreachable.
+        finishRegistryLoad()
+        await coordinator._awaitTriggeredDrainsForTesting()
+        await joinReturnTasks(circulation.returnService!)
+        XCTAssertEqual(circulation.returnCalls, [book.identifier])
+        let deferred = await queue.actions(withState: .pending)
+        XCTAssertEqual(deferred.map(\.id), [queued.id], "the same action stays queued")
+        XCTAssertEqual(deferred.first?.retryCount, 0, "an unreachable server spends no retry")
+        XCTAssertEqual(enqueued.value.count, 1, "the replay is not queued again")
+        XCTAssertEqual(alerts.count(titled: AlertSpy.returnQueued), 1, "no second queued alert")
+        XCTAssertNotNil(registry.book(forIdentifier: book.identifier), "the loan stays until the server confirms")
+
+        // The server is back: the next drain confirms A's return and removes it once.
+        await queue.drainIfOnline()
+        await joinReturnTasks(circulation.returnService!)
+        XCTAssertEqual(circulation.returnCalls, [book.identifier, book.identifier])
+        let status = await queue.currentStatus()
+        XCTAssertEqual(status.pendingCount + status.processingCount + status.failedCount, 0)
+        XCTAssertNil(registry.book(forIdentifier: book.identifier))
+        XCTAssertEqual(enqueued.value.count, 1)
+    }
+
     /// Control: the same unreachable error on a return the patron starts
     /// queues it and tells the patron.
     func testPatronReturn_failingAsUnreachable_queuesAndShowsQueuedAlert() async {
