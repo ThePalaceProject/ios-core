@@ -2,11 +2,6 @@
   "_comment": "Pre-existing dangling doc references, tolerated so the gate could land. Nothing new may be added. Fix an entry and delete its line — the gate fails on baseline entries that now resolve, so this cannot go stale.",
   "known_dangling": [
     {
-      "doc": "docs/SystemRequirements.md",
-      "kind": "script",
-      "target": "scripts/mutate.py"
-    },
-    {
       "doc": "docs/Testing/REGRESSION_TEST_MATRIX.md",
       "kind": "script",
       "target": "scripts/regression_crash_harvest.py"
@@ -350,21 +345,6 @@
       "doc": "docs/architecture/mutation-testing.md",
       "kind": "workflow",
       "target": "mutation-on-pr.yml"
-    },
-    {
-      "doc": "docs/architecture/parallel-agent-rebase-walkthrough.md",
-      "kind": "source",
-      "target": "Palace/SignInLogic/AuthReducer.swift"
-    },
-    {
-      "doc": "docs/architecture/pp4156-retro-2026-05-04.md",
-      "kind": "workflow",
-      "target": ".simdrive/journeys/audiobook-download-indicator-stateful.yaml"
-    },
-    {
-      "doc": "docs/architecture/pp4156-retro-2026-05-04.md",
-      "kind": "workflow",
-      "target": "recording.yaml"
     },
     {
       "doc": "docs/architecture/triage-bot-shared-architecture-proposal.md",

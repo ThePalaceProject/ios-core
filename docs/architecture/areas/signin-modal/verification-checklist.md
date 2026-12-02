@@ -69,7 +69,7 @@ PR #907 (`da9875e28`) converted the SAML web view from the last remaining `UIVie
 | `Palace/SignInLogic/SignInWebSheet*.swift` (4 files) | Main target | `SignInWebSheet` view, `SignInWebSheetViewModel` (constructed by 3 callers in `Palace/MyBooks/` + `Palace/SignInLogic/LegacySAMLAuthAdapter.swift`), `SignInWebSheetPresenter.presentOnTop / .dismissTop / .cleanup(uuid:)` (static), `SignInWebViewCoordinator` (`UIViewRepresentable`). |
 | Modal predicate logic | Main target | `SignInModalPredicates` extracted in `ca5a2fb80` / `24dc6021d` / `9ffcfcfcf` (3 attempts to land cleanly) for mutation-gate coverage. Closed the 0%-kill-rate gap reported in `regression_develop_2026_05_11_evening.md`. |
 
-**Next-sprint trunk move:** per `~/.claude/plans/palace-3.2.0-auth-architecture.md`, `Palace/SignInLogic/` (including modal files) is targeted to move under `Palace/Packages/PalaceAuth/`. Coordinate with the auth checklist owner before moving — the modal surface has 9 callers outside `SignInLogic/` that all import from the main target today.
+**Next-sprint trunk move:** `Palace/SignInLogic/` (including modal files) is targeted to move under `Palace/Packages/PalaceAuth/`. Coordinate with the auth checklist owner before moving — the modal surface has 9 callers outside `SignInLogic/` that all import from the main target today.
 
 ---
 

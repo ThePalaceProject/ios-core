@@ -47,7 +47,7 @@ description: Per-area verification reference; refresh before changing this area
 | Module | Owner | Public surface (what changes here is a contract break) |
 |--------|-------|---------------------------------------------------------|
 | `Palace/Packages/PalaceAuth/` | SPM trunk | `AuthErrorClassifier`, `AuthCoordinator`, `AuthOutcome` enum, `AuthCoordinatorSeams` protocols, `AuthDecisionPayload`, `TPPSAMLHelper`, `AuthReducer`, `TokenRequest`, `TPPUserAccountFrontEndValidation` |
-| `Palace/SignInLogic/` | Main target — auth flow UI + business logic | `TPPSignInBusinessLogic` + 7 extensions, `TPPReauthenticator`, `SignInModalView` + sheets, `LegacySAMLAuthAdapter`. **Next-sprint trunk move target** — currently in main, planned to move under PalaceAuth (see `~/.claude/plans/palace-3.2.0-auth-architecture.md`). |
+| `Palace/SignInLogic/` | Main target — auth flow UI + business logic | `TPPSignInBusinessLogic` + 7 extensions, `TPPReauthenticator`, `SignInModalView` + sheets, `LegacySAMLAuthAdapter`. **Next-sprint trunk move target** — currently in main, planned to move under PalaceAuth. |
 | `Palace/Accounts/` | Main target | `Account`, `AccountDetails`, `AccountsManager`, `TPPUserAccount`, the 4 conformance adapters (`CoordinatorUserAccountAdapter`, `CoordinatorSignInModalPresenter`, `CoordinatorAccountProvider`, `TPPReauthenticator+Reauthenticating`) |
 | `Palace/Network/` | Main target | `TPPNetworkResponder` (routes errors), `TPPNetworkExecutor` (sends requests), `URLResponse+TPPAuthentication` extension |
 

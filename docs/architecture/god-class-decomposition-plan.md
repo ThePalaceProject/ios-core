@@ -5,7 +5,7 @@
 ---
 
 <!-- audit-verified: the five 3a extraction PRs (#1361/#1363/#1366/#1367/#1368) + #1360 were
-     authored, SoD-reviewed, and merged to develop this session (2026-07-31); F-016 is the
+     authored, independently reviewed, and merged to develop this session (2026-07-31); F-016 is the
      currentUserAccount nil-window / PR #822 spurious-sign-in-modal class documented in
      verification-checklist.md §5/§7 and preserved verbatim by the 3a-5 AccountCredentialResolver. -->
 

@@ -131,7 +131,7 @@ Tests cover: happy-path auth, auth-error branches, credential persistence, borro
 
 ### Phase 4 — Service-layer singleton purge
 
-Top offender services rewired via injected collaborators. Ran in parallel via 5 agents on disjoint file partitions (see [parallel-agent-rebase-walkthrough.md](./parallel-agent-rebase-walkthrough.md) for the technique):
+Top offender services rewired via injected collaborators. Ran in parallel on disjoint file partitions:
 
 | Agent | Files |
 |---|---|

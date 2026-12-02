@@ -70,7 +70,7 @@ import sim_lock  # noqa: E402  (shared with verify-pr.sh)
 # Derive REPO_ROOT from this script's location (scripts/palace_mutate.py) so the
 # tool works on any host — local dev, GitHub Actions runners, contributors'
 # clones. The previous absolute path silently broke CI: palace_mutate.py would
-# try to read files at `/Users/mauricework/...`, fail with exit 2, and verify-pr's
+# try to read files under one developer's home directory, fail with exit 2, and verify-pr's
 # `|| true` masked the failure so the mutation gate "passed" with zero reports.
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

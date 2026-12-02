@@ -6,8 +6,7 @@
 # witness drift: the method silently is NOT registered as the delegate witness,
 # so the callback is skipped at runtime. This is the exact class that broke
 # web-sheet sign-in on Xcode 26.2 (WKNavigationDelegate.decidePolicyFor with a
-# non-@MainActor decisionHandler) — see
-# .forgeos/wall-failures/2026-07-07-pr1205-wknavigationdelegate-mainactor-witness.md
+# non-@MainActor decisionHandler), PR #1205.
 #
 # It SKIPS benign "nearly matches" between DIFFERENTLY-named methods (e.g.
 # CarPlay `templateApplicationScene(_:didDisconnect:)` ≈ `...(_:didSelect:)`) —

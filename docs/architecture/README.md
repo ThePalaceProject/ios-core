@@ -52,7 +52,6 @@ Refresh the relevant one before changing code in that area.
 |---|---|
 | [`god-class-decomposition-plan.md`](./god-class-decomposition-plan.md) | The wave plan for breaking up the god classes into `Palace/Packages/*`. Extends the triad's Phases 6–7. The map for why files now live where they do. |
 | [`singleton-census.md`](./singleton-census.md) | Captured inventory of `.shared` declarations and reads; feeds the `.shared`-read ratchet. |
-| [`wave3-coupling-map.md`](./wave3-coupling-map.md) | Write-ahead characterization scouting for the decomposition — which seams are genuinely coupled versus incidentally adjacent. |
 | [`swift-concurrency-doctrine.md`](./swift-concurrency-doctrine.md) | How to resolve a concurrency diagnostic: fix by isolation, never `nonisolated(unsafe)`; map shared types before fixing sites. Lifted from the six Swift 6 migration plans when the migration finished at #1199 (`SWIFT_VERSION 6.0` + `complete` on every config, so a violation is now a compile error). Those plans are in git history. |
 
 ## Subsystem designs
@@ -98,9 +97,6 @@ Refresh the relevant one before changing code in that area.
 
 | Doc | What it covers |
 |---|---|
-| [`parallel-agent-rebase-walkthrough.md`](./parallel-agent-rebase-walkthrough.md) | How five concurrent refactor agents on disjoint file partitions were merged into one linear stack via cherry-pick + rebase. The recipe, the conflict-avoidance strategy, and what we would change. |
-| [`pp4156-retro-2026-05-04.md`](./pp4156-retro-2026-05-04.md) | Retrospective on the PP-4156 audiobook download indicator. |
-| [`reviews/2026-08-remedy-ladder-review.md`](./reviews/2026-08-remedy-ladder-review.md) | The remedy-ladder review, recovered verbatim from the reviewing agent's transcript on 2026-08-14. Kept as the input the remedy design was distilled from. |
 
 ## Why these are public
 
@@ -111,8 +107,6 @@ their own app. The PRs that delivered the triad work are public:
 [#866](https://github.com/ThePalaceProject/ios-core/pull/866) and
 [#867](https://github.com/ThePalaceProject/ios-core/pull/867).
 
-Governance and planning artifacts — risk-scored changesets, gate evidence, agent
-run records, intent files, postmortem write-ups — are **not** architecture and
-are not kept in this repository. Their history up to 2026-09-30 is under
-`.forgeos/` in the repo history. Config
+Process artifacts (gate evidence, run records, review transcripts, postmortem
+write-ups) are **not** architecture and are not kept in this repository. Config
 that CI reads lives in [`config/ci/`](../../config/ci/README.md).

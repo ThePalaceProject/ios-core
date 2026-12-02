@@ -54,7 +54,6 @@ Flags:
 Lineage:
   - PP-4421 / HelpSpot 17923 (commit e761a6ed3): canonical fix wraps each
     TextField/SecureField call with `prompt: Text(label).foregroundColor(.secondary)`.
-  - Wall-failure entry: `.forgeos/wall-failures/2026-06-05-pp4421-swiftui-placeholder-a11y.md`.
 """
 
 from __future__ import annotations
