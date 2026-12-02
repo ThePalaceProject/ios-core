@@ -38,9 +38,9 @@ final class LCPPassphraseAuthenticationService: LCPAuthenticating, @unchecked Se
     /// The current library's loans URL, read after the account is ready, so an
     /// LCP open during cold launch does not fail only because the auth document
     /// is still loading. Nothing upstream bounds this wait (the reader opens the
-    /// publication from a plain `Task`), so it is bounded here; on failure or
-    /// timeout this returns nil and the open fails with the reader's ordinary
-    /// error, which the patron can retry.
+    /// publication from a plain `Task`), so it is bounded here. On failure or
+    /// timeout this returns nil, and the open ends with the reader's
+    /// open-failure alert instead of loading forever.
     func loansURLForPassphrase() async -> URL? {
         guard let currentAccount = accountsManager.currentAccount else {
             return nil

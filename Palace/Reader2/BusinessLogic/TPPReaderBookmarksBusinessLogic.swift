@@ -32,6 +32,7 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
     private let bookmarksFactory: TPPBookmarkFactory
     private let reauthenticator: Reauthenticator
     private let readinessTimeout: TimeInterval
+    private let deletionLog: TPPBookmarkDeletionLog
 
     /// The latest server post or delete started by `addBookmark` or
     /// `deleteBookmark`. Tests join it instead of waiting on a deadline.
@@ -46,7 +47,8 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
          bookRegistryProvider: TPPBookRegistryProvider,
          currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
          reauthenticator: Reauthenticator = TPPReauthenticator(),
-         readinessTimeout: TimeInterval = Account.defaultReadinessTimeout) {
+         readinessTimeout: TimeInterval = Account.defaultReadinessTimeout,
+         deletionLog: TPPBookmarkDeletionLog = .shared) {
         self.book = book
         self.publication = r2Publication
         self.drmDeviceID = drmDeviceID
@@ -58,6 +60,7 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
                                                    drmDeviceID: drmDeviceID)
         self.reauthenticator = reauthenticator
         self.readinessTimeout = readinessTimeout
+        self.deletionLog = deletionLog
 
         super.init()
     }
@@ -210,9 +213,14 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
             return
         }
 
+        // Log the deletion before waiting for the account, so the next sync can
+        // delete the server copy (from a previous loan or another device) even
+        // if the account does not load now and the server delete is skipped.
+        deletionLog.logDeletion(annotationId: annotationId, forBook: book.identifier)
+
         // Best-effort, like `postBookmark`: on `AccountLoadError` (including a
-        // readiness timeout) we log and skip the server delete; the local delete
-        // above has already run.
+        // readiness timeout) we skip the server delete; the local delete and the
+        // deletion log above have already run.
         serverSyncTask = Task { [weak self] in
             guard let self else { return }
             let details: AccountDetails
@@ -223,17 +231,13 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
                 return
             }
 
-            // Log the deletion so sync can retry if immediate deletion fails.
-            // This ensures ghost bookmarks (from previous loans or other devices) can be deleted.
-            TPPBookmarkDeletionLog.shared.logDeletion(annotationId: annotationId, forBook: self.book.identifier)
-
             if details.syncPermissionGranted && annotationId.count > 0 {
                 TPPAnnotations.deleteBookmark(annotationId: annotationId) { [weak self] (success) in
                     if success {
                         Log.debug(#file, "Bookmark successfully deleted from server")
                         // Clear from deletion log since it succeeded
-                        if let bookId = self?.book.identifier {
-                            TPPBookmarkDeletionLog.shared.clearDeletion(annotationId: annotationId, forBook: bookId)
+                        if let self {
+                            self.deletionLog.clearDeletion(annotationId: annotationId, forBook: self.book.identifier)
                         }
                     } else {
                         Log.warn(#file, "Failed to delete bookmark from server. Will retry on next sync.")
@@ -327,7 +331,7 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
         var serverBookmarksToDelete = [TPPReadiumBookmark]()
 
         // Get the set of annotation IDs that the user explicitly deleted
-        let pendingDeletions = TPPBookmarkDeletionLog.shared.pendingDeletions(forBook: book.identifier)
+        let pendingDeletions = deletionLog.pendingDeletions(forBook: book.identifier)
 
         for serverBookmark in serverBookmarks {
             if let localBookmark = localBookmarks.first(where: { $0.annotationId == serverBookmark.annotationId }) {
@@ -373,7 +377,7 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
             // Clear successful deletions from the log
             for bookmark in serverBookmarksToDelete {
                 if let annotationId = bookmark.annotationId {
-                    TPPBookmarkDeletionLog.shared.clearDeletion(annotationId: annotationId, forBook: book.identifier)
+                    deletionLog.clearDeletion(annotationId: annotationId, forBook: book.identifier)
                 }
             }
         }

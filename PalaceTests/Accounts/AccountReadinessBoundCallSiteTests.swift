@@ -19,18 +19,38 @@ import PalacePreferences
 
 /// Returns the task's value, or nil if it is still running after `seconds`.
 /// The net matters only when a wait is not bounded: the test then fails here
-/// instead of hanging until the runner kills it.
+/// instead of hanging until the runner kills it. It returns at the net even
+/// when the task ignores cancellation (a completion-handler bridge does).
 private func valueWithinSafetyNet<T: Sendable>(_ task: Task<T, Never>, seconds: UInt64 = 10) async -> T? {
-    await withTaskGroup(of: T?.self) { group in
-        group.addTask { await task.value }
-        group.addTask {
+    let once = ResumeOnce<T?>()
+    let result = await withCheckedContinuation { continuation in
+        once.arm(continuation)
+        Task { once.resume(with: await task.value) }
+        Task {
             try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
-            return nil
+            once.resume(with: nil)
         }
-        let first = await group.next() ?? nil
-        if first == nil { task.cancel() }
-        group.cancelAll()
-        return first
+    }
+    if result == nil { task.cancel() }
+    return result
+}
+
+/// Resumes a continuation exactly once, from whichever caller comes first.
+/// `arm` runs inside `withCheckedContinuation` before either racer starts.
+private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Never>?
+
+    func arm(_ continuation: CheckedContinuation<T, Never>) {
+        lock.withLock { self.continuation = continuation }
+    }
+
+    func resume(with value: T) {
+        let pending = lock.withLock { () -> CheckedContinuation<T, Never>? in
+            defer { continuation = nil }
+            return continuation
+        }
+        pending?.resume(returning: value)
     }
 }
 
@@ -143,6 +163,7 @@ final class AccountReadinessBoundProviderSiteTests: XCTestCase {
 
     private var libraryProvider: TPPCurrentLibraryAccountProviderMock!
     private var registry: TPPBookRegistryMock!
+    private var deletionLog: TPPBookmarkDeletionLog!
     private let bookIdentifier = "never-ready-book"
 
     override func setUp() {
@@ -150,6 +171,7 @@ final class AccountReadinessBoundProviderSiteTests: XCTestCase {
         libraryProvider = TPPCurrentLibraryAccountProviderMock()
         libraryProvider.currentAccount?._setState(.detailsLoading)
         registry = TPPBookRegistryMock()
+        deletionLog = TPPBookmarkDeletionLog(defaults: Self.testUserDefaults())
     }
 
     override func tearDown() {
@@ -158,6 +180,7 @@ final class AccountReadinessBoundProviderSiteTests: XCTestCase {
         #endif
         registry?.registry = [:]
         registry = nil
+        deletionLog = nil
         libraryProvider = nil
         super.tearDown()
     }
@@ -172,7 +195,8 @@ final class AccountReadinessBoundProviderSiteTests: XCTestCase {
             drmDeviceID: "device",
             bookRegistryProvider: registry,
             currentLibraryAccountProvider: libraryProvider,
-            readinessTimeout: 0)
+            readinessTimeout: 0,
+            deletionLog: deletionLog)
     }
 
     private func makeBookmark() -> TPPReadiumBookmark? {
@@ -195,8 +219,8 @@ final class AccountReadinessBoundProviderSiteTests: XCTestCase {
                        "The bookmark must reach the registry, or it is lost when the reader closes")
     }
 
-    /// The server-delete step ends when the account never loads; the local delete has already run.
-    func testDeleteBookmark_whenAccountNeverReady_endsWithinBound() async throws {
+    /// The server-delete step ends when the account never loads, and the deletion is logged so the next sync removes the server copy.
+    func testDeleteBookmark_whenAccountNeverReady_endsWithinBoundAndLogsDeletion() async throws {
         let logic = makeBookmarkLogic()
         let bookmark = try XCTUnwrap(makeBookmark())
         registry.add(bookmark, forIdentifier: bookIdentifier)
@@ -208,6 +232,8 @@ final class AccountReadinessBoundProviderSiteTests: XCTestCase {
 
         XCTAssertNotNil(finished, "nil means the delete was still waiting on the account")
         XCTAssertTrue(registry.readiumBookmarks(forIdentifier: bookIdentifier).isEmpty)
+        XCTAssertEqual(deletionLog.pendingDeletions(forBook: bookIdentifier), ["annotation-1"],
+                       "Without the log entry the next sync brings the server copy back")
     }
 
     /// The age check completes with false (as for a failed load) when the account never loads.
@@ -255,6 +281,57 @@ final class SignInReadinessBoundTests: SignInFlowFixture {
         }
         XCTAssertTrue(libraryMock.reportedSignInProgress.contains(.finished))
         XCTAssertTrue(networkExecutor.executedRequestURLs.isEmpty)
+    }
+
+    /// A deferred tap that loads but finds no auth method releases the once-per-tap guard, so a later tap defers again.
+    func testLogIn_afterLoadWithNoAuthMethod_aLaterTapDefersAgain() async throws {
+        setLoading()
+        await businessLogic.logIn()
+        let first = try XCTUnwrap(businessLogic.readinessRetryTask)
+        setLoaded()
+        let firstFinished = await valueWithinSafetyNet(first)
+        XCTAssertNotNil(firstFinished)
+
+        setLoading()
+        await businessLogic.logIn()
+
+        XCTAssertNotEqual(businessLogic.readinessRetryTask, first,
+                          "A stuck guard drops the second tap without waiting for the account")
+    }
+
+    /// A sign-in tap when the auth document fails to load shows the same sign-in error.
+    func testLogIn_whenAccountLoadFails_showsSignInError() async throws {
+        setLoading()
+
+        await businessLogic.logIn()
+        let task = try XCTUnwrap(businessLogic.readinessRetryTask, "the tap must defer on readiness")
+        setFailed()
+        let finished = await valueWithinSafetyNet(task)
+
+        XCTAssertNotNil(finished)
+        XCTAssertEqual(uiDelegate.validationErrorCount, 1)
+        XCTAssertEqual(uiDelegate.lastMessage, Strings.MyDownloadCenter.libraryLoadError)
+        guard case .authDocumentFetchFailed? = uiDelegate.lastError as? AccountLoadError else {
+            return XCTFail("Expected .authDocumentFetchFailed, got \(String(describing: uiDelegate.lastError))")
+        }
+    }
+
+    /// Sign Up when the auth document fails to load reports the library-load error.
+    func testStartRegularCardCreation_whenAccountLoadFails_reportsLibraryLoadError() async {
+        setFailed()
+        let logic = businessLogic!
+        let creation = Task { @MainActor () -> String in
+            await withCheckedContinuation { continuation in
+                logic.startRegularCardCreation { _, error in
+                    let nsError = error as NSError?
+                    continuation.resume(returning: "\(nsError?.code ?? 0)|\(nsError?.localizedDescription ?? "")")
+                }
+            }
+        }
+
+        let outcome = await valueWithinSafetyNet(creation)
+
+        XCTAssertEqual(outcome, "\(TPPErrorCode.authDocLoadFail.rawValue)|\(Strings.MyDownloadCenter.libraryLoadError)")
     }
 
     /// Sign Up while the account never loads reports "can't get your library", not "sign-up not supported".

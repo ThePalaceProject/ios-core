@@ -123,25 +123,9 @@ extension TPPSignInBusinessLogic {
         guard let account = libraryAccount else { return }
         isAwaitingReadinessForLogIn = true
 
-        // The post-`awaitReady()` work touches main-actor-only state
-        // (`selectedAuthentication`, `logIn`, the sign-in progress report) on a
-        // class that is NOT `@MainActor`. Hopping back via `await MainActor.run {
-        // … self … }` captures non-Sendable `self` in that `@Sendable` body and
-        // trips the `targeted` "capture of 'self' in @Sendable closure"
-        // diagnostic. Use the file's existing `TPPMainThreadRun.asyncIfNeeded`
-        // main-thread hop (a plain, non-`@Sendable` closure) instead. The
-        // re-entrancy guard (`isAwaitingReadinessForLogIn`) is cleared at the END
-        // of the main-thread work on both paths — preserving the "at most once
-        // per tap" window the `defer` previously provided.
-        //
-        // FLAGGED (shared-type dependency): the residual `complete`-mode warning
-        // "passing closure as a 'sending' parameter" on this `Task` fires
-        // because the body captures non-Sendable `account` (`Account`, owned by
-        // the Accounts module) and non-Sendable `self` (`TPPSignInBusinessLogic`).
-        // Closing it requires either `Account: Sendable` or
-        // `TPPSignInBusinessLogic: @MainActor`. Runtime is
-        // correct: `awaitReady()` is awaited, then all state mutation hops to the
-        // main thread via the non-`@Sendable` `asyncIfNeeded`.
+        // The Task inherits the type's main-actor isolation, so the work after
+        // the wait runs on main. The re-entrancy guard is cleared at the end of
+        // that work on every path, so a tap is retried at most once.
         // `progressReporter` is held strongly so the finished report still goes
         // out if this object is released while readiness is awaited.
         let readinessTimeout = accountReadinessTimeout

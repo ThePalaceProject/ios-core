@@ -57,14 +57,16 @@ description: Per-area verification reference; refresh before changing this area
 - `Palace/MyBooks/MyBooks/MyBooksViewModel.swift:286`
 - `Palace/Settings/TPPSettingsAccountsList.swift:186`
 
-**`awaitReady()` consumer call sites** (Bucket A migration, must not regress to direct `details?` reads):
-- `Palace/OPDS2/OPDSFeedService.swift:353`
-- `Palace/OPDS2/Service/UnifiedOPDSService.swift:364`
-- `Palace/CarPlay/CarPlayAudiobookBridge.swift:66`
-- `Palace/Reader2/BusinessLogic/TPPReaderBookmarksBusinessLogic.swift:132, 200`
-- `Palace/Reader2/ReaderStackConfiguration/LCP/LCPPassphraseAuthenticationService.swift:47`
-- `Palace/Audiobooks/AudiobookSessionManager.swift:1073`
-- `Palace/SignInLogic/TPPSignInBusinessLogic+CardCreation.swift:32`
+**`awaitReady(timeout:)` consumer call sites** (Bucket A migration, must not regress to direct `details?` reads; each passes an injected bound, PP-5707):
+- `Palace/CarPlay/CarPlayAudiobookBridge.swift` (`CarPlayAuthHelper.isAuthenticated`)
+- `Palace/Reader2/BusinessLogic/TPPReaderBookmarksBusinessLogic.swift` (`postBookmark`, `didDeleteBookmark`)
+- `Palace/Reader2/ReaderStackConfiguration/LCP/LCPPassphraseAuthenticationService.swift` (`loansURLForPassphrase`)
+- `Palace/Audiobooks/AudiobookSessionManager+ContentOpenPolicy.swift` (`isUserAuthenticated`)
+- `Palace/SignInLogic/TPPSignInBusinessLogic+LibraryDocument.swift` (`awaitReadyThenRetryLogIn`)
+- `Palace/SignInLogic/TPPSignInBusinessLogic+CardCreation.swift` (`startRegularCardCreation`)
+- `Palace/Accounts/AgeCheck/TPPAgeCheck.swift` (`verifyCurrentAccountAgeRequirement`)
+- `Palace/Notifications/NotificationService.swift` (`decideHoldNavigation`, `updateToken`)
+- `Palace/Book/Models/TPPBookRegistryAsync.swift`, `Palace/Accounts/Library/AccountsManagerAccountScopeAdapter.swift`
 
 ---
 
