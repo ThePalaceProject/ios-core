@@ -145,17 +145,24 @@ final class RemotePositionWriterOwnershipTests: XCTestCase {
         XCTAssertEqual(adapter.postedPayloads, ["first", "fresh"])
     }
 
-    /// A save after the window ends posts at once even while a flush still posts.
-    func testSave_OutsideWindowWhileFlushPosts_PostsNow() async throws {
+    /// A save after the window ends queues while a flush still posts, so one
+    /// book never has two posts in flight; it posts when the flush ends.
+    func testSave_OutsideWindowWhileFlushPosts_QueuesBehindIt() async throws {
         try await postThenQueue(queued: "flushing")
         await fireFlushes()
         try await waitPosts(2)
         clock.advance(by: 20)
 
-        let now = startSave("fresh")
+        let id = try await save("fresh")
+        XCTAssertNil(id)
+        XCTAssertEqual(adapter.postCount, 2, "no second post while the flush is in flight")
+
+        adapter.releaseNext()
+        try await awaitHeldFlushes()
+        XCTAssertEqual(scheduler.delays, [0], "the window has ended, so it posts as soon as the flush ends")
+        await fireFlushes()
         try await waitPosts(3)
         adapter.releaseAll()
-        _ = try await value(now)
         try await awaitHeldFlushes()
 
         XCTAssertEqual(adapter.postedPayloads, ["first", "flushing", "fresh"])
@@ -622,6 +629,9 @@ final class FakeBackgroundTasks: @unchecked Sendable {
     var begunIDs: [Int] { lock.lock(); defer { lock.unlock() }; return _begun }
     var endedIDs: [Int] { lock.lock(); defer { lock.unlock() }; return _ended }
     var endCount: Int { endedIDs.count }
+    /// Begins and ends in the order they happened, as "begin:<id>" and "end:<id>".
+    var events: [String] { lock.lock(); defer { lock.unlock() }; return _events }
+    private var _events: [String] = []
 
     var hooks: PositionBackgroundTasks {
         PositionBackgroundTasks(
@@ -631,6 +641,7 @@ final class FakeBackgroundTasks: @unchecked Sendable {
                     let id = nextID
                     nextID += 1
                     _begun.append(id)
+                    _events.append("begin:\(id)")
                     handlers[id] = onExpiration
                     return (id, _expireDuringBegin)
                 }()
@@ -640,6 +651,7 @@ final class FakeBackgroundTasks: @unchecked Sendable {
             end: { [self] id in
                 lock.lock(); defer { lock.unlock() }
                 _ended.append(id)
+                _events.append("end:\(id)")
             }
         )
     }
@@ -672,7 +684,16 @@ final class GatedAdapter: PositionNetworkAdapter, @unchecked Sendable {
     var pendingCount: Int { lock.lock(); defer { lock.unlock() }; return pending.count }
     var cancelledCallCount: Int { lock.lock(); defer { lock.unlock() }; return _cancelled }
 
+    /// Whether each post that reached the adapter was a final one, in order.
+    var postedFinals: [Bool] { lock.lock(); defer { lock.unlock() }; return finals }
+    private var finals: [Bool] = []
+
     func post(_ snapshot: PositionSnapshot) async throws -> ServerPositionID {
+        try await post(snapshot, final: false)
+    }
+
+    func post(_ snapshot: PositionSnapshot, final: Bool) async throws -> ServerPositionID {
+        lock.lock(); finals.append(final); lock.unlock()
         defer { noteReturned() }
         return try await withTaskCancellationHandler {
             try await suspend(snapshot)

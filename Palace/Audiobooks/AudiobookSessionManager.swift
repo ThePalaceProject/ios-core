@@ -359,7 +359,7 @@ public final class AudiobookSessionManager: ObservableObject {
         self.openMonitor = openMonitor
         self.makeLoader = makeLoader
         Log.info(#file, "AudiobookSessionManager initialized")
-        nowPlayingCoordinator = NowPlayingCoordinator()
+        nowPlayingCoordinator = NowPlayingCoordinator(engineProbe: { [weak self] in self?.nowPlayingEngineReading() })
         // Note: Remote commands are handled by the toolkit's MediaControlPublisher.
         // This manager now owns the full audiobook lifecycle (load → bind → play)
         // directly via AudiobookLoader; no pub/sub handoff is needed.
@@ -490,24 +490,6 @@ public final class AudiobookSessionManager: ObservableObject {
                 }
                 .store(in: &lifecycleCancellables)
         }
-    }
-
-    /// Force-persists the current playback position IF a session is active.
-    /// Called from the background / terminate observers wired in
-    /// `subscribeToAppLifecyclePositionPersistence`. Best-effort and
-    /// non-destructive: when no session is bound it is a pure no-op, so a
-    /// background/terminate during a cold launch (nothing playing) never
-    /// writes a stale position.
-    func persistActivePositionForLifecycleEvent() {
-        guard Self.shouldPersistLifecyclePosition(
-            hasManager: manager != nil,
-            hasBook: currentBook != nil,
-            hasModel: playbackModel != nil
-        ) else { return }
-        // `persistLocation()` force-saves the model's current location,
-        // bypassing the autosave suppression window — identical to the path
-        // the deleted toolkit keeper invoked on background/terminate.
-        playbackModel?.persistLocation()
     }
 
     private func handleRegistryStateChange(identifier: String, state: TPPBookState) {
@@ -1649,6 +1631,10 @@ public final class AudiobookSessionManager: ObservableObject {
             (isPlaying, state) = applied
         }
 
+        // This sink runs on a later main-queue turn than the toolkit's save
+        // of the paused or chapter-end position, so the flush sends that save.
+        postRemotePositionIfSettled(after: managerState, bookId: bookId)
+
         switch managerState {
         case .playbackBegan(let position):
             Log.debug(#file, "Playback began at: \(position.timestamp)")
@@ -1922,6 +1908,12 @@ public final class AudiobookSessionManager: ObservableObject {
         isPlaying = false
         state = newState
         playbackStatePublisher.send(state)
+    }
+
+    /// The bound player's state for the Now Playing dry-stream event (code 403).
+    private func nowPlayingEngineReading() -> NowPlayingEngineReading? {
+        guard let player = audiobook?.player else { return nil }
+        return NowPlayingEngineReading(player: player)
     }
 
     private func updateNowPlayingInfo(position: TrackPosition, snapshot: PlaybackSnapshot? = nil) {
