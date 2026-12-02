@@ -170,11 +170,17 @@ final class CrawlerPageBudgetTests: XCTestCase {
                                              currentAppVersion: nil, maxPages: 5)
         let firstPage = try OPDS2CatalogsFeed.fromData(EndlessPagesFetcher.page(offset: 0))
 
-        let result = await crawler.crawlRemainingPages(firstPage: firstPage,
-                                                       baseURL: URL(string: "https://registry.example.com/libraries")!,
-                                                       existingPublications: [], feedMetadata: nil)
+        let crawl = Task { () -> String in
+            let result = await crawler.crawlRemainingPages(firstPage: firstPage,
+                                                           baseURL: URL(string: "https://registry.example.com/libraries")!,
+                                                           existingPublications: [], feedMetadata: nil)
+            if case .failure = result { return "failure" }
+            return "\(result)"
+        }
 
-        guard case .failure = result else { return XCTFail("expected failure, got \(result)") }
+        let outcome = await valueWithinNet(crawl)
+
+        XCTAssertEqual(outcome, "failure", "nil means the crawl was still fetching new pages")
         XCTAssertEqual(fetcher.fetchCount, 5)
     }
 
@@ -186,10 +192,16 @@ final class CrawlerPageBudgetTests: XCTestCase {
         let fetcher = LoopingFetcher()
         let crawler = LibraryRegistryCrawler(fetcher: fetcher, hash: "h", stateDirectory: stateDir, currentAppVersion: nil)
 
-        let result = await crawler.crawl(baseURL: URL(string: "https://registry.example.com/libraries")!,
-                                         existingPublications: [], feedMetadata: nil)
+        let crawl = Task { () -> String in
+            let result = await crawler.crawl(baseURL: URL(string: "https://registry.example.com/libraries")!,
+                                             existingPublications: [], feedMetadata: nil)
+            if case .failure = result { return "failure" }
+            return "\(result)"
+        }
 
-        guard case .failure = result else { return XCTFail("expected failure, got \(result)") }
+        let outcome = await valueWithinNet(crawl)
+
+        XCTAssertEqual(outcome, "failure", "nil means the crawl was still following the looping link")
         XCTAssertLessThanOrEqual(fetcher.fetchCount, 3)
     }
 }
@@ -287,6 +299,7 @@ private func valueWithinNet<T: Sendable>(_ task: Task<T, Never>, seconds: UInt64
             return nil
         }
         let first = await group.next() ?? nil
+        if first == nil { task.cancel() }
         group.cancelAll()
         return first
     }
