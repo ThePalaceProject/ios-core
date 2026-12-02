@@ -306,7 +306,7 @@ def check_evidence(section: str | None, required: bool, marker_keys: list[str],
 # letter, so words ("decade") and plain numbers are not read as one. A token
 # inside a UUID (a simulator UDID), a path or a URL is not a commit of this PR.
 _CITED_SHA = re.compile(
-    r"(?<![\w/.:-])((?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})(?![\w/-])")
+    r"(?<![\w/:-])((?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})(?![\w/-])")
 
 
 class Commit:
@@ -367,18 +367,38 @@ def cited_shas(section: str | None) -> list[tuple[str, str]]:
     return hits
 
 
-def check_cited_commits(section: str | None, commits: list[Commit] | None) -> list[str]:
-    """Each commit the Evidence section names is one of the PR's commits."""
+def _submodule_paths() -> tuple[str, ...]:
+    gitmodules = Path(__file__).resolve().parents[1] / ".gitmodules"
+    try:
+        text = gitmodules.read_text(encoding="utf-8")
+    except OSError:
+        return ("ios-audiobooktoolkit", "ios-audiobook-overdrive")
+    return tuple(re.findall(r"^\s*path\s*=\s*(\S+)", text, re.M))
+
+
+def cited_commit_findings(section: str | None, commits: list[Commit] | None,
+                          changed_files: list[str] | None = None) -> tuple[list[str], list[str]]:
+    """(failures, warnings) for the commits the Evidence section names. A named
+    commit is one of the PR's commits or a parent of one (the base it starts
+    from, as on a 'Red first' line). When the PR moves a submodule, a commit
+    the check cannot place may be in the submodule, so it warns instead."""
     if not commits:
-        return []
-    findings = []
+        return [], []
+    known = {c.sha for c in commits} | {p for c in commits for p in c.parents or []}
+    in_submodule = [f for f in changed_files or [] if f in _submodule_paths()]
+    failures, warns = [], []
     for key, short in cited_shas(section):
-        if _resolve(short, commits) is None:
-            where = f"'{key}:'" if key else "the Evidence section"
-            findings.append(f"Evidence {where} names commit {short}, which is not one of this PR's "
+        if any(sha.startswith(short.lower()) for sha in known):
+            continue
+        where = f"'{key}:'" if key else "the Evidence section"
+        if in_submodule:
+            warns.append(f"Evidence {where} names commit {short}, which is not one of this PR's "
+                         f"commits; if it is a commit in {', '.join(in_submodule)}, say so on that line")
+        else:
+            failures.append(f"Evidence {where} names commit {short}, which is not one of this PR's "
                             f"{len(commits)} commits; name a commit from this PR (the head after "
                             "the last push, or the commit the review approved)")
-    return findings
+    return failures, warns
 
 
 def _after(cited: Commit, commits: list[Commit]) -> list[Commit] | None:
@@ -400,9 +420,10 @@ def _after(cited: Commit, commits: list[Commit]) -> list[Commit] | None:
 
 
 def review_drift_warnings(section: str | None, commits: list[Commit] | None) -> list[str]:
-    """Warn when commits after the reviewed commit change files. A merge commit
-    whose other parent is outside the PR (a merge of the base branch) does not
-    count; the PR's own commits it brings in are counted on their own."""
+    """Warn when commits after the reviewed commit change files. Merge commits
+    do not count: a merge of the base branch brings in reviewed base commits,
+    and a merge of two PR lines brings in PR commits that are counted on their
+    own. Edits made while resolving a merge conflict are not seen."""
     if not commits:
         return []
     reviewed = [c for key, short in cited_shas(section) if key == "Reviews"
@@ -467,13 +488,16 @@ def check(title: str, body: str, changed_files: list[str] | None = None,
     findings += check_evidence(section, evidence_required(changed_files), marker_keys, bool(ui_paths))
     findings += check_in_app_evidence(section, ui_paths)
     findings += check_accessibility_evidence(section, ui_paths)
-    findings += check_cited_commits(section, commits)
+    findings += cited_commit_findings(section, commits, changed_files)[0]
     return findings
 
 
-def warnings(body: str, commits: list[Commit] | None = None) -> list[str]:
+def warnings(body: str, commits: list[Commit] | None = None,
+             changed_files: list[str] | None = None) -> list[str]:
     """Findings that do not fail the check."""
-    return review_drift_warnings(split_evidence(body or "")[1], commits)
+    section = split_evidence(body or "")[1]
+    return (cited_commit_findings(section, commits, changed_files)[1]
+            + review_drift_warnings(section, commits))
 
 
 def _load(args) -> tuple[str, str, str]:
@@ -530,7 +554,7 @@ def main(argv=None) -> int:
 
     findings = check(title, body, changed, diff_text, commits)
     prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else "warning: "
-    for w in warnings(body, commits):
+    for w in warnings(body, commits, changed):
         print(f"{prefix}{w}")
     if not findings:
         print("check-pr-hygiene: title and body follow the writing conventions")

@@ -889,7 +889,7 @@ def test_accessibility_line_inside_an_html_comment_does_not_count(tmp_path):
 
 # --- Commits named in Evidence ------------------------------------------------
 
-BASE_TIP = "f" * 39 + "1"
+BASE_TIP = "5e" * 20
 CODE_FIX = "2b3c4d5e6f708192a3b4c5d6e7f8091234567891"
 BASE_MERGE = "3c4d5e6f708192a3b4c5d6e7f809123456789123"
 FIRST = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
@@ -1062,3 +1062,55 @@ def test_workflow_step_still_checks_when_the_commits_are_refused(tmp_path):
     r = _run_step(tmp_path, body, PRODUCT_FILES, CLEAN_DIFF, commits_fail=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "::warning::could not list the PR's commits" in r.stdout
+
+
+def test_a_red_first_line_may_name_the_base_commit_the_pr_starts_from(tmp_path):
+    body = _reviewed_at("1a2b3c4").replace(
+        "- Red first: ProblemDocumentTests.testShowTitleFalse_DropsTitle",
+        f"- Red first: ProblemDocumentTests failed on {BASE_TIP[:9]} before the fix")
+    r = run_commits(tmp_path, body, TWO_COMMITS)
+    assert r.returncode == 0, r.stdout
+
+
+def test_both_ends_of_a_commit_range_are_matched(tmp_path):
+    body = _reviewed_at("1a2b3c4").replace(
+        "- Simulator: signed in", f"- Simulator: built {FIRST[:9]}..9f8e7d6c5, signed in")
+    r = run_commits(tmp_path, body, TWO_COMMITS)
+    assert r.returncode == 1
+    assert "names commit 9f8e7d6c5" in r.stdout
+
+
+def test_an_unknown_commit_only_warns_when_the_pr_moves_a_submodule(tmp_path):
+    # The named commit may be in the submodule, whose history the check does not read.
+    r = run_commits(tmp_path, _reviewed_at("b9e4252"), TWO_COMMITS,
+                    files=PRODUCT_FILES + ["ios-audiobooktoolkit"])
+    assert r.returncode == 0, r.stdout
+    assert "warning: Evidence 'Reviews:' names commit b9e4252" in r.stdout
+    assert "ios-audiobooktoolkit" in r.stdout
+
+
+def test_a_merge_of_two_pr_lines_after_the_review_does_not_warn(tmp_path):
+    side = "4d5e6f708192a3b4c5d6e7f80912345678912345"
+    commits = [(FIRST, [BASE_TIP], ["a.swift"]), (side, [FIRST], ["b.swift"]),
+               (REVIEWED, [FIRST], ["c.swift"]), (BASE_MERGE, [REVIEWED, side], None)]
+    r = run_commits(tmp_path, _reviewed_at("1a2b3c4"), commits)
+    # The side commit is not after the reviewed one; the merge itself does not count.
+    assert "warning" not in r.stdout, r.stdout
+
+
+def test_workflow_step_reads_paths_for_the_newest_30_commits_only(tmp_path):
+    shas = [f"{i:02d}" + "ab" * 19 for i in range(35)]
+    commits = [(shas[0], [BASE_TIP], ["Palace/A.swift"])] + [
+        (shas[i], [shas[i - 1]], [f"Palace/F{i}.swift"]) for i in range(1, 35)]
+    body = CLEAN_BODY + EVIDENCE.replace("approved at 1a2b3c4", f"approved at {shas[0][:9]}")
+    r = _run_step(tmp_path, body, PRODUCT_FILES, CLEAN_DIFF, commits=commits)
+    calls_ok = "unexpected gh call" not in r.stderr
+    assert r.returncode == 0 and calls_ok, r.stdout + r.stderr
+    assert "34 commit(s) after the reviewed commit" in r.stdout
+    # Commits 1-4 are older than the newest 30, so their paths are not read.
+    assert "change Palace/F5.swift," in r.stdout and "Palace/F4.swift" not in r.stdout
+
+
+def test_workflow_checks_out_gitmodules_for_the_submodule_paths():
+    _, job, _ = _hygiene_step()
+    assert ".gitmodules" in job["steps"][0]["with"]["sparse-checkout"]

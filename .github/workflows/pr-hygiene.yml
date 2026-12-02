@@ -22,6 +22,7 @@ jobs:
           sparse-checkout: |
             scripts/check-pr-hygiene.py
             scripts/list-known-behaviors.py
+            .gitmodules
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -31,7 +32,9 @@ jobs:
       # full diff for very large PRs; the check then runs without the marker match.
       # The commit list (sha, parents, then each non-merge commit's paths) lets
       # the check match the commits Evidence names against the PR's own. The
-      # commits endpoint stops at 250, so a longer PR skips that match.
+      # commits endpoint stops at 250, so a longer PR skips that match. Paths are
+      # read for the newest 30 non-merge commits only (one API call each); an
+      # older commit after the review still warns, without its paths.
       - name: PR title and body follow the writing conventions
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,9 +54,11 @@ jobs:
             gh api --paginate "repos/$REPO/pulls/$PR/commits" \
               --jq '.[] | "\(.sha) \([.parents[].sha] | join(" "))"' > "$RUNNER_TEMP/pr-commit-shas.txt" || return 1
             [ "$(wc -l < "$RUNNER_TEMP/pr-commit-shas.txt")" -lt 250 ] || return 1
+            awk 'NF == 2 { print $1 }' "$RUNNER_TEMP/pr-commit-shas.txt" | tail -n 30 \
+              > "$RUNNER_TEMP/pr-commits-with-paths.txt"
             while read -r sha parents; do
               echo "$sha $parents"
-              if [ "$(wc -w <<< "$parents")" -eq 1 ]; then
+              if grep -qx "$sha" "$RUNNER_TEMP/pr-commits-with-paths.txt"; then
                 gh api --paginate "repos/$REPO/commits/$sha" --jq '.files[].filename' | sed 's/^/  /' || return 1
               fi
             done < "$RUNNER_TEMP/pr-commit-shas.txt"
