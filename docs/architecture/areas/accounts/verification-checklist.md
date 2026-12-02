@@ -1,70 +1,77 @@
 ---
 name: accounts-verification-checklist
+purpose: What to verify before changing library selection, the per-library load state, or per-library credential storage.
+read_when: You change AccountsManager.currentAccount, Account.LoadState or its drivers, AccountLoadError, or how a TPPUserAccount is resolved for a library.
+related: [../../account-state-machine.md, ../../domain-model.md, ../auth/verification-checklist.md]
 type: evolving
 status: active
 created: 2026-05-28
-last_refresh: 2026-05-28
-freshness_window: 180d
-owners: [accounts]
 description: Per-area verification reference; refresh before changing this area
 ---
 
 
 # Accounts area — verification checklist
 
-**Owner area:** `Palace/Accounts/` — `Account.swift`, `Account+State.swift`, `Account+profileDocument.swift`, `Account+TPPLibraryAccountReadable.swift`, `AccountsManager.swift`, `AccountStateStore.swift`, `BundledRegistrySnapshot.swift`, `CatalogPreloader.swift`, `CrawlableFeedAnalysis.swift`, `LibraryCatalogMerger.swift`, `LibraryRegistryCrawler.swift`, the User subtree (`TPPUserAccount.swift`, `TPPCredentials.swift`, `TPPAccountAuthState.swift`, `UserAccountAuthState.swift`, `UserAccountPublisher.swift` + extension, `UserProfileDocument.swift` + `+Links.swift`, `NYPLADEPT+TPPDRMAuthorizing.swift`), and `AgeCheck/` (`TPPAgeCheck.swift`, `TPPAgeCheckViewController.swift`).
+`AccountsManager` decides which library is current. `TPPUserAccount` stores one library's credentials.
+`Account.LoadState`, kept per library UUID in `AccountStateStore`, is the readiness gate that other areas
+wait on through `Account.awaitReady()` before they send an authenticated request. A library switch writes
+`.detailsEvicted(.libraryDeselected(uuid:))` for the prior library, and switching back re-drives the
+authentication document fetch. The anchors block at the end lists the symbols this page names.
 
-**Purpose:** the first deliverable of any non-trivial change in this area is *update this file*. Verify what's still true, add what's changed, mark what's UNKNOWN. Accounts is the spine — `AccountsManager` is the single source of truth for which library is current; `TPPUserAccount` is per-library credential storage; the state machine (`Account.LoadState`) is the readiness gate every cross-area consumer (Audiobooks, MyBooks, Reader2 bookmark sync, CarPlay, OPDS feed service) waits on before it can issue an authenticated request. A regression here is silent until a user's audiobook hangs, a sign-in modal pops on a signed-in user, or credentials from Library A leak into a Library B request.
+**Owner area:** `Palace/Accounts/` — `Account.swift`, `Account+State.swift`, `Account+profileDocument.swift`, `Account+TPPLibraryAccountReadable.swift`, `AccountsManager.swift`, `AccountStateStore.swift`, `AuthDocumentLoader.swift`, `AccountRegistryLoader.swift`, `AccountCredentialResolver.swift`, `AccountSwitchDependencies.swift`, `BundledRegistrySnapshot.swift`, `CatalogPreloader.swift`, `CrawlableFeedAnalysis.swift`, `LibraryCatalogMerger.swift`, `LibraryRegistryCrawler.swift`, the User subtree (`TPPUserAccount.swift`, `TPPCredentials.swift`, `TPPAccountAuthState.swift`, `UserAccountAuthState.swift`, `UserAccountPublisher.swift` + extension, `UserProfileDocument.swift` + `+Links.swift`, `NYPLADEPT+TPPDRMAuthorizing.swift`), and `AgeCheck/` (`TPPAgeCheck.swift`, `TPPAgeCheckViewController.swift`).
 
-**Last refresh:** 2026-05-28 (initial baseline; derived from the 2026-05-19 Phase 1 state-machine PoC PR #961, the 2026-05-20 Phase 2 PR #967, the 2026-05-26 swap-back redrive PR #996, and the dce81974e `currentAccount` setter driver fix).
-**Refreshing architect:** sign and date the next-refresh row at the bottom of this file.
+**Purpose:** the first deliverable of any non-trivial change in this area is *update this file*. Verify what's still true, add what's changed, mark what's UNKNOWN. A regression here shows up late: a user's audiobook hangs, a sign-in modal opens for a signed-in user, or credentials from Library A reach a Library B request.
+
+**Refreshing:** add a row to the refresh history at the bottom of this file.
 
 ---
 
 ## 1. Call-site map (sites that mutate `currentAccount`, drive `Account.LoadState`, write `TPPUserAccount` credentials, or read `CredentialSnapshot`)
 
-| File | Lines | What it does | Status |
-|------|-------|--------------|--------|
-| `Palace/Accounts/Library/AccountsManager.swift` | 267-325 | `currentAccount` getter+setter. Setter cleans up active content, writes `.accountNotFound` against the **prior** UUID (state-machine eviction marker, lines 299-304), and calls `driveCurrentAccountAuthDocIfNeeded()` for the new UUID (line 315). | **WIRED** — Phase 1 state-machine cleanup + dce81974e new-account driver. |
-| `Palace/Accounts/Library/AccountsManager.swift` | 224-250 | `preloadAccountsFromDiskCacheSync()` — synchronously hydrate `accountSets` from disk cache; drives every preloaded account to `.basicInfoLoaded` (line 242). | **WIRED** — Phase 1 PoC. |
-| `Palace/Accounts/Library/AccountsManager.swift` | 525-... (full body), warm-path driver at line 550 | `loadCatalogs(completion:)` — stale-while-revalidate entry. Warm path (in-memory hit) calls `driveCurrentAccountAuthDocIfNeeded()` to close the cold-launch awaitReady() hang (PR #975 / `1fdd59c73`). | **WIRED**. |
-| `Palace/Accounts/Library/AccountsManager.swift` | 900-939 | `fetchAuthDocumentWithStateMachine(for:completion:)` — single-flight HTTP fetch + `.detailsLoading` → `.detailsLoaded` / `.detailsFailed(.authDocumentFetchFailed)` transition. Inflight set at lines 904-918. | **WIRED**. |
-| `Palace/Accounts/Library/AccountsManager.swift` | 953-973 | `driveCurrentAccountAuthDocIfNeeded()` — re-drives auth-doc when state is non-terminal **OR** when state is the stale `.accountNotFound` eviction marker (lines 958-966). PR #996 fix for library swap-back. | **WIRED** — disambiguation lives here. |
-| `Palace/Accounts/Library/AccountsManager.swift` | 977-1027 | `loadAccountSetsAndAuthDoc(...)` — parses OPDS2 feed, carries forward `authenticationDocument` from old → new instances, drives every new account to either `.detailsLoaded` (carry-over) or `.basicInfoLoaded` (lines 1016-1027). | **WIRED**. |
-| `Palace/Accounts/Library/Account+State.swift` | 38-44, 79-104, 117-119, 127-141 | `LoadState` enum (5 cases), `awaitReady()` async gate, `_setState(_:)` internal seam, `AccountLoadError` enum (3 cases incl. overloaded `accountNotFound`). | **CANONICAL** — see Section 4 for the enum-conflation pin. |
-| `Palace/Accounts/Library/AccountStateStore.swift` | 33-125 | External `[UUID → CurrentValueSubject<LoadState, Never>]` store. State decoupled from Account instance identity because AccountsManager replaces instances on every `loadCatalogs`. | **CANONICAL**. |
-| `Palace/Accounts/Library/AccountsManager.swift` | 446-481 | `userAccount(for:)` + `currentUserAccount` getter. `userAccount(for:)` is the per-library `TPPUserAccount` factory (lines 446-457). `currentUserAccount` returns `lastKnownCurrentUserAccount` during the brief nil window (lines 469-481) to ride out the F-016 race. | **MIGRATED** — per-account isolation post-PR #822. |
-| `Palace/Accounts/Library/AccountsManager.swift` | 391-411 | `_seedAccountForTesting(_:)` — DEBUG-only seam for Bucket A integration tests (PR #985 follow-up). NOT compiled into release. | Test-only. |
-| `Palace/Accounts/User/TPPUserAccount.swift` | 51-... | `@objcMembers class TPPUserAccount: NSObject, TPPUserAccountProvider` — per-library credential store. Keychain keys derived from `libraryUUID`. | **CANONICAL**. |
-| `Palace/Accounts/User/TPPUserAccount.swift` | 154-186 | `credentials` getter+setter — atomic under `accountInfoQueue`. | Atomic; never read from `sharedAccount()` in new code. |
-| `Palace/Accounts/User/TPPUserAccount.swift` | 196-214 | `sharedAccount()` / `sharedAccount(libraryUUID:)` — class-level delegate kept for legacy/Obj-C test call sites; routes through `AppContainer.production().accountsManager.userAccount(for:)`. | **DO NOT extend** — per migration retro (PR #822 lesson). |
-| `Palace/Accounts/User/TPPUserAccount.swift` | 505-572 | `CredentialSnapshot` struct + `credentialSnapshot()` instance method + `credentialSnapshot(for:)` class method. Atomic snapshot under `accountInfoQueue.sync`; invalidates all keychain caches on bound instances (line 529). | **CANONICAL** — read sites at Section 5. |
-| `Palace/Accounts/User/UserAccountAuthState.swift` | 29-176 | `UserAccountAuthHelper` — pure static helpers for token/credential predicates (`isTokenExpired`, `isTokenNearExpiry`, `hasCredentials`, `resolveAuthState`, `needsAuth`, etc.). | Pure; safe to extend. |
-| `Palace/Accounts/User/UserAccountPublisher.swift` | 79-127 | `UserAccountPublisher.shared` — Combine bridge for SwiftUI auth-state observation. Has `updateState(from:)`, `markCredentialsStale()`, `markLoggedIn()`, `signOut()`. Read by SwiftUI extensions at `UserAccountPublisher+Extensions.swift:67,76,89`. | Singleton; observer-only — does NOT own state. |
-| `Palace/Accounts/AgeCheck/TPPAgeCheck.swift` | (full file) | Age-check verification flow. Wired into AccountsManager via `ageCheck.verifyCurrentAccountAgeRequirement(...)` at `AccountsManager.swift:1040-1043`. | Lifted through Phase 1 wiring. |
+| File | Symbol | What it does | Status |
+|------|--------|--------------|--------|
+| `Palace/Accounts/Library/AccountsManager.swift` | `AccountsManager.currentAccount` (setter) | Hops to main. On a real switch: sends `.willSwitch`, runs `cleanupActiveContentBeforeAccountSwitch`, evicts decoded cover images, resets the cover circuit breaker. Then stores the new UUID, calls `invalidateCredentialCaches()` on the newly current `TPPUserAccount`, writes `.detailsEvicted(.libraryDeselected(uuid:))` for the **prior** UUID, calls `driveCurrentAccountAuthDocIfNeeded()` for the new UUID, and sends `.selected`. | **WIRED** |
+| `Palace/Accounts/Library/AccountRegistryLoader.swift` | `AccountRegistryLoader.preloadAccountsFromDiskCacheSync` (called from `AccountsManager.init`) | Synchronously hydrates the registry from the slim launch snapshot or the full disk cache; moves each still-`.notLoaded` account to `.basicInfoLoaded`. The slim path also drives the current account's auth document on the next main-queue turn. | **WIRED** |
+| `Palace/Accounts/Library/AccountRegistryLoader.swift` | `AccountRegistryLoader.loadCatalogs` | Stale-while-revalidate entry (memory, disk cache, bundled snapshot, network). The in-memory path calls the current-account auth-doc drive so cold-launch `awaitReady()` callers resolve (PR #975). | **WIRED** |
+| `Palace/Accounts/Library/AuthDocumentLoader.swift` | `AuthDocumentLoader.fetchAuthDocumentWithStateMachine` | Per-UUID single-flight fetch (`inflightAuthDocFetches`, reclaimed after `authDocInflightTimeout`). `.detailsLoading` → `.detailsLoaded` / `.detailsFailed(.authDocumentFetchFailed)`. A completion does not overwrite a `.detailsEvicted` marker (`fetchCompletionMayWriteTerminal`). | **WIRED** |
+| `Palace/Accounts/Library/AuthDocumentLoader.swift` | `AuthDocumentLoader.driveCurrentAccountAuthDocIfNeeded` | Fetches for the current account when its state is `.notLoaded`, `.basicInfoLoaded` or `.detailsLoading`, **or** `.detailsEvicted(.libraryDeselected)` (the account is current again, so the marker is stale). Returns on `.detailsLoaded` and `.detailsFailed`. | **WIRED** — re-entry decision lives here. |
+| `Palace/Accounts/Library/AuthDocumentLoader.swift` | `AuthDocumentLoader.driveCurrentAccountAuthDocAfterReconnect` | On each reconnect (`AccountsManager.bindAuthDocDriveToReconnect`), also refetches after `.detailsFailed(.authDocumentFetchFailed)`. | **WIRED** |
+| `Palace/Accounts/Library/AccountRegistryLoader.swift` | `AccountRegistryLoader.loadAccountSetsAndAuthDoc` | Parses the OPDS2 feed, carries `authenticationDocument` forward from old to new instances, moves each new account to `.detailsLoaded` (carry-over) or, if still `.notLoaded`, `.basicInfoLoaded`. A refused bucket write skips all of this. | **WIRED** |
+| `Palace/Accounts/Library/Account+State.swift` | `Account.LoadState`, `Account.awaitReady`, `Account._setState`, `AccountLoadError`, `AccountEvictionReason` | `LoadState` enum (6 cases), `awaitReady()` and `awaitReady(timeout:)` gates, internal transition seam, `AccountLoadError` (5 cases). | **CANONICAL** — see Section 4. |
+| `Palace/Accounts/Library/AccountStateStore.swift` | `AccountStateStore` | `[UUID: CurrentValueSubject<LoadState, Never>]` store. State is keyed by UUID because the registry replaces `Account` instances on every catalog load. | **CANONICAL** |
+| `Palace/Accounts/Library/AccountCredentialResolver.swift` | `AccountCredentialResolver.userAccount`, `AccountCredentialResolver.currentUserAccount` | Per-library `TPPUserAccount` factory (one cached instance per UUID). `currentUserAccount` returns `lastKnownCurrentUserAccount` while `currentAccountId` is nil, and `noAccountPlaceholder` only on a fresh install. `AccountsManager.userAccount(for:)` and `AccountsManager.currentUserAccount` forward here. | **MIGRATED** — per-account isolation since PR #822. |
+| `Palace/Accounts/Library/AccountsManager.swift` | `AccountsManager._seedAccountForTesting` | DEBUG-only seam for integration tests. Not compiled into release. | Test-only. |
+| `Palace/Accounts/User/TPPUserAccount.swift` | `TPPUserAccount` | `@objcMembers class TPPUserAccount: NSObject, TPPUserAccountProvider` — per-library credential store. Keychain keys derived from `libraryUUID`. | **CANONICAL** |
+| `Palace/Accounts/User/TPPUserAccount.swift` | `TPPUserAccount.credentials` | Getter and setter run on `accountInfoQueue`. | Never read through `sharedAccount()` in new code. |
+| `Palace/Accounts/User/TPPUserAccount.swift` | `TPPUserAccount.sharedAccount` | Deprecated class-level delegates kept for legacy and Obj-C test call sites; route through `AppContainer.production().accountsManager`. | **Do not extend** (PR #822). |
+| `Palace/Accounts/User/TPPUserAccount.swift` | `TPPUserAccount.CredentialSnapshot`, `TPPUserAccount.credentialSnapshot` | Snapshot read under `accountInfoQueue.sync`. It does not invalidate the keychain caches on each read; caches are invalidated on sign-out (`removeAll()`) and on account switch (`invalidateCredentialCaches()`). The class method `credentialSnapshot(for:)` returns a no-credentials snapshot for an empty UUID. | **CANONICAL** — read sites in Section 5. |
+| `Palace/Accounts/User/UserAccountAuthState.swift` | `UserAccountAuthHelper` | Pure static helpers for token and credential predicates (`isTokenExpired`, `isTokenNearExpiry`, `hasCredentials`, `resolveAuthState`, `needsAuth`, etc.). | Pure; safe to extend. |
+| `Palace/Accounts/User/UserAccountPublisher.swift` | `UserAccountPublisher` | `UserAccountPublisher.shared` — Combine bridge for SwiftUI auth-state observation: `updateState(from:)`, `markCredentialsStale()`, `markLoggedIn()`, `signOut()`. The view modifiers in `UserAccountPublisher+Extensions.swift` read it. | Observer only; does not own state. |
+| `Palace/Accounts/AgeCheck/TPPAgeCheck.swift` | `TPPAgeCheck.verifyCurrentAccountAgeRequirement` | Age-check flow. Called from `AccountRegistryLoader.loadAccountSetsAndAuthDoc` after the current account's auth document loads, from `TPPUserAccount`, and from `AccountDetailViewModel`. | Reached through `AccountsManager.ageCheck`. |
 
-> **Decomposition STOP (Wave 3 / 3a, 2026-07-31):** the `currentAccount` switch pipeline is the
-> composition-root orchestration spine and is deliberately NOT extracted into a `CurrentAccountStore`
-> — see the decomposition plan's "Wave 3 / 3a COMPLETE" note for the full rationale (~61 executable
-> LOC, almost no state, ~11–13-closure fan-out that conserves coupling, `@objc` witnesses can't move,
-> packageability already met via S1/S3). The five state/I/O clusters (cache/store/auth-doc/loader/
-> credentials) were extracted; the switch sequencing legitimately stays on the hub. Do not re-litigate.
+> **Decomposition note (Wave 3 / 3a, 2026-07-31):** the `currentAccount` switch pipeline is the
+> composition-root orchestration spine and is deliberately not extracted into a `CurrentAccountStore`
+> (about 61 executable lines, almost no state, a fan-out of 11-13 closures that would keep the coupling,
+> and `@objc` witnesses that cannot move). The five state and I/O clusters (cache, store, auth-doc,
+> loader, credentials) were extracted; the switch sequencing stays on `AccountsManager`.
 
-**`currentAccount` SETTER call sites** (production code that picks a new library — every one of these triggers the swap pipeline at `AccountsManager.swift:272-324`):
-- `Palace/CatalogUI/Views/CatalogView.swift:257`
-- `Palace/AppInfrastructure/TPPAppDelegate.swift:509`
-- `Palace/Holds/HoldsViewModel.swift:280`
-- `Palace/MyBooks/MyBooks/MyBooksViewModel.swift:286`
-- `Palace/Settings/TPPSettingsAccountsList.swift:186`
+**`currentAccount` setter call sites** (production code that picks a new library; each runs the switch pipeline in the `AccountsManager.currentAccount` setter). Found with `grep -rnE "currentAccount\s*=[^=]" Palace/ --include='*.swift'`:
+- `LibrariesSectionViewModel.switchToAccount` (`Palace/Settings/NewSettings/LibrariesSectionViewModel.swift`) — Settings → Libraries. It replaced the removed `TPPSettingsAccountsList` screen (PR #1033).
+- `ManagedLibraryApplyDependencies.production` (`Palace/AppInfrastructure/ManagedLibraryPreconfigurator.swift`) — the `selectLibrary` closure.
+- `TPPAppDelegate.presentLibraryPicker` (`Palace/AppInfrastructure/TPPAppDelegate.swift`)
+- `HoldsViewModel.updateFeed` (`Palace/Holds/HoldsViewModel.swift`)
+- `MyBooksViewModel.updateFeed` (`Palace/MyBooks/MyBooks/MyBooksViewModel.swift`)
 
-**`awaitReady()` consumer call sites** (Bucket A migration, must not regress to direct `details?` reads):
-- `Palace/OPDS2/OPDSFeedService.swift:353`
-- `Palace/OPDS2/Service/UnifiedOPDSService.swift:364`
-- `Palace/CarPlay/CarPlayAudiobookBridge.swift:66`
-- `Palace/Reader2/BusinessLogic/TPPReaderBookmarksBusinessLogic.swift:132, 200`
-- `Palace/Reader2/ReaderStackConfiguration/LCP/LCPPassphraseAuthenticationService.swift:47`
-- `Palace/Audiobooks/AudiobookSessionManager.swift:1073`
-- `Palace/SignInLogic/TPPSignInBusinessLogic+CardCreation.swift:32`
+**`awaitReady()` consumer call sites** (must not regress to direct `details?` reads). Found with `grep -rn "awaitReady(" Palace/ --include='*.swift'`:
+- `OPDSFeedService.fetchLoans`, `UnifiedOPDSService.fetchLoans`
+- `CarPlayAudiobookBridge.isAuthenticated`
+- `TPPReaderBookmarksBusinessLogic.postBookmark`, `TPPReaderBookmarksBusinessLogic.didDeleteBookmark`
+- `LCPPassphraseAuthenticationService.retrievePassphraseFromLoan`
+- `AudiobookSessionManager.isUserAuthenticated`
+- `TPPSignInBusinessLogic.startRegularCardCreation`, `TPPSignInBusinessLogic.awaitReadyThenRetryLogIn`
+- `TPPAgeCheck.verifyCurrentAccountAgeRequirement`
+- `NotificationService.updateToken` (bounded), `NotificationService.decideHoldNavigation`
+- Bounded `awaitReady(timeout:)`: `TPPBookRegistry.syncAsync`, `AccountsManagerAccountScopeAdapter.loansURL`
 
 ---
 
@@ -72,121 +79,121 @@ description: Per-area verification reference; refresh before changing this area
 
 | Module | Owner | Public surface (what changes here is a contract break) |
 |--------|-------|---------------------------------------------------------|
-| `Palace/Accounts/Library/` | Main target | `Account`, `AccountDetails`, `AccountsManager` (`TPPLibraryAccountsProvider` + `TPPUserAccountResolving` conformance), `Account.LoadState`, `AccountLoadError`, `AccountStateStore.shared`, `awaitReady()`, `LibraryRegistryCrawler`, `CatalogPreloader`, `LibraryCatalogMerger`, `BundledRegistrySnapshot`, `CrawlableFeedAnalysis`, `AccountSwitchDependencies` (S3) |
-| `Palace/Packages/PalaceAccounts/` | `PalaceAccounts` package (PP-5546) | `AccountRegistryCache` (`AccountRegistryCaching`, `DiskAccountRegistryCache`), `AccountRegistryStore<Entry>` + `AccountRegistryEntry`, `CrawlState`, `AccountNetworking` (3a executor seam) |
-| `Palace/Accounts/User/` | Main target | `TPPUserAccount` (per-library instance + `sharedAccount()` legacy delegates), `TPPUserAccountProvider`, `TPPCredentials`, `TPPAccountAuthState`, `UserAccountAuthHelper`, `UserAccountPublisher`, `CredentialSnapshot`, `UserProfileDocument` |
+| `Palace/Accounts/Library/` | Main target | `Account`, `AccountDetails`, `AccountsManager` (`TPPLibraryAccountsProvider` + `TPPUserAccountResolving` conformance), `Account.LoadState`, `AccountLoadError`, `AccountEvictionReason`, `AccountStateStore.shared`, `awaitReady()`, `AuthDocumentLoader`, `AccountRegistryLoader`, `AccountCredentialResolver`, `LibraryRegistryCrawler`, `CatalogPreloader`, `LibraryCatalogMerger`, `BundledRegistrySnapshot`, `CrawlableFeedAnalysis`, `AccountSwitchDependencies` |
+| `Palace/Packages/PalaceAccounts/` | `PalaceAccounts` package (PP-5546) | `AccountRegistryCache` (`AccountRegistryCaching`, `DiskAccountRegistryCache`), `AccountRegistryStore<Entry>` + `AccountRegistryEntry`, `CrawlState`, `AccountNetworking` (executor seam) |
+| `Palace/Accounts/User/` | Main target | `TPPUserAccount` (per-library instance + deprecated `sharedAccount()` delegates), `TPPUserAccountProvider`, `TPPCredentials`, `TPPAccountAuthState`, `UserAccountAuthHelper`, `UserAccountPublisher`, `CredentialSnapshot`, `UserProfileDocument` |
 | `Palace/Accounts/AgeCheck/` | Main target | `TPPAgeCheck` (`TPPAgeCheckVerifying` conformance), `TPPAgeCheckViewController` |
-| `AppContainer` cross-cutting | `Palace/AppInfrastructure/AppContainer.swift` | Owns the single live `AccountsManager` instance. New consumers MUST read `appContainer.accountsManager` — do NOT call `AccountsManager()` directly outside tests. |
+| `AppContainer` cross-cutting | `Palace/AppInfrastructure/AppContainer.swift` | Owns the single live `AccountsManager` instance. New consumers read `appContainer.accountsManager`; do not call `AccountsManager()` directly outside tests. |
 
 ---
 
 ## 3. `Account.LoadState` state machine (verify before changing transition logic)
 
-**States** (`Palace/Accounts/Library/Account+State.swift:38-44`):
-- `.notLoaded` — initial; no state machine has been driven for this UUID.
-- `.basicInfoLoaded` — OPDS2 catalog row present (display-only); auth-doc NOT yet fetched.
-- `.detailsLoading` — auth-doc HTTP fetch in flight.
+**States** (`Account.LoadState` in `Palace/Accounts/Library/Account+State.swift`):
+- `.notLoaded` — initial; nothing has driven this UUID yet.
+- `.basicInfoLoaded` — OPDS2 catalog row present (display-only); auth document not yet fetched.
+- `.detailsLoading` — auth-document fetch in flight.
 - `.detailsLoaded(AccountDetails)` — terminal success.
-- `.detailsFailed(AccountLoadError)` — terminal failure (3 sub-cases: `.authDocumentFetchFailed`, `.malformedAuthDocument`, `.accountNotFound` — see Section 4).
+- `.detailsFailed(AccountLoadError)` — terminal failure from the load pipeline.
+- `.detailsEvicted(AccountEvictionReason)` — terminal eviction marker written for the prior library on a switch. Not a load failure. `awaitReady()` throws `AccountLoadError.evicted(reason:)` on it.
 
-**Driver transitions** (forward-only under cold-launch; cycles only on library-reselect or user-initiated retry):
+**Driver transitions** (forward-only on cold launch; cycles on library re-entry, a reconnect after a failed fetch, or a user retry):
 
-| Trigger | Driver function | Transition |
-|---------|-----------------|------------|
-| Init / cold launch | `preloadAccountsFromDiskCacheSync()` (`AccountsManager.swift:224-250`) | `.notLoaded` → `.basicInfoLoaded` (line 242) |
-| Cold launch network refresh | `loadAccountSetsAndAuthDoc(...)` (`AccountsManager.swift:977-1027`) | New instance → `.detailsLoaded` (carry-over, line 1023) **or** `.basicInfoLoaded` (line 1025) |
-| Cold launch (current account) | `fetchAuthDocumentWithStateMachine(for:)` (`AccountsManager.swift:900-939`) | `.basicInfoLoaded` → `.detailsLoading` → `.detailsLoaded` / `.detailsFailed(.authDocumentFetchFailed)` |
-| Warm cold launch (in-memory hit) | `loadCatalogs` warm path → `driveCurrentAccountAuthDocIfNeeded()` (line 550) | Drives non-terminal → terminal |
-| Library switch (prior UUID) | `currentAccount` setter (`AccountsManager.swift:299-304`) | Prior UUID → `.detailsFailed(.accountNotFound)` (**eviction marker**, NOT a real failure — see Section 4) |
-| Library switch (new UUID) | `currentAccount` setter → `driveCurrentAccountAuthDocIfNeeded()` (line 315) | New UUID drives past `.basicInfoLoaded` |
-| Library swap-back (returning to a UUID that has the stale eviction marker) | `driveCurrentAccountAuthDocIfNeeded()` (lines 958-966) | `.detailsFailed(.accountNotFound)` → `.detailsLoading` → terminal (PR #996 redrive fix) |
+| Trigger | Driver | Transition |
+|---------|--------|------------|
+| Init / cold launch | `AccountRegistryLoader.preloadAccountsFromDiskCacheSync` | `.notLoaded` → `.basicInfoLoaded` |
+| Catalog load (disk, bundled or network) | `AccountRegistryLoader.loadAccountSetsAndAuthDoc` | New instance → `.detailsLoaded` (carry-over) **or**, if still `.notLoaded`, `.basicInfoLoaded` |
+| Current account needs details | `AuthDocumentLoader.fetchAuthDocumentWithStateMachine` | → `.detailsLoading` → `.detailsLoaded` / `.detailsFailed(.authDocumentFetchFailed)` |
+| Warm launch (registry already in memory) | `AccountRegistryLoader.loadCatalogs` → `AuthDocumentLoader.driveCurrentAccountAuthDocIfNeeded` | Non-terminal → terminal |
+| Library switch (prior UUID) | `AccountsManager.currentAccount` setter | Prior UUID → `.detailsEvicted(.libraryDeselected(uuid:))`; its awaiters throw `AccountLoadError.evicted` |
+| Library switch (new UUID) | `AccountsManager.currentAccount` setter → `driveCurrentAccountAuthDocIfNeeded()` | New UUID drives past `.basicInfoLoaded` |
+| Library re-entry (returning to a UUID that holds the eviction marker) | `AuthDocumentLoader.driveCurrentAccountAuthDocIfNeeded` | `.detailsEvicted` → `.detailsLoading` → terminal |
+| Network reconnect | `AuthDocumentLoader.driveCurrentAccountAuthDocAfterReconnect` | `.detailsFailed(.authDocumentFetchFailed)` → `.detailsLoading` → terminal |
 
-**Single-flight invariant:** `fetchAuthDocumentWithStateMachine` guards on `inflightAuthDocFetches` (`AccountsManager.swift:904-918`). Concurrent `awaitReady()` callers do NOT cause duplicate HTTP requests — the `CurrentValueSubject` broadcast at `AccountStateStore.swift:45,89` handles multi-consumer observation.
+The `Account.LoadState` doc comment in code says the marker is "overwritten via `.basicInfoLoaded`" on re-entry. The re-entry path above goes straight to `.detailsLoading`; the catalog loaders write `.basicInfoLoaded` only for a UUID still at `.notLoaded`.
 
-**Canonical round-trip test:** `PalaceTests/Accounts/AccountsManagerStateMachineWiringTests.swift` — `testLibraryReselect_reentry_resetsState_andRedrives` (line 769) drives A → B → A via the production `currentAccount` setter and asserts the round-trip resolves. `testDriveCurrentAccountAuthDoc_staleAccountNotFoundMarker_redrives` (line 852) is the canonical reference for the CLAUDE.md round-trip wiring pattern (CLAUDE.md Test 7).
+**Single-flight invariant:** `fetchAuthDocumentWithStateMachine` claims the UUID in `inflightAuthDocFetches` under `inflightAuthDocLock`. Concurrent `awaitReady()` callers do not cause duplicate HTTP requests; the `CurrentValueSubject` in `AccountStateStore` broadcasts to every observer. A fetch older than `AuthDocumentLoader.authDocInflightTimeout` is treated as wedged and re-fired.
+
+**Round-trip tests** (`PalaceTests/Accounts/AccountsManagerStateMachineWiringTests.swift`): `testLibraryReselect_priorAccount_terminatesWithLibraryDeselected` drives A → B through the production setter and asserts A's awaiter ends. `testDriveCurrentAccountAuthDoc_staleEvictionMarker_redrives` asserts the re-entry drive. `testLibraryReselect_reentry_resetsState_andRedrives` asserts that the store rebroadcasts a write after the eviction terminal.
 
 ---
 
-## 4. `.accountNotFound` enum conflation pin (overloaded — disambiguation required)
+## 4. Eviction marker vs `.accountNotFound`
 
-`AccountLoadError.accountNotFound(uuid:)` (`Account+State.swift:140`) is currently written for **two semantically distinct** meanings:
+The eviction marker and the "unknown UUID" error are separate cases (PR #1022):
 
-1. **Real failure** — "AccountsManager doesn't know about this UUID" (docstring intent: load pipeline raced library-removal).
-2. **Eviction marker** — written by `currentAccount` setter (`AccountsManager.swift:299-304`) against the **prior** UUID during a library switch, to terminate awaiters still holding a reference to the prior account.
+1. **Eviction marker** — `Account.LoadState.detailsEvicted(.libraryDeselected(uuid:))`. The `AccountsManager.currentAccount` setter writes it to the store for the **prior** UUID on a library switch. `awaitReady()` throws `AccountLoadError.evicted(reason:)`. `AuthDocumentLoader.driveCurrentAccountAuthDocIfNeeded` re-drives it when that UUID is current again. `AuthDocumentLoader.fetchCompletionMayWriteTerminal` returns false for it, so a cancelled in-flight fetch does not replace the marker with `.detailsFailed`.
+2. **Real failure** — `AccountLoadError.accountNotFound(uuid:)`: the load pipeline does not know this UUID. No code under `Palace/` writes it today (`grep -rn "accountNotFound" Palace/` finds the declaration, comments, and a read in `NotificationService`; the `PalaceError.authentication(.accountNotFound)` hits are a different enum).
 
-**Symptom patched at:** `driveCurrentAccountAuthDocIfNeeded()` (`AccountsManager.swift:958-966`) — when the account holding the marker is back to being the current account, the marker is stale; re-drive instead of throwing. Commit `14100c62a` (PR #996).
+`driveCurrentAccountAuthDocIfNeeded` switches over the state with no `default`: a new `AccountEvictionReason` case does not compile until its author decides whether it re-drives on re-entry.
 
-**Root not yet split.** CLAUDE.md round-trip rules require: *"Enum cases reused with two meanings get an explicit semantics test."* The wiring suite holds 3 tests that pin the disambiguation:
-- Test 6 (`testLibraryReselect_priorAccount_terminatesWithAccountNotFound`, line 631) — pins the eviction-marker semantic.
-- Test 7 (`testLibraryReselect_reentry_resetsState_andRedrives`, line 769) — pins the round-trip through the production seam.
-- `testDriveCurrentAccountAuthDoc_staleAccountNotFoundMarker_redrives` (line 852) — pins consumer-side disambiguation.
-
-**Backlog refactor**: split into `.accountUnknown(uuid:)` (real failure) + `.accountEvicted(uuid:)` (transient marker). Scope ~50-80 LOC; touch points are `Account+State.swift:140`, `AccountsManager.swift:299-304` and `:953-973`, and the 3 wiring tests above. Not urgent — the 121246f85 / PR #996 fix is correct — but worth doing before a third `awaitReady()` consumer lands.
-
-**Reviewer checklist:** any new `AccountStateStore.shared.setState(.detailsFailed(.accountNotFound(...)), ...)` write site needs a disambiguation pin test. Any new `awaitReady()` consumer that catches `AccountLoadError` needs to decide whether `.accountNotFound` is a hard fail or a soft re-drive trigger — and a test for that decision.
+**Reviewer checklist:** any new `.detailsEvicted` write site, or a new `AccountEvictionReason` case, needs a test for its re-entry behaviour. Any new `awaitReady()` consumer that catches `AccountLoadError` decides how it treats `.evicted` (library no longer current) apart from the load failures, and tests that decision.
 
 ---
 
 ## 5. Credential isolation surface (per-account `TPPUserAccount` instances)
 
-| Boundary | File | Lines | Invariant |
-|----------|------|-------|-----------|
-| Per-library instance factory | `AccountsManager.swift` | 446-457 | `userAccount(for:)` — one cached `TPPUserAccount` per UUID; keys derived from `libraryUUID` and immutable for that instance's lifetime. |
-| Current-account resolver | `AccountsManager.swift` | 469-481 | `currentUserAccount` returns `lastKnownCurrentUserAccount` during the brief `currentAccountId == nil` window — closes the F-016 spurious-login-modal race. Falls back to `noAccountPlaceholder` only on truly fresh install (`noAccountSentinelUUID` at line 437). |
-| Singleton legacy delegate | `TPPUserAccount.swift` | 196-214 | `sharedAccount()` / `sharedAccount(libraryUUID:)` route through the per-account path. **Kept only for Obj-C / legacy test sites** — do not extend (PR #822 retro). |
-| Atomic snapshot | `TPPUserAccount.swift` | 526-550 | `credentialSnapshot()` runs under `accountInfoQueue.sync`; invalidates all keychain caches on bound instances before reading (line 529). Race-free under the per-account model because keys are immutable. |
-| Snapshot class delegate | `TPPUserAccount.swift` | 556-572 | `credentialSnapshot(for:)` — class-level forward to `accountsManager.userAccount(for: id).credentialSnapshot()`. Empty-UUID fallback returns a no-credentials snapshot (lines 559-570) instead of mutating singleton state. |
-| Cross-account contamination guard | `AccountsManager.swift` | 282 | `cleanupActiveContentBeforeAccountSwitch(from:to:)` cancels non-essential network tasks + clears `MyBooksDownloadCenter.clearAllBorrowReauthState()` before the new UUID is assigned. |
-| Token-cache invalidation on switch | `AccountsManager.swift` | 285 | `ImageCache.shared.evictDecodedImages()` on switch. |
+| Boundary | Symbol | Invariant |
+|----------|--------|-----------|
+| Per-library instance factory | `AccountCredentialResolver.userAccount` | One cached `TPPUserAccount` per UUID; keys derived from `libraryUUID` and fixed for that instance's lifetime. |
+| Current-account resolver | `AccountCredentialResolver.currentUserAccount` | Returns `lastKnownCurrentUserAccount` while `currentAccountId` is nil during a switch, so consumers do not see a signed-in account as signed out (the spurious sign-in modal). Falls back to `noAccountPlaceholder` (`noAccountSentinelUUID`) only on a fresh install. |
+| Legacy delegate | `TPPUserAccount.sharedAccount` | Deprecated; routes through the per-account path. Kept only for Obj-C and legacy test call sites (PR #822). |
+| Snapshot | `TPPUserAccount.credentialSnapshot` | Reads under `accountInfoQueue.sync` from the write-through keychain cache. Caches are invalidated on events, not on each read. |
+| Snapshot class delegate | `TPPUserAccount.credentialSnapshot(for:)` | Forwards to `accountsManager.userAccount(for: id).credentialSnapshot()`. An empty UUID returns a no-credentials snapshot instead of touching shared state. |
+| Cache invalidation on switch | `AccountsManager.currentAccount` setter | Calls `invalidateCredentialCaches()` on the newly current account when the UUID changes, so its first snapshot reads the keychain. |
+| Cross-account contamination guard | `AccountsManager.cleanupActiveContentBeforeAccountSwitch` | Cancels non-essential network tasks and calls `clearAllBorrowReauthState()` before the new UUID is stored; pops navigation stacks on main. Audiobook playback continues across the switch. |
+| Decoded-image eviction on switch | `AccountsManager.currentAccount` setter | `switchDeps.imageCache.evictDecodedImages()`; compressed images stay on disk. |
 
-**Read sites that must remain per-account:** any code that takes `accountId` should capture it at request-start and thread it through, not re-resolve via `currentAccountId` mid-flight. `Palace/Network/TPPNetworkExecutor.swift:491,520,585` is the canonical example — `capturedAccountId` is preserved through the async boundary, fallback to `currentAccountId` only as last resort.
+**Read sites that must remain per-account:** code that takes an `accountId` captures it when the request starts and threads it through, instead of re-reading `currentAccountId` mid-flight. `TPPNetworkExecutor.refreshTokenAndResume` is the reference: `capturedAccountId` is bound at refresh start and used for the snapshot, the retry queue and `markCredentialsStale()`.
 
 ---
 
 ## 6. Test surface
 
-**Existing test files** (236 `test*` methods across the suite as of 2026-05-28):
-- `PalaceTests/Accounts/AccountsManagerStateMachineWiringTests.swift` — **canonical round-trip reference per CLAUDE.md** (Test 7 pattern). Wiring tests for `preload`, `loadCatalogs warm path`, `library-switch driver`, `library-reselect`, single-flight, eviction-marker semantics, swap-back redrive.
+**Test files:**
+- `PalaceTests/Accounts/AccountsManagerStateMachineWiringTests.swift` — round-trip wiring tests for preload, the warm-path driver, the library-switch driver, reselect and re-entry, single-flight, the wedged-fetch reclaim, and the eviction marker.
+- `PalaceTests/Accounts/AccountStateMachineTests.swift` — `LoadState` and `awaitReady` unit tests, including `.detailsEvicted` → `AccountLoadError.evicted`.
+- `PalaceTests/Accounts/AccountReconnectReloadTests.swift` — reconnect re-drive after an offline launch.
 - `PalaceTests/Accounts/AccountsManagerTests.swift` — broader `AccountsManager` surface.
-- `PalaceTests/Accounts/AccountsManagerCacheTests.swift` — disk-cache hydration + carry-over.
-- `PalaceTests/Accounts/AccountStateMachineTests.swift` — `LoadState` enum + `awaitReady` unit tests.
-- `PalaceTests/Accounts/AccountSwitchCleanupTests.swift` — `cleanupActiveContentBeforeAccountSwitch` invariants.
-- `PalaceTests/Accounts/AccountDetailsTests.swift` + `AccountDetailsURLTests.swift` + `AccountProfileDocumentTests.swift` — auth-doc parsing.
-- `PalaceTests/Accounts/AccountModelTests.swift` — Account model basics.
+- `PalaceTests/Accounts/AccountsManagerCacheTests.swift` — disk-cache hydration and carry-over.
+- `PalaceTests/Accounts/AccountSwitchCleanupTests.swift` — network-task cancellation and per-UUID isolation around a switch.
+- `PalaceTests/Accounts/AccountCredentialResolverTests.swift` — per-UUID instance cache and the nil-window ride-out.
+- `PalaceTests/Accounts/CredentialSnapshotInvalidationTests.swift` — snapshot cache invalidation on sign-out and account switch.
+- `PalaceTests/Accounts/AccountDetailsTests.swift` + `AccountDetailsURLTests.swift` + `AccountProfileDocumentTests.swift` — auth-document parsing.
+- `PalaceTests/Accounts/AccountModelTests.swift` — `Account` model basics.
 - `Palace/Packages/PalaceAccounts/Tests/PalaceAccountsTests/CatalogCacheMetadataTests.swift` — cache-freshness predicates.
 - `PalaceTests/Accounts/UserAccountPublisherTests.swift` — Combine bridge.
 - `PalaceTests/Accounts/TPPPerAccountIsolationTests.swift` — per-account `TPPUserAccount` cache stability, credential isolation, concurrent access (8 tests).
-- `PalaceTests/Accounts/TPPCredentialIsolationE2ETests.swift` — end-to-end multi-library scenarios (sign-in A → switch B → sign-in B → verify A intact; 500-iteration rapid-switching contamination check; F-034 6-year-old TOCTOU race).
+- `PalaceTests/Accounts/TPPCredentialIsolationE2ETests.swift` — multi-library scenarios (sign-in A → switch B → sign-in B → verify A intact; 500-iteration rapid-switching contamination check) (5 tests).
 - `PalaceTests/Accounts/AgeCheck/TPPAgeCheckStateMachineTests.swift` — age-check flow.
 
-**Tests that test BEHAVIOR (must-survive any refactor):**
-- Library switch end-to-end (cleanup → state-machine eviction marker → new-account driver)
-- Library swap-away/swap-back round-trip (Test 7 — `.accountNotFound` marker must redrive, not stick)
-- Per-account credential isolation (writes to A don't observe in B's snapshot)
-- F-034 TOCTOU race (`TPPCredentialIsolationE2ETests`)
+**Tests that test behaviour (must survive any refactor):**
+- Library switch end to end (cleanup → eviction marker → new-account driver)
+- Library switch-away and switch-back (the `.detailsEvicted` marker re-drives instead of staying terminal)
+- Per-account credential isolation (writes to A are not visible in B's snapshot)
+- Rapid-switch contamination (`TPPCredentialIsolationE2ETests`)
 - `awaitReady()` single-flight under concurrent callers
-- Cold-launch warm-path driver (PR #975 — auth-doc fetch fires even when accountSets is hot)
+- Cold-launch warm-path driver (PR #975 — the auth-doc fetch fires when the registry is already in memory)
 - `currentUserAccount` stability across the transient `currentAccountId == nil` window
 
-**Tests that test IMPLEMENTATION (can be rewritten when underlying changes):**
+**Tests that test implementation (can be rewritten when the code underneath changes):**
 - Direct `_setState(...)` assertions in non-round-trip tests — those prove storage works, not wiring.
-- Assertions on specific call orders inside the legacy `sharedAccount()` delegate (relevant only until the singleton delegate is removed).
-- AgeCheck `.notLoaded/.basicInfoLoaded` Task branch may be unreachable post-wiring after the Phase 1 state machine (PR #961) — re-verify before deleting.
+- Assertions on call order inside the deprecated `sharedAccount()` delegate.
+- The AgeCheck `.notLoaded`/`.basicInfoLoaded` Task branch may be unreachable now that the state machine is wired (PR #961) — re-verify before deleting.
 
 ---
 
-## 7. Known traps / anti-patterns (lessons from prior work)
+## 7. Known traps
 
-- **`.accountNotFound` enum case is overloaded** (Section 4) — currently both "real failure" and "eviction marker." Disambiguation lives in `driveCurrentAccountAuthDocIfNeeded()` lines 958-966. Any new `.accountNotFound` write site needs a disambiguation pin test. Split into `.accountUnknown` + `.accountEvicted` is in backlog (~50-80 LOC).
-- **AccountsManager wiring-suite has a known test-isolation flake**. `AccountsManager.init()` spawns `DispatchQueue.global(qos: .background).async { loadCatalogs(...) }` (line 213) that outlives the test. In the full suite, lingering background work writes through to `AccountStateStore.shared` mid-test of the next case. Mitigation: DEBUG-only `deferInitialLoadCatalogsForTesting` flag (line 170) — suite-level `setUp` flips it on. Always re-run failing wiring tests in isolation (`-only-testing:PalaceTests/AccountsManagerStateMachineWiringTests/testFooBar`) before assuming a regression.
-- **`TPPUserAccount.sharedAccount()` is a legacy delegate, not a singleton to extend**. PR #822 was an incomplete migration; the safety-net fallback caused spurious sign-in modals (PR #822 retro). Rule: never read credential state from `sharedAccount()` in new code — always go through `accountsManager.userAccount(for: capturedId).credentialSnapshot()`.
-- **Per-account `TPPUserAccount` instances are isolated via immutable keys**. The TOCTOU race comes back the moment a caller flips `libraryUUID` on a shared instance. Covered by `TPPCredentialIsolationE2ETests` (F-034 6-year-old race, fixed in PP-4020) — these tests are the contract; do not weaken them.
-- **`currentUserAccount` ride-out window** (`AccountsManager.swift:469-481`): during a library switch, `currentAccountId` is transiently nil between the old-id clear and the new-id assignment. `lastKnownCurrentUserAccount` returns the last-resolved instance to prevent consumers (`MyBooksDownloadCenter`, etc.) from observing `hasCredentials == false` on a signed-in account. Removing this fallback re-introduces the spurious sign-in modal.
-- **Library swap-back leaves a stale `.accountNotFound` marker** unless the driver disambiguates it (PR #996 / `14100c62a`). Any refactor of `driveCurrentAccountAuthDocIfNeeded()` MUST preserve lines 958-966 or split the enum first.
-- **`AccountsManager.init()` background `loadCatalogs` is unconditional in production** (line 213) — do NOT remove the dispatch without re-verifying every cold-launch consumer. The post-init dispatch is what hydrates auth docs after the sync disk-cache pre-load.
-- **`accountSets` is replaced wholesale by `loadAccountSetsAndAuthDoc`** (line 1005). Account instance identity is NOT stable across calls — this is exactly why `AccountStateStore` is keyed by UUID, not instance. Any code holding a long-lived `Account` reference must re-fetch via `account(uuid)` or it will silently observe stale state.
-- **`UserAccountPublisher.shared` is an observer**, not a state owner — it broadcasts changes via Combine. SwiftUI views read it (e.g. `UserAccountPublisher+Extensions.swift:67,76,89`), but writes always go through the per-account `TPPUserAccount`. Do not mutate auth state via the publisher.
-- **`AccountStateStore.shared` is internal-scoped** (`state(for:)` and `stateStream(for:)` are `internal` despite the class being `public`) because `Account.LoadState`'s enclosing `Account` is internal. See `AccountStateStore.swift:50-57` rationale. Re-publishing requires also elevating `Account` to public; out-of-scope for the wiring module.
+- **Wiring-suite test isolation.** `AccountsManager.init` starts a background catalog load (`AccountRegistryLoader.spawnInitialBackgroundLoad`) that can outlive a test and write to `AccountStateStore.shared` during the next one. The DEBUG-only `AccountsManager.deferInitialLoadCatalogsForTesting` flag skips it; the wiring suite sets it. Re-run a failing wiring test alone (`-only-testing:PalaceTests/AccountsManagerStateMachineWiringTests/testFooBar`) before assuming a regression.
+- **`TPPUserAccount.sharedAccount()` is a deprecated delegate, not a singleton to extend.** PR #822 was an incomplete migration; its fallback caused spurious sign-in modals. New code reads credentials through `accountsManager.userAccount(for: capturedId).credentialSnapshot()`.
+- **Per-account `TPPUserAccount` instances are isolated by fixed keys.** The race returns as soon as a caller changes `libraryUUID` on a shared instance. `TPPCredentialIsolationE2ETests` (PP-4020) is the contract; do not weaken it.
+- **`currentUserAccount` ride-out window** (`AccountCredentialResolver.currentUserAccount`): during a switch, `currentAccountId` can be nil for a moment. `lastKnownCurrentUserAccount` keeps consumers (`MyBooksDownloadCenter` and others) from reading `hasCredentials == false` on a signed-in account. Removing it brings back the spurious sign-in modal.
+- **Re-entry depends on the `.detailsEvicted` arm** in `AuthDocumentLoader.driveCurrentAccountAuthDocIfNeeded`. Dropping it leaves a returning library's awaiters throwing `.evicted`. `testDriveCurrentAccountAuthDoc_staleEvictionMarker_redrives` fails if it is removed.
+- **The background catalog load at init runs in every production launch** (`AccountRegistryLoader.spawnInitialBackgroundLoad`). It hydrates auth documents after the synchronous disk-cache preload; re-verify every cold-launch consumer before removing it.
+- **Registry buckets are replaced wholesale** by `AccountRegistryLoader.loadAccountSetsAndAuthDoc`. `Account` instance identity is not stable across loads, which is why `AccountStateStore` is keyed by UUID. Code that holds an `Account` for a long time re-fetches it with `AccountsManager.account(_:)`.
+- **`UserAccountPublisher.shared` is an observer**, not a state owner. SwiftUI view modifiers read it; writes go through the per-account `TPPUserAccount`.
+- **`AccountStateStore` accessors are internal.** `state(for:)` and `stateStream(for:)` are `internal` although the class is `public`, because `Account.LoadState` would otherwise need `Account` to be public.
 
 ---
 
@@ -194,15 +201,15 @@ description: Per-area verification reference; refresh before changing this area
 
 Before any non-trivial change in this area:
 
-1. **Refresh this file's sections 1-3** — confirm the call-site map, state-machine driver list, and dispatch matrix are still accurate. Add new `currentAccount` setter sites or `awaitReady()` consumers.
-2. **Re-run scattered-predicate grep** — `grep -rn "accountsManager.currentAccount\s*=" Palace/` (5 known sites today). New matches need triage.
-3. **Re-run `awaitReady()` consumer grep** — `grep -rn "awaitReady" Palace/` — confirm every consumer either tolerates `AccountLoadError` (Bucket C legacy-tolerant) or has a recovery path (Bucket A critical).
-4. **Verify state-machine wiring tests still pass in isolation** — run `AccountsManagerStateMachineWiringTests` ALONE (suite-level isolation flake is real per Section 7). Specifically Test 6, Test 7, and `testDriveCurrentAccountAuthDoc_staleAccountNotFoundMarker_redrives`.
-5. **Verify credential-isolation tests cover the TOCTOU surface** — `TPPCredentialIsolationE2ETests` (5 tests) + `TPPPerAccountIsolationTests` (8 tests). The 500-iteration rapid-switch test is the chaos gate.
-6. **Check for any new `.accountNotFound` write sites without disambiguation pin tests** — `grep -rn "\.accountNotFound" Palace/`. Today: 1 write site (`AccountsManager.swift:301`), 1 read site (`:958`), 1 enum-def site (`Account+State.swift:140`). Any addition is a Section 4 violation.
-7. **Confirm `sharedAccount()` call sites haven't multiplied** — `grep -rn "TPPUserAccount.sharedAccount" Palace/`. Should remain test-only / Obj-C legacy.
-8. **Re-check must-survive-behavior tests pass against current `develop`** BEFORE the change starts, so later regressions are attributable.
-9. **Update Section 9 (refresh history)** with date + your initials.
+1. **Refresh sections 1-3** — confirm the call-site map and driver table. Add new `currentAccount` setter sites or `awaitReady()` consumers.
+2. **Re-run the setter search** — `grep -rnE "currentAccount\s*=[^=]" Palace/ --include='*.swift'` (5 production sites today, plus the main-thread hop inside the setter). Triage new matches.
+3. **Re-run the `awaitReady()` consumer search** — `grep -rn "awaitReady(" Palace/ --include='*.swift'` — confirm each consumer either tolerates `AccountLoadError` or has a recovery path.
+4. **Run the state-machine wiring tests alone** — `AccountsManagerStateMachineWiringTests` (see Section 7), in particular the three round-trip tests named in Section 3.
+5. **Run the credential-isolation tests** — `TPPCredentialIsolationE2ETests` (5 tests) and `TPPPerAccountIsolationTests` (8 tests). The 500-iteration rapid-switch test is the stress case.
+6. **Check eviction write sites** — `grep -rn "detailsEvicted" Palace/`. Today the only production write is the `AccountsManager.currentAccount` setter (the other write is the DEBUG test reset in `AccountStateStore`). A new write site needs a re-entry test (Section 4).
+7. **Confirm `sharedAccount()` call sites have not grown** — `grep -rn "TPPUserAccount.sharedAccount" Palace/`. Test and Obj-C legacy only.
+8. **Run the must-survive behaviour tests against current `develop`** before the change starts, so later regressions are attributable.
+9. **Add a row to Section 9.**
 
 ---
 
@@ -210,9 +217,39 @@ Before any non-trivial change in this area:
 
 | Date | Refreshed by | Notes |
 |------|-------------|-------|
-| 2026-07-30 | feat/pp-decomp-3a-account-networking | Wave 3 / 3a seam: `AccountsManager.networkExecutor` retyped to `any AccountNetworking` (new `AccountNetworking.swift`; app-side `TPPNetworkExecutor+AccountNetworking.swift` conformance) — the hub no longer names `Palace/Network` app-target types, unblocking the `PalaceAccounts` package move. Behavior-identical. Sections 1–7 content NOT re-audited this pass (seam-scoped touch); the `.detailsEvicted` enum rename vs the doc's `.accountNotFound` prose remains a pending content refresh. |
-| 2026-05-28 | PR #1019 (initial baseline) | Derived from Phase 1 state-machine PoC (PR #961 / `222137d3a`), Phase 2 migration (PR #967 / `2f5b4339f`), warm-path driver gap (PR #975 / `1fdd59c73`), currentAccount setter driver (PR #985 / `dce81974e`), library swap-back redrive (PR #996 / `14100c62a`), wiring-suite isolation flag (PR #995 / `49c581b24`). |
+| 2026-12-02 | PP-5708 | Line numbers replaced with symbol names and an anchors block. Eviction marker text updated to `.detailsEvicted(.libraryDeselected(uuid:))` and `AccountLoadError.evicted` (PR #1022); `.accountNotFound` is described as the unknown-UUID error. Driver rows moved to `AuthDocumentLoader`, `AccountRegistryLoader` and `AccountCredentialResolver`. The removed Settings accounts list is replaced by `LibrariesSectionViewModel.switchToAccount`. Snapshot reads no longer invalidate caches on each read. |
+| 2026-07-30 | feat/pp-decomp-3a-account-networking | Wave 3 / 3a seam: `AccountsManager.networkExecutor` retyped to `any AccountNetworking` (new `AccountNetworking.swift`; app-side `TPPNetworkExecutor+AccountNetworking.swift` conformance), so `AccountsManager` no longer names `Palace/Network` app-target types. Behaviour unchanged. |
+| 2026-05-28 | PR #1019 (initial baseline) | Derived from the state-machine PoC (PR #961), the Phase 2 migration (PR #967), the warm-path driver (PR #975), the `currentAccount` setter driver (PR #985), the library swap-back redrive (PR #996), and the wiring-suite isolation flag (PR #995). |
 
 ---
 
-**This file is owned by the accounts area.** If you change anything in the modules listed in Section 2 — particularly `AccountsManager.currentAccount`, the `Account.LoadState` state machine drivers, the `AccountLoadError` enum, or the per-account `TPPUserAccount` factory — update the relevant section here before you commit. The Definition of Done (CLAUDE.md) treats out-of-date area checklists as scope debt.
+**This file is owned by the accounts area.** If you change anything in the modules listed in Section 2 — in particular `AccountsManager.currentAccount`, the `Account.LoadState` drivers, `AccountLoadError`, or the per-account `TPPUserAccount` factory — update the relevant section here before you commit.
+
+<!-- anchors
+type: Account AccountsManager AccountStateStore AuthDocumentLoader AccountRegistryLoader AccountCredentialResolver AccountSwitchDependencies AccountEvictionReason
+type: TPPUserAccount UserAccountAuthHelper UserAccountPublisher TPPAgeCheck LibrariesSectionViewModel AccountsManagerAccountScopeAdapter
+member: AccountsManager.currentAccount AccountsManager.currentUserAccount AccountsManager.userAccount AccountsManager.account AccountsManager.ageCheck
+member: AccountsManager.cleanupActiveContentBeforeAccountSwitch AccountsManager.bindAuthDocDriveToReconnect AccountsManager.deferInitialLoadCatalogsForTesting AccountsManager._seedAccountForTesting
+member: AuthDocumentLoader.fetchAuthDocumentWithStateMachine AuthDocumentLoader.driveCurrentAccountAuthDocIfNeeded AuthDocumentLoader.driveCurrentAccountAuthDocAfterReconnect
+member: AuthDocumentLoader.fetchCompletionMayWriteTerminal AuthDocumentLoader.authDocInflightTimeout AuthDocumentLoader.inflightAuthDocFetches
+member: AccountRegistryLoader.preloadAccountsFromDiskCacheSync AccountRegistryLoader.loadCatalogs AccountRegistryLoader.loadAccountSetsAndAuthDoc AccountRegistryLoader.spawnInitialBackgroundLoad
+member: AccountCredentialResolver.userAccount AccountCredentialResolver.currentUserAccount AccountCredentialResolver.lastKnownCurrentUserAccount AccountCredentialResolver.noAccountPlaceholder
+member: Account.awaitReady Account._setState Account.loadState Account.stateStream AccountStateStore.state AccountStateStore.stateStream AccountStateStore.setState
+member: TPPUserAccount.credentials TPPUserAccount.sharedAccount TPPUserAccount.credentialSnapshot TPPUserAccount.CredentialSnapshot TPPUserAccount.invalidateCredentialCaches
+member: TPPAgeCheck.verifyCurrentAccountAgeRequirement LibrariesSectionViewModel.switchToAccount TPPNetworkExecutor.refreshTokenAndResume
+cases: Account.LoadState = notLoaded basicInfoLoaded detailsLoading detailsLoaded detailsFailed detailsEvicted
+cases: AccountLoadError = authDocumentFetchFailed malformedAuthDocument accountNotFound evicted readinessTimedOut
+cases: AccountEvictionReason = libraryDeselected
+test: AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
+test: AccountsManagerStateMachineWiringTests.testDriveCurrentAccountAuthDoc_staleEvictionMarker_redrives
+test: AccountsManagerStateMachineWiringTests.testLibraryReselect_reentry_resetsState_andRedrives
+test: AccountsManagerStateMachineWiringTests.testLibrarySwitch_drivesNewCurrentAccountPastBasicInfoLoaded
+test: AccountsManagerStateMachineWiringTests.testLoadCatalogs_warmPath_drivesCurrentAccountPastBasicInfoLoaded
+test: AccountsManagerStateMachineWiringTests.testSingleFlight_secondCallerDuringInflightFetch_doesNotFetchAgain
+test: AccountsManagerStateMachineWiringTests.testWedgedInflightAuthDoc_stale_isReclaimedAndRefired
+test: AccountStateMachineTests.testDetailsEvicted_libraryDeselected_throwsEvictionError_fromAwaitReady
+test: AccountReconnectReloadTests.testOfflineLaunch_WhenConnectionReturns_CurrentAccountLoadsDetails
+test: AccountCredentialResolverTests.testCurrentUserAccount_ridesOutNilWindow_returnsLastKnownNotPlaceholder
+test: CredentialSnapshotInvalidationTests.testAccountSwitch_invalidatesNewlyCurrentAccountCredentialCache
+test: TPPCredentialIsolationE2ETests.testRapidSwitching_500Iterations_noContamination TPPPerAccountIsolationTests AccountSwitchCleanupTests
+-->
