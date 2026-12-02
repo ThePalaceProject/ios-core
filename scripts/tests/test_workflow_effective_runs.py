@@ -260,7 +260,7 @@ def test_a_banner_comment_above_a_job_does_not_disable_job_scope():
     job after it. A reviewer measured it end-to-end through the gate: with the
     banner, a `continue-on-error: true` job's steps were reported as
     enforcement (exit 0, "ok"); with the banner deleted and the file otherwise
-    identical, UNWIRED. That banner shape is this repo's own (ledger.yml:712),
+    identical, UNWIRED. That banner shape has occurred in this repo's workflows,
     and the blast radius is larger than the span bug — every subsequent job,
     not one.
     """
