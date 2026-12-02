@@ -109,6 +109,22 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
         return bookmark
     }
 
+    /// Rebuilds `logic` on a registry whose Readium bookmarks go through the
+    /// production bookmark manager.
+    private func useProductionBookmarkStore() -> BookmarkManagerBackedRegistry {
+        let backed = BookmarkManagerBackedRegistry()
+        let book = Self.makeBook(identifier: bookID, annotationsURL: annotationsURL)
+        backed.addBook(book, location: nil, state: .downloadSuccessful, fulfillmentId: nil,
+                       readiumBookmarks: nil, genericBookmarks: nil)
+        logic = TPPReaderBookmarksBusinessLogic(book: book,
+                                                r2Publication: Publication(manifest: Manifest(metadata: Metadata(title: "Sync gate"))),
+                                                drmDeviceID: "this-device",
+                                                bookRegistryProvider: backed,
+                                                currentLibraryAccountProvider: accounts,
+                                                reauthenticator: reauthenticator)
+        return backed
+    }
+
     private struct SyncResult {
         let calls: Int
         let success: Bool?
@@ -198,16 +214,7 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
     /// ID, and sends no delete request.
     func testSyncBookmarks_WhenUploadedBookmarkSharesLocationWithSyncedOne_KeepsBoth() async throws {
         configurePatron(signedIn: true, syncPermitted: true)
-        let backed = BookmarkManagerBackedRegistry()
-        let book = Self.makeBook(identifier: bookID, annotationsURL: annotationsURL)
-        backed.addBook(book, location: nil, state: .downloadSuccessful, fulfillmentId: nil,
-                       readiumBookmarks: nil, genericBookmarks: nil)
-        logic = TPPReaderBookmarksBusinessLogic(book: book,
-                                                r2Publication: Publication(manifest: Manifest(metadata: Metadata(title: "Sync gate"))),
-                                                drmDeviceID: "this-device",
-                                                bookRegistryProvider: backed,
-                                                currentLibraryAccountProvider: accounts,
-                                                reauthenticator: reauthenticator)
+        let backed = useProductionBookmarkStore()
         let syncedID = "https://test.library.org/annotations/synced"
         let uploadedID = "https://test.library.org/annotations/uploaded"
         for annotationId in [syncedID, nil] {
@@ -242,20 +249,40 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
         XCTAssertEqual(MockAnnotationsURLProtocol.capturedRequests.map(\.httpMethod), ["POST", "GET"])
     }
 
+    /// The server answers an upload at an already-bookmarked place with the
+    /// existing annotation's ID: the patron keeps one bookmark there, not two.
+    func testSyncBookmarks_WhenUploadReturnsExistingServerID_KeepsOneBookmark() async throws {
+        configurePatron(signedIn: true, syncPermitted: true)
+        let backed = useProductionBookmarkStore()
+        let syncedID = "https://test.library.org/annotations/synced"
+        for annotationId in [syncedID, nil] {
+            backed.add(Self.makeBookmark(annotationId: annotationId, href: "/one.html"), forIdentifier: bookID)
+        }
+        let getBody = AnnotationsTestFixtures.serverBookmarksResponse(bookmarks: [
+            AnnotationsTestFixtures.createServerBookmark(annotationId: syncedID, bookId: bookID,
+                                                         href: "/one.html", device: "this-device")
+        ])
+        let postBody = try JSONSerialization.data(withJSONObject: [
+            TPPBookmarkSpec.Id.key: syncedID,
+            TPPBookmarkSpec.Body.key: [TPPBookmarkSpec.Body.Time.key: "2026-01-01T00:00:01Z"]
+        ])
+        MockAnnotationsURLProtocol.requestHandler = { request in
+            let body = request.httpMethod == "POST" ? postBody : getBody
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+        }
+
+        let result = await syncAndWait()
+
+        XCTAssertEqual(result.success, true)
+        XCTAssertEqual(backed.readiumBookmarks(forIdentifier: bookID).compactMap(\.annotationId), [syncedID])
+        XCTAssertEqual(MockAnnotationsURLProtocol.capturedRequests.map(\.httpMethod), ["POST", "GET"])
+    }
+
     /// When the network fails, sync replaces nothing: both bookmarks at the
     /// same place stay as they were.
     func testSyncBookmarks_WhenUploadFails_KeepsBothBookmarksAtSameLocation() async {
         configurePatron(signedIn: true, syncPermitted: true)
-        let backed = BookmarkManagerBackedRegistry()
-        let book = Self.makeBook(identifier: bookID, annotationsURL: annotationsURL)
-        backed.addBook(book, location: nil, state: .downloadSuccessful, fulfillmentId: nil,
-                       readiumBookmarks: nil, genericBookmarks: nil)
-        logic = TPPReaderBookmarksBusinessLogic(book: book,
-                                                r2Publication: Publication(manifest: Manifest(metadata: Metadata(title: "Sync gate"))),
-                                                drmDeviceID: "this-device",
-                                                bookRegistryProvider: backed,
-                                                currentLibraryAccountProvider: accounts,
-                                                reauthenticator: reauthenticator)
+        let backed = useProductionBookmarkStore()
         let syncedID = "https://test.library.org/annotations/synced"
         backed.add(Self.makeBookmark(annotationId: syncedID, href: "/one.html"), forIdentifier: bookID)
         backed.add(Self.makeBookmark(annotationId: nil, href: "/one.html"), forIdentifier: bookID)

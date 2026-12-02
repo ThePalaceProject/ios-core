@@ -423,6 +423,29 @@ final class BookmarkManagerTests: XCTestCase {
         XCTAssertEqual(lastSavedAccount, testAccount)
     }
 
+    /// The server answers an upload at an already-bookmarked place with that
+    /// bookmark's ID; the two local records become one, and a neighbor stays.
+    func test_replaceReadiumBookmark_whenUploadGetsExistingServerID_keepsOneRecordAndNeighbor() {
+        let book = makeBook()
+        addBookToStore(book)
+        let existing = makeReadiumBookmark(annotationId: "https://svr/ann/one", progressWithinBook: 0.2)
+        let neighbor = makeReadiumBookmark(annotationId: "https://svr/ann/two", progressWithinBook: 0.2)
+        let uploaded = makeReadiumBookmark(annotationId: nil, progressWithinBook: 0.2)
+        for bookmark in [existing, neighbor, uploaded] {
+            manager.addReadiumBookmark(bookmark, forIdentifier: book.identifier, account: testAccount)
+        }
+        waitForBarrier()
+
+        uploaded.annotationId = "https://svr/ann/one"
+        manager.replaceReadiumBookmark(uploaded, with: uploaded, forIdentifier: book.identifier, account: testAccount)
+        waitForBarrier()
+
+        let result = manager.readiumBookmarks(forIdentifier: book.identifier)
+        XCTAssertEqual(result.compactMap(\.annotationId).sorted(), ["https://svr/ann/one", "https://svr/ann/two"])
+        XCTAssertTrue(result.contains { $0 === uploaded })
+        XCTAssertTrue(result.contains { $0 === neighbor })
+    }
+
     /// A bookmark deleted while its upload was in flight is not written back,
     /// and nothing is saved.
     func test_replaceReadiumBookmark_whenRecordIsGone_doesNotReAddOrSave() {
