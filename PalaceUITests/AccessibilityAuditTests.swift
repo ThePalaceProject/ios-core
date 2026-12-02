@@ -17,6 +17,8 @@ class AccessibilityAuditTestCase: JourneyTestCase {
     /// The audit runs several times per screen: navigation is the slow part,
     /// and repeated passes show which findings come and go between runs.
     static let passes = 3
+    /// `performAccessibilityAudit`'s "Audit failed to complete in time".
+    static let auditTimedOut = -56
 
     class var textSize: String { "default" }
     class var sizeArguments: [String] { [] }
@@ -128,13 +130,19 @@ class AccessibilityAuditTestCase: JourneyTestCase {
             }
             XCTAssertEqual(app.keyboards.count, 0, "the keyboard covers \(screen); the audit would include it")
             var passes: [[[String: String]]] = []
-            for _ in 0..<Self.passes {
+            var timeouts = 0
+            while passes.count < Self.passes {
                 var issues: [[String: String]] = []
                 do {
                     try app.performAccessibilityAudit(for: .all) { issue in
                         issues.append(Self.record(issue))
                         return true
                     }
+                } catch let error as NSError where error.code == Self.auditTimedOut && timeouts < Self.passes {
+                    // A busy simulator can run out the audit's own time limit
+                    // on a long screen; the pass is repeated, not skipped.
+                    timeouts += 1
+                    continue
                 } catch {
                     XCTFail("the accessibility audit of \(screen) did not run: \(error)")
                     return
@@ -149,6 +157,7 @@ class AccessibilityAuditTestCase: JourneyTestCase {
                 "anchor": anchor.identifier.isEmpty ? anchor.label : anchor.identifier,
                 "elementCount": elementCount,
                 "auditTypes": "all",
+                "auditTimeouts": timeouts,
                 "completed": true,
                 "iosVersion": UIDevice.current.systemVersion,
                 "device": ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? UIDevice.current.model,

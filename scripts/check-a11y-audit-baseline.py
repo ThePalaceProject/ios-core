@@ -78,16 +78,30 @@ def load_records(findings_dir: Path) -> dict[tuple, dict]:
     return records
 
 
-def observed(records: dict[tuple, dict], ignore: list[dict]) -> tuple[dict[tuple, dict], Counter]:
-    """Findings by key, and in how many passes each key was seen."""
+def observed(records: dict[tuple, dict], ignore: list[dict],
+             known: set[tuple] = frozenset()) -> tuple[dict[tuple, dict], Counter]:
+    """Findings by key, and in how many passes each key was seen.
+
+    The audit sometimes reports an issue whose element is gone by the time it
+    is read, so the finding has no element. Such a finding stands for any
+    known finding of the same screen, size and type in that pass; it is new
+    only when there is none."""
     found: dict[tuple, dict] = {}
     seen: Counter = Counter()
     for (screen, size), data in records.items():
+        same_type: dict[str, list[tuple]] = {}
+        for k in known:
+            if k[:2] == (screen, size):
+                same_type.setdefault(k[2], []).append(k)
         for issues in data.get("passes") or []:
             keys_this_pass = set()
             for issue in issues:
                 f = finding(screen, size, issue)
                 if any(matches(r, f) for r in ignore):
+                    continue
+                unresolved = f["element"] == "<none>" and f["elementType"] == "<none>"
+                if unresolved and same_type.get(f["type"]):
+                    keys_this_pass.update(same_type[f["type"]])
                     continue
                 found.setdefault(key(f), {**f, "description": issue.get("description", "")})
                 keys_this_pass.add(key(f))
@@ -137,9 +151,9 @@ def check(records: dict[tuple, dict], baseline: dict) -> tuple[list[str], list[s
     failures = completeness(records, baseline)
     expected = list(expected_records(records, baseline))
 
-    found, seen = observed({k: v for k, v in records.items() if k in expected}, baseline.get("ignore", []))
-    volatile = baseline.get("volatile", [])
     known = {key(f) for f in baseline.get("findings", [])}
+    found, seen = observed({k: v for k, v in records.items() if k in expected}, baseline.get("ignore", []), known)
+    volatile = baseline.get("volatile", [])
     passes = {k: len(v.get("passes") or []) for k, v in records.items()}
     for k, f in sorted(found.items()):
         if any(matches(r, f) for r in volatile):
@@ -188,8 +202,8 @@ def updated(records: dict[tuple, dict], baseline: dict, allow_new: bool) -> tupl
     if problems:
         return baseline, [f"refusing to update: {p}" for p in problems]
     records = expected_records(records, baseline)
-    found, seen = observed(records, baseline.get("ignore", []))
     known = {key(f) for f in baseline.get("findings", [])}
+    found, seen = observed(records, baseline.get("ignore", []), known)
     volatile = baseline.get("volatile", [])
     keep = [f for k, f in sorted(found.items())
             if not any(matches(r, f) for r in volatile)

@@ -359,3 +359,18 @@ def test_update_records_a_new_finding_from_a_one_pass_record(tmp_path):
     assert r.returncode == 0, r.stdout
     out = json.loads((tmp_path / "baseline.json").read_text())
     assert "Libraries" in {f["element"] for f in out["findings"]}
+
+
+UNRESOLVED_CONTRAST = {"type": "contrast", "description": "Contrast nearly passed", "identifier": "",
+                       "label": "", "elementType": ""}
+
+
+def test_finding_whose_element_is_gone_counts_for_a_known_finding_of_its_type(tmp_path):
+    r = run(tmp_path, [record(passes=[[UNRESOLVED_CONTRAST]] * 3)], baseline())
+    assert r.returncode == 0, r.stdout
+
+
+def test_finding_whose_element_is_gone_is_new_when_no_finding_of_its_type_is_known(tmp_path):
+    r = run(tmp_path, [record(passes=[[CONTRAST, {**UNRESOLVED_CONTRAST, "type": "hitRegion"}]] * 3)], baseline())
+    assert r.returncode == 1
+    assert "new finding: settings (default text): hitRegion on <none> '<none>'" in r.stdout

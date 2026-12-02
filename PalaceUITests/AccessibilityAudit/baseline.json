@@ -114,14 +114,6 @@
     },
     {
       "description": "Contrast failed",
-      "element": "Borrow",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
       "element": "June Calloway",
       "elementType": "staticText",
       "screen": "book_detail",
@@ -383,5 +375,20 @@
     "iosVersion": "26.5"
   },
   "version": 1,
-  "volatile": []
+  "volatile": [
+    {
+      "element": "Borrow",
+      "reason": "Seen in 1 of 3 local runs; the button is still settling into its borrowed state when the audit runs.",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "element": "<none>",
+      "reason": "Seen in 2 of 3 local runs and never tied to an element; the shelf is still loading the cover.",
+      "screen": "my_books",
+      "textSize": "default",
+      "type": "contrast"
+    }
+  ]
 }
