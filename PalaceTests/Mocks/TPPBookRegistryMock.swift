@@ -244,7 +244,10 @@ class TPPBookRegistryMock: NSObject, TPPBookRegistryProvider, @unchecked Sendabl
 
     func replace(_ oldBookmark: TPPReadiumBookmark, with newBookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
         lock.withLock {
-            if let index = _registry[identifier]?.readiumBookmarks?.firstIndex(of: oldBookmark) {
+            // Same match as the production registry: the instance, then the server ID.
+            guard let stored = _registry[identifier]?.readiumBookmarks else { return }
+            if let index = stored.firstIndex(where: { $0 === oldBookmark })
+                ?? oldBookmark.annotationId.flatMap({ id in stored.firstIndex { $0.annotationId == id } }) {
                 _registry[identifier]?.readiumBookmarks?[index] = newBookmark
             }
         }

@@ -275,12 +275,11 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
         // Wait til that's finished, then download the server's bookmark list and filter out any that can be deleted.
         let localBookmarks = self.bookRegistry.readiumBookmarks(forIdentifier: self.book.identifier)
         TPPAnnotations.uploadLocalBookmarks(localBookmarks, forBook: self.book.identifier) { (bookmarksUploaded, bookmarksFailedToUpload) in
-            for localBookmark in localBookmarks {
-                for uploadedBookmark in bookmarksUploaded {
-                    if localBookmark.isEqual(uploadedBookmark) {
-                        self.bookRegistry.replace(localBookmark, with: uploadedBookmark, forIdentifier: self.book.identifier)
-                    }
-                }
+            // Each uploaded bookmark is the stored instance with its new server
+            // ID. Pairing by `isEqual` would also pair it with a different
+            // bookmark at the same location and replace that one.
+            for uploadedBookmark in bookmarksUploaded {
+                self.bookRegistry.replace(uploadedBookmark, with: uploadedBookmark, forIdentifier: self.book.identifier)
             }
 
             TPPAnnotations.getServerBookmarks(forBook: self.book, atURL: self.book.annotationsURL, motivation: .bookmark) { serverBookmarks in
