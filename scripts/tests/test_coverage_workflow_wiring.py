@@ -170,20 +170,20 @@ def test_gate_passes_a_docs_only_skip(tmp_path):
     assert rc == 0 and "verify=false" in out
 
 
-MERGE_GROUP = dict(event="merge_group", changes="success", run="true", build="success",
+MERGE_GROUP = dict(event="merge_group", changes="success", run="true", build="skipped",
                    test="skipped", report="skipped")
 
 
-def test_gate_passes_a_merge_group_on_a_green_build(tmp_path):
+def test_gate_passes_a_merge_group_on_the_pull_requests_evidence(tmp_path):
     rc, out, _ = _evaluate(tmp_path, **MERGE_GROUP)
     assert rc == 0 and "verify=false" in out
 
 
 @pytest.mark.parametrize("override", [
-    {"build": "failure"}, {"build": "cancelled"}, {"build": "skipped"},
-    {"changes": "failure"}, {"test": "failure"}, {"report": "failure"},
+    {"build": "failure"}, {"build": "cancelled"}, {"build": "success"},
+    {"changes": "failure"}, {"test": "failure"}, {"test": "success"}, {"report": "failure"},
 ])
-def test_gate_fails_a_merge_group_without_a_green_build_or_with_a_job_that_ran(tmp_path, override):
+def test_gate_fails_a_merge_group_where_a_job_ran_or_failed(tmp_path, override):
     rc, out, _ = _evaluate(tmp_path, **{**MERGE_GROUP, **override})
     assert rc == 1 and "verify=" not in out
 
