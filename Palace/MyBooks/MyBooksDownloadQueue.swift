@@ -25,8 +25,9 @@ protocol DownloadQueueCoordinating: Actor {
   func registerStart(identifier: String)
   func registerCompletion(identifier: String)
 
-  func enqueuePending(_ book: TPPBook)
-  func dequeuePending(capacity: Int) -> [TPPBook]
+  func enqueuePending(_ book: TPPBook, resumeState: TPPBookState?)
+  func dequeuePending(capacity: Int) -> [PendingDownload]
+  func removePending(identifier: String) -> Bool
 
   func cacheDownloadInfo(_ info: MyBooksDownloadInfo, for identifier: String)
   func getCachedDownloadInfo(for identifier: String) -> MyBooksDownloadInfo?
@@ -37,6 +38,19 @@ protocol DownloadQueueCoordinating: Actor {
   func clearRedirectAttempts(for taskID: Int)
 
   func reset()
+}
+
+// MARK: - Pending download
+
+/// A queued book and the registry state its start resumes from once it is
+/// dequeued. Queueing sets the book to `.downloading` for the UI, so the state
+/// before that is kept here. Nil for a book the registry does not hold: it
+/// starts like a new request.
+struct PendingDownload {
+  let book: TPPBook
+  let resumeState: TPPBookState?
+
+  var identifier: String { book.identifier }
 }
 
 // MARK: - Download Coordinator
@@ -53,7 +67,7 @@ actor DownloadCoordinator: DownloadQueueCoordinating {
   private var activeDownloadIdentifiers: Set<String> = []
   private var startTimes: [String: Date] = [:]
   private let minimumStartDelay: TimeInterval = 0.3
-  private var pendingQueue: [TPPBook] = []
+  private var pendingQueue: [PendingDownload] = []
   private var downloadInfoCache: [String: MyBooksDownloadInfo] = [:]
   private var redirectAttempts: [Int: Int] = [:]
 
@@ -91,18 +105,27 @@ actor DownloadCoordinator: DownloadQueueCoordinating {
     startTimes.removeValue(forKey: identifier)
   }
 
-  func enqueuePending(_ book: TPPBook) {
-    if !pendingQueue.contains(where: { $0.identifier == book.identifier }) {
-      pendingQueue.append(book)
-    }
+  /// A book already queued keeps its entry: a repeat enqueue only sees the
+  /// queue's own `.downloading`.
+  func enqueuePending(_ book: TPPBook, resumeState: TPPBookState? = nil) {
+    guard !pendingQueue.contains(where: { $0.identifier == book.identifier }) else { return }
+    pendingQueue.append(PendingDownload(book: book, resumeState: resumeState))
   }
 
-  func dequeuePending(capacity: Int) -> [TPPBook] {
+  func dequeuePending(capacity: Int) -> [PendingDownload] {
     guard capacity > 0, !pendingQueue.isEmpty else { return [] }
 
     let toStart = Array(pendingQueue.prefix(capacity))
     pendingQueue.removeFirst(min(capacity, pendingQueue.count))
     return toStart
+  }
+
+  /// Drops a queued book, e.g. on cancel. Returns whether it was queued.
+  @discardableResult
+  func removePending(identifier: String) -> Bool {
+    let before = pendingQueue.count
+    pendingQueue.removeAll { $0.identifier == identifier }
+    return pendingQueue.count != before
   }
 
   func cacheDownloadInfo(_ info: MyBooksDownloadInfo, for identifier: String) {
