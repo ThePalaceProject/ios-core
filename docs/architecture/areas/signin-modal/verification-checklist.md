@@ -133,7 +133,7 @@ A problem document served during SAML sign-in reaches the user through `SignInWe
 | `PalaceTests/SignInLogic/SignInModalAutoDismissTests.swift` | 7 | `SignInModalDismisser`: closes once while an alert or presentation is in flight. |
 | `PalaceTests/SignInLogic/SignInModalSAMLOIDCTests.swift` | 6 | `needsAuth` per auth type and the borrow re-auth guard by book state. |
 | `PalaceTests/SignInLogic/SignInWebSheetViewModelTests.swift` | 31 | Web-sheet view model: navigation decisions, login completion, problem documents, cancel, cookies. |
-| `PalaceTests/SignInLogic/SignInWebSheetIntegrationTests.swift` | 2 | Universal-link completion with cookies; cookie injection before the first load. |
+| `PalaceTests/SignInLogic/SignInWebSheetIntegrationTests.swift` | 4 | Universal-link completion with cookies; the Cookie header on the first load request (served from a loopback socket); the sheet's in-memory data store. |
 | `PalaceTests/SignInLogic/LegacySAMLProblemDocumentPropagationTests.swift` | 7 | Web sheet → adapter → business logic problem-document propagation. |
 
 **End-to-end driving:** `ASWebAuthenticationSession` and the browser are out of process, and XCTest accessibility does not see them. Check SAML and OIDC modal flows end to end on a simulator with an out-of-process UI driver, not with XCTest UI tests.
