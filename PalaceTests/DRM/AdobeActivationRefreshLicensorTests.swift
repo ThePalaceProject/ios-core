@@ -159,6 +159,50 @@ final class AdobeActivationRefreshLicensorTests: XCTestCase {
                       "nothing was refreshed, so writing the keychain would be a pointless write")
     }
 
+    /// A failed refresh with only an expired stored token stops before RMSDK:
+    /// Adobe would reject that token, and the patron gets a retry instead.
+    func testEnsureDeviceActivated_WhenRefreshFailsAndStoredIsExpired_ThrowsWithoutActivating() async {
+        let account = RecordingAccount(licensor: staleLicensor())
+
+        do {
+            try await service.ensureDeviceActivated(
+                authorizer: { [drm] in drm },
+                userAccount: account,
+                isDRMAvailable: true,
+                refreshLicensor: { nil }
+            )
+            XCTFail("an expired token must not be sent to Adobe")
+        } catch {
+            guard case .drm(.licensorRefreshFailed)? = error as? PalaceError else {
+                return XCTFail("expected PalaceError.drm(.licensorRefreshFailed), got \(error)")
+            }
+        }
+
+        XCTAssertEqual(drm.authorizeCallCount, 0, "RMSDK must not be entered with an expired token")
+        XCTAssertTrue(account.setLicensorCalls.isEmpty)
+    }
+
+    /// Without a refresh closure the fetch yields nothing, so an expired stored
+    /// token stops the same way.
+    func testEnsureDeviceActivated_WithNoRefreshClosureAndExpiredStored_ThrowsWithoutActivating() async {
+        let account = RecordingAccount(licensor: staleLicensor())
+
+        do {
+            try await service.ensureDeviceActivated(
+                authorizer: { [drm] in drm },
+                userAccount: account,
+                isDRMAvailable: true
+            )
+            XCTFail("an expired token must not be sent to Adobe")
+        } catch {
+            guard case .drm(.licensorRefreshFailed)? = error as? PalaceError else {
+                return XCTFail("expected PalaceError.drm(.licensorRefreshFailed), got \(error)")
+            }
+        }
+
+        XCTAssertEqual(drm.authorizeCallCount, 0)
+    }
+
     /// A document that came back but carries no usable licensor — a library
     /// without Adobe DRM answers exactly this shape — must not displace a stored
     /// licensor that still works.
@@ -179,9 +223,9 @@ final class AdobeActivationRefreshLicensorTests: XCTestCase {
         XCTAssertTrue(account.setLicensorCalls.isEmpty)
     }
 
-    /// No refresh supplied at all — the read path and the fulfillment dispatcher
-    /// call `ensureDeviceActivated` without one. The stored licensor must still
-    /// activate, and nothing may be written back.
+    /// No refresh closure supplied (every production caller goes through the
+    /// convenience overload, which supplies one). A stored licensor that is not
+    /// expired must still activate, and nothing may be written back.
     func test_ensureDeviceActivated_withNoRefreshClosure_activatesWithTheStoredToken() async throws {
         let stored = licensor(shortName: "STORED",
                               expires: Date().addingTimeInterval(1800),

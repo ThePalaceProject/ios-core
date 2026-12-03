@@ -28,7 +28,8 @@ enum AdobeLicensorRefresh {
     /// Whether the licensor's token is already past its expiry.
     ///
     /// Returns false when the expiry cannot be read, so a malformed token is
-    /// not reported as stale. Used for logging.
+    /// not reported as stale. `resolve` uses it to stop activation when the
+    /// refresh fails; sign-out and the account reset use it for logging.
     static func isExpired(_ licensor: [String: Any]?, now: Date = Date()) -> Bool {
         guard let expiry = expiry(of: licensor) else { return false }
         return expiry < now
@@ -53,16 +54,21 @@ enum AdobeLicensorRefresh {
     /// Chooses the licensor to activate with, preferring a freshly minted one.
     ///
     /// Falls back to `stored` when the fetch yields nothing usable — offline,
-    /// a server error, or a library with no Adobe DRM: a stored token may still
-    /// be inside its hour. Also keeps `stored` when it expires later than the
-    /// fetched one, which happens when the profile came from the URL cache.
+    /// a server error, or a library with no Adobe DRM — unless the stored token
+    /// is already expired: Adobe rejects an expired token, so activation stops
+    /// here instead. A stored token whose expiry cannot be read is not known to
+    /// be expired and is still used. Also keeps `stored` when it expires later
+    /// than the fetched one, which happens when the profile came from the URL
+    /// cache.
     ///
     /// - Returns: the licensor to use, and whether it came from the fetch
     ///   (the caller persists only in that case).
+    /// - Throws: `PalaceError.drm(.licensorRefreshFailed)` when the fetch
+    ///   yields nothing usable and the stored token is expired.
     static func resolve(
         stored: [String: Any]?,
         fetch: () async -> [String: Any]?
-    ) async -> (licensor: [String: Any]?, wasRefreshed: Bool) {
+    ) async throws -> (licensor: [String: Any]?, wasRefreshed: Bool) {
         if isExpired(stored) {
             // The line that would have named PP-3649 in one reading.
             Log.info(#file, "Stored Adobe licensor is past its expiry — refreshing before activation")
@@ -71,7 +77,8 @@ enum AdobeLicensorRefresh {
         let fetched = await fetch()
         guard isUsable(fetched) else {
             if isExpired(stored) {
-                Log.error(#file, "Refresh failed and the stored Adobe licensor is EXPIRED — activation will be rejected as bad credentials (PP-3649)")
+                Log.error(#file, "Licensor refresh failed and the stored Adobe licensor is expired — stopping before activation")
+                throw PalaceError.drm(.licensorRefreshFailed)
             }
             // Logged unconditionally; when nothing is stored, `ensureDeviceActivated`
             // logs that at error level next.
