@@ -173,8 +173,8 @@ final class AccountDetailBasicChallengeTests: PalaceTestCase {
     /// The sign-in profile request and the stored credentials read the same
     /// values, so the up-front `Basic` header carries the trimmed pair.
     func testProfileRequestHeader_withPastedNewlines_encodesTrimmedCredentials() {
-        viewModel.usernameText = "23456789012345\n"
-        viewModel.pinText = "1234\r\n"
+        viewModel.usernameText = " \t23456789012345\n"
+        viewModel.pinText = "\r\n 1234\r\n"
 
         let header = viewModel.businessLogic.profileRequestBasicAuthorization(for: .signIn)
 
