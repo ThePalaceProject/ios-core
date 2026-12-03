@@ -1121,3 +1121,18 @@ def test_workflow_step_reads_paths_for_the_newest_30_commits_only(tmp_path):
 def test_workflow_checks_out_gitmodules_for_the_submodule_paths():
     _, job, _ = _hygiene_step()
     assert ".gitmodules" in job["steps"][0]["with"]["sparse-checkout"]
+
+
+def test_the_release_closing_issues_section_does_not_count_toward_length():
+    """scripts/release-closing-issues.py appends one visible "Closes #N" line per
+    issue to a release PR; a long list must not fail the length limit."""
+    section = ("<!-- release-closing-issues:start -->\n### Issues fixed on develop\n"
+               + "\n".join(f"Closes #{n} (from #{n + 1})" for n in range(100))
+               + "\n<!-- release-closing-issues:end -->\n")
+    assert countable("Release 3.5.0\n\n" + section) == "Release 3.5.0"
+
+
+def test_text_outside_the_closing_section_still_counts():
+    body = ("Intro\n<!-- release-closing-issues:start -->\nCloses #1\n"
+            "<!-- release-closing-issues:end -->\nOutro")
+    assert countable(body) == "Intro\n\nOutro"

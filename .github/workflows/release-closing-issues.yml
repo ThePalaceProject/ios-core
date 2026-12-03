@@ -1,0 +1,47 @@
+name: Release Closing Issues
+# GitHub closes an issue from "Closes #N" only when the PR merges into main.
+# Fixes land on develop by squash, which drops the PR body, so an issue a
+# develop PR closes stays open after the release ships. On a release/* or
+# hotfix/* PR into main, this adds one "Closes #N" line per open issue named by
+# a PR merged into develop since the last release, in a marked section of the
+# PR body (scripts/release-closing-issues.py; replaced on every run, so the edit
+# it makes triggers one more run that changes nothing).
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main]
+concurrency:
+  group: release-closing-issues-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  issues: read
+  pull-requests: write
+
+jobs:
+  closing-issues:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (startsWith(github.event.pull_request.head.ref, 'release/') ||
+       startsWith(github.event.pull_request.head.ref, 'hotfix/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          sparse-checkout: scripts/release-closing-issues.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Add "Closes #N" for issues fixed on develop since the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f scripts/release-closing-issues.py ]; then
+            echo "::error::scripts/release-closing-issues.py is missing — the step cannot run."
+            exit 1
+          fi
+          python3 scripts/release-closing-issues.py \
+            --repo "${{ github.repository }}" --pr "${{ github.event.pull_request.number }}"

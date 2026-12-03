@@ -96,6 +96,10 @@ BANNED = [
 ]
 
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
+# The "Closes #N" lines scripts/release-closing-issues.py adds to a release PR
+# are generated, one per issue, and must stay visible for GitHub to act on them.
+_CLOSING_SECTION = re.compile(
+    r"<!-- release-closing-issues:start -->.*?<!-- release-closing-issues:end -->", re.S)
 _MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _HTML_IMG = re.compile(r"<img\b[^>]*>", re.I)
 # The Jira GitHub integration edits the body after creation and appends a
@@ -108,7 +112,8 @@ _JIRA_BOT_LINK_REF = re.compile(r"^[ \t]*\[[^\]]+\]:[ \t]*\S*atlOrigin=\S*[ \t]*
 def countable_body(body: str) -> str:
     """The body as a reader sees it: no HTML comments, no images, no
     reference definitions appended by the Jira integration."""
-    text = _HTML_COMMENT.sub("", body)
+    text = _CLOSING_SECTION.sub("", body)
+    text = _HTML_COMMENT.sub("", text)
     text = _JIRA_BOT_LINK_REF.sub("", text)
     text = _MD_IMAGE.sub("", text)
     text = _HTML_IMG.sub("", text)
