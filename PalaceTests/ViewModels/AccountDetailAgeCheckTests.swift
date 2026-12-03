@@ -8,6 +8,7 @@
 //
 
 import XCTest
+import PalaceCatalog
 @testable import Palace
 
 @MainActor
@@ -18,19 +19,28 @@ final class AccountDetailAgeCheckTests: PalaceTestCase {
     private var seedCleanup: (() -> Void)?
     private var ageCheck: AgeCheckOutcomeSpy!
     private var resetLibraries: [String] = []
+    private var savedUserAboveAgeLimit = false
 
-    override func setUp() {
-        super.setUp()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
         appContainer = makeTestAppContainer()
         let (account, cleanup) = seedAccountIfNeeded(on: appContainer.accountsManager,
                                                      fixtureId: "pp5723-age-check-row")
         libraryID = account.uuid
         seedCleanup = cleanup
+        XCTAssertEqual(libraryID, "pp5723-age-check-row", "premise: a fresh fixture library, not a shared one")
+        // An age-gated authentication document gives the library details to record the answer on.
+        let authDocURL = try XCTUnwrap(Bundle(for: TPPLibraryAccountMock.self)
+            .url(forResource: "simplye_authentication_document", withExtension: "json"))
+        account.authenticationDocument = try OPDS2AuthenticationDocument.fromData(Data(contentsOf: authDocURL))
+        savedUserAboveAgeLimit = account.details?.userAboveAgeLimit ?? false
+        account.details?.userAboveAgeLimit = false
         ageCheck = AgeCheckOutcomeSpy()
         resetLibraries = []
     }
 
     override func tearDown() {
+        appContainer.accountsManager.account(libraryID)?.details?.userAboveAgeLimit = savedUserAboveAgeLimit
         seedCleanup?()
         seedCleanup = nil
         ageCheck = nil
@@ -66,6 +76,7 @@ final class AccountDetailAgeCheckTests: PalaceTestCase {
         await drainMainActor()
 
         XCTAssertEqual(resetLibraries, [])
+        XCTAssertEqual(viewModel.selectedAccount?.details?.userAboveAgeLimit, true)
     }
 
     // MARK: - Helpers

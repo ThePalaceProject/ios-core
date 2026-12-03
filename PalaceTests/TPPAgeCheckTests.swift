@@ -264,4 +264,45 @@ final class TPPAgeCheckPresentationTests: XCTestCase {
         XCTAssertEqual(presenterSpy.presented.count, 2)
         XCTAssertNil(secondResult, "the second request waits for the new sheet")
     }
+
+    /// A request completed by a dismissal is not completed again when a later
+    /// sheet is answered.
+    func testDismiss_ThenAnswerALaterSheet_CompletesEachRequestOnce() throws {
+        var firstResults: [Bool] = []
+        ageCheck.verifyCurrentAccountAgeRequirement(userAccountProvider: userAccountProviderMock,
+                                                    currentLibraryAccountProvider: simplyeLibraryAccountProviderMock) {
+            firstResults.append($0)
+        }
+        ageCheck.flushPendingForTests()
+        drainMainQueue()
+        ageCheck.didFailAgeCheck()
+        ageCheck.flushPendingForTests()
+
+        var secondResults: [Bool] = []
+        ageCheck.verifyCurrentAccountAgeRequirement(userAccountProvider: userAccountProviderMock,
+                                                    currentLibraryAccountProvider: simplyeLibraryAccountProviderMock) {
+            secondResults.append($0)
+        }
+        ageCheck.flushPendingForTests()
+        drainMainQueue()
+        ageCheck.didCompleteAgeCheck(Calendar.current.component(.year, from: Date()) - 30)
+        ageCheck.flushPendingForTests()
+
+        XCTAssertEqual(firstResults, [false])
+        XCTAssertEqual(secondResults, [true])
+    }
+
+    /// An answer through the sheet is recorded on the library's details, which
+    /// the catalog reads to choose the feed.
+    func testAnswerOfAge_MarksTheLibraryAboveTheAgeLimit() throws {
+        ageCheck.verifyCurrentAccountAgeRequirement(userAccountProvider: userAccountProviderMock,
+                                                    currentLibraryAccountProvider: simplyeLibraryAccountProviderMock) { _ in }
+        ageCheck.flushPendingForTests()
+        drainMainQueue()
+
+        ageCheck.didCompleteAgeCheck(Calendar.current.component(.year, from: Date()) - 30)
+        ageCheck.flushPendingForTests()
+
+        XCTAssertEqual(simplyeLibraryAccountProviderMock.currentAccount?.details?.userAboveAgeLimit, true)
+    }
 }
