@@ -148,14 +148,28 @@ def test_one_hidden_element_covers_both_its_label_and_hint(tmp_path):
 
 
 def test_a_matching_label_added_in_a_test_file_is_not_a_move(tmp_path):
-    repo = _repo(tmp_path)
-    write(repo, "Palace/CatalogUI/CoverView.swift",
-          LABELED.replace('            .accessibilityLabel(Text("Book cover"))\n', ""))
-    write(repo, "PalaceTests/CoverTests.swift",
-          'let v = Image("c").accessibilityLabel(Text("Book cover"))\n')
-    r = check(repo)
+    # --diff mode, as the commit hook runs it on `git diff --cached`: the staged
+    # diff spans PalaceTests/ too, while --base mode reads Palace/ only.
+    diff = (
+        "diff --git a/Palace/CatalogUI/CoverView.swift b/Palace/CatalogUI/CoverView.swift\n"
+        "--- a/Palace/CatalogUI/CoverView.swift\n"
+        "+++ b/Palace/CatalogUI/CoverView.swift\n"
+        "@@ -4,3 +4,2 @@\n"
+        '         Image("cover")\n'
+        '-            .accessibilityLabel(Text("Book cover"))\n'
+        '             .accessibilityHint("Opens the book")\n'
+        "diff --git a/PalaceTests/CoverTests.swift b/PalaceTests/CoverTests.swift\n"
+        "--- /dev/null\n"
+        "+++ b/PalaceTests/CoverTests.swift\n"
+        "@@ -0,0 +1 @@\n"
+        '+let v = Image("c").accessibilityLabel(Text("Book cover"))\n'
+    )
+    f = tmp_path / "staged.diff"
+    f.write_text(diff)
+    r = subprocess.run([sys.executable, str(_SCRIPT), "--root", str(tmp_path), "--diff", str(f)],
+                       capture_output=True, text=True, timeout=60)
     assert r.returncode == 1, r.stdout
-    assert "CoverView.swift:5: removed accessibility label" in r.stdout
+    assert "Palace/CatalogUI/CoverView.swift:5: removed accessibility label" in r.stdout
 
 
 def test_a_deleted_file_is_not_flagged(tmp_path):

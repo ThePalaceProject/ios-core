@@ -34,8 +34,10 @@ reduce motion: a new `withAnimation`, `.animation(...)` (other than `nil` or
 removed accessibility: a diff that deletes `.accessibilityLabel`,
   `.accessibilityHint` or `.accessibilityIdentifier` (or the UIKit property)
   must set the same kind again in that file, or move the same value to another
-  file in the diff. Otherwise an added `// a11y-check: removed-label: <reason>`
-  in that file is needed. The finding names the line in the base version.
+  file in the diff. An added `.accessibilityHidden(true)` in the file covers
+  every removed label and hint there, and an added
+  `// a11y-check: removed-label: <reason>` covers every removal in its file.
+  The finding names the line in the base version.
 
   check-fixed-font-size.py               # list every finding in the tree (exit 0)
   check-fixed-font-size.py --diff FILE   # fail on lines a unified diff adds
