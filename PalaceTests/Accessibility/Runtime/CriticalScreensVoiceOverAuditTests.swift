@@ -152,7 +152,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
             metadata: Metadata(title: "Reader Chrome Fixture", languages: ["en"]),
             readingOrder: [Link(href: "chapter1.xhtml", mediaType: .xhtml)]
         ))
-        let reader = try TPPEPUBViewController(
+        let reader = try PageTurnRecordingEPUBViewController(
             publication: publication,
             book: TPPBookMocker.snapshotEPUB(),
             initialLocation: nil,
@@ -167,7 +167,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         reader.toggleNavigationBar()
         reader.updateViewsForVoiceOver(isRunning: true)
         host.settle(0.6)
-        reader.manualNavigationPending = false
+        reader.pageTurns.removeAll()
 
         let bookmarkStrings = Strings.TPPBaseReaderViewController.self
         auditScreen(
@@ -175,11 +175,11 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
             host: host,
             witnesses: [
                 // Previous/next chapter hand off to the Readium navigator
-                // asynchronously; their handlers mark a manual navigation
-                // before doing so, which is the witness (the one-chapter
-                // fixture has nowhere to turn to).
-                bookmarkStrings.previousChapter: { reader.manualNavigationPending },
-                bookmarkStrings.nextChapter: { reader.manualNavigationPending },
+                // asynchronously, and the one-chapter fixture has nowhere to
+                // turn to, so the witness is the page-turn request itself. A
+                // transient flag would be cleared by a late first page load.
+                bookmarkStrings.previousChapter: { reader.pageTurns == [.backward] },
+                bookmarkStrings.nextChapter: { reader.pageTurns == [.forward] },
                 Strings.Generic.goBack: { coordinator.path.isEmpty },
                 Strings.Generic.searchInBook: { reader.presentedViewController != nil },
                 Strings.Generic.tableOfContents: { nav.viewControllers.count == 2 },
@@ -196,7 +196,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
                 }
             ],
             resetAfterActivation: {
-                reader.manualNavigationPending = false
+                reader.pageTurns.removeAll()
                 host.dismissPresented()
                 nav.popToRootViewController(animated: false)
                 host.settle(0.2)
@@ -515,5 +515,16 @@ private extension AccessibilityAuditHost {
     func dismissPresented() {
         window.rootViewController?.presentedViewController?.dismiss(animated: false)
         settle(0.2)
+    }
+}
+
+/// Records each toolbar page-turn request before the reader passes it to the
+/// navigator, so the audit can see the double-tap without waiting on WebKit.
+private final class PageTurnRecordingEPUBViewController: TPPEPUBViewController {
+    var pageTurns: [PageTurn] = []
+
+    override func requestPageTurn(_ turn: PageTurn) {
+        pageTurns.append(turn)
+        super.requestPageTurn(turn)
     }
 }

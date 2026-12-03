@@ -8,13 +8,14 @@ name: Tooling Checks
 #     the pre-commit hook fixture test and the whole-tree gates.
 #   tooling-integrity (the required check, about ten minutes): pytest on the
 #     detector suite, and red whenever tooling-quick is.
-# A second job (flake-lint) fetches the PR's base branch and runs the diff-scoped
+# flake-lint fetches the PR's base branch and runs the diff-scoped
 # gates against it: STARVE-001 (no NEW parallel-clone-starvation deadline-polls),
 # the Readium money-path gate, and doc-hygiene over the PR's added files.
 on:
   pull_request:
   workflow_dispatch:
-  # Both jobs are required checks in the develop merge queue.
+  # tooling-integrity and flake-lint are required checks in the develop merge
+  # queue; tooling-integrity fails when tooling-quick does.
   merge_group:
     types: [checks_requested]
 concurrency:
@@ -47,24 +48,40 @@ jobs:
         # on a machine that did.
         run: pip install --quiet pytest PyYAML
 
-      # 1. Syntax-check every committed shell script. `scripts/hooks` is a
-      #    machine-local symlink into the harness (absent on CI), so it is
-      #    excluded via -type f (symlinks are skipped by find -type f).
+      # 1. Syntax-check every committed shell script: each tracked `*.sh` file,
+      #    and each tracked file without a suffix whose first line is a bash or
+      #    sh shebang (the git hooks in scripts/git-hooks/, the test
+      #    orchestrator's bin/palace-test). `scripts/hooks` is a machine-local
+      #    symlink into the harness, not tracked, and symlinks are skipped.
       - name: bash -n all shell scripts
         run: |
           set -euo pipefail
           fail=0
-          while IFS= read -r f; do
+          count=0
+          shebang='^#![[:space:]]*(/usr/bin/env[[:space:]]+)?(/usr)?(/bin/)?(ba)?sh([[:space:]]|$)'
+          while IFS= read -r -d '' f; do
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            case "${f##*/}" in
+              *.sh) ;;
+              *.*) continue ;;
+              *) head -n 1 "$f" | grep -Eq "$shebang" || continue
+                 echo "checked by shebang: $f" ;;
+            esac
+            count=$((count + 1))
             if ! bash -n "$f"; then
               echo "::error file=$f::bash syntax error"
               fail=1
             fi
-          done < <(find scripts -type f -name '*.sh' 2>/dev/null | sort)
+          done < <(git ls-files -z)
           if [ "$fail" -ne 0 ]; then
             echo "One or more shell scripts have a syntax error."
             exit 1
           fi
-          echo "All committed shell scripts pass bash -n."
+          if [ "$count" -eq 0 ]; then
+            echo "::error::no tracked shell scripts found; the check read nothing."
+            exit 1
+          fi
+          echo "All $count committed shell script(s) pass bash -n."
 
       # 1b. verify-pr.sh is the pre-PR battery — assert it specifically parses,
       #     since a break there silently aborts the whole local gate.
@@ -509,7 +526,7 @@ jobs:
       - name: Fetch PR base branch
         run: git fetch --no-tags origin "+refs/heads/${BASE}:refs/remotes/origin/${BASE}"
 
-      # Doc-hygiene over the files this PR adds. The tooling-integrity job runs
+      # Doc-hygiene over the files this PR adds. The tooling-quick job runs
       # only the checker's fixture test; this runs the checker itself against
       # the PR. `--base` is required: with no flags it reads staged files, and a
       # CI checkout has none, so it would always pass. The ref checks fail the

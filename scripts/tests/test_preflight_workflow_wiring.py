@@ -247,7 +247,11 @@ def test_the_preflight_waits_for_no_job_that_runs_the_pytest_suite():
 def test_tooling_integrity_runs_the_pytest_suite_and_only_slow_work():
     """The quick gates live in tooling-quick; a copy here would run them twice."""
     jobs = _tooling()
-    assert any(PYTEST_SUITE in r for r in _runs(jobs["tooling-integrity"]))
+    pytest_steps = [st for st in jobs["tooling-integrity"]["steps"] if PYTEST_SUITE in str(st.get("run", ""))]
+    assert len(pytest_steps) == 1
+    # The whole directory, not one file of it: the last command of the step.
+    last = [l.strip() for l in pytest_steps[0]["run"].splitlines() if l.strip()][-1]
+    assert last == "python3 -m pytest scripts/tests/ -q", last
     assert not any("bash -n" in r for r in _runs(jobs["tooling-integrity"]))
     assert any("bash -n" in r for r in _runs(jobs["tooling-quick"]))
 
@@ -270,6 +274,9 @@ def test_the_required_tooling_integrity_still_fails_when_tooling_quick_does(quic
     still turns the required check red."""
     job = _tooling()["tooling-integrity"]
     assert needs(job) == ["tooling-quick"]
+    # always(), not !cancelled(): a cancelled queue run would skip the required
+    # check, and a skipped check reads as passed.
+    assert job["if"] == "always()"
     assert evaluate(job["if"], {"needs.tooling-quick.result": quick})
     step = _quick_gate_step()
     assert step["env"]["TOOLING_QUICK"] == "${{ needs.tooling-quick.result }}"
