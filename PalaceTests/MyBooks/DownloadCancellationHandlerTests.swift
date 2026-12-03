@@ -179,6 +179,37 @@ final class DownloadCancellationHandlerTests: XCTestCase {
         XCTAssertNil(mappedBook, "taskIdentifierToBook must be cleared after cancel completion")
     }
 
+    // MARK: - Cancels from several threads
+
+    /// URLSession runs each cancel completion on its own queue while the main
+    /// thread cancels other books, so the teardown handle is written from
+    /// several threads at once. Every cancel's teardown must still run.
+    func testCancel_WhenCompletionsArriveOnBackgroundQueues_RunsEveryTeardown() async {
+        let count = 40
+        let counter = TeardownCounter(expected: count)
+        handler.delegate = counter
+        var ids: [String] = []
+        for index in 0..<count {
+            let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+            bookRegistry.addBook(book, state: .downloading)
+            if index.isMultiple(of: 2) {
+                let task = BackgroundCancelTask(taskIdentifier: 9_100 + index)
+                await stateManager.bookIdentifierToDownloadInfo.set(
+                    book.identifier,
+                    value: MyBooksDownloadInfo(downloadProgress: 0.1, downloadTask: task, rightsManagement: .none))
+                await stateManager.taskIdentifierToBook.set(task.taskIdentifier, value: book)
+            }
+            ids.append(book.identifier)
+        }
+
+        for id in ids { handler.cancelDownload(for: id) }
+        await counter.waitForAll()
+
+        XCTAssertEqual(Set(ids.map { bookRegistry.state(for: $0) }), [.downloadNeeded])
+        let active = await stateManager.downloadCoordinator.activeCount
+        XCTAssertEqual(active, 0)
+    }
+
     // MARK: - Adobe DRM short-circuit (#if FEATURE_DRM_CONNECTOR)
 
     func testCancel_adobeDRMRights_shortCircuitsToAdobeCancel() async throws {
@@ -237,3 +268,50 @@ private final class StubDownloadTask: URLSessionDownloadTask, @unchecked Sendabl
     override func resume() {}
     override func suspend() {}
 }
+
+/// Counts finished teardowns and resumes the waiting test after the last one.
+/// The teardown calls it from the cooperative pool; every access holds `lock`.
+private final class TeardownCounter: DownloadCancellationHandlerDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private let expected: Int
+    private var finished = 0
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    init(expected: Int) { self.expected = expected }
+
+    func schedulePendingStartsIfPossible() {
+        let resume: CheckedContinuation<Void, Never>? = lock.withLock {
+            finished += 1
+            guard finished == expected else { return nil }
+            defer { waiter = nil }
+            return waiter
+        }
+        resume?.resume()
+    }
+
+    func waitForAll() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let done: Bool = lock.withLock {
+                if finished >= expected { return true }
+                waiter = continuation
+                return false
+            }
+            if done { continuation.resume() }
+        }
+    }
+}
+
+/// Calls the cancel completion on a background queue, as URLSession does.
+private final class BackgroundCancelTask: MockURLSessionDownloadTask, @unchecked Sendable {
+    override func cancel(byProducingResumeData completionHandler: @escaping (Data?) -> Void) {
+        let completion = CancelCompletionBox(completionHandler)
+        DispatchQueue.global().async { completion.call(nil) }
+    }
+}
+
+/// Carries the cancel completion to the background queue; called once.
+private final class CancelCompletionBox: @unchecked Sendable {
+    let call: (Data?) -> Void
+    init(_ call: @escaping (Data?) -> Void) { self.call = call }
+}
+
