@@ -28,7 +28,8 @@ protocol TPPAgeCheckValidationDelegate: AnyObject, Sendable {
                                             currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
                                             completion: ((Bool) -> Void)?)
 
-    /// Every request completes exactly once, including when the sheet is dismissed.
+    /// Every request completes exactly once, on the main queue, including when the
+    /// sheet is dismissed.
     func checkCurrentAccountAge(userAccountProvider: TPPUserAccountProvider,
                                 currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
                                 outcome: ((TPPAgeCheckOutcome) -> Void)?)
@@ -80,19 +81,33 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
         super.init()
     }
 
+    /// Completes on the age check's serial queue, as before the outcome API.
     func verifyCurrentAccountAgeRequirement(userAccountProvider: TPPUserAccountProvider,
                                             currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
                                             completion: ((Bool) -> Void)?) {
-        checkCurrentAccountAge(
+        verifyCurrentAccountAgeRequirement(
             userAccountProvider: userAccountProvider,
             currentLibraryAccountProvider: currentLibraryAccountProvider,
-            outcome: completion.map { completion in { completion($0 == .aboveAgeLimit) } }
+            outcomeOnSerialQueue: completion.map { completion in { completion($0 == .aboveAgeLimit) } }
         )
     }
 
+    /// Completes on the main queue, so a main-actor caller's closure is safe.
     func checkCurrentAccountAge(userAccountProvider: TPPUserAccountProvider,
                                 currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
                                 outcome completion: ((TPPAgeCheckOutcome) -> Void)?) {
+        let onMain = completion.map { completion in
+            let box = AgeCheckMainHandler(handler: completion)
+            return { (outcome: TPPAgeCheckOutcome) in DispatchQueue.main.async { box.handler(outcome) } }
+        }
+        verifyCurrentAccountAgeRequirement(userAccountProvider: userAccountProvider,
+                                           currentLibraryAccountProvider: currentLibraryAccountProvider,
+                                           outcomeOnSerialQueue: onMain)
+    }
+
+    private func verifyCurrentAccountAgeRequirement(userAccountProvider: TPPUserAccountProvider,
+                                                    currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
+                                                    outcomeOnSerialQueue completion: ((TPPAgeCheckOutcome) -> Void)?) {
         // The age check is a gate fired before catalog rendering:
         //   1. `.detailsLoaded`: queue `continueAgeRequirementCheck` on
         //      `serialQueue` directly.
@@ -273,6 +288,13 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
 private struct AgeCheckCallbacks: @unchecked Sendable {
     let userAccountProvider: TPPUserAccountProvider
     let completion: ((TPPAgeCheckOutcome) -> Void)?
+}
+
+/// Carries the caller's outcome closure to the main queue in
+/// `checkCurrentAccountAge`. `@unchecked Sendable` invariant: the closure is only
+/// invoked inside `DispatchQueue.main.async`, never on another thread.
+private struct AgeCheckMainHandler: @unchecked Sendable {
+    let handler: (TPPAgeCheckOutcome) -> Void
 }
 
 /// Carries the non-Sendable `Account` across the `awaitReady()` await

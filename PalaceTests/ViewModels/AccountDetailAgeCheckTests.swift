@@ -97,6 +97,7 @@ final class AccountDetailAgeCheckTests: PalaceTestCase {
         viewModel.performAgeCheck()
         try await Task.sleep(nanoseconds: 500_000_000)
         realAgeCheck.flushPendingForTests()
+        await drainMainQueueAsync()
         await drainMainActor()
 
         XCTAssertEqual(presenter.presented.count, 0, "premise: the check ends before any sheet")

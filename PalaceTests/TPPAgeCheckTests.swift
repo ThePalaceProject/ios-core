@@ -344,8 +344,25 @@ final class TPPAgeCheckOutcomeTests: XCTestCase {
 
         ageCheck.didFailAgeCheck()
         ageCheck.flushPendingForTests()
+        drainMainQueue()
 
         XCTAssertEqual(outcomes, [.unanswered])
+    }
+
+    /// A main-actor caller's closure must not run off the main thread: the
+    /// outcome is delivered on main even when the request starts elsewhere.
+    func testOutcome_RequestedFromABackgroundQueue_IsDeliveredOnMain() throws {
+        libraryProvider.currentAccount = nil
+        let ageCheck = makeAgeCheck()
+        let delivered = expectation(description: "outcome delivered")
+        let request = BackgroundAgeRequest(ageCheck: ageCheck,
+                                           userAccountProvider: userAccountProvider,
+                                           libraryProvider: libraryProvider)
+        DispatchQueue.global(qos: .utility).async {
+            request.start { delivered.fulfill() }
+        }
+        wait(for: [delivered], timeout: 5) // STARVE-001-OK: no-library path ends on the serial queue, then one main-queue hop
+        XCTAssertEqual(request.deliveredOnMain, true)
     }
 
     func testAnswerOfAge_ReportsAboveAgeLimit() throws {
@@ -393,6 +410,7 @@ final class TPPAgeCheckOutcomeTests: XCTestCase {
         drainMainQueue()
         ageCheck.didCompleteAgeCheck(year)
         ageCheck.flushPendingForTests()
+        drainMainQueue()
         return outcomes
     }
 
@@ -409,5 +427,35 @@ final class TPPAgeCheckOutcomeTests: XCTestCase {
         await fulfillment(of: [done], timeout: 5) // STARVE-001-OK: ends on the serial queue; the slowest path is awaitReady(timeout:) at readinessTimeout (0.05 s here)
         XCTAssertEqual(presenter.presented.count, 0, "premise: no sheet on this path")
         return outcomes
+    }
+}
+
+/// Starts an age-check request from whatever thread calls `start` and records
+/// where the outcome arrived. `@unchecked Sendable`: the providers are only read
+/// by the age check, and `deliveredOnMain` is guarded by the lock.
+private final class BackgroundAgeRequest: @unchecked Sendable {
+    private let ageCheck: TPPAgeCheck
+    private let userAccountProvider: TPPUserAccountProvider
+    private let libraryProvider: TPPCurrentLibraryAccountProvider
+    private let lock = NSLock()
+    private var _deliveredOnMain: Bool?
+
+    init(ageCheck: TPPAgeCheck,
+         userAccountProvider: TPPUserAccountProvider,
+         libraryProvider: TPPCurrentLibraryAccountProvider) {
+        self.ageCheck = ageCheck
+        self.userAccountProvider = userAccountProvider
+        self.libraryProvider = libraryProvider
+    }
+
+    var deliveredOnMain: Bool? { lock.withLock { _deliveredOnMain } }
+
+    func start(onOutcome: @escaping () -> Void) {
+        ageCheck.checkCurrentAccountAge(userAccountProvider: userAccountProvider,
+                                        currentLibraryAccountProvider: libraryProvider) { [self] _ in
+            let onMain = Thread.isMainThread
+            lock.withLock { _deliveredOnMain = onMain }
+            onOutcome()
+        }
     }
 }
