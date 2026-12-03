@@ -926,9 +926,9 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
         case forward
     }
 
-    /// The previous/next toolbar buttons and the arrow keys turn the page
-    /// here. The manual flag is set before the navigator moves, because the
-    /// navigator reports the new location asynchronously.
+    /// The previous/next toolbar buttons (shown while VoiceOver runs) turn the
+    /// page here. The manual flag is set before the navigator moves, because
+    /// the navigator reports the new location asynchronously.
     func requestPageTurn(_ turn: PageTurn) {
         manualNavigationPending = true
         Task { @MainActor in
@@ -961,9 +961,15 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     func handleKeyboardCommand(_ command: ReaderKeyboardCommand) {
         switch command {
         case .goBackward:
-            requestPageTurn(.backward)
+            manualNavigationPending = true
+            Task { @MainActor in
+                await navigator.goBackward(options: NavigatorGoOptions(animated: false))
+            }
         case .goForward:
-            requestPageTurn(.forward)
+            manualNavigationPending = true
+            Task { @MainActor in
+                await navigator.goForward(options: NavigatorGoOptions(animated: false))
+            }
         case .toggleUI:
             toggleNavigationBar()
         }
