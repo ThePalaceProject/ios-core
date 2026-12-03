@@ -216,10 +216,10 @@ on every shard, and each shard uploads `coverage-records-<n>`. The
 `coverage-map` job then joins the records with `Palace.debug.dylib` from the
 test products and uploads `test-coverage-map` (the coverage map and the
 reference map at that commit), with `suite_passed` taken from `build-and-test`.
-It is not a required check and no pull request runs it. GitHub runs a schedule
-only from the default branch, so the nightly dispatch, and with it the map,
-starts once `nightly.yml` is on `main`; until then a map exists only after a
-dispatch by hand on develop, and without one every app change runs full.
+It is not a required check and no pull request runs it. `nightly.yml` is
+scheduled from `main` and dispatches develop's copy of this workflow, so the
+map is built from the first nightly after this job reaches develop. Without a
+map from a passed run, every app change runs full.
 
 **The impact stage** (`CI_TEST_SELECTION=impact`) selects for an app source
 change the union of: the classes the coverage map lists for each changed app
@@ -235,7 +235,7 @@ and so does any of these:
   holds no files or no classes, was built from a run that did not pass, names
   no commit, has no readable date with a time zone, is older than 72 hours or
   dated in the future, or is more than 150 commits behind the base. The
-  `changes` job takes the map from the newest completed dispatched Unit Tests
+  `changes` job takes the map from the newest passed dispatched Unit Tests
   run on develop in this repository, requires the map's commit to equal that
   run's head, and asks the compare API how far the base is ahead of it; a map
   commit that is not an ancestor of the base gives no distance, which runs

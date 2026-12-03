@@ -310,7 +310,7 @@ def test_the_impact_stage_fetches_the_coverage_map_and_its_distance_from_the_bas
     assert fetch["env"]["WORKFLOW_FILE"] == "unit-testing.yml"
     assert "actions/workflows/$WORKFLOW_FILE/runs?branch=develop&event=workflow_dispatch&status=completed" in run
     assert "sort_by(.created_at) | reverse" in run
-    assert 'select(.head_repository.full_name == "\'"$REPO"\'")' in run
+    assert 'select(.head_repository.full_name == "\'"$REPO"\'" and .conclusion == "success")' in run
     assert 'select(.name == "test-coverage-map" and .expired == false)' in run
     assert "-n test-coverage-map -D coverage-map" in run
     # The map must be the one that run built.
@@ -347,7 +347,8 @@ def test_a_dispatched_run_on_develop_records_coverage_and_builds_the_map():
 
     job = JOBS["coverage-map"]
     assert set(job["needs"]) >= {"build", "test", "build-and-test"}
-    assert "always()" in job["if"] and DISPATCH_ON_DEVELOP in job["if"]
+    # A failed run still gets a map (marked not passed); a cancelled one does not.
+    assert "!cancelled()" in job["if"] and "always()" not in job["if"] and DISPATCH_ON_DEVELOP in job["if"]
     assert "needs.build.result == 'success'" in job["if"]
     names = {s.get("with", {}).get("name") or s.get("with", {}).get("pattern")
              for s in job["steps"] if "download-artifact" in s.get("uses", "")}
