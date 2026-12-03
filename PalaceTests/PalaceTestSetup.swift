@@ -126,6 +126,9 @@ class PalaceTestSetup: NSObject {
 
         installEgressAudit()
 
+        // Off unless the run asks for a test-impact map.
+        CoverageMapObserver.install()
+
         registerBuiltInResetters()
 
         // #3 (cont.): the host Palace app has ALREADY built the cached
