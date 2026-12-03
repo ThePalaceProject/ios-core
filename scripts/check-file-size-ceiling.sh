@@ -119,7 +119,7 @@ read -r -d '' ALLOWLIST <<'EOF'
 # 429 lines of headroom, TPPSignInBusinessLogic 162 and BorrowOperation 279 —
 # 870 in total, on two CLAUDE.md critical paths (sign-in, borrow). The allowlist
 # only ratchets down, so pinning them costs nothing and closes the regression.
-348  Palace/Accounts/Library/AccountsManager.swift
+347  Palace/Accounts/Library/AccountsManager.swift
 537  Palace/SignInLogic/TPPSignInBusinessLogic.swift
 411  Palace/MyBooks/BorrowOperation.swift
 # Package source is in scope (see THE RULE). This one was already over the
