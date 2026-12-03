@@ -102,6 +102,9 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     /// is the natural owner of both.
     private var initialNavigatorAdapter: GoToNavigatorAdapter?
 
+    /// Applies only the newest location change; see `ReaderLocationUpdates`.
+    private let locationUpdates = ReaderLocationUpdates()
+
     /// When `true`, the legacy `VisualNavigatorDelegate.didTapAt` is skipped.
     /// Subclasses using Readium's input observer system (`.tap` observer,
     /// `DirectionalNavigationAdapter`) should override this to return `true`
@@ -967,60 +970,64 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
 
 extension TPPBaseReaderViewController: NavigatorDelegate {
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
-        Task {
-            Log.info(#function, "R3 locator changed to: \(locator)")
+        Log.info(#function, "R3 locator changed to: \(locator)")
 
-            // Save location here only if VoiceOver is not running; it doesn't save exact location on page
-            if !isVoiceOverRunning {
-                lastReadPositionPoster.storeReadPosition(locator: locator)
-            }
-
-            positionLabel.text = await {
-                var chapterTitle = ""
-                if let title = locator.title {
-                    chapterTitle = " (\(title))"
-                }
-
-                var positions: [Locator] = []
-
-                let result = await publication.positions()
-                switch result {
-                case .success(let locators):
-                    positions = locators
-                case .failure(let error):
-                    moduleDelegate?.presentError(error, from: self)
-                }
-
-                if let position = locator.locations.position {
-                    return String(format: Strings.TPPBaseReaderViewController.pageOf, position, positions.count) + chapterTitle
-                } else if let progression = locator.locations.totalProgression {
-                    return "\(progression)%" + chapterTitle
-                } else {
-                    return nil
-                }
-            }()
-
-            bookTitleLabel.text = publication.metadata.title
-
-            // Keep the scrubber's thumb on the patron's real position. The
-            // control ignores this while a drag is in flight, so a location
-            // update cannot yank the thumb out from under a finger.
-            if let progression = locator.locations.totalProgression {
-                chapterScrubber?.setProgression(progression, animated: true)
-            }
-            // The scrub has landed and the label now reads the new position, so
-            // it is safe to show again.
-            restorePositionLabelAfterScrub()
-
-            if let resourceIndex = publication.resourceIndex(forLocator: locator),
-               bookmarksBusinessLogic.isBookmarkExisting(at: TPPBookmarkR3Location(resourceIndex: resourceIndex, locator: locator)) != nil {
-                updateBookmarkButton(withState: true)
-            } else {
-                updateBookmarkButton(withState: false)
-            }
-
-            self.didChangeLocation(locator)
+        // Save location here only if VoiceOver is not running; it doesn't save exact location on page
+        if !isVoiceOverRunning {
+            lastReadPositionPoster.storeReadPosition(locator: locator)
         }
+
+        locationUpdates.submit({ [weak self] () -> String? in
+            guard let self else { return nil }
+            var chapterTitle = ""
+            if let title = locator.title {
+                chapterTitle = " (\(title))"
+            }
+
+            var positions: [Locator] = []
+
+            let result = await self.publication.positions()
+            switch result {
+            case .success(let locators):
+                positions = locators
+            case .failure(let error):
+                self.moduleDelegate?.presentError(error, from: self)
+            }
+
+            if let position = locator.locations.position {
+                return String(format: Strings.TPPBaseReaderViewController.pageOf, position, positions.count) + chapterTitle
+            } else if let progression = locator.locations.totalProgression {
+                return "\(progression)%" + chapterTitle
+            } else {
+                return nil
+            }
+        }, apply: { [weak self] positionText in
+            self?.applyLocationChange(locator, positionText: positionText)
+        })
+    }
+
+    private func applyLocationChange(_ locator: Locator, positionText: String?) {
+        positionLabel.text = positionText
+        bookTitleLabel.text = publication.metadata.title
+
+        // Keep the scrubber's thumb on the patron's real position. The
+        // control ignores this while a drag is in flight, so a location
+        // update cannot yank the thumb out from under a finger.
+        if let progression = locator.locations.totalProgression {
+            chapterScrubber?.setProgression(progression, animated: true)
+        }
+        // The scrub has landed and the label now reads the new position, so
+        // it is safe to show again.
+        restorePositionLabelAfterScrub()
+
+        if let resourceIndex = publication.resourceIndex(forLocator: locator),
+           bookmarksBusinessLogic.isBookmarkExisting(at: TPPBookmarkR3Location(resourceIndex: resourceIndex, locator: locator)) != nil {
+            updateBookmarkButton(withState: true)
+        } else {
+            updateBookmarkButton(withState: false)
+        }
+
+        didChangeLocation(locator)
     }
 
     // Declared here, not in a subclass: the protocol conformance belongs to
@@ -1165,3 +1172,21 @@ extension TPPBaseReaderViewController: UIGestureRecognizerDelegate {
                                               container: navigatorContainer)
     }
 }
+
+/// Runs the reader's location-change work so only the newest change is
+/// applied. Each change awaits the publication's positions before it updates
+/// the page label, the bookmark button and `didChangeLocation`; two quick page
+/// turns can finish out of order, so a newer change cancels the older one.
+@MainActor
+final class ReaderLocationUpdates {
+    private(set) var current: Task<Void, Never>?
+
+    func submit<Value>(_ compute: @escaping @MainActor () async -> Value,
+                       apply: @escaping @MainActor (Value) -> Void) {
+        current = Task { @MainActor in
+            let value = await compute()
+            apply(value)
+        }
+    }
+}
+
