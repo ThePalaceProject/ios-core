@@ -647,6 +647,100 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
                      "401 with non-problem-doc body must NOT carry a fabricated problemDocument — kills mutation that wraps every 401 in an empty problem doc")
     }
 
+    // MARK: - Early refresh refused while the token is still valid
+    //
+    // A token inside the refresh window is refreshed before the request. When
+    // the token endpoint refuses (a library-server outage answers 401
+    // credentials/invalid), the request still goes out with the current token,
+    // which the server accepts; a sign-in sheet then is for nothing.
+
+    /// Signs library A in with a token that expires `in` seconds from now.
+    private func setTokenA(expiringIn seconds: TimeInterval) {
+        libraryProvider.switchToA()
+        libraryProvider.accountA.setAuthToken("bearerA", barcode: "userA", pin: "pinA",
+                                              expirationDate: Date().addingTimeInterval(seconds))
+        libraryProvider.accountA.markLoggedIn()
+    }
+
+    /// The token endpoint refuses as during a library-server outage; the API
+    /// accepts the current token. Returns the Authorization headers the API saw.
+    private func stubRefusedRefreshAndAcceptingAPI() -> LockIsolated<[String?]> {
+        let apiAuth = LockIsolated<[String?]>([])
+        HTTPStubURLProtocol.register { @Sendable [tokenURL_A, apiURL_A] request in
+            if request.url == tokenURL_A {
+                let body = Data(#"{"type":"http://palaceproject.io/terms/problem/auth/unrecoverable/credentials/invalid","title":"Invalid credentials","status":401,"detail":"Error contacting authentication server"}"#.utf8)
+                return .init(statusCode: 401, headers: ["Content-Type": "application/api-problem+json"], body: body)
+            }
+            if request.url == apiURL_A {
+                apiAuth.withValue { $0.append(request.value(forHTTPHeaderField: "Authorization")) }
+                return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+            }
+            return nil
+        }
+        return apiAuth
+    }
+
+    /// A second request after the first refusal is refused again and stays quiet too.
+    func test_EarlyRefreshRefused_WithValidToken_CompletionRequest_OpensNoSignIn() async throws {
+        setTokenA(expiringIn: 120)
+        await executor.resetRefreshAttemptCount()
+        let apiAuth = stubRefusedRefreshAndAcceptingAPI()
+
+        for request in 1...2 {
+            let done = expectation(description: "GET \(request) completes")
+            executor.GET(apiURL_A) { @Sendable _ in done.fulfill() }
+            await fulfillment(of: [done], timeout: 5.0)
+            await drainMainQueueAsync()
+        }
+
+        XCTAssertEqual(signInPresentations.value, 0, "a refused early refresh of a valid token opened the sign-in sheet")
+        XCTAssertEqual(apiAuth.value, ["Bearer bearerA", "Bearer bearerA"],
+                       "each request still goes out once, with the current token")
+    }
+
+    /// Same through the async entry.
+    func test_EarlyRefreshRefused_WithValidToken_AsyncRequest_OpensNoSignIn() async throws {
+        setTokenA(expiringIn: 120)
+        await executor.resetRefreshAttemptCount()
+        let apiAuth = stubRefusedRefreshAndAcceptingAPI()
+
+        for _ in 1...2 {
+            _ = await executor.execute(executor.request(for: apiURL_A), enableTokenRefresh: true, accountId: nil)
+            await drainMainQueueAsync()
+        }
+
+        XCTAssertEqual(signInPresentations.value, 0, "a refused early refresh of a valid token opened the sign-in sheet")
+        XCTAssertEqual(apiAuth.value, ["Bearer bearerA", "Bearer bearerA"],
+                       "each request still goes out once, with the current token")
+    }
+
+    /// An expired token that the token endpoint refuses still asks for sign-in:
+    /// only a refusal while the token is valid is quiet.
+    func test_EarlyRefreshRefused_WithExpiredToken_OpensSignInOnce() async throws {
+        setTokenA(expiringIn: -60)
+        await executor.resetRefreshAttemptCount()
+        _ = stubRefusedRefreshAndAcceptingAPI()
+
+        let done = expectation(description: "GET completes")
+        executor.GET(apiURL_A) { @Sendable _ in done.fulfill() }
+        await fulfillment(of: [done], timeout: 5.0)
+        await drainMainQueueAsync()
+
+        XCTAssertEqual(signInPresentations.value, 1)
+    }
+
+    /// Same through the async entry.
+    func test_EarlyRefreshRefused_WithExpiredToken_AsyncRequest_OpensSignInOnce() async throws {
+        setTokenA(expiringIn: -60)
+        await executor.resetRefreshAttemptCount()
+        _ = stubRefusedRefreshAndAcceptingAPI()
+
+        _ = await executor.execute(executor.request(for: apiURL_A), enableTokenRefresh: true, accountId: nil)
+        await drainMainQueueAsync()
+
+        XCTAssertEqual(signInPresentations.value, 1)
+    }
+
     // MARK: - Test 9: TPPProblemDocument.isRecoverableAuthError detection
     //
     // Catches a regression in the recoverable-auth path-check in
