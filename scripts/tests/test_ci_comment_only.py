@@ -413,8 +413,21 @@ def test_the_selection_step_accepts_the_proposal_only_when_switched_on(tmp_path,
     assert doc is not None, problem
     out = sel.decide(["Palace/A/One.swift"], event="pull_request", base_ref="develop",
                      head_ref="topic", switch=switch, labels=[], proposals=[str(path)],
-                     relevant=set())
+                     relevant=set(), audit_state="ok")
     assert out["mode"] == mode, out
+
+
+@pytest.mark.parametrize("audit_state", [None, "red", "stale", "missing"])
+def test_the_lint_only_stage_also_waits_for_a_green_audit(tmp_path, audit_state):
+    """Every switched-on stage, lint-only included, runs full unless the
+    post-nightly selection audit is green and recent."""
+    sel = _selection()
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(co.proposal(_report(True), str(REPO))))
+    out = sel.decide(["Palace/A/One.swift"], event="pull_request", base_ref="develop",
+                     head_ref="topic", switch="lint-only", labels=[], proposals=[str(path)],
+                     relevant=set(), audit_state=audit_state)
+    assert out["mode"] == "full" and "audit" in out["reasons"][0], out
 
 
 def test_cli_writes_a_full_proposal_when_the_tool_is_missing(repo, tmp_path):
