@@ -421,6 +421,118 @@ def classify(paths: list[str], *, project_diff: str | None, repo: Path = REPO,
 
 
 # --------------------------------------------------------------------------
+# The package graph and who uses each package
+# --------------------------------------------------------------------------
+
+_PKG_DEP = re.compile(r'\.package\(\s*path:\s*"\.\./(?P<name>[A-Za-z0-9_]+)"')
+_PKG_TARGET = re.compile(r'\.(?P<kind>target|testTarget|executableTarget)\(\s*name:\s*"(?P<name>[A-Za-z0-9_]+)"')
+_IMPORT = re.compile(r"^\s*(?:@testable\s+|@_exported\s+|@preconcurrency\s+)*import\s+(?:class\s+|struct\s+|enum\s+)?"
+                     r"(?P<mod>[A-Za-z0-9_]+)", re.M)
+# Top-level declarations only: a nested type (CodingKeys, Error) is named
+# through its parent, and matching its bare name selects nearly every test.
+_TYPE_DECL = re.compile(r"^(?:@[A-Za-z]+(?:\([^)]*\))?\s+)*(?:(?:public|internal|open|final|private|"
+                        r"fileprivate|nonisolated|indirect)\s+)*(?:class|struct|enum|actor|protocol|typealias)"
+                        r"\s+(?!(?:func|var|let|init|subscript|class|static)\b)(?P<name>[A-Za-z_][A-Za-z0-9_]*)", re.M)
+# A file that only extends a type still changes what a test of that type runs.
+_APP_EXT = re.compile(r"^(?:@[A-Za-z]+\s+)*(?:(?:public|internal|private|fileprivate)\s+)?extension\s+"
+                      r"(?P<name>[A-Za-z_][A-Za-z0-9_.]*)", re.M)
+_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Packages whose `swift test` step the workflow runs (the `packages` extra).
+WIRED_PACKAGE_TESTS = REPO / ".github" / "workflows" / "unit-testing.yml"
+_WIRED = re.compile(r"swift test --enable-code-coverage --package-path Palace/Packages/(?P<name>[A-Za-z0-9_]+)")
+FLAG_READ = re.compile(r"isLCPAudiobookStreamingEnabled|lcpStreamingEnabledProvider")
+
+
+@dataclass
+class PackageGraph:
+    deps: dict[str, set[str]]        # package -> packages it depends on
+    modules: dict[str, set[str]]     # package -> its non-test target (module) names
+    wired: set[str]                  # packages whose tests the workflow runs
+
+    def users_closure(self, packages: set[str]) -> set[str]:
+        """-> the packages plus every package that depends on one, transitively."""
+        out = set(packages)
+        changed = True
+        while changed:
+            changed = False
+            for p, ds in self.deps.items():
+                if p not in out and ds & out:
+                    out.add(p)
+                    changed = True
+        return out
+
+
+def read_package_graph(repo: Path = REPO) -> PackageGraph:
+    deps, modules = {}, {}
+    for f in sorted((repo / PACKAGES_DIR).glob("*/Package.swift")):
+        name = f.parent.name
+        text = f.read_text(encoding="utf-8")
+        deps[name] = {m.group("name") for m in _PKG_DEP.finditer(text)}
+        modules[name] = {m.group("name") for m in _PKG_TARGET.finditer(text) if m.group("kind") != "testTarget"}
+        if not modules[name]:
+            raise ValueError(f"{f}: no target found")
+    unknown = {d for ds in deps.values() for d in ds} - set(deps)
+    if unknown:
+        raise ValueError(f"package dependencies on unknown packages: {sorted(unknown)}")
+    wf = (repo / WIRED_PACKAGE_TESTS.relative_to(REPO)).read_text(encoding="utf-8")
+    return PackageGraph(deps, modules, {m.group("name") for m in _WIRED.finditer(wf)})
+
+
+@dataclass
+class SourceFile:
+    imports: set[str]
+    declares: set[str]
+    words: set[str]
+    reads_flag: bool
+
+
+def read_sources(root: Path, repo: Path = REPO, skip: str | None = None) -> dict[str, SourceFile]:
+    out = {}
+    for f in sorted(root.rglob("*.swift")):
+        rel = str(f.relative_to(repo))
+        if skip and rel.startswith(skip):
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
+        out[rel] = SourceFile({m.group("mod") for m in _IMPORT.finditer(text)},
+                              {m.group("name") for m in _TYPE_DECL.finditer(text)}
+                              | {m.group("name").split(".")[0] for m in _APP_EXT.finditer(text)},
+                              set(_WORD.findall(text)), bool(FLAG_READ.search(text)))
+    return out
+
+
+def package_selection(packages: set[str], graph: PackageGraph, app: dict[str, SourceFile],
+                      tests: dict[str, SourceFile], index: TestIndex) -> tuple[dict[str, str], list[str], list[str]]:
+    """-> (classes with reasons, extras, notes) for a change inside `packages`.
+
+    The app is one module, so a test can reach a package through
+    `@testable import Palace` without importing it. Step 3 covers that with a
+    name match: a test that names any type declared in an app file importing
+    the package, or a package above it, is selected. It over-selects by design."""
+    closure = graph.users_closure(packages)
+    mods = set().union(*(graph.modules[p] for p in closure))
+    out: dict[str, str] = {}
+    notes = [f"packages {', '.join(sorted(packages))}; with their users: {', '.join(sorted(closure))}"]
+    for f, src in tests.items():
+        hit = sorted(src.imports & mods)
+        if hit:
+            for c in index.classes_by_file.get(f, []):
+                out.setdefault(c, f"imports {hit[0]}")
+    app_users = {f: s for f, s in app.items() if s.imports & mods}
+    types = {t: f for f, s in app_users.items() for t in s.declares}
+    for f, src in tests.items():
+        named = sorted(src.words & set(types))
+        if named:
+            for c in index.classes_by_file.get(f, []):
+                out.setdefault(c, f"uses {named[0]} from {types[named[0]]}, which imports a changed package")
+    extras = []
+    if closure & graph.wired:
+        extras.append("packages")
+    if "PalaceFeatureFlags" in closure or any(s.reads_flag for s in app_users.values()):
+        extras.append("streaming-on")
+    return out, extras, notes
+
+
+# --------------------------------------------------------------------------
 # Proposal
 # --------------------------------------------------------------------------
 
@@ -428,19 +540,47 @@ def full_proposal(stage: str, reasons: list[str]) -> dict:
     return {"stage": stage, "mode": "full", "classes": {}, "extras": [], "reasons": reasons}
 
 
-def propose(stage: str, changes: list[Change]) -> dict:
+def propose(stage: str, changes: list[Change], repo: Path = REPO,
+            index: TestIndex | None = None) -> dict:
     """-> a proposal. Any `full` change, or an app change before the impact
-    stage, gives a full proposal naming every reason. The selection rules for
-    the remaining changes are not built yet, so those propose `full` too."""
+    stage, gives a full proposal naming every reason. Otherwise the selection
+    is the union of: the classes of every changed test file, the package
+    selection for every changed package, and the safety set."""
     reasons = [f"{c.path}: {c.detail}" for c in changes if c.kind == "full"]
     if stage == "package":
         reasons += [f"{c.path}: an app source change needs the impact stage"
                     for c in changes if c.kind == "app"]
+    elif any(c.kind == "app" for c in changes):
+        reasons.append("app source selection is not built yet")
     if not [c for c in changes if c.kind != "ignored"]:
         reasons.append("no changed path can affect the tests")
     if reasons:
         return full_proposal(stage, reasons)
-    return full_proposal(stage, ["no selection rule for these changes yet"])
+
+    index = index or build_test_index(repo)
+    classes: dict[str, str] = {}
+    extras: list[str] = []
+    notes: list[str] = []
+    for c in changes:
+        if c.kind == "test":
+            for cls in c.detail.split(","):
+                classes.setdefault(cls, f"declared in changed file {c.path}")
+    packages = {c.detail for c in changes if c.kind == "package"}
+    if packages:
+        graph = read_package_graph(repo)
+        unknown = packages - set(graph.deps)
+        if unknown:
+            return full_proposal(stage, [f"changed package(s) not in the package graph: {sorted(unknown)}"])
+        app = read_sources(repo / "Palace", repo, skip=PACKAGES_DIR)
+        tests = read_sources(repo / TEST_ROOT, repo)
+        sel, extras, notes = package_selection(packages, graph, app, tests, index)
+        for k, v in sel.items():
+            classes.setdefault(k, v)
+    for k, v in safety_classes(read_safety_set(repo / "scripts" / SAFETY_SET.name), index, repo).items():
+        classes.setdefault(k, v)
+    return {"stage": stage, "mode": "selected",
+            "classes": {f"{TEST_BUNDLE}/{k}": v for k, v in sorted(classes.items())},
+            "extras": sorted(set(extras)), "reasons": notes}
 
 
 def main(argv: list[str]) -> int:
@@ -458,6 +598,8 @@ def main(argv: list[str]) -> int:
         if args.pbxproj_diff and Path(args.pbxproj_diff).is_file():
             diff = Path(args.pbxproj_diff).read_text(encoding="utf-8", errors="replace")
         doc = propose(args.stage, classify(paths, project_diff=diff))
+        if doc["mode"] == "selected" and not doc["classes"]:
+            doc = full_proposal(args.stage, ["the selection is empty"])
     except Exception as exc:  # a selector defect costs minutes, not coverage
         doc = full_proposal(args.stage, [f"the selector failed: {type(exc).__name__}: {exc}"])
     Path(args.out).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")

@@ -122,6 +122,39 @@ On develop at 2026-12-02 the set holds 553 of 1,285 `PalaceTests` classes and
 377 of 730 class-seconds in `scripts/ci-test-timings.json`. With the 60%
 limit, a selected run has room for about 220 more classes.
 
+## Stage 1: changes inside packages
+
+With `CI_TEST_SELECTION=package`, the `changes` job checks out the whole tree
+and runs `ci-test-impact.py propose`. When every changed path is a package
+source, a package test, a test file with test classes, a UI-test source, or a
+project-file diff that only adds Swift files, the proposal is the union of:
+
+1. the test classes declared in each changed test file;
+2. for each changed package and every package that depends on it (the
+   `.package(path:)` edges in each `Package.swift`): the test classes in files
+   that import one of their modules, and the test classes in files that name a
+   top-level type declared or extended in an app file importing one of them (the app is one
+   module, so a test reaches a package through `@testable import Palace`
+   without importing it; the name match over-selects on purpose);
+3. the safety set.
+
+The `packages` leg runs when one of those packages has `swift test` wired in
+the workflow; it runs every wired package, not only the changed ones. The
+flag-ON leg runs when `PalaceFeatureFlags` is among them or an app file using
+them reads the streaming flag. An app source change makes the proposal `full`
+until the impact stage exists.
+
+Measured on develop at 2026-12-02 (safety set included): TriageBot 557 of
+1,285 classes, ReadingPosition 645, Downloads 683. Every other package selects
+more than 60% and runs full: the safety set is 553 classes, and an app file
+that extends a widely used type (for example `TPPUserAccount`) pulls in every
+test naming that type.
+
+`scripts/ci-test-selection-replay.py` replays the selector over merged pull
+requests (the merge commit's tree, the pull request's file list) and, with
+`--failures`, checks every test that failed all iterations of a first attempt
+against the selection.
+
 ## Switches
 
 - `CI_TEST_SELECTION`: `off` (or unset) < `lint-only` < `package` < `impact`.

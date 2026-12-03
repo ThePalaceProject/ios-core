@@ -66,7 +66,12 @@ jobs:
       # The pull_request checkout is the merge commit; its first parent is the
       # base, which the comment-only check compares against. PalaceTests is
       # read for the source-reading classes a lint-only run plans.
+      # The selector reads every test and app source, and the project-file diff
+      # against the base (HEAD^1 of the pull request's merge commit), so it
+      # needs the whole tree at depth 2. Without a selection stage switched on,
+      # the scripts and the project file are enough.
       - name: Checkout
+        if: ${{ !(github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' || vars.CI_TEST_SELECTION == 'impact')) }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -75,6 +80,11 @@ jobs:
             .github
             Palace.xcodeproj
             PalaceTests
+      - name: Checkout for the selector
+        if: ${{ github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' || vars.CI_TEST_SELECTION == 'impact') }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       # Comment-only Swift changes (scripts/ci-comment-only.py) propose a
       # lint-only run. Only on pull requests with the switch at lint-only or
@@ -119,11 +129,58 @@ jobs:
             --tool scripts/swift-token-dump/.build/release/swift-token-dump \
             --proposal selection/comment-only-proposal.json
 
-      - name: Decide which tests run
-        id: decide
+      # A failed listing writes no changed.txt and a failed label read writes
+      # no labels.txt; the selection script reads either absence as "run the
+      # full suite". The files API returns at most 3000 entries; the selection
+      # script runs the full suite at that count.
+      - name: List the changed files and labels
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -uo pipefail
+          mkdir -p selection
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            if gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate \
+                  --jq '.[] | .filename, (.previous_filename // empty)' > changed.tmp; then
+              mv changed.tmp changed.txt
+              echo "$(wc -l < changed.txt | tr -d ' ') changed file(s)"
+            else
+              echo "::warning::could not list the PR's changed files; running the full suite"
+            fi
+            # Read live, not from the event payload, so a re-run after adding
+            # the label sees it.
+            if gh api "repos/${{ github.repository }}/issues/$PR/labels" --paginate \
+                  --jq '.[].name' > labels.tmp; then
+              mv labels.tmp labels.txt
+            else
+              echo "::warning::could not read the PR's labels; running the full suite"
+            fi
+          fi
+
+      # Writes selection/proposal-impact.json, `full` with its reasons unless
+      # every changed path is understood (scripts/ci-test-impact.py). The
+      # selector's file list is the files API's plus the merge commit's own
+      # diff, so a path either source names is considered. A rename lists both
+      # paths: the API's previous_filename, and --no-renames in the diff. A failure here
+      # leaves no proposal, which the decision reads as `full`.
+      - name: Propose a selection
+        if: ${{ github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' || vars.CI_TEST_SELECTION == 'impact') }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          STAGE: ${{ vars.CI_TEST_SELECTION }}
+        run: |
+          set -euo pipefail
+          [ -f changed.txt ] || { echo "no changed-file list; no proposal"; exit 0; }
+          git diff --name-only --no-renames HEAD^1 HEAD | cat - changed.txt | LC_ALL=C sort -u > selector-changed.txt
+          git diff HEAD^1 HEAD -- Palace.xcodeproj/project.pbxproj > project.diff
+          python3 scripts/ci-test-impact.py propose --stage "$STAGE" --changed selector-changed.txt \
+            --pbxproj-diff project.diff --out selection/proposal-impact.json
+
+      - name: Decide which tests run
+        id: decide
+        env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
@@ -135,26 +192,11 @@ jobs:
           ARGS=(--event "$EVENT" --base-ref "$BASE_REF" --head-ref "$HEAD_REF"
                 --switch "${SWITCH:-off}" --out selection/selection.json --github-output
                 --proposal selection/comment-only-proposal.json)
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            # The files API returns at most 3000 entries; the selection script
-            # runs the full suite at that count. A failed listing passes no
-            # --changed, which also runs the full suite.
-            if gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate \
-                  --jq '.[].filename' > changed.txt; then
-              echo "$(wc -l < changed.txt | tr -d ' ') changed file(s)"
-              ARGS+=(--changed changed.txt)
-            else
-              echo "::warning::could not list the PR's changed files; running the full suite"
-            fi
-            # Read live, not from the event payload, so a re-run after adding
-            # the label sees it. No labels file means the read failed.
-            if gh api "repos/${{ github.repository }}/issues/$PR/labels" --paginate \
-                  --jq '.[].name' > labels.txt; then
-              ARGS+=(--labels labels.txt)
-            else
-              echo "::warning::could not read the PR's labels; running the full suite"
-            fi
-          fi
+          [ -f changed.txt ] && ARGS+=(--changed changed.txt)
+          [ -f labels.txt ] && ARGS+=(--labels labels.txt)
+          case "${SWITCH:-off}" in
+            package|impact) ARGS+=(--proposal selection/proposal-impact.json) ;;
+          esac
           python3 scripts/ci-test-selection.py decide "${ARGS[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The build plans from it and the required check compares the plan with it.

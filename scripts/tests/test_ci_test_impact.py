@@ -304,3 +304,149 @@ def test_a_private_helper_with_the_same_name_elsewhere_is_not_shared(tmp_path):
 def test_an_extension_of_a_type_the_file_does_not_declare_is_shared(tmp_path, extension, shared):
     ix = _test_tree(tmp_path, {"PalaceTests/ATests.swift": T.format(c="ATests", body="") + extension})
     assert ("PalaceTests/ATests.swift" in ix.shared) == shared
+# --------------------------------------------------------------------------
+# Stage 1: package selection, on a small tree
+# --------------------------------------------------------------------------
+
+def _write(root: Path, rel: str, text: str):
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+
+
+@pytest.fixture
+def tree(tmp_path):
+    """Logging <- Network <- Catalog; Prefs stands alone. Logging and Prefs
+    have wired package tests."""
+    r = tmp_path
+    pkg = 'let p = Package(name: "{n}", dependencies: [{deps}], targets: [.target(name: "{n}"){tt}])\n'
+    _write(r, "Palace/Packages/PalaceLogging/Package.swift",
+           pkg.format(n="PalaceLogging", deps="", tt=', .testTarget(name: "PalaceLoggingTests")'))
+    _write(r, "Palace/Packages/PalaceNetwork/Package.swift",
+           pkg.format(n="PalaceNetwork", deps='.package(path: "../PalaceLogging")', tt=""))
+    _write(r, "Palace/Packages/PalaceCatalog/Package.swift",
+           pkg.format(n="PalaceCatalog", deps='.package(path: "../PalaceNetwork")', tt=""))
+    _write(r, "Palace/Packages/PalacePrefs/Package.swift",
+           pkg.format(n="PalacePrefs", deps="", tt=', .testTarget(name: "PalacePrefsTests")'))
+    _write(r, ".github/workflows/unit-testing.yml",
+           "run: swift test --enable-code-coverage --package-path Palace/Packages/PalaceLogging\n"
+           "run: swift test --enable-code-coverage --package-path Palace/Packages/PalacePrefs\n")
+    _write(r, "Palace/Catalog/CatalogStore.swift",
+           "import PalaceCatalog\nfinal class CatalogStore {\n    class func make() {}\n"
+           "    enum Error {}\n}\n")
+    _write(r, "Palace/Settings/Prefs.swift",
+           "import PalacePrefs\nstruct PrefsView {}\nlet x = isLCPAudiobookStreamingEnabled\n")
+    _write(r, "Palace/Book/Book.swift", "struct Book {}\n")
+    t = "import XCTest\n{imp}\nfinal class {c}: XCTestCase {{\n    func testA() {{ {body} }}\n}}\n"
+    _write(r, "PalaceTests/ImportsNetworkTests.swift", t.format(imp="import PalaceNetwork", c="ImportsNetworkTests", body=""))
+    _write(r, "PalaceTests/UsesStoreTests.swift", t.format(imp="@testable import Palace", c="UsesStoreTests", body="_ = CatalogStore.self"))
+    _write(r, "PalaceTests/UsesPrefsTests.swift", t.format(imp="@testable import Palace", c="UsesPrefsTests", body="_ = PrefsView()"))
+    _write(r, "PalaceTests/BookTests.swift", t.format(imp="@testable import Palace", c="BookTests", body="_ = Book(); let e: Error? = nil"))
+    _write(r, "PalaceTests/SignInFlowTests.swift", t.format(imp="", c="SignInFlowTests", body=""))
+    _write(r, "scripts/ci-test-safety-set.txt", "class SignIn\n")
+    return r
+
+
+def _sel(tree, packages):
+    g = imp.read_package_graph(tree)
+    return imp.package_selection(packages, g, imp.read_sources(tree / "Palace", tree, skip=imp.PACKAGES_DIR),
+                                 imp.read_sources(tree / "PalaceTests", tree), imp.build_test_index(tree))
+
+
+def test_package_graph_ReadsDependenciesModulesAndWiredTests(tree):
+    g = imp.read_package_graph(tree)
+    assert g.deps["PalaceCatalog"] == {"PalaceNetwork"}
+    assert g.modules["PalaceLogging"] == {"PalaceLogging"}
+    assert g.wired == {"PalaceLogging", "PalacePrefs"}
+    assert g.users_closure({"PalaceLogging"}) == {"PalaceLogging", "PalaceNetwork", "PalaceCatalog"}
+    assert g.users_closure({"PalaceCatalog"}) == {"PalaceCatalog"}
+
+
+def test_package_selection_FollowsUsersImportsAndAppTypes(tree):
+    classes, extras, _ = _sel(tree, {"PalaceLogging"})
+    # Network imports nothing changed directly, but Logging sits under it; the
+    # store imports Catalog, which sits above both.
+    assert set(classes) == {"ImportsNetworkTests", "UsesStoreTests"}
+    assert extras == ["packages"]
+
+
+def test_package_selection_AnUnrelatedPackageSelectsOnlyItsUsers(tree):
+    classes, extras, _ = _sel(tree, {"PalacePrefs"})
+    assert set(classes) == {"UsesPrefsTests"}
+    assert extras == ["packages", "streaming-on"]      # Prefs.swift reads the flag
+
+
+def test_package_selection_NestedAndMemberNamesDoNotSelect(tree):
+    """`class func` and a nested `Error` are not type names a test can reach."""
+    classes, _, _ = _sel(tree, {"PalaceCatalog"})
+    assert "BookTests" not in classes
+
+
+def test_package_selection_APackageWithoutWiredTestsRunsNoPackageLeg(tree):
+    _, extras, _ = _sel(tree, {"PalaceCatalog"})
+    assert "packages" not in extras
+
+
+def test_propose_APackageChange_SelectsUsersPlusTheSafetySet(tree):
+    changes = imp.classify(["Palace/Packages/PalaceCatalog/Sources/PalaceCatalog/X.swift"],
+                           project_diff=None, repo=tree, relevant=set())
+    doc = imp.propose("package", changes, repo=tree)
+    assert doc["mode"] == "selected"
+    assert set(doc["classes"]) == {"PalaceTests/UsesStoreTests", "PalaceTests/SignInFlowTests"}
+    assert doc["classes"]["PalaceTests/SignInFlowTests"] == "safety set: class SignIn"
+
+
+def test_propose_ATestOnlyChange_SelectsItsClassesPlusTheSafetySet(tree):
+    changes = imp.classify(["PalaceTests/BookTests.swift"], project_diff=None, repo=tree, relevant=set())
+    doc = imp.propose("package", changes, repo=tree)
+    assert set(doc["classes"]) == {"PalaceTests/BookTests", "PalaceTests/SignInFlowTests"}
+    assert doc["extras"] == []
+
+
+def test_propose_AnUnknownPackage_IsFull(tree):
+    changes = [imp.Change("Palace/Packages/PalaceGhost/Sources/G/G.swift", "package", "PalaceGhost")]
+    doc = imp.propose("package", changes, repo=tree)
+    assert doc["mode"] == "full" and "PalaceGhost" in doc["reasons"][0]
+
+
+def test_propose_TheImpactStageDoesNotSelectAppChangesYet(tree):
+    changes = imp.classify(["Palace/Book/Book.swift"], project_diff=None, repo=tree, relevant=set())
+    assert imp.propose("impact", changes, repo=tree)["mode"] == "full"
+
+
+def test_propose_ABrokenSafetySetFailsTheSelector(tree):
+    (tree / "scripts/ci-test-safety-set.txt").write_text("nonsense\n")
+    changes = imp.classify(["PalaceTests/BookTests.swift"], project_diff=None, repo=tree, relevant=set())
+    with pytest.raises(imp.SafetySetError):
+        imp.propose("package", changes, repo=tree)
+
+
+def _graph(deps, wired=()):
+    return imp.PackageGraph({p: set(d) for p, d in deps.items()}, {p: {p} for p in deps}, set(wired))
+
+
+def test_package_selection_ATestableImportSelects(tree):
+    (tree / "PalaceTests/TestableTests.swift").write_text(
+        "@testable import PalaceCatalog\nfinal class TestableTests: XCTestCase {\n    func testA() {}\n}\n")
+    classes, _, _ = _sel(tree, {"PalaceCatalog"})
+    assert classes["TestableTests"] == "imports PalaceCatalog"
+
+
+def test_package_selection_RunsThePackageLegWhenAWiredUserIsAffected():
+    """A change to an unwired package still reaches the tests of a wired package above it."""
+    g = _graph({"PalaceNetwork": [], "PalaceAuth": ["PalaceNetwork"]}, wired=["PalaceAuth"])
+    _, extras, _ = imp.package_selection({"PalaceNetwork"}, g, {}, {}, imp.TestIndex({}, set(), {}))
+    assert extras == ["packages"]
+
+
+def test_package_selection_AFeatureFlagChangeRunsTheFlagOnLeg():
+    g = _graph({"PalaceFeatureFlags": [], "PalaceCatalog": ["PalaceFeatureFlags"]})
+    _, extras, _ = imp.package_selection({"PalaceFeatureFlags"}, g, {}, {}, imp.TestIndex({}, set(), {}))
+    assert extras == ["streaming-on"]
+
+
+def test_package_selection_AnExtensionOnlyAppFileSelectsTestsOfTheExtendedType(tree):
+    (tree / "Palace/Book/Book+Catalog.swift").write_text(
+        "import PalaceCatalog\nextension Book {\n    func catalogEntry() {}\n}\n")
+    classes, _, _ = _sel(tree, {"PalaceCatalog"})
+    assert "BookTests" in classes
