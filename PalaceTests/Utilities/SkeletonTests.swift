@@ -11,6 +11,7 @@
 //
 
 import XCTest
+import Combine
 import SwiftUI
 @testable import Palace
 
@@ -214,18 +215,19 @@ final class SkeletonTests: XCTestCase {
   /// posted on a background thread must reach subscribers on the main thread.
   func testPowerStateChanges_WhenPostedFromBackgroundQueue_DeliversOnMainThread() async {
     let center = NotificationCenter()
-    let delivered = expectation(description: "power state change delivered")
     let onMain = ThreadFlagBox()
-    let subscription = Skeleton.powerStateChanges(from: center).sink { _ in
-      onMain.set(Thread.isMainThread)
-      delivered.fulfill()
-    }
+    var subscription: AnyCancellable?
 
-    DispatchQueue.global().async {
-      center.post(name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
+    await withCheckedContinuation { (delivered: CheckedContinuation<Void, Never>) in
+      subscription = Skeleton.powerStateChanges(from: center).sink { _ in
+        onMain.set(Thread.isMainThread)
+        delivered.resume()
+      }
+      DispatchQueue.global().async {
+        center.post(name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
+      }
     }
-    await fulfillment(of: [delivered], timeout: 2)
-    subscription.cancel()
+    subscription?.cancel()
 
     XCTAssertEqual(onMain.value, true)
   }
