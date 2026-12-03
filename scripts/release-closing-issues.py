@@ -34,6 +34,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from datetime import date, timedelta
 
 MARK_START = "<!-- release-closing-issues:start -->"
 MARK_END = "<!-- release-closing-issues:end -->"
@@ -161,10 +162,17 @@ def main(argv=None) -> int:
                       "hotfix branch; nothing to do.")
                 return 0
             head = args.head or release_pr["headRefOid"]
-        commits = set(git("rev-list", f"{args.main}..{head}").split())
-        base = git("merge-base", args.main, head).strip()
-        since = git("show", "-s", "--format=%cs", base).strip()
-        prs = prs_on_head(gh.merged_develop_prs(since), commits)
+        log = git("log", "--format=%H %cs", f"{args.main}..{head}").split("\n")
+        dated = [line.split() for line in log if line.strip()]
+        commits = {oid for oid, _ in dated}
+        prs = []
+        if dated:
+            # The oldest commit on HEAD and not on MAIN bounds the search; the
+            # merge base does not, because merging main into develop moves it
+            # past develop commits that main still lacks. A day of slack covers
+            # the time-zone gap between the commit date and the merge date.
+            oldest = min(date.fromisoformat(d) for _, d in dated) - timedelta(days=1)
+            prs = prs_on_head(gh.merged_develop_prs(oldest.isoformat()), commits)
         found, unread = issues_to_close(prs, gh.issue, args.repo)
     except RuntimeError as e:
         print(f"release-closing-issues: {e}", file=sys.stderr)

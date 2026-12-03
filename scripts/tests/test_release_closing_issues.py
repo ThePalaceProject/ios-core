@@ -152,7 +152,8 @@ import json, sys
 data = json.load(open({str(tmp_path / 'data.json')!r}))
 args = sys.argv[1:]
 if args[:2] == ["pr", "list"]:
-    print(json.dumps(data["prs"]))
+    since = args[args.index("--search") + 1].split(">=")[1]
+    print(json.dumps([p for p in data["prs"] if p.get("mergedAt", "9999") >= since]))
 elif args[:2] == ["api", "graphql"]:
     num = int([a for a in args if a.startswith("number=")][0].split("=")[1])
     issue = data["issues"].get(str(num))
@@ -290,3 +291,33 @@ def test_workflow_step_edits_the_pr_through_the_script(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     edited = (tmp_path / "edited.md").read_text()
     assert "Closes #1944 (from #1953)" in edited and "#1965" not in edited
+
+
+def test_cli_reads_develop_prs_older_than_a_main_merge_into_develop(tmp_path):
+    """Merging main into develop (a hotfix forward-port) moves the merge base past
+    develop PRs that main still lacks; they must still be found."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def commit(msg, when, *extra):
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+               "GIT_AUTHOR_DATE": f"{when}T12:00:00Z", "GIT_COMMITTER_DATE": f"{when}T12:00:00Z"}
+        subprocess.run(["git", *extra] if extra else
+                       ["git", "commit", "-q", "--allow-empty", "-m", msg],
+                       cwd=repo, env=env, check=True, capture_output=True)
+
+    _git(repo, "init", "-q", "-b", "main")
+    commit("main", "2026-10-01")
+    _git(repo, "checkout", "-q", "-b", "develop")
+    commit("PR 1953", "2026-10-21")
+    oid_1953 = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    commit("hotfix", "2026-11-11")
+    _git(repo, "checkout", "-q", "develop")
+    commit("", "2026-11-11", "merge", "-q", "--no-ff", "-m", "forward-port", "main")
+    data = _data({1953: oid_1953, 1960: "0" * 40, 1970: "1" * 40}, "", "")
+    data["prs"][0]["mergedAt"] = "2026-10-21T12:00:00Z"
+    r = _cli(repo, _stub_gh(tmp_path, data), "--head", "develop")
+    assert r.returncode == 0, r.stderr
+    assert "Closes #1944 (from #1953)" in r.stdout
