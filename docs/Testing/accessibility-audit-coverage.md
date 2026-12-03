@@ -80,6 +80,7 @@ artifact (`--update`, with `--allow-new` only for a new runtime or device).
 The first baseline came from an iPhone 17 Pro Max simulator, and CI uses an
 iPhone 17 Pro, so CI runs warn without a verdict until it is recorded again
 from a CI run. A missing or incomplete record fails on any device.
+
 ## Gaps
 
 - The PDF reader and the audiobook player are not audited yet: the fixtures
