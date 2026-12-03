@@ -17,9 +17,12 @@ echo "Setting up repo for non-DRM build"
 # credentials, as a fork pull request must.
 ./scripts/fetch-nodrm-submodules.sh
 
-# Remove private repos from Cartfile and Cartfile.resolved.
-sed -i '' "s#.*lcp.*##" Cartfile
-sed -i '' "s#.*lcp.*##" Cartfile.resolved
+# Remove private repos from Cartfile and Cartfile.resolved. `-i.bak` works with
+# both BSD and GNU sed; `-i ''` is BSD-only.
+for cartfile in Cartfile Cartfile.resolved; do
+  sed -i.bak "s#.*lcp.*##" "$cartfile"
+  rm -f "$cartfile.bak"
+done
 
 if [ ! -f "APIKeys.swift" ]; then
   cp Palace/AppInfrastructure/APIKeys.swift.example Palace/AppInfrastructure/APIKeys.swift
