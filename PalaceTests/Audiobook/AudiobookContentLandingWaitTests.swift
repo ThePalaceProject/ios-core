@@ -1,7 +1,7 @@
 //
 //  AudiobookContentLandingWaitTests.swift
 //
-//  The wait for an LCP audiobook's `.lcpa` to land (PP-5451). A download that
+//  The wait for an LCP audiobook's `.lcpa` to land. A download that
 //  is still reporting progress must not end the wait; one that failed, went
 //  idle, or never ran must. Driven on a fake clock against the real
 //  `DownloadProgressReporter`, which is what production asks about the transfer.

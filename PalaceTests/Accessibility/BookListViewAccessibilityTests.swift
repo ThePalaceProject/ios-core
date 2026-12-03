@@ -1,12 +1,12 @@
 //
 //  BookListViewAccessibilityTests.swift
 //
-//  PP-4326: VoiceOver activation contract on the shared BookListView row
-//  (search, More…, MyBooks, Holds). PP-3968's `.accessibilityElement(children:
-//  .ignore)` + `.accessibilityRemoveTraits(.isButton)` collapsed each row into
-//  one element, so double-tap hit the inner Borrow/Read button and the inner
+//  VoiceOver activation contract on the shared BookListView row
+//  (search, More…, MyBooks, Holds). An `.accessibilityElement(children:
+//  .ignore)` + `.accessibilityRemoveTraits(.isButton)` pair collapses each row
+//  into one element, so double-tap hit the inner Borrow/Read button and the inner
 //  buttons were hidden. Source-level sentinels, because SwiftUI accessibility
-//  trees are not materialized in unit tests (same pattern as PP-3980).
+//  trees are not materialized in unit tests.
 //
 
 import XCTest
@@ -18,8 +18,8 @@ final class BookListViewAccessibilityTests: XCTestCase {
 
     // MARK: - Source-level sentinels (BookListView)
 
-    /// The row wrapper must NOT remove the .isButton trait — that was the
-    /// regression introduced by PP-3968 and reported as PP-4326.
+    /// The row wrapper must NOT remove the .isButton trait — that breaks
+    /// VoiceOver activation of the row.
     func testBookListView_doesNotRemoveButtonTrait() throws {
         let source = try Self.source(for: "Palace/MyBooks/MyBooks/BookListView.swift")
         XCTAssertFalse(
@@ -30,8 +30,7 @@ final class BookListViewAccessibilityTests: XCTestCase {
 
     /// The row wrapper must NOT use .accessibilityElement(children: .ignore)
     /// — that collapses the cell into a single VoiceOver element and hides
-    /// the inner action buttons from VoiceOver, which is exactly what
-    /// PP-3968 did and the reported PP-4326 user complaint asks us to undo.
+    /// the inner action buttons from VoiceOver.
     func testBookListView_doesNotIgnoreChildren() throws {
         let source = try Self.source(for: "Palace/MyBooks/MyBooks/BookListView.swift")
         XCTAssertFalse(
@@ -41,7 +40,7 @@ final class BookListViewAccessibilityTests: XCTestCase {
     }
 
     /// The row must use the canonical voiceOverLabel from
-    /// TPPBook+Accessibility (PP-3968) — VoiceOver announces the row as
+    /// TPPBook+Accessibility — VoiceOver announces the row as
     /// "Title, by Author" rather than the raw concatenation of inner Text
     /// labels.
     func testBookListView_usesCanonicalVoiceOverLabel() throws {
@@ -76,7 +75,7 @@ final class BookListViewAccessibilityTests: XCTestCase {
         )
     }
 
-    /// PP-4326 constraint from product: the cell's visual layout must be
+    /// Product constraint: the cell's visual layout must be
     /// identical to 3.0.1. BookCell and NormalBookCell must therefore
     /// have zero diff vs the 3.0.1 baseline.
     func testBookCell_unchangedFrom3_0_1() throws {

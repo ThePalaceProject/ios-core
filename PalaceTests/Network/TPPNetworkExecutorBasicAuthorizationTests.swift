@@ -2,7 +2,7 @@
 //  TPPNetworkExecutorBasicAuthorizationTests.swift
 //  PalaceTests
 //
-//  PP-5639. A barcode-and-PIN library's card is sent up front, and only to
+//  A barcode-and-PIN library's card is sent up front, and only to
 //  that library's own hosts, because a Basic challenge from any other host
 //  is no longer answered.
 //

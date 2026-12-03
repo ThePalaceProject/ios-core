@@ -2,7 +2,7 @@
 //  TPPBookRegistrySyncEventTests.swift
 //  PalaceTests
 //
-//  The registry's sync-event and registry-changed publishers (PP-5470): when
+//  The registry's sync-event and registry-changed publishers: when
 //  each fires, what a failure carries, and that both deliver on main.
 //
 
@@ -249,7 +249,7 @@ final class TPPBookRegistrySyncEventTests: XCTestCase {
 
     /// Clearing the shelf on a library switch is not a registry change: Holds
     /// reads a change as an answered sync, and the new library's first sync
-    /// must still show the placeholder (PP-5468).
+    /// must still show the placeholder.
     func testAccountChange_ClearsRecordsWithoutPublishingRegistryDidChange() async {
         // No current account: the reload that follows the switch has nothing to
         // load, so only the clearing step runs.

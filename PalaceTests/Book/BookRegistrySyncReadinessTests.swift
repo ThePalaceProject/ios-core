@@ -2,7 +2,7 @@
 //  BookRegistrySyncReadinessTests.swift
 //  PalaceTests
 //
-//  Account.LoadState readiness contract for `BookRegistrySync.sync` (PP-4407).
+//  Account.LoadState readiness contract for `BookRegistrySync.sync`.
 //  The sync awaits `currentAccount.awaitReady()` before reading `loansUrl`, so a
 //  cold launch before the auth document loads no longer leaves the registry empty.
 //

@@ -4,7 +4,7 @@ import UIKit
 
 /// Pins where `TPPPresentationUtils.safelyPresent` presents from. Presenting
 /// from a `UIAlertController` is the Crashlytics fe741015 crash shape
-/// (PP-5348): the launch-time sign-in sheet after a refused token refresh
+/// The launch-time sign-in sheet after a refused token refresh
 /// must wait for a visible alert to go away, then present, not be dropped.
 @MainActor
 final class TPPPresentationUtilsTests: XCTestCase {

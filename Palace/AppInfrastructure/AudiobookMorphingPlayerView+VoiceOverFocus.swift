@@ -2,7 +2,7 @@
 //  AudiobookMorphingPlayerView+VoiceOverFocus.swift
 //  Palace
 //
-//  Where VoiceOver focus goes when the full player opens (PP-5450).
+//  Where VoiceOver focus goes when the full player opens.
 //
 //  Copyright (c) 2026 The Palace Project. All rights reserved.
 //

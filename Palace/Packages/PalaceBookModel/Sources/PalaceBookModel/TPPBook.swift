@@ -69,7 +69,7 @@ public class TPPBook: NSObject, ObservableObject {
     public var previewLink: TPPOPDSAcquisition?
     public var seriesURL: URL?
 
-    /// PP-4463: display label for the series this title belongs to. Sourced from
+    /// Display label for the series this title belongs to. Sourced from
     /// the OPDS1 `<Series><link title="…"/>` attribute or the OPDS2
     /// `metadata.belongsTo.series[].name`. Used by the Book Detail screen's
     /// SERIES row; combined with `seriesURL` to make the row a tappable link.
@@ -83,11 +83,11 @@ public class TPPBook: NSObject, ObservableObject {
 
     /// Patron audience, e.g. "Adult", "Young Adult", "Children". Sourced
     /// from `<category scheme="schema.org/audience">` and surfaced as its
-    /// own row in the book detail INFORMATION section (PP-4046).
+    /// own row in the book detail INFORMATION section.
     public var audience: String?
 
     /// Language code (BCP-47 / ISO 639) sourced from `<dcterms:language>`.
-    /// Use ``displayLanguage`` for a localized name (PP-4046).
+    /// Use ``displayLanguage`` for a localized name.
     public var language: String?
 
     // Cover state lives in `coverStore` by book ID, shared by every live
@@ -102,7 +102,7 @@ public class TPPBook: NSObject, ObservableObject {
     public let objectWillChange = ObservableObjectPublisher()
 
     // PUBLIC_INTENT: existing book property, now a pass-through to the cover store.
-    // After the store released the cover (PP-5583) this reads the image cache's
+    // After the store released the cover this reads the image cache's
     // decoded copy from memory, so a redraw before the next fetch is not empty.
     public var coverImage: UIImage? {
         get {
@@ -168,7 +168,7 @@ public class TPPBook: NSObject, ObservableObject {
         defaultBookContentType == .audiobook
     }
 
-    /// PP-4161: True when the book's default acquisition resolves to the
+    /// True when the book's default acquisition resolves to the
     /// LibrarySimplified streaming-media MIME. Book Detail routes the
     /// "Read" action to the streaming reader and MyBooks treats the title
     /// as no-download (the asset is fetched on demand by the WKWebView).
@@ -495,7 +495,7 @@ public class TPPBook: NSObject, ObservableObject {
     /// For an LCP audiobook it also erases the only signal that the book IS an
     /// LCP audiobook — the license MIME that `LCPAudiobooks.hasLCPAcquisition`
     /// matches — so the shelf offers Download for a book that could have been
-    /// played immediately (PP-5400).
+    /// played immediately.
     ///
     /// - Parameter fresh: The incoming book from a catalog feed, authoritative
     ///                    for metadata only.
@@ -616,11 +616,11 @@ public class TPPBook: NSObject, ObservableObject {
         // Prefer a downloadable format over streaming-HTML when the same work is
         // offered as separate open-access links. Palace Bookshelf OPDS1 entries
         // list streaming-media, PDF and EPUB as distinct `open-access` links,
-        // often with streaming-media FIRST. PP-4161 made streaming-media a
-        // *supported* type, so the previous `acquisitions.first(where:supported)`
-        // returned the streaming link → `defaultBookContentType` became
-        // `.streamingHTML` → the book opened in the WKWebView reader and never
-        // downloaded the EPUB/PDF (the reported regression). Streaming-media is
+        // often with streaming-media FIRST. Streaming-media is a *supported*
+        // type, so a plain `acquisitions.first(where:supported)` would return
+        // the streaming link → `defaultBookContentType` would be
+        // `.streamingHTML` → the book would open in the WKWebView reader and
+        // never download the EPUB/PDF. Streaming-media is
         // chosen only when no downloadable format is offered.
         let preference: [TPPBookContentType] = [.epub, .pdf, .audiobook, .streamingHTML]
         for candidate in preference {
@@ -782,7 +782,7 @@ public class TPPBook: NSObject, ObservableObject {
         }
 
         // Prefer a downloadable format over streaming-HTML, independent of OPDS
-        // feed order. PP-4161 added `.streamingHTML` as a supported acquisition
+        // feed order. `.streamingHTML` is a supported acquisition
         // type; `supportedAcquisitionPaths` preserves the feed's
         // indirect-acquisition order, so a Palace Bookshelf open-access title
         // that advertises a "read online" streaming-HTML acquisition BEFORE its
@@ -798,7 +798,7 @@ public class TPPBook: NSObject, ObservableObject {
         return .unsupported
     }
 
-    /// PP-3649: Whether this book requires Adobe DRM activation before download.
+    /// Whether this book requires Adobe DRM activation before download.
     /// Used by MyBooksDownloadCenter to perform on-demand device activation.
     public var requiresAdobeDRM: Bool {
         guard let acquisition = defaultAcquisition else { return false }
@@ -816,7 +816,7 @@ public class TPPBook: NSObject, ObservableObject {
     /// across EPUB/PDF/audiobook content). Readers use this to gate the system
     /// text-selection edit menu — DRM titles do not surface Copy/Cut/Paste/etc.
     /// Walks the full nested acquisition chain so license types two levels
-    /// deep are still detected (cf. PP-4407 acquisition-chain regression).
+    /// deep are still detected.
     public var isDRMProtected: Bool {
         guard let acquisition = defaultAcquisition else { return false }
         let paths = TPPOPDSAcquisitionPath.supportedAcquisitionPaths(

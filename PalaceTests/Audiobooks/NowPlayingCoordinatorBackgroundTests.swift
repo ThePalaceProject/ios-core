@@ -3,7 +3,7 @@
 //  HelpSpot 17865: NowPlaying froze after background -> foreground. Pins that
 //  MPNowPlayingInfoCenter writes go out at once while not active (the main
 //  queue stalls during suspend and delayed work can be lost), that `.active`
-//  writes a change at once too (PP-5504), and that returning to foreground after
+//  writes a change at once too, and that returning to foreground after
 //  >30s with no writes while playing logs an error.
 
 import MediaPlayer
@@ -76,7 +76,7 @@ final class NowPlayingCoordinatorBackgroundTests: XCTestCase {
 
     // MARK: - Test 5: Foreground writes a change at once
 
-    /// PP-5504: a chapter change in the foreground is written at once, so the
+    /// A chapter change in the foreground is written at once, so the
     /// lock screen and CarPlay show it without waiting for a later tick.
     func testApplyUpdate_inForeground_writesEachChangeAtOnce() {
         fakeAppState.value = .active

@@ -1111,9 +1111,9 @@ final class BookDetailViewModelTests: XCTestCase {
         XCTAssertTrue(vm.processingButtons.contains(.cancel))
     }
 
-    // MARK: - PP-4633 half-sheet dismissal on open
+    // MARK: - Half-sheet dismissal on open
     //
-    // PP-4633 dismisses the half-sheet from the .read/.listen/.readStreaming
+    // The view model dismisses the half-sheet from the .read/.listen/.readStreaming
     // OPEN COMPLETION (after the reader/player is presented), mirroring the
     // .reserve/.return cases. It deliberately does NOT dismiss on tap: on iPad
     // dismissing the form-sheet while the player is presenting raced the two
@@ -1465,7 +1465,7 @@ final class BookDetailViewModelTests: XCTestCase {
         )
     }
 
-    // MARK: - PP-4161: Streaming HTML routing
+    // MARK: - Streaming HTML routing
     //
     // These tests cover the BookDetailViewModel side of the streaming reader
     // presentation flow. The Cell-level routing lives in
@@ -1551,7 +1551,7 @@ final class BookDetailViewModelTests: XCTestCase {
         XCTAssertEqual(coordinator.path.count, 0,
                        "precondition: navigation stack must be empty")
 
-        vm.showHalfSheet = true  // PP-4633: simulate the half-sheet being open on tap
+        vm.showHalfSheet = true  // simulate the half-sheet being open on tap
         vm.handleAction(for: .readStreaming)
         drainMainQueue()
 
@@ -1565,7 +1565,7 @@ final class BookDetailViewModelTests: XCTestCase {
         // ignored by the isProcessing guard.
         XCTAssertFalse(vm.isProcessing(for: .readStreaming),
                        "processingButtons must clear .readStreaming after the route push")
-        // PP-4633: the half-sheet must be dismissed in the readStreaming open
+        // The half-sheet must be dismissed in the readStreaming open
         // completion (deterministic seam — readStreaming presents synchronously,
         // unlike the async .read/.listen auth/open path which stays device-verified).
         XCTAssertFalse(vm.showHalfSheet,
@@ -1615,7 +1615,7 @@ final class BookDetailViewModelTests: XCTestCase {
                        "downloadFailed state and locked the user out).")
     }
 
-    // MARK: - PP-4775: series row display decision
+    // MARK: - Series row display decision
 
     func testSeriesRowDisplay_nameAndURL_isLink() {
         let url = URL(string: "https://example.com/series/dune")!

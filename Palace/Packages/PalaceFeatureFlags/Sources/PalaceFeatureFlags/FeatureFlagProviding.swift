@@ -29,10 +29,10 @@ public protocol FeatureFlagProviding: AnyObject, Sendable {
     var isSideLoadingEnabled: Bool { get }
     var isAppRatingPromptEnabled: Bool { get }
     var isAppRatingForceEligible: Bool { get }
-    /// PP-5006 prototype: the EPUB reader's drag-to-navigate chapter scrubber.
+    /// Prototype: the EPUB reader's drag-to-navigate chapter scrubber.
     /// Local Testing-menu override only — no remote flag behind it.
     var isChapterScrubberEnabled: Bool { get }
-    /// PP-5070 / PP-5217: deploy-time library pre-selection from an MDM's
+    /// Deploy-time library pre-selection from an MDM's
     /// Managed App Configuration. Default OFF — it changes the first-run path,
     /// which every new install takes.
     var isManagedLibraryConfigurationEnabled: Bool { get }

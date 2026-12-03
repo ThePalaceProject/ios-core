@@ -1,7 +1,7 @@
 //
 //  `bindProcessingState`: the list cell raises its own spinner on tap, and a
 //  borrow failure that clears the registry's processing flag (e.g. an Adobe
-//  activation failure, seen while validating PP-3649) left it spinning because the
+//  activation failure, seen while validating on-demand activation) left it spinning because the
 //  cell did not observe the registry's processing changes. Every assertion fails if the
 //  subscription is deleted; the last two fail if it is widened to fight the cell's
 //  own tap handling. `BookCellModelOfflineTests` covers the reachability case.
@@ -77,7 +77,7 @@ final class BookCellModelProcessingStateTests: XCTestCase {
     /// `BorrowOperation` presents its own alert and publishes with
     /// `presentsAlert: false`. The cell must not raise a second one on top of
     /// it — the shape a patron reads as dismissing an alert and finding
-    /// another behind it (PP-5407).
+    /// another behind it.
     func test_whenTheProducerAlreadyAlerted_theCellDoesNotRaiseASecondOne() async {
         let book = makeBook(id: "already-alerted")
         mockRegistry.setState(.unregistered, for: book.identifier)

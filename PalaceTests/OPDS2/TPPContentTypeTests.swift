@@ -69,9 +69,9 @@ final class TPPContentTypeTests: XCTestCase {
         XCTAssertEqual(TPPBookContentType.from(mimeType: nil), .unsupported)
     }
 
-    // MARK: - PP-4161: Streaming-HTML MIME recognition
+    // MARK: - Streaming-HTML MIME recognition
 
-    /// PP-4161: `TPPBookContentType.from(mimeType:)` must recognize the
+    /// `TPPBookContentType.from(mimeType:)` must recognize the
     /// LibrarySimplified streaming-media MIME and return `.streamingHTML`.
     /// Without this, books with only a streaming-HTML acquisition leaf
     /// resolve to `.unsupported` and the catalog filter drops them.

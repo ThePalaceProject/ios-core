@@ -2,7 +2,7 @@
 //  AdobeActivationCoordinator.swift
 //  The Palace Project
 //
-//  Single-flight coordinator for Adobe RMSDK device activation (PP-4952).
+//  Single-flight coordinator for Adobe RMSDK device activation.
 //  RMSDK is not safe to call concurrently: two racing borrows both entering
 //  `authorizeWithVendorID:` corrupted its heap and crashed in its expat parser
 //  (Crashlytics ed05e903). Concurrent callers coalesce onto one activation.
@@ -40,7 +40,7 @@ protocol AdobeActivationAccount: AnyObject, Sendable {
     /// identifiers that read as pre-marker — harmless on a pre-marker build,
     /// and still migrating once `current` moves past it.
     func setAdobeActivation(userID: String, deviceID: String, generation: Int)
-    /// Persists a licensor refreshed at activation time (PP-3649). The
+    /// Persists a licensor refreshed at activation time. The
     /// keychain copy is written at sign-in and never updated otherwise, which
     /// is how a 60-minute token reaches Adobe hours stale.
     func setLicensor(_ licensor: [String: Any])

@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  `registry.json` files in the shapes older app versions left on disk, for the
-//  per-book layout migration tests (PP-5507). The shapes follow the ones
+//  per-book layout migration tests. The shapes follow the ones
 //  TPPBookRegistryMigrationTests and TPPBookRegistryLargeCorpusTests plant.
 //
 

@@ -343,3 +343,56 @@ def test_floor_step_compares_the_floors_on_a_full_run(tmp_path, mode):
 
 def test_floor_step_reads_the_plans_mode():
     assert _step("report", "Enforce Coverage Floors")["env"]["MODE"] == "${{ needs.build.outputs.mode }}"
+
+
+# A shard whose bundle has no coverage report makes the merged bundle unreadable
+# to xccov (run 46961702529); the report must name that shard.
+FIND_XCRUN = """#!/bin/bash
+if [ "$1 $2" = "xccov view" ]; then
+  [ -e "${@: -1}/nocoverage" ] && { echo "error: Failed to load coverage report" >&2; exit 1; }
+  exit 0
+fi
+if [ "$1 $2" = "xcresulttool merge" ]; then mkdir -p "$4"; exit 0; fi
+exit 0
+"""
+
+
+def _find_results(tmp_path, nocoverage=()):
+    step = _step("report", "Find Test Results")
+    for n in range(3):
+        d = tmp_path / f"shard-results/test-results-shard-{n}"
+        d.mkdir(parents=True)
+        (d / "Info.plist").write_text("")
+        if n in nocoverage:
+            (d / "nocoverage").write_text("")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "xcrun").write_text(FIND_XCRUN)
+    (bin_dir / "xcrun").chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("")
+    r = subprocess.run(["bash", "-c", step["run"]], cwd=tmp_path, capture_output=True, text=True,
+                       env={"PATH": f"{bin_dir}:/usr/bin:/bin", "GITHUB_OUTPUT": str(out)})
+    return r, out.read_text()
+
+
+def test_find_results_names_the_shard_whose_bundle_has_no_coverage(tmp_path):
+    r, out = _find_results(tmp_path, nocoverage=(1,))
+    assert r.returncode == 0, r.stdout + r.stderr
+    errors = [l for l in r.stdout.splitlines() if l.startswith("::error title=Coverage missing from a shard::")]
+    assert len(errors) == 1 and "shard 1" in errors[0], r.stdout
+    assert "coverage_missing=shard 1\n" in out
+
+
+def test_find_results_reports_no_missing_coverage_when_every_shard_has_it(tmp_path):
+    r, out = _find_results(tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Coverage missing" not in r.stdout
+    assert "coverage_missing=\n" in out or "coverage_missing=" not in out
+
+
+def test_parse_coverage_marks_the_report_incomplete_with_the_shard_name():
+    step = _step("report", "Parse Code Coverage")
+    assert step["env"]["COVERAGE_MISSING"] == "${{ steps.find_results.outputs.coverage_missing }}"
+    assert "no coverage report in the result bundle of" in step["run"]
+    assert 'of $COVERAGE_MISSING")' in step["run"]

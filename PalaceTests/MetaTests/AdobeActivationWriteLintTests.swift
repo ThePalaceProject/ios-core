@@ -1,6 +1,6 @@
 //  AdobeActivationWriteLintTests.swift
 //
-//  PP-5251. An Adobe activation is userID + deviceID + the connector generation
+//  An Adobe activation is userID + deviceID + the connector generation
 //  that produced them. This pins that no production site writes the identifiers
 //  without the generation; `testNoProductionFileWritesTheActivationIdentifiersSeparately`
 //  carries why that matters.
@@ -52,7 +52,7 @@ final class AdobeActivationWriteLintTests: XCTestCase {
     ///
     /// Routing a site through the predicate is not the same as asking the right
     /// question: substituting `recordedGeneration: AdobeConnectorGeneration.current`
-    /// keeps the call, keeps the name, and restores PP-5026 silently. The earlier
+    /// keeps the call, keeps the name, and accepts a stale-generation activation. The earlier
     /// lint checked only the method name, which is not where the meaning lives,
     /// and `palace_mutate` emits no argument-substitution mutants — so neither
     /// guard could see it. `shouldSkipAdobeActivation` has behavioural tests;

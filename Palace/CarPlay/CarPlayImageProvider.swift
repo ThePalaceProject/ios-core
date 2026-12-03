@@ -79,7 +79,7 @@ final class CarPlayImageProvider {
             let processed = processForCarPlay(finalImage)
 
             // Artwork drawn from a placeholder is not cached, so the real cover
-            // is fetched once the network is back (PP-5583).
+            // is fetched once the network is back.
             if let image, !image.isGeneratedCoverPlaceholder {
                 imageLoader.set(processed, for: cacheKey)
             }
@@ -112,8 +112,7 @@ final class CarPlayImageProvider {
         }
 
         // The loader reads the decoded and downloaded-bytes disk caches before
-        // the network, so a cover released from memory still shows offline
-        // (PP-5583).
+        // the network, so a cover released from memory still shows offline.
         guard book.imageURL != nil || book.imageThumbnailURL != nil else {
             return nil
         }

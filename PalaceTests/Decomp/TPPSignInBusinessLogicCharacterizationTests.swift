@@ -197,7 +197,7 @@ final class SignInRequestServiceCharacterizationTests: XCTestCase {
 
     // A5 — makeRequest header contract: basic auth carries the typed card as
     // Basic, sent up front because a Basic challenge is answered only from the
-    // library's own hosts (PP-5639). Never a Bearer token.
+    // library's own hosts. Never a Bearer token.
     func test_makeRequest_signIn_basicAuth_sendsTypedCardAsBasic() {
         businessLogic.selectedAuthentication = libraryMock.barcodeAuthentication
         uiDelegate.username = "23456789012345"

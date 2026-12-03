@@ -282,7 +282,7 @@ final class LocalBookContentServiceTests: XCTestCase {
 
 
     /// The arm production actually takes. A content delete leaves the `.lcpl`
-    /// on disk by design (PP-3704), so the licence is readable and the removal
+    /// on disk by design, so the licence is readable and the removal
     /// is keyed to the archive it names — which must not take another book's
     /// retained ranges with it.
     func testDeleteForBook_lcpAudiobook_withItsLicenceOnDisk_clearsOnlyItsOwnRanges() throws {
@@ -883,19 +883,18 @@ final class LocalBookContentServiceTests: XCTestCase {
         return service
     }
 
-    // MARK: - PP-5135 — a downloaded LCP audiobook must have its audio on disk
+    // MARK: - A downloaded LCP audiobook must have its audio on disk
 
     /// The self-heal fetches the `.lcpa` whenever the book is left with only its
     /// `.lcpl` license, unconditionally.
     ///
-    /// PP-4957 used to skip this while the streaming flag was ON, reasoning that
-    /// a streaming LCP audiobook is "intentionally content-absent" because its
-    /// license alone makes it playable. That holds only while the device is
-    /// online, and the same book is reported to the patron as **Downloaded** — so
-    /// going offline, which is the entire point of downloading, left the open
-    /// with no audio behind it and it dead-ended in `PublicationOpenError`.
-    /// Measured on device for PP-5135: every borrowed LCP audiobook had its
-    /// `.lcpl` and not one `.lcpa`.
+    /// It runs even while the streaming flag is ON. A streaming LCP audiobook is
+    /// not "intentionally content-absent" just because its license alone makes it
+    /// playable. That holds only while the device is online, and the same book is
+    /// reported to the patron as **Downloaded** — so going offline, which is the
+    /// entire point of downloading, would leave the open with no audio behind it
+    /// and dead-end in `PublicationOpenError`. Measured on device: every borrowed
+    /// LCP audiobook had its `.lcpl` and not one `.lcpa`.
     ///
     /// Streaming keeps its benefit — playback starts immediately rather than
     /// waiting on a multi-gigabyte archive — because this fetch is a background
@@ -919,7 +918,7 @@ final class LocalBookContentServiceTests: XCTestCase {
                       "the transfer claimed its slot, so a concurrent trigger cannot start a duplicate")
     }
 
-    /// PP-5135 regression: the fetch is SWALLOWED while the download center still
+    /// The fetch is SWALLOWED while the download center still
     /// reports a transfer for this book.
     ///
     /// A trigger fired while `bookIdentifierToDownloadInfo` still holds the
@@ -961,7 +960,7 @@ final class LocalBookContentServiceTests: XCTestCase {
                        "with no transfer in flight the .lcpa must be fetched, or a borrowed audiobook never gets its audio (PP-5135)")
     }
 
-    // MARK: - PP-5135: the download centre's trigger honours the WiFi preference
+    // MARK: - The download centre's trigger honours the WiFi preference
 
     /// The `MyBooksDownloadCenter` trigger site, not the audiobook one.
     ///
@@ -1014,7 +1013,7 @@ final class LocalBookContentServiceTests: XCTestCase {
         // A DISTINCT account, not `accountsManager.currentAccountId`. Passing the
         // live value would make the assertion below tautological — it would hold
         // even if this method ignored its parameter and resolved the account
-        // itself, which is precisely the defect PP-5146 exists to remove.
+        // itself, which is precisely the defect this parameter exists to remove.
         await center.startLCPContentFetchIfNeeded(for: book, account: "pp5147-explicit-account", afterFailedDownload: false)
 
         XCTAssertEqual(fulfiller.callCount, 1,
@@ -1031,7 +1030,7 @@ final class LocalBookContentServiceTests: XCTestCase {
                        "all three resolutions on the fetch path — missing-check, licence lookup, destination — must agree on the caller's library. A `nil` in any slot means that step re-resolved the current library for itself, which is the structure PP-5146 removes: the archive could be read from one library's directory and written into another's.")
     }
 
-    /// PP-5148: a download that FAILED must not leave a multi-gigabyte transfer
+    /// A download that FAILED must not leave a multi-gigabyte transfer
     /// running behind the error the patron was just shown.
     ///
     /// The fetch sits at the end of `handleDownloadCompletion`, which both the
@@ -1126,7 +1125,7 @@ final class LocalBookContentServiceTests: XCTestCase {
         return URLSession(configuration: config)
     }
 
-    // MARK: - PP-5135: the fetch's PLACEMENT in the completion path
+    // MARK: - The fetch's PLACEMENT in the completion path
 
     /// The two tests above pin the guard. These pin the one CALLER whose position
     /// relative to that guard is the entire fix, and which no behavioural test in
@@ -1184,11 +1183,11 @@ final class LocalBookContentServiceTests: XCTestCase {
     /// account it produces is not observable from the outside: every path the
     /// completion takes resolves the same live value, so a test that drives the
     /// body cannot tell a correct id from a wrong one. Mutating it to `""`
-    /// survives the whole suite — the gap QA raised on PP-5135.
+    /// survives the whole suite — a gap QA raised.
     ///
     /// A correction worth recording, because the first version of this comment
     /// asserted it: the body is NOT unreachable. `DownloadReissuePersistenceTests`
-    /// drives it at five call sites, and the PP-5148 test above drives it here.
+    /// drives it at five call sites, and the failed-download test above drives it here.
     /// What is unreachable is the DISTINCTION — which is a different claim, and
     /// the one that actually justifies a lint. Reaching for "no test can call
     /// this" when the truth is "no test can tell the difference" is how an
@@ -1220,8 +1219,9 @@ final class LocalBookContentServiceTests: XCTestCase {
             (PP-5147). Actual call: \(call.trimmingCharacters(in: .whitespaces))
             """)
 
-        // PP-5148's argument has the same problem as the account: hardcoding it
-        // to `true` would stop PP-5135 fetching for every successful borrow. The success arm
+        // The `afterFailedDownload` argument has the same problem as the account:
+        // hardcoding it to `true` would stop the .lcpa fetch for every successful
+        // borrow. The success arm
         // cannot be driven here — a `fakeDownloadTask` reports no MIME type, so
         // the completion parser always takes the failure branch — so source is the
         // only place this can be pinned.
@@ -1255,7 +1255,7 @@ final class LocalBookContentServiceTests: XCTestCase {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
-    // MARK: - PP-5135 background-fetch policy (pure)
+    // MARK: - Background-fetch policy (pure)
 
     /// The Wi-Fi/connectivity rule, driven over the full input cube. A patron who
     /// set download-only-on-WiFi must not have a multi-hundred-megabyte archive
@@ -1413,7 +1413,7 @@ final class LocalBookContentServiceTests: XCTestCase {
     }
 
     /// A player opened before the package landed is still streaming, and only
-    /// this announcement moves its later chapters to the package (PP-5532).
+    /// this announcement moves its later chapters to the package.
     func testRedownload_onSuccess_announcesTheStoredPackageByItsDestination() throws {
         #if LCP
         let book = try seedLicenseOnlyLCPAudiobook()
@@ -1522,7 +1522,7 @@ final class LocalBookContentServiceTests: XCTestCase {
         return book
     }
 
-    /// PP-5440: the self-heal builds the package from the `.lcpl` on disk, so a
+    /// The self-heal builds the package from the `.lcpl` on disk, so a
     /// licence from an earlier loan would be injected into a fresh package that
     /// then fails with that loan's "returned" status.
     func testRedownload_licenceIssuedBeforeTheLoan_doesNotTransfer() throws {
@@ -1807,8 +1807,8 @@ private final class SpyBookFileManager: BookFileManager {
     /// Retained PER CALL, not just the latest — the same reason
     /// `SpyLCPContentFulfiller` keeps its handlers per call. "Most recent" cannot
     /// distinguish "the destination resolved correctly" from "something resolved
-    /// after it and happened to agree", and PP-5146 was found precisely because a
-    /// SECOND resolution overwrote the first with the wrong account.
+    /// after it and happened to agree", and the defect this pins came from a
+    /// SECOND resolution overwriting the first with the wrong account.
     private(set) var resolvedAccounts: [String?] = []
     /// Identifier whose lookup should return nil — exercises the
     /// "Could not resolve fileUrl" branch.

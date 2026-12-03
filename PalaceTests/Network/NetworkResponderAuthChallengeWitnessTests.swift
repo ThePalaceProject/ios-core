@@ -1,6 +1,6 @@
 //  NetworkResponderAuthChallengeWitnessTests.swift
 //
-//  PP-4895. URLSession calls an optional delegate method only when the delegate
+//  URLSession calls an optional delegate method only when the delegate
 //  answers `respondsToSelector:`. Under Xcode 26.2 a ClangImporter cache
 //  collision with WebKit can leave the network layer's auth-challenge method
 //  unmatched and absent from the ObjC runtime, with no error. These tests assert
@@ -136,11 +136,11 @@ final class NetworkResponderAuthChallengeWitnessTests: XCTestCase {
         XCTAssertNil(credential)
     }
 
-    // MARK: - Which account answers (PP-4969)
+    // MARK: - Which account answers
 
     /// Holds the ONLY strong reference to the account-screen provider, so a test
     /// can decide exactly when it dies. The responder itself holds it weakly, and
-    /// the whole point of PP-4969 is what happens after it is gone — so lifetime
+    /// these tests are about what happens after it is gone — so lifetime
     /// has to be explicit here rather than incidental. (A `() -> Void` release
     /// closure is easy to discard by accident, which drops the last reference
     /// before the assertion. Hence a named box.)
@@ -169,7 +169,7 @@ final class NetworkResponderAuthChallengeWitnessTests: XCTestCase {
     }
 
     func testProviderReleasedMidRequest_declinesRatherThanSendingTheCurrentLibrarysBarcode() async {
-        // The heart of PP-4969. The account screen supplied the credentials and
+        // The core case. The account screen supplied the credentials and
         // has since closed. Falling back to the current library would send THAT
         // library's card to this library's server.
         let (responder, box) = makeReleasableResponder()
@@ -271,7 +271,7 @@ final class NetworkResponderAuthChallengeWitnessTests: XCTestCase {
             fallbackCredentialsProvider: { fallback }))
     }
 
-    // MARK: - Which hosts are answered (PP-5639)
+    // MARK: - Which hosts are answered
 
     /// A CDN or vendor host that answers 401 with a Basic challenge gets no
     /// card, even with a live provider for the task's library.

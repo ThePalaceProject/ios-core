@@ -2,7 +2,7 @@
 //  PalaceMotionTests.swift
 //  PalaceTests
 //
-//  PP-4745 (PR2) — pins the reduce-motion resolution, the shimmer sweep, and the
+//  Pins the reduce-motion resolution, the shimmer sweep, and the
 //  shared corner-radius tokens introduced by the motion foundations.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.

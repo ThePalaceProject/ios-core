@@ -1260,6 +1260,17 @@ jobs:
             BUNDLES+=("bundles/$(basename "$d").xcresult")
           done
           echo "shard bundles: ${#BUNDLES[@]}"
+          # One bundle without a coverage report makes the merged bundle
+          # unreadable to xccov, so name the shard here (run 46961702529).
+          MISSING=()
+          for b in ${BUNDLES[@]+"${BUNDLES[@]}"}; do
+            if ! xcrun xccov view --report --only-targets "$b" >/dev/null 2>&1; then
+              n="shard ${b##*-shard-}"; n="${n%.xcresult}"
+              MISSING+=("$n")
+              echo "::error title=Coverage missing from a shard::$n uploaded a result bundle with no coverage report, so this run's coverage is incomplete. Read that shard's log for the pass whose bundle was not saved."
+            fi
+          done
+          echo "coverage_missing=$(IFS=,; echo "${MISSING[*]:-}")" >> "$GITHUB_OUTPUT"
           if [ ${#BUNDLES[@]} -eq 0 ]; then
             echo "❌ No xcresult found"
             echo "found=false" >> "$GITHUB_OUTPUT"
@@ -1347,6 +1358,7 @@ jobs:
           RESULT_PATH: ${{ steps.find_results.outputs.path }}
           COMPLETE: ${{ steps.completeness.outputs.complete }}
           REASON: ${{ steps.completeness.outputs.reason }}
+          COVERAGE_MISSING: ${{ steps.find_results.outputs.coverage_missing }}
         run: |
           set -uo pipefail
           ARGS=(--json coverage-data.json --repo-root "$GITHUB_WORKSPACE" --expect-local-packages
@@ -1357,6 +1369,9 @@ jobs:
           done
           if [ "$COMPLETE" != "true" ]; then
             ARGS+=(--incomplete-reason "not every planned test class ran: ${REASON:-unknown}")
+          fi
+          if [ -n "${COVERAGE_MISSING:-}" ]; then
+            ARGS+=(--incomplete-reason "no coverage report in the result bundle of $COVERAGE_MISSING")
           fi
           if [ "$FOUND" != "true" ] || [ ! -d "$RESULT_PATH" ]; then
             ARGS+=(--incomplete-reason "no test result bundle")

@@ -2,7 +2,7 @@
 //  TPPBookContentTypeConverterTests.swift
 //  PalaceTests
 //
-//  PP-4161: pins the `.streamingHTML` token + the F-011 exhaustiveness
+//  Pins the `.streamingHTML` token + the F-011 exhaustiveness
 //  behaviour. The converter drops its `default:` clause in v2 so that
 //  the next enum-case addition compile-errors here (forcing a touch);
 //  this test fixture covers all enum cases so a missing arm would also
@@ -22,9 +22,9 @@ import PalaceBookModel
 @MainActor
 final class TPPBookContentTypeConverterStreamingHTMLTests: XCTestCase {
 
-    // MARK: - PP-4161: Streaming-HTML token
+    // MARK: - Streaming-HTML token
 
-    /// PP-4161: `.streamingHTML` must round-trip to the exact token
+    /// `.streamingHTML` must round-trip to the exact token
     /// "StreamingHTML". Downstream callers (Logging, DeviceSpecificErrorMonitor)
     /// log this string verbatim; a regression that returns the wrong string
     /// would break log analysis but not crash.

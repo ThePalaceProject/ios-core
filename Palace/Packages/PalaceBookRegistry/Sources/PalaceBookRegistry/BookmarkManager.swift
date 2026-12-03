@@ -10,7 +10,7 @@ import PalaceBookModel
 /// `appContainer.accountsManager.currentAccount` synchronously at the moment of
 /// dispatch, not inside the async barrier — otherwise a save queued here could
 /// land in the wrong account's registry file if the user switched libraries
-/// while the async work was in flight (PP-4129 regression).
+/// while the async work was in flight.
 class BookmarkManager {
 
   private let store: BookRegistryStore
@@ -56,10 +56,10 @@ class BookmarkManager {
   /// playback, and the EPUB and PDF readers as the reader moves. It is
   /// persisted, but not announced as a shelf change and not copied to the
   /// last-good backup: every reader of a location pulls it on demand, and
-  /// nothing that observes the shelf renders one (PP-5268).
+  /// nothing that observes the shelf renders one.
   ///
   /// The in-memory record changes on every call in both modes; `persistence`
-  /// decides only when the registry file is written (PP-5507).
+  /// decides only when the registry file is written.
   func setLocation(
     _ location: TPPBookLocation?,
     forIdentifier identifier: String,

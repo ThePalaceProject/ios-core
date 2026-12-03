@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The preview's skip-back moves the playhead 30 s back and keeps the
-//  play/pause state; it used to restart the preview from the start (PP-4027).
+//  play/pause state; it used to restart the preview from the start.
 //
 
 import XCTest

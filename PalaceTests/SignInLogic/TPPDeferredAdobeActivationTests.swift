@@ -2,7 +2,7 @@
 //  TPPDeferredAdobeActivationTests.swift
 //  PalaceTests
 //
-//  Tests for PP-3649: Defer Adobe device activation from login to borrow time.
+//  Tests for deferring Adobe device activation from login to borrow time.
 //
 //  Verifies that:
 //  - Login no longer triggers Adobe device activation
@@ -139,7 +139,7 @@ final class TPPSaveDRMCredentialsTests: XCTestCase {
 
         waitForExpectations(timeout: 2.0)
 
-        // PP-3784: Sign-in must succeed even when profile doc is unparseable.
+        // Sign-in must succeed even when profile doc is unparseable.
         // The server already accepted the patron credentials (HTTP 200),
         // so we must not wipe them just because the DRM profile is malformed.
         XCTAssertFalse(drmAuthorizer.authorizeWasCalled)
@@ -194,7 +194,7 @@ final class TPPLoginNoActivationTests: XCTestCase {
         super.tearDown()
     }
 
-    /// PP-3649: Validates that a full login flow does NOT trigger Adobe activation.
+    /// Validates that a full login flow does NOT trigger Adobe activation.
     /// The mock network executor returns validUserProfileJson (which contains DRM info),
     /// and we verify that despite the DRM info being present, `authorize()` is never called.
     func testValidateCredentials_doesNotTriggerAdobeActivation() async {
@@ -212,7 +212,7 @@ final class TPPLoginNoActivationTests: XCTestCase {
                        "PP-3649: Login must NOT trigger Adobe device activation")
     }
 
-    /// PP-3649: Validates that DRM credentials are persisted during login
+    /// Validates that DRM credentials are persisted during login
     /// so they can be used later at borrow time for on-demand activation.
     func testValidateCredentials_savesLicensorForLaterUse() async {
         businessLogic.selectedAuthentication = libraryAccountMock.barcodeAuthentication
@@ -232,7 +232,7 @@ final class TPPLoginNoActivationTests: XCTestCase {
         #endif
     }
 
-    /// PP-3649: Validates that login succeeds even when re-authenticating with
+    /// Validates that login succeeds even when re-authenticating with
     /// stale credentials — and still does not trigger Adobe activation.
     func testValidateCredentials_withStaleCredentials_doesNotActivate() async {
         let userAccount = businessLogic.userAccount as! TPPUserAccountMock

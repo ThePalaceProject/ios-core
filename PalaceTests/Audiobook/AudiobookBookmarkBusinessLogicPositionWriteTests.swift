@@ -296,7 +296,7 @@ final class AudiobookBookmarkBusinessLogicPositionWriteTests: XCTestCase {
                      "(local is safe; the user's data is not lost)")
     }
 
-    // MARK: - 4a. Send the last position on close (PP-5595)
+    // MARK: - 4a. Send the last position on close
 
     /// Closing the player sends the final position: its save runs first, then the writer is flushed.
     func testFlushPendingRemotePositionWrite_afterFinalSave_flushesAfterTheSaveRuns() async {
@@ -318,7 +318,7 @@ final class AudiobookBookmarkBusinessLogicPositionWriteTests: XCTestCase {
         XCTAssertTrue(spyWriter.cancelledBookIDs.isEmpty, "close must not cancel the queued position")
     }
 
-    // MARK: - 4a-2. What stopPlayback does to the remote position (PP-5595)
+    // MARK: - 4a-2. What stopPlayback does to the remote position
 
     /// Close keeps the final position: it is saved, then flushed, and never cancelled.
     func testSettleRemotePosition_close_savesThenFlushesWithoutCancelling() async {

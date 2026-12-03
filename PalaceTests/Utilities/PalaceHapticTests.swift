@@ -2,7 +2,7 @@
 //  PalaceHapticTests.swift
 //  PalaceTests
 //
-//  PP-4745 (PR2) — pins the preference-gated haptic modifier. The feedback plays
+//  Pins the preference-gated haptic modifier. The feedback plays
 //  only when the user's `hapticFeedbackEnabled` preference is on AND Reduce Motion
 //  is off. Uses a mock AccessibilityService — never the real shared singleton.
 //

@@ -2,9 +2,9 @@
 //  ChapterScrubberView.swift
 //  The Palace Project
 //
-//  PP-5006: drag-to-navigate control for the EPUB reader, behind the "EPUB
+//  Drag-to-navigate control for the EPUB reader, behind the "EPUB
 //  Chapter Scrubber" Testing-menu flag. At rest: a wordless hairline rail (what
-//  to state at rest is PP-5005's open design question) with no chapter ticks,
+//  to state at rest is an open design question) with no chapter ticks,
 //  which become illegible on long books. While dragging, a card shows the target
 //  chapter and page. The control navigates only once, on release (`onCommit`),
 //  so a cancelled drag just puts the thumb back. Position math lives in the pure,

@@ -65,7 +65,7 @@ public final class TriageBotViewModel: ObservableObject {
                     let receipt = try await ticketGateway.submit(draft)
                     self.send(.ticketSubmitted(receipt))
                 } catch {
-                    // PP-4808: map the thrown error to a structured failure so
+                    // Map the thrown error to a structured failure so
                     // the reducer can tell a user cancel from a real failure.
                     // Unknown errors fall back to .transport so nothing strands
                     // the user; the raw description rides along for Copy details.

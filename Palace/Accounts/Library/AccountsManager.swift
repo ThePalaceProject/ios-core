@@ -193,7 +193,7 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
     /// Test-observability forwarder: count of `fetchFromNetwork` entries.
     var fetchFromNetworkCountForTesting: Int { registryLoader.fetchFromNetworkCountForTesting }
 
-    /// Test-only whole-quiescence JOIN seam forwarder (PP-4754).
+    /// Test-only whole-quiescence JOIN seam forwarder.
     func _awaitCatalogLoadForTesting(maxRounds: Int = 8) async {
         await registryLoader._awaitCatalogLoadForTesting(maxRounds: maxRounds)
     }
@@ -216,8 +216,7 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
     ///   so production callers stay green; tests pass a per-suite instance.
     /// - Parameter borrowReauthResetter: account-switch borrow-reauth reset seam
     ///   Tests inject a spy; `AppContainer` passes it explicitly.
-    /// - Parameter crawlScheduler: injectable background-crawl spawn seam
-    ///   (PP-4754).
+    /// - Parameter crawlScheduler: injectable background-crawl spawn seam.
     /// - Parameter switchDependencies: account-switch cleanup collaborators;
     ///   `.production` binds the live ones, tests spy.
     /// - Parameter processEnvironment: read once to decide whether the disk-cache
@@ -316,7 +315,7 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
             return
         }
         #endif
-        // Owned, drainable background load (PP-4754).
+        // Owned, drainable background load.
         registryLoader.spawnInitialBackgroundLoad()
     }
 

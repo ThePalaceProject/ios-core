@@ -261,7 +261,7 @@ final class OverdriveDownloadHandlerTests: XCTestCase {
                        "Error path uses failDownloadWithAlert which publishes a .download-kind error")
     }
 
-    /// PP-5541: the published alert names the fulfillment error, not the generic line.
+    /// The published alert names the fulfillment error, not the generic line.
     func testHandleOverdriveResponse_completionWithError_alertNamesTheError() async throws {
         let book = makeOverdriveBook()
         userAccount.setAuthToken("tok", barcode: nil, pin: nil, expirationDate: nil)

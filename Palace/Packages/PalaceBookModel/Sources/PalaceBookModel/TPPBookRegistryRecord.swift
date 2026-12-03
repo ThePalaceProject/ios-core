@@ -115,7 +115,7 @@ public final class TPPBookRegistryRecord: NSObject, @unchecked Sendable {
         return derivedState
     }
 
-    /// The state an existing record takes after a sync reports `book` (PP-5360).
+    /// The state an existing record takes after a sync reports `book`.
     /// A hold the server now reports as a loan moves to My Books, and an
     /// undownloaded loan the server now reports as a hold moves to Holds.
     /// Downloaded or downloading records keep their state so content on disk and

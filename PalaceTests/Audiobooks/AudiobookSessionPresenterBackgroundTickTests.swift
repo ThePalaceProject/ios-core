@@ -1,6 +1,6 @@
 //  AudiobookSessionPresenterBackgroundTickTests.swift
 //
-//  PP-4970: the root player view observes `progress`, so every playback tick
+//  The root player view observes `progress`, so every playback tick
 //  re-evaluates the whole player. These tests pin that ticks arriving while
 //  the app is in the background do not notify `progress` observers, that the
 //  latest held tick is applied on foreground entry, and that unchanged values

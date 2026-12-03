@@ -1,5 +1,5 @@
 //
-//  PP-5127: decrypted LCP audiobook chapters live in Caches under hashed track
+//  Decrypted LCP audiobook chapters live in Caches under hashed track
 //  paths that can't be rebuilt once the licence is gone. In-app Return also runs
 //  `purgeAllAudiobookCaches`, but expiry, returns from another device, and other
 //  server-driven loan endings ran only the per-book delete, leaving decrypted audio

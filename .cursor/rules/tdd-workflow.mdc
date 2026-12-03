@@ -5,7 +5,7 @@ alwaysApply: true
 
 # TDD Workflow (Mandatory for All Code Changes)
 
-All agents **MUST** follow TDD for bug fixes, new features, and refactoring. Full plan: `UNIT_TESTING_PLAN.md`. Standards: `TESTING.md`.
+All agents **MUST** follow TDD for bug fixes, new features, and refactoring. Standards: `TESTING.md`.
 
 ## Bug Fix Protocol
 

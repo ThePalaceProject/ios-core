@@ -1,7 +1,7 @@
 //
 //  ManagedLibraryDiagnosticReportingTests.swift
 //
-//  PP-5221: report a configuration fault once, and record that we did. The
+//  Report a configuration fault once, and record that we did. The
 //  record must be written only when something was reported (otherwise the one
 //  launch where the wait expires is silenced), and keyed on something a
 //  malformed payload still has (otherwise an unparseable typo is re-reported

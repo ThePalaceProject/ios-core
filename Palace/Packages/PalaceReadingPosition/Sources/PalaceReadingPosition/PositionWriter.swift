@@ -59,7 +59,7 @@ public protocol PositionWriter: Sendable {
 
     /// Post the book's queued snapshot now instead of when its throttle
     /// window ends. Used when a reader closes, so the last position reaches
-    /// the server even if the app is suspended soon after (PP-5595).
+    /// the server even if the app is suspended soon after.
     ///
     /// The post runs in a writer-owned task inside a background task, so a
     /// caller that does not await this call still gets the post. Returns

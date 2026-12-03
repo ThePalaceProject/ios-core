@@ -215,7 +215,7 @@ final class ProblemDocumentTests: XCTestCase {
     /// Problem documents are parsed on every error response from the circulation
     /// manager, so this decode runs exactly when a server is already returning
     /// something unusual. The screen that stops `JSONDecoder` trapping on a
-    /// malformed KEY (PP-5412) is stricter than the decoder about values, and
+    /// malformed KEY is stricter than the decoder about values, and
     /// the difference shows only in members the model does not read: the decoder
     /// never materialises those strings, so it accepts them, while the screen
     /// parses the whole document. Screening unconditionally would therefore turn

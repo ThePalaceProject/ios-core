@@ -1,6 +1,6 @@
 //  TPPSAMLLogoutTests.swift
 //
-//  PP-3452: SP-initiated SAML Single Logout. CM commit 914bff6 added
+//  SP-initiated SAML Single Logout. CM commit 914bff6 added
 //  `saml_logout_redirect`, which needs `Authorization: Bearer <token>`, takes
 //  `post_logout_redirect_uri` via an RFC 6570 template, and redirects back with
 //  `logout_status=success|partial`. Without it, SAML sign-out was local only and

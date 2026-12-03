@@ -2,7 +2,7 @@
 //  TPPCredentialVisibilityTests.swift
 //  PalaceTests
 //
-//  PP-3784 regression tests: Credentials must remain visible after sign-in.
+//  Regression tests: credentials must remain visible after sign-in.
 //
 //  These tests cover:
 //  - Barcode/PIN persistence through the full sign-in flow
@@ -17,7 +17,7 @@ import XCTest
 // MARK: - Credential Persistence After Sign-In
 
 /// Tests that barcode and PIN remain accessible after a successful sign-in flow.
-/// This is the core regression test for PP-3784 where the barcode would disappear.
+/// This is the core regression test for the barcode disappearing after sign-in.
 @MainActor
 final class TPPCredentialPersistenceTests: XCTestCase {
 
@@ -63,7 +63,7 @@ final class TPPCredentialPersistenceTests: XCTestCase {
 
     // MARK: - Full Sign-In Flow Tests
 
-    /// PP-3784 core regression: After a full sign-in flow (network → DRM → finalize),
+    /// Core regression: after a full sign-in flow (network → DRM → finalize),
     /// the barcode and PIN must be readable from the user account.
     func testFullSignInFlow_credentialsRemainAccessible() async {
         let barcode = "23333012345678"
@@ -90,7 +90,7 @@ final class TPPCredentialPersistenceTests: XCTestCase {
                       "PP-3784: hasCredentials must be true after sign-in")
     }
 
-    /// PP-3784: After sign-in, the auth state must be .loggedIn (not .loggedOut).
+    /// After sign-in, the auth state must be .loggedIn (not .loggedOut).
     /// When auth state is wrong, accountDidChange() clears the text fields.
     func testFullSignInFlow_authStateIsLoggedIn() async {
         uiDelegate.username = "testbarcode"
@@ -127,7 +127,7 @@ final class TPPCredentialPersistenceTests: XCTestCase {
                       "didCallDidCompleteSignIn flag should be set")
     }
 
-    /// PP-3784: Calling updateUserAccount with drmSuccess=true and basic auth
+    /// Calling updateUserAccount with drmSuccess=true and basic auth
     /// must persist credentials AND mark the account as loggedIn.
     func testUpdateUserAccount_basicAuth_setsCredentialsAndAuthState() {
         businessLogic.selectedAuthentication = libraryAccountMock.barcodeAuthentication
@@ -152,7 +152,7 @@ final class TPPCredentialPersistenceTests: XCTestCase {
                        "Auth state must be .loggedIn after updateUserAccount with drmSuccess=true")
     }
 
-    /// PP-3784: When selectedAuthentication is nil (e.g. due to a race condition
+    /// When selectedAuthentication is nil (e.g. due to a race condition
     /// or a library with multiple auth methods), markLoggedIn() must still be
     /// called so that authState transitions to .loggedIn.
     func testUpdateUserAccount_noSelectedAuth_stillMarksLoggedIn() {
@@ -199,7 +199,7 @@ final class TPPCredentialPersistenceTests: XCTestCase {
 // MARK: - DRM Failure Credential Preservation
 
 /// Tests that DRM-related failures do NOT wipe basic auth credentials.
-/// PP-3784 root cause: DRM failure was calling userAccount.removeAll().
+/// A DRM failure must not call userAccount.removeAll().
 @MainActor
 final class TPPDRMFailureCredentialPreservationTests: XCTestCase {
 
@@ -243,7 +243,7 @@ final class TPPDRMFailureCredentialPreservationTests: XCTestCase {
         super.tearDown()
     }
 
-    /// PP-3784: When DRM authorization fails (drmSuccess=false), pre-existing
+    /// When DRM authorization fails (drmSuccess=false), pre-existing
     /// basic auth credentials must NOT be wiped.
     func testUpdateUserAccount_drmFailure_doesNotWipeExistingCredentials() {
         let user = businessLogic.userAccount as! TPPUserAccountMock
@@ -287,7 +287,7 @@ final class TPPDRMFailureCredentialPreservationTests: XCTestCase {
         XCTAssertEqual(libraryAccountMock.reportedSignInProgress, [.finished])
     }
 
-    /// PP-3784: When DRM fails but user had no prior credentials, the account
+    /// When DRM fails but user had no prior credentials, the account
     /// should still not crash or enter an inconsistent state.
     func testUpdateUserAccount_drmFailure_noExistingCredentials_noWipe() {
         let user = businessLogic.userAccount as! TPPUserAccountMock
@@ -309,7 +309,7 @@ final class TPPDRMFailureCredentialPreservationTests: XCTestCase {
                        "No credentials should be set when DRM fails without prior credentials")
     }
 
-    /// PP-3784: After DRM failure, the auth state should NOT be changed
+    /// After DRM failure, the auth state should NOT be changed
     /// to loggedOut (which would cause the UI to clear barcode fields).
     func testUpdateUserAccount_drmFailure_doesNotChangeAuthState() {
         let user = businessLogic.userAccount as! TPPUserAccountMock
@@ -432,7 +432,7 @@ final class TPPCredentialSnapshotTests: XCTestCase {
                       "Basic auth with credentials + loggedIn should be signed in")
     }
 
-    /// PP-3784: Basic auth with stale credentials should still appear signed in.
+    /// Basic auth with stale credentials should still appear signed in.
     /// A 401 from bookRegistry.sync() triggers markCredentialsStale(), but the
     /// user's barcode must remain visible.
     func testSnapshot_isSignedInLogic_basicAuth_stale() {
@@ -549,7 +549,7 @@ final class TPPSignInAuthStateTransitionTests: XCTestCase {
                       "Credentials should exist after re-authentication")
     }
 
-    /// PP-3784 regression: After a complete sign-in, the combination of
+    /// After a complete sign-in, the combination of
     /// hasCredentials + authState must make isSignedIn evaluate to true.
     /// This is the exact condition checked by accountDidChange().
     func testSignIn_isSignedInConditionMet() async {
@@ -620,7 +620,7 @@ final class TPPSignInProfileDocEdgeCaseTests: XCTestCase {
         super.tearDown()
     }
 
-    /// PP-3784: When the user profile doc has no DRM section at all, sign-in
+    /// When the user profile doc has no DRM section at all, sign-in
     /// must still succeed with barcode visible.
     func testSignIn_noDRMInProfileDoc_credentialsPreserved() async {
         let noDRMProfileUrl = URL(string: "https://circulation.librarysimplified.org/NYNYPL/patrons/me/")!
@@ -649,7 +649,7 @@ final class TPPSignInProfileDocEdgeCaseTests: XCTestCase {
         XCTAssertTrue(user.hasCredentials())
     }
 
-    /// PP-3784: When the profile doc is completely unparseable, sign-in
+    /// When the profile doc is completely unparseable, sign-in
     /// must still succeed (the server already accepted the credentials).
     func testSignIn_invalidProfileDoc_credentialsPreserved() async {
         let profileUrl = URL(string: "https://circulation.librarysimplified.org/NYNYPL/patrons/me/")!
@@ -736,7 +736,7 @@ final class TPPCredentialConcurrencyTests: XCTestCase {
                        "All concurrent snapshots should return consistent credential data")
     }
 
-    /// PP-3784: atomicUpdate must write all data to the same library's keychain
+    /// atomicUpdate must write all data to the same library's keychain
     /// keys within a single barrier. This verifies the basic contract.
     func testAtomicUpdate_writesAreVisibleInSnapshot() {
         let user = TPPUserAccountMock.sharedAccount(libraryUUID: nil) as! TPPUserAccountMock
@@ -778,7 +778,7 @@ final class TPPCredentialConcurrencyTests: XCTestCase {
     }
 }
 
-// MARK: - Captured Credentials Tests (PP-3784 token flow)
+// MARK: - Captured Credentials Tests
 
 /// Tests that barcode/PIN are captured at login time and used by finalizeSignIn,
 /// preventing credential loss when the ViewModel's text fields are cleared by
@@ -826,7 +826,7 @@ final class TPPCapturedCredentialsTests: XCTestCase {
         super.tearDown()
     }
 
-    /// PP-3784: When the UI delegate's credentials are cleared between logIn()
+    /// When the UI delegate's credentials are cleared between logIn()
     /// and finalizeSignIn() (e.g. by an intermediate accountDidChange notification),
     /// the captured credentials must still be used.
     func testFinalizeSignIn_usesCapturedCredentials_whenUIDelegateCleared() async {
@@ -860,7 +860,7 @@ final class TPPCapturedCredentialsTests: XCTestCase {
                        "PP-3784: Must use captured PIN when UI delegate is cleared")
     }
 
-    /// PP-3784: When captured credentials are nil (e.g. OAuth flow where
+    /// When captured credentials are nil (e.g. OAuth flow where
     /// credentials come from the server), finalizeSignIn falls back to the
     /// UI delegate's current values.
     func testFinalizeSignIn_fallsBackToUIDelegate_whenCapturedNil() {
@@ -887,7 +887,7 @@ final class TPPCapturedCredentialsTests: XCTestCase {
         XCTAssertEqual(user.PIN, "oauthPin")
     }
 
-    /// PP-3784: atomicUpdate must be called with the correct library UUID
+    /// atomicUpdate must be called with the correct library UUID
     /// so credentials are written to the right keychain keys.
     func testUpdateUserAccount_usesAtomicUpdateWithCorrectLibraryUUID() {
         businessLogic.selectedAuthentication = libraryAccountMock.barcodeAuthentication
@@ -910,7 +910,7 @@ final class TPPCapturedCredentialsTests: XCTestCase {
                        "atomicUpdate must use the correct library UUID")
     }
 
-    /// PP-3784: When updateUserAccount receives an auth token (token-based
+    /// When updateUserAccount receives an auth token (token-based
     /// auth), it must save both the token and the barcode/PIN and write
     /// everything to the correct library's keychain keys.
     func testUpdateUserAccount_withAuthToken_savesAllCredentials() {
@@ -939,7 +939,7 @@ final class TPPCapturedCredentialsTests: XCTestCase {
                        "Must write to the correct library UUID")
     }
 
-    /// PP-3784: Multiple sign-in attempts must not accumulate stale captured
+    /// Multiple sign-in attempts must not accumulate stale captured
     /// credentials. Each logIn() call must refresh the captured values.
     func testLogIn_refreshesCapturedCredentials_onSubsequentAttempts() async {
         businessLogic.selectedAuthentication = libraryAccountMock.barcodeAuthentication

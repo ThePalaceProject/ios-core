@@ -56,7 +56,7 @@ extension TPPBook {
         // A view can hand back a NaN / infinite / non-positive height while it is
         // still laying out; `Int($0)` in the size key below would trap
         // (EXC_BREAKPOINT). Treat an unusable height as "no size" and take the
-        // unsized path. PP-4772 / Crashlytics 077218fc.
+        // unsized path (Crashlytics 077218fc).
         let displayHeight = displayHeight?.finitePositiveDimension
         let sizeKey: String? = displayHeight.map { "\(identifier)_\(Int($0))pt" }
         // The bare identifier usually holds a lane-sized thumbnail, so a large view

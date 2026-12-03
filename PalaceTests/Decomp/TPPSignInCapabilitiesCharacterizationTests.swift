@@ -271,7 +271,7 @@ final class TPPSignInCapabilitiesCharacterizationTests: XCTestCase {
         XCTAssertEqual(networkExecutor.executedRequestURLs.count, 1,
                        "basic logIn must fire exactly one validation request")
         // The captured card is sent up front to the library's own profile host
-        // (PP-5639): the network layer no longer answers a Basic challenge for
+        // The network layer no longer answers a Basic challenge for
         // other hosts, so the request itself must carry it.
         let libraryHosts = EgressHostClassifier.libraryServiceHosts(of: libraryMock.tppAccount)
         XCTAssertEqual(EgressHostClassifier { libraryHosts }.role(for: sent.value?.url), .libraryService)

@@ -52,7 +52,7 @@ struct RightsManagementDispatchResult {
     ///
     /// Tells the caller to skip `removePersistedRecord` in its terminal cleanup;
     /// otherwise the record for a just-started download is deleted and launch
-    /// reconciliation cannot see it (PP-5023). The OPDS follow-up avoids this by
+    /// reconciliation cannot see it. The OPDS follow-up avoids this by
     /// returning `.followUpStarted` from the parser; the bearer hop happens
     /// inside dispatch, so it reports here instead.
     let followUpTaskInFlight: Bool
@@ -201,7 +201,7 @@ final class RightsManagementDispatcher: @unchecked Sendable {
                     book.bearerTokenFulfillURL = cmFulfillURL
                     await stateManager.taskIdentifierToBook.set(newTask.taskIdentifier, value: book)
 
-                    // PP-5023: durably record the task this hop starts. The
+                    // Durably record the task this hop starts. The
                     // bearer location is a DIFFERENT URL from the one the record
                     // was written with at download start, so without this the
                     // record names a URL nothing is fetching while a live task

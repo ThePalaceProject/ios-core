@@ -429,7 +429,7 @@ final class CatalogLaneMoreViewModelTests: XCTestCase {
         XCTAssertEqual(active?.title, "Title")
     }
 
-    // MARK: - PP-4553: More-view grouped single-title lane must render its cover
+    // MARK: - More-view grouped single-title lane must render its cover
 
     // processOPDS2GroupedFeed (CatalogLaneMoreViewModel) carried the same
     // `isLoading: books.count < 3` defect as the main catalog. A 1-publication
@@ -679,11 +679,10 @@ final class CatalogLaneMoreViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.title.count, 0, "Empty title count must be 0")
     }
 
-    // MARK: - applyRegistryUpdates identity preservation (PP-4065)
+    // MARK: - applyRegistryUpdates identity preservation
     //
-    // PP-4065 was caused by the view's ScrollView scrolling to top when
-    // `ungroupedBooks` changed. The explicit scrollTo has been removed, but
-    // the list will still re-render after a borrow. SwiftUI's LazyVGrid +
+    // The view must keep its scroll position when `ungroupedBooks` changes,
+    // and the list re-renders after a borrow. SwiftUI's LazyVGrid +
     // ForEach(id: \.identifier) preserves scroll position only when the
     // identifier sequence is stable. These tests guard that invariant.
 

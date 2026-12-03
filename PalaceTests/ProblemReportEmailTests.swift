@@ -92,14 +92,14 @@ final class ProblemReportEmailTests: XCTestCase {
         XCTAssertLessThan(heightIdx, palaceIdx)
     }
 
-    // MARK: - Patron reference (PP-3651, PP-4818)
+    // MARK: - Patron reference
 
     private func context(patron: String?, libraryName: String? = nil, libraryUUID: String? = nil) -> SupportReportContext {
         SupportReportContext(rawPatronIdentifier: patron, libraryName: libraryName, libraryUUID: libraryUUID)
     }
 
     /// The body carries the hashed patron reference support can match, and
-    /// never the raw card number (PP-4818).
+    /// never the raw card number.
     func testGenerateBody_signedIn_carriesTheHashedReferenceNotTheBarcode() {
         let barcode = "23333098765432"
 
@@ -109,7 +109,7 @@ final class ProblemReportEmailTests: XCTestCase {
         XCTAssertTrue(body.contains("Patron reference: \(ContextRedactor().hashIdentifier(barcode))"))
     }
 
-    /// Signed out: no patron line at all (PP-3651).
+    /// Signed out: no patron line at all.
     func testGenerateBody_signedOut_hasNoPatronLine() {
         let body = emailService.generateBody(book: nil, context: context(patron: nil))
 
@@ -128,7 +128,7 @@ final class ProblemReportEmailTests: XCTestCase {
         XCTAssertTrue(afterSeparator.contains("Title: Test Book"))
     }
 
-    // MARK: - PP-5078: the Library line is never blank
+    // MARK: - The Library line is never blank
 
     /// The bare `Library:` line IS the artifact support receives, so this
     /// asserts on the emitted body rather than on the helper's return value —

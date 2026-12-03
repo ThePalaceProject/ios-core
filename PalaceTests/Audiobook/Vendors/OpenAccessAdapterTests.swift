@@ -193,7 +193,7 @@ final class OpenAccessAdapterTests: XCTestCase {
         }
     }
 
-    // MARK: - PP-4631 bearer-token wrapper recovery
+    // MARK: - Bearer-token wrapper recovery
 
     // The bearer path hops to the main actor more than once; a loaded CI runner has taken 6 s. The assertions are about which result arrives, not speed.
     private let bearerPathTimeout: TimeInterval = 10.0
@@ -228,7 +228,7 @@ final class OpenAccessAdapterTests: XCTestCase {
         )
     }
 
-    /// PP-4631 core regression: a fulfill response that is a bearer-token
+    /// Core regression: a fulfill response that is a bearer-token
     /// wrapper (the OverDrive / Unlimited Listens shape whose MIME is nested
     /// in the indirectAcquisition chain, so the top-level-MIME
     /// `BearerTokenMIMEGate` does not claim it) must be followed to the real
@@ -340,11 +340,11 @@ final class OpenAccessAdapterTests: XCTestCase {
                        "Plain open-access manifest must be returned directly")
     }
 
-    // MARK: - PP-4631 Overdrive manifest decode (gated regression guard)
+    // MARK: - Overdrive manifest decode (gated regression guard)
     //
     // The toolkit's own PalaceAudiobookToolkitTests are NOT run by any CI
     // workflow, so the root-invariant regression that broke every Overdrive
-    // audiobook open (PP-4631, toolkit commit 3d1046b8) shipped unguarded.
+    // audiobook open (toolkit commit 3d1046b8) shipped unguarded.
     // These tests run in PalaceTests (which IS gated) and decode through the
     // SAME path the loader uses (`Manifest.customDecoder()`), so a future
     // re-tightening of the invariant fails here in CI.
@@ -352,7 +352,7 @@ final class OpenAccessAdapterTests: XCTestCase {
     /// The real Overdrive descriptor shape (CM fulfillment): `formatType`
     /// "audiobook-overdrive" + `links.contentlinks`, with NO metadata /
     /// readingOrder / spine. It MUST decode (not throw) and classify as
-    /// `.overdrive` — decoding this shape is exactly what PP-4631 broke.
+    /// `.overdrive` — decoding this shape is exactly what the stricter root invariant broke.
     func testOverdriveDescriptorManifest_decodesAndTypesAsOverdrive() throws {
         let json = #"""
         {

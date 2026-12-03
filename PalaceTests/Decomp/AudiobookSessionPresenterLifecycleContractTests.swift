@@ -151,7 +151,7 @@ final class AudiobookSessionPresenterLifecycleContractTests: XCTestCase {
     ///
     /// `dismissPlayerOnPhone(bookId:)` is the seam `stopPlayback(dismissPhoneUI:
     /// true)` calls; on the flag-ON path it clears the presenter (it does NOT
-    /// touch the legacy coordinator — PP-3783 back-stack preservation). Pinning
+    /// touch the legacy coordinator, which preserves the back stack). Pinning
     /// the full sequence guards against an extraction that drops the teardown
     /// clear (the "✕ did nothing" regression PR #1230 fixed) OR inserts a stray
     /// clear before present — both invisible to the existing count assertions
@@ -169,7 +169,7 @@ final class AudiobookSessionPresenterLifecycleContractTests: XCTestCase {
         )
     }
 
-    // MARK: - 3. Switch A→B ORDER: replace-not-stack (PP-3783)
+    // MARK: - 3. Switch A→B ORDER: replace-not-stack
 
     /// Two consecutive opens (A then B) lock the interleaved sequence:
     ///   1. adoptBook(A) 2. presentOnFirstOpen 3. adoptBook(B) 4. presentOnFirstOpen

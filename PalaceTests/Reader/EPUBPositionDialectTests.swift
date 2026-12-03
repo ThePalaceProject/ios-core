@@ -2,7 +2,7 @@
 //  EPUBPositionDialectTests.swift
 //  PalaceTests
 //
-//  PP-5138: `EPUBPositionDialect` is the read-side reconciliation between the
+//  `EPUBPositionDialect` is the read-side reconciliation between the
 //  two JSON dialects an EPUB reading position can arrive in. These tests pin
 //  both dialects, the precedence rule between them, and the same-page
 //  comparison that decides whether the patron sees a sync prompt.
@@ -118,7 +118,7 @@ final class EPUBPositionDialectTests: XCTestCase {
 
     // MARK: - Same-page comparison
 
-    /// The PP-5138 case: device A posted in the Readium dialect, device B
+    /// The cross-dialect case: device A posted in the Readium dialect, device B
     /// holds the same page in the flat dialect. No prompt is warranted.
     func testSamePosition_AcrossDialects_IsTrue() {
         XCTAssertTrue(EPUBPositionDialect.samePosition(flatDialect, readiumDialect),
@@ -177,9 +177,8 @@ final class EPUBPositionDialectTests: XCTestCase {
         XCTAssertTrue(EPUBPositionDialect.samePosition(flatDialect, untitled))
     }
 
-    /// Unparseable input falls back to byte equality — the pre-PP-5138
-    /// behavior. An unrecognized payload must never be treated as matching
-    /// something it does not.
+    /// Unparseable input falls back to byte equality. An unrecognized payload
+    /// must never be treated as matching something it does not.
     func testSamePosition_UnparseableInput_FallsBackToByteEquality() {
         XCTAssertTrue(EPUBPositionDialect.samePosition("garbage", "garbage"))
         XCTAssertFalse(EPUBPositionDialect.samePosition("garbage", "other garbage"))

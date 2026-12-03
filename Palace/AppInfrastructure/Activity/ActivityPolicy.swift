@@ -3,7 +3,7 @@
 //  Palace
 //
 //  One place that knows whether anyone can see the app, and how hot and
-//  power-limited the device is (PP-5508). Inputs are pushed in by their
+//  power-limited the device is. Inputs are pushed in by their
 //  owners; decisions come from ActivityRules.
 //
 

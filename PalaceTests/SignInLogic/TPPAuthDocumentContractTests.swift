@@ -1,8 +1,8 @@
 //  TPPAuthDocumentContractTests.swift
 //
-//  Client-side contract guard for OPDS2 authentication documents. PP-3452: the
-//  CM added `rel="logout"` to the SAML block and the `.saml` branch in
-//  Account.swift hardcoded `samlLogoutHref = nil`, with no failing test. For
+//  Client-side contract guard for OPDS2 authentication documents. A rel the
+//  CM adds, such as `rel="logout"` on the SAML block, is dropped when the
+//  client branch for that auth type ignores it, and no other test fails. For
 //  every auth block in the bundled fixtures, each advertised `rel` must map, in
 //  a lookup table, to the client property that captures it or be marked ignored
 //  by design; an unmapped rel fails with a message pointing at the CM change.
@@ -111,7 +111,7 @@ final class TPPAuthDocumentContractTests: XCTestCase {
 
     /// Targeted guard specifically for the logout contract across the two
     /// auth types that use it (OIDC and SAML). Explicitly exercises the
-    /// exact miss that led to PP-3452 slipping.
+    /// miss where the SAML branch dropped the logout href.
     func testLogoutRel_OnAuthWithLogoutLink_IsCapturedAsHref() throws {
         let samlJSON = """
         {

@@ -528,7 +528,7 @@ final class LibraryRegistryCrawlerTests: XCTestCase {
         XCTAssertEqual(state.orderModifiedFacetURL, URL(string: modifiedURL))
     }
 
-    // MARK: - PP-4259: Forced full crawl on app-version change
+    // MARK: - Forced full crawl on app-version change
 
     func testCrawl_WhenAppVersionChanged_HitsCrawlableURL_NotFacetURL() async throws {
         let baseURL = URL(string: "https://registry.example.com/libraries")!
@@ -586,7 +586,7 @@ final class LibraryRegistryCrawlerTests: XCTestCase {
         XCTAssertEqual(state.lastCrawlAppVersion, "3.3.0")
     }
 
-    // MARK: - PP-4259: Periodic forced full crawl
+    // MARK: - Periodic forced full crawl
 
     func testCrawl_WhenLastFullCrawlOlderThan7Days_HitsCrawlableURL() async throws {
         let now = Date()
@@ -649,7 +649,7 @@ final class LibraryRegistryCrawlerTests: XCTestCase {
                        "Fresh state should still use incremental facet URL")
     }
 
-    // MARK: - PP-4259: Opportunistic deletion when incremental reaches end-of-feed
+    // MARK: - Opportunistic deletion when incremental reaches end-of-feed
 
     func testIncrementalCrawl_ReachingEndOfFeed_ReconcilesDeletions() async throws {
         let now = Date()

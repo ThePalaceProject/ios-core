@@ -1,6 +1,6 @@
 import Foundation
 
-/// PP-4712 — global, patron-configurable audiobook skip intervals (seconds),
+/// Global, patron-configurable audiobook skip intervals (seconds),
 /// independently settable for skip-forward and skip-back and applied to all
 /// audiobooks. Backed by `UserDefaults` (inject a suite for tests); both
 /// directions default to 30s, so existing patrons see no change until they

@@ -2,7 +2,7 @@
 //  PlaytimeUploadSchedule.swift
 //  Palace
 //
-//  When the shared play-time uploader sends its queue (PP-5508).
+//  When the shared play-time uploader sends its queue.
 //
 
 import Combine

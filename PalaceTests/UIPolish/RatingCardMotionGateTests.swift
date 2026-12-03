@@ -2,7 +2,7 @@
 //  RatingCardMotionGateTests.swift
 //  PalaceTests
 //
-//  PP-4747: pins the reduce-motion gate the app-rating card gained in PR4.
+//  Pins the reduce-motion gate the app-rating card gained in PR4.
 //  The card previously always scaled on present/dismiss, ignoring the
 //  Reduce Motion setting. These tests exercise the pure decision seams so a
 //  regression that drops the gate (or the emphasized spring) fails loudly.

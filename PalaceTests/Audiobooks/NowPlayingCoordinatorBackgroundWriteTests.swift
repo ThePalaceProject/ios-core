@@ -1,6 +1,6 @@
 //  NowPlayingCoordinatorBackgroundWriteTests.swift
 //
-//  PP-4970: in the background, playback ticks arrive four times a second. The
+//  In the background, playback ticks arrive four times a second. The
 //  system extrapolates elapsed time from the playback rate, so a background
 //  write is only needed when something it cannot extrapolate has changed.
 

@@ -1,6 +1,6 @@
 //  ReaderChromeToggleFadeTests.swift
 //
-//  PP-4746: reader chrome toggle choreography and the bookmark-add bounce gate.
+//  Reader chrome toggle choreography and the bookmark-add bounce gate.
 //  `TPPBaseReaderViewController` needs a live navigator and publication to
 //  construct, so the branch logic is extracted into static functions that
 //  these tests call directly.

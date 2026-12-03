@@ -2,7 +2,7 @@
 //  AccountAwareNetworkTests.swift
 //  PalaceTests
 //
-//  Regression tests for PP-3702: Network requests must capture the account
+//  Regression tests: network requests must capture the account
 //  context at creation time to prevent cross-account credential leaks when
 //  the user is logged into multiple libraries simultaneously.
 //
@@ -221,7 +221,7 @@ final class AccountAwareNetworkTests: XCTestCase {
     /// Executor whose token writes land on a keychain-free mock. With the
     /// production accounts manager, a successful refresh stores a real token
     /// (30-60 minute expiry) on the shared current account; once it expires,
-    /// later tests that gate on that account fail (PP-5295).
+    /// later tests that gate on that account fail.
     private func makeTokenRefreshExecutor(
         config: URLSessionConfiguration
     ) -> (TPPNetworkExecutor, TPPUserAccountMock) {

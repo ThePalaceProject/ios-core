@@ -2,8 +2,8 @@
 //  TPPAnnotationsBookLibraryScopeTests.swift
 //  PalaceTests
 //
-//  An audiobook keeps playing after the patron selects another library
-//  (PP-5552). Its annotations must still go to the library that lent the book,
+//  An audiobook keeps playing after the patron selects another library.
+//  Its annotations must still go to the library that lent the book,
 //  with that library's sign-in, sync setting and device ID, not the selected
 //  library's. All HTTP goes through HTTPStubURLProtocol.
 //

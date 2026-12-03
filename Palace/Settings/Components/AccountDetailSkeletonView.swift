@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Skeleton for the account-detail screen, built on the unified `Skeleton`
-//  primitives (PP-4752): a header avatar + library name, then grouped field
+//  primitives: a header avatar + library name, then grouped field
 //  rows — mirroring the real AccountDetailView layout.
 //
 //  Copyright © 2025 The Palace Project. All rights reserved.

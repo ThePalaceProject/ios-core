@@ -2,7 +2,7 @@
 //
 //  Characterization snapshots of BorrowOperation's failure tail: one per
 //  (account kind x failure kind) cell, pinning spinner, registry, stale-mark,
-//  breaker, reauth route and alert/publish calls before that logic moves (PP-5557).
+//  breaker, reauth route and alert/publish calls before that logic moves.
 //  Snapshots record today's behavior, including cells that may be defects.
 //  `AuthCoordinator` takes no reason spy (it is an actor), so the reason passed to
 //  `refreshCredentialsIfNeeded` is not observable here; its decision events are.

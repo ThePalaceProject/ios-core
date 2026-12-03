@@ -9,7 +9,7 @@ import XCTest
 import SwiftUI
 @testable import Palace
 
-/// PP-5051 — tapping the tab you are already on returns that tab to its start,
+/// Tapping the tab you are already on returns that tab to its start,
 /// and a library switch now has to clear every tab rather than just the visible
 /// one.
 ///

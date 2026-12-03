@@ -50,7 +50,7 @@ public struct OPDS2Publication: Codable, Equatable, Sendable {
                 author = nil
             }
 
-            // Narrator follows the same array-or-single shape — PP-4230
+            // Narrator follows the same array-or-single shape
             // regression was that we never decoded this field at all on the
             // lightweight publication, so audiobook details lost the narrator
             // row whenever a feed served the lean publication shape.

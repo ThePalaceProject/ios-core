@@ -2,7 +2,7 @@
 //  SAMLPlusBiblioBoardExpirationTests.swift
 //  PalaceTests
 //
-//  Unit tests for PP-3703: SAML + BiblioBoard double-expiration edge case.
+//  Unit tests for the SAML + BiblioBoard double-expiration edge case.
 //  When a BiblioBoard bearer token refresh fails due to SAML session expiration
 //  (401 on the CM fulfill link), the app should trigger SAML re-login and
 //  re-fetch the fulfill link after re-auth. These tests protect the predicate

@@ -150,7 +150,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
                        "getDeviceInfo() must return the same set of keys across calls")
     }
 
-    // The `reset_account_enabled` flag (PP-4282 / HelpSpot 17716) was retired
+    // The `reset_account_enabled` flag (HelpSpot 17716) was retired
     // when the account reset became a permanent Developer Settings feature
     // (init_401f1be1) — the flag, its accessor, and override key were removed,
     // so the tests that pinned them were removed with it.
@@ -258,7 +258,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     /// than whatever flag state the machine happens to hold. Before this seam
     /// existed, a flag getter falling through its local override read
     /// `FirebaseManager.shared`, which no test could reach — so "defaults off"
-    /// was really "this machine never fetched Remote Config" (PP-5224).
+    /// was really "this machine never fetched Remote Config".
     private struct StubRemoteConfig: RemoteConfigProviding {
         var bools: [FirebaseManager.RemoteConfigKey: Bool] = [:]
         var doubles: [FirebaseManager.RemoteConfigKey: Double] = [:]
@@ -300,7 +300,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
 
     /// No local override, Remote Config says OFF: the feature is OFF.
     ///
-    /// PP-5224: this assertion used to depend on ambient state. The test pinned
+    /// This assertion used to depend on ambient state. The test pinned
     /// the override in a throwaway suite, then the getter read
     /// `FirebaseManager.shared` — so it passed on CI's fresh simulators (which
     /// never fetch) and failed on any machine that had run the app since
@@ -375,7 +375,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     /// Worth keeping as a GETTER test rather than folding it into the pure
     /// precedence table below. main's note said this row was "unreachable
     /// through `isInAppPlaybackNavEnabled`" because the getter read
-    /// `FirebaseManager.shared`, which a unit test cannot set true. PP-5224's
+    /// `FirebaseManager.shared`, which a unit test cannot set true. Remote Config
     /// injection removed that limitation, so the row that actually matters is
     /// now exercised end-to-end instead of only as a pure function.
     func testInAppPlaybackNav_remoteOn_staleLocalFalse_staysOn() {
@@ -396,7 +396,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     // which a unit test cannot set to `true` — so the row that actually matters
     // (remote ON + a stale local `false`) was unreachable through
     // `isInAppPlaybackNavEnabled` and a pure function was the only way to reach
-    // it. PP-5224's Remote Config injection removed that limitation, and that
+    // it. Remote Config injection removed that limitation, and that
     // row is now asserted through the real getter above as well. The table stays
     // because exhaustiveness over a 2x3 space is cheap and a getter test per
     // cell is not. Scenarios would leave the same hole the old contract hid
@@ -439,7 +439,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     // independently. Same posture: default OFF, Firebase enables, local override
     // wins.
 
-    /// PP-5224: this test carried the SAME defect as the in-app-nav one and was
+    /// This test carried the SAME defect as the in-app-nav one and was
     /// passing only because `continuation_cards_enabled` has not been switched
     /// on yet — the identical failure waiting for its own rollout, not a
     /// different one. Remote Config is pinned now.
@@ -597,7 +597,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     /// `advancedTypographyEnabled` has no `managerKey`, so `isFeatureEnabled`
     /// never consults Remote Config for it and resolves from the in-app default
     /// alone. The control it gates — the reader toolbar's typography button —
-    /// therefore cannot be turned on from Firebase (PP-5394 investigation).
+    /// therefore cannot be turned on from Firebase.
     /// Wiring the key later means updating this test deliberately.
     func testAdvancedTypography_staysOffAgainstAnAllOnRemoteConfig() {
         let name = "test.advancedTypography.\(UUID().uuidString)"
@@ -611,7 +611,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
                        "An unmapped flag resolves from its in-app default, which is OFF")
     }
 
-    // MARK: - App rating thresholds (PP-5654)
+    // MARK: - App rating thresholds
 
     /// `remote` holds the server's raw strings; `doubles` is what Firebase's
     /// `numberValue` reports for each key, which is 0 for a non-numeric string.
@@ -624,7 +624,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
         return RemoteFeatureFlags(defaults: suite, remoteConfig: stub).appRatingConfig
     }
 
-    /// A 0 set on the server lets a borrow alone qualify (PP-5654).
+    /// A 0 set on the server lets a borrow alone qualify.
     func testAppRatingConfig_minBooksSetToZeroRemotely_isZero() {
         let config = ratingConfig(doubles: [.appRatingMinBooksCompleted: 0],
                                   remote: [.appRatingMinBooksCompleted: "0"])

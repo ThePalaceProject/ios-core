@@ -74,8 +74,8 @@ These are **not** "I'm testing the unit's API" tests — they are
 
 ## Adding a new regression guard
 
-1. Capture the Crashlytics finding in memory at
-   `~/.claude/projects/-Users-mauricework-PalaceProject-ios-core/memory/`.
+1. Record the Crashlytics finding (issue ID, stack, affected versions) in the
+   ticket or PR that carries the fix.
 2. Identify the production fix surface and the **specific pre-condition the fix
    establishes** (e.g. "a nil-check at line 137").
 3. Write one XCTestCase here named `<ShortDescription>GuardTests.swift`.

@@ -5,7 +5,7 @@ name: Audiobook Toolkit Tests
 # hand.
 #
 # The toolkit builds from a checkout of itself (PalaceUIKit was vendored into
-# it, PP-4953). Its one outside input is AudioEngine.xcframework, which its
+# it). Its one outside input is AudioEngine.xcframework, which its
 # project reads from ../Carthage/Build; from this repo's root that is
 # Carthage/Build, which scripts/fetch-audioengine.sh fills. So no DRM setup,
 # no private submodules and no secrets: the job checks out one public

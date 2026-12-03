@@ -2,7 +2,7 @@
 //  AudiobookSessionManager+OverdriveRefulfill.swift
 //  Palace
 //
-//  The OverDrive expired-link recovery (PP-4800, PP-4967): re-fulfil through
+//  The OverDrive expired-link recovery: re-fulfil through
 //  the download centre, re-open from the fresh manifest, or tell the patron
 //  the link could not be renewed. Kept out of the hub so it does not count
 //  against AudiobookSessionManager's line-count ceiling.
@@ -17,7 +17,7 @@ import PalaceLogging
 
 extension AudiobookSessionManager {
 
-    /// PP-4967: dismisses the player and tells the patron the expired link could
+    /// Dismisses the player and tells the patron the expired link could
     /// not be replaced, and what to do about it.
     func dismissAndPresentOverdriveLinkRenewalFailed() async {
         await stopPlayback(dismissPhoneUI: true, persistFinalPosition: false)
@@ -31,7 +31,7 @@ extension AudiobookSessionManager {
     }
 
 #if FEATURE_OVERDRIVE
-    /// PP-4800: recovers an OverDrive audiobook whose on-disk manifest holds
+    /// Recovers an OverDrive audiobook whose on-disk manifest holds
     /// expired signed URLs (surfaced as AVPlayer -1008). The audiobook loader
     /// CANNOT re-fulfill OverDrive — its `forceRefulfill` routes to
     /// `OpenAccessAdapter`, whose generic bearer-token second leg hits OverDrive's
@@ -53,7 +53,7 @@ extension AudiobookSessionManager {
         let landed = await awaitDownloadSuccessful(id, timeout: 90)
         // Out of flight on every path, before the re-open: failures until here
         // came from the old player and were suppressed; the re-open's own
-        // failure is the answer and must reach the reducer (PP-4967).
+        // failure is the answer and must reach the reducer.
         noteOverdriveRefulfillFinished(for: id)
         // A newer open (user tapped a different book) supersedes this recovery.
         guard currentBook?.identifier == id else { return }

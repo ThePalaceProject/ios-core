@@ -81,7 +81,7 @@ final class TPPSignInAdobeSkipTests: XCTestCase {
         XCTAssertFalse(businessLogic.shouldSkipAdobeActivation())
     }
 
-    // MARK: - The connector generation (PP-5251)
+    // MARK: - The connector generation
 
     /// SRS: DRM-004 — a device activated under a different connector cannot be
     /// skipped, however authorized the connector reports it.
@@ -90,7 +90,8 @@ final class TPPSignInAdobeSkipTests: XCTestCase {
     /// gate inside that function cannot protect it. Routing the call through
     /// `canUseRecordedActivation` is not enough on its own: substituting
     /// `recordedGeneration: .current` here keeps the name, keeps the lint green,
-    /// and restores PP-5026 silently. Only this assertion catches that.
+    /// and skips activation for a device activated under another connector.
+    /// Only this assertion catches that.
     func testShouldSkipAdobeActivation_falseWhenActivatedUnderAnotherConnector() {
         let userAccountMock = businessLogic.userAccount as! TPPUserAccountMock
         userAccountMock.setAuthState(.credentialsStale)
@@ -151,7 +152,7 @@ final class TPPSignInAdobeSkipTests: XCTestCase {
         // that runs to completion leaves both nil. The durable proof that the
         // delegate's credentials were read is that the credential request was
         // built and dispatched at all — that path cannot be reached without
-        // them (PP-5301).
+        // them.
         XCTAssertGreaterThanOrEqual(networkExecutor.executedRequestURLs.count, 1,
                                     "logIn should read the barcode and PIN from uiDelegate and dispatch the credential request")
     }

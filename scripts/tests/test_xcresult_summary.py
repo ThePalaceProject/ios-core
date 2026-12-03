@@ -129,7 +129,7 @@ def test_without_nodeType_it_degrades_to_a_path_guess_rather_than_silence():
 #
 # These exist because `verify-pr.sh` printed `tally`'s FIRST number under the
 # word "tests", i.e. reported the passed count as the suite size. The numbers
-# below are copied from a real bundle (verify-pr-38813.xcresult, PP-4951): the
+# below are copied from a real bundle (verify-pr-38813.xcresult): the
 # gate said "8454 tests" while the suite held 8471.
 
 REAL_SUMMARY = {

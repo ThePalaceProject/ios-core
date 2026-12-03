@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Backwards-compatible wrappers that delegate to the unified skeleton system
-//  (`Skeleton.swift`, PP-4752). In new code prefer `SkeletonBox` /
+//  (`Skeleton.swift`). In new code prefer `SkeletonBox` /
 //  `SkeletonText` / `SkeletonCover` / `SkeletonCircle`, `.shimmering(active:)`
 //  and `.skeleton(_:placeholder:)`.
 //

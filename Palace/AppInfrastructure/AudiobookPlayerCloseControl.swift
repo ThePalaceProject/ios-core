@@ -8,13 +8,13 @@ import SwiftUI
 /// The full player's ✕: ends the session and removes both the full player and
 /// the mini bar. Separate from `AudiobookMorphingPlayerView` because the player
 /// draws it twice: in its top row, and above the opaque loading overlays that
-/// cover that row (PP-5302).
+/// cover that row.
 struct AudiobookPlayerCloseButton: View {
     let presenter: AudiobookSessionPresenter
 
     var body: some View {
         // `.plain` hit-tests only the glyph; the content shape makes the whole
-        // 44 pt layout frame touchable without moving anything (PP-5294).
+        // 44 pt layout frame touchable without moving anything.
         Button { presenter.closePlayer() } label: {
             Image(AudiobookMorphingPlayerView.icClose)
                 .renderingMode(.template)
@@ -31,7 +31,7 @@ struct AudiobookPlayerCloseButton: View {
 }
 
 /// The ✕ drawn above a loading overlay, at its own position in the player's top
-/// row, so a patron can close a player that is still loading (PP-5302).
+/// row, so a patron can close a player that is still loading.
 struct AudiobookPlayerCloseAboveLoadingOverlay: View {
     let presenter: AudiobookSessionPresenter
     let overlayState: AudiobookMorphingPlayerView.LoadingOverlayState

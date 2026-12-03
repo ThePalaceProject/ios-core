@@ -2,7 +2,7 @@
 //  LibraryRowPresentationTests.swift
 //  PalaceTests
 //
-//  Covers the row model for the dedicated Libraries screen (PP-5098). The
+//  Covers the row model for the dedicated Libraries screen. The
 //  screen's rows carry TWO independent tap targets — a selection control that
 //  switches the active library and a row body that opens that library's own
 //  settings — so the split between them, and the VoiceOver labels that make

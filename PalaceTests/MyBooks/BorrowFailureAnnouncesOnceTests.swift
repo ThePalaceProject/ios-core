@@ -2,7 +2,7 @@
 //  BorrowFailureAnnouncesOnceTests.swift
 //  PalaceTests
 //
-//  The borrow-failure publish added for PP-5407 must not announce: the alert
+//  The borrow-failure publish must not announce: the alert
 //  path already posts the same string to VoiceOver, and the announcer's dedup
 //  cannot see that post because it goes straight to UIAccessibility. This
 //  drives the real `MyBooksDownloadCenter` wiring rather than a stand-in, so

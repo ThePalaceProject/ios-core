@@ -2,7 +2,7 @@
 //  ActivityRulesTests.swift
 //  PalaceTests
 //
-//  Exhaustive table for ActivityRules (PP-5508): every category and the
+//  Exhaustive table for ActivityRules: every category and the
 //  ambient-sync decision over every reachable ActivityState.
 //
 

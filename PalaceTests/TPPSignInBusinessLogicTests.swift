@@ -190,7 +190,7 @@ class TPPSignInBusinessLogicTests: XCTestCase {
 
         // Test that logIn() reaches credential validation. Asserted on the
         // request rather than the transient validating flag, which an awaited
-        // call has already cleared by the time it returns (PP-5301).
+        // call has already cleared by the time it returns.
         businessLogic.selectedAuthentication = libraryAccountMock.barcodeAuthentication
         await businessLogic.logIn()
         let executor = businessLogic.networker as? TPPRequestExecutorMock
@@ -201,7 +201,7 @@ class TPPSignInBusinessLogicTests: XCTestCase {
         XCTAssertNotNil(drmAuthorizer)
     }
 
-    // MARK: - Network-vs-credentials error classification (PP-4117)
+    // MARK: - Network-vs-credentials error classification
     //
     // Network loss during sign-in used to render as "Invalid Credentials"
     // because the fallback path ran unconditionally when no problem document

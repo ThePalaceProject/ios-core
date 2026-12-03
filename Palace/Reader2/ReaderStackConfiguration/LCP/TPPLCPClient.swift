@@ -14,7 +14,7 @@ import os
 /// tables) repeatedly within one pass; caching the decrypted output skips
 /// the AES work for every repeat hit. LCP PDFs now decrypt to disk in one
 /// linear pass (`LCPPDFDiskExtract`); the cache still serves EPUB and PDF
-/// decrypts. Audiobook licences skip it (see `TPPLCPClient`, PP-5584).
+/// decrypts. Audiobook licences skip it (see `TPPLCPClient`).
 ///
 /// `NSCache` auto-evicts under memory pressure (matched against
 /// `totalCostLimit`), so the cache cannot itself contribute to an OOM
@@ -46,7 +46,7 @@ final class LCPDecryptCache: @unchecked Sendable {
         cache.removeAllObjects()
     }
 
-    /// Bytes of plaintext and ciphertext keys held now (PP-5509, PP-5580).
+    /// Bytes of plaintext and ciphertext keys held now.
     var byteCount: Int { cache.byteCount }
 
     func decrypted(for ciphertext: Data) -> Data? {
@@ -54,7 +54,7 @@ final class LCPDecryptCache: @unchecked Sendable {
     }
 
     /// The limit costs the plaintext only, as before; the count also includes
-    /// the ciphertext key, which the cache holds too (PP-5580).
+    /// the ciphertext key, which the cache holds too.
     func store(_ plaintext: Data, for ciphertext: Data) {
         cache.setObject(
             plaintext as NSData,
@@ -97,7 +97,7 @@ class TPPLCPClient: ReadiumLCP.LCPClient {
     /// `encryptedContentKey` of every audiobook licence this client opened.
     /// Their decrypts skip `cache`: tracks are read once, in order, so the
     /// cache only held decrypted audio, and a hit saves just the AES step
-    /// because the ciphertext key has already been read (PP-5584).
+    /// because the ciphertext key has already been read.
     /// Never pruned; each entry is one key string, about 100 bytes per
     /// audiobook licence opened in the process. An empty key is never added,
     /// so a licence without one cannot turn the cache off for other books.
@@ -267,7 +267,7 @@ class TPPLCPClient: ReadiumLCP.LCPClient {
         return result
     }
 
-    /// PP-4848 (Readium 3.11): `LCPClient` now requires this. Readium ships a
+    /// Readium 3.11: `LCPClient` now requires this. Readium ships a
     /// hardcoded default list, but forwarding the value liblcp actually reports
     /// is what lets Readium surface the correct "profile not supported" error
     /// for a license whose profile the embedded `R2LCPClient` can't handle,

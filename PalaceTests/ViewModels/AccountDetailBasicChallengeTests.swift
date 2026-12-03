@@ -2,7 +2,7 @@
 //  AccountDetailBasicChallengeTests.swift
 //  PalaceTests
 //
-//  PP-5465. The Account screen is the credentials provider for its sign-in
+//  The Account screen is the credentials provider for its sign-in
 //  requests, and URLSession asks for those credentials off the main thread.
 //  These drive the network layer's challenge callback from a detached task
 //  with a real AccountDetailViewModel as the provider.

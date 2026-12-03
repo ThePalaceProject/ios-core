@@ -13,7 +13,7 @@ public protocol ContextProvider: Sendable {
 /// surface via the throwing init — the reducer maps thrown errors to
 /// `ticketSubmissionFailed` actions.
 ///
-/// Serialization contract (PP-4883): any implementation that writes the draft
+/// Serialization contract: any implementation that writes the draft
 /// to an external sink (email attachment, pasteboard, network body) MUST
 /// serialize `draft.sanitizedForSubmission()` — in practice, route through
 /// `TicketWirePayload` — never the raw draft. The patron reviews the ticket

@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  A search link discovered inside a browsed feed carries that feed's facets.
-//  These tests pin which of those facets reach the search request (PP-5391).
+//  These tests pin which of those facets reach the search request.
 //
 //  Copyright (c) 2026 The Palace Project. All rights reserved.
 //

@@ -86,7 +86,7 @@ final class AudiobookContentGateTests: XCTestCase {
             "The content gate is LCP-specific — a non-LCP audiobook must not be routed through the LCP re-download seam")
     }
 
-    // PP-4957 — Flag ON (`streamingEnabled: true`) short-circuits the gate to
+    // Flag ON (`streamingEnabled: true`) short-circuits the gate to
     // false, so an LCP audiobook opens (and streams) without a content download.
     func testShouldTrigger_streamingEnabled_overridesDownloadFirst_returnsFalse() {
         // Same inputs as `testShouldTrigger_lcpBookContentMissingNotRecovery_returnsTrue`
@@ -104,8 +104,8 @@ final class AudiobookContentGateTests: XCTestCase {
         // open WAIT for the archive. Read this alongside
         // `testShouldFetch_isIndependentOfStreaming_acrossInputs`: this predicate
         // answers "must the patron wait?", that one answers "must the audio be
-        // fetched?". PP-4957 had only this predicate, so answering "no wait"
-        // silently also answered "no fetch" — which is PP-5135.
+        // fetched?". With only this predicate, answering "no wait" would also
+        // answer "no fetch", and a streamed book would never get its archive.
         for cold in [true, false] {
             for canOpen in [true, false] {
                 for local in [true, false] {
@@ -118,7 +118,7 @@ final class AudiobookContentGateTests: XCTestCase {
         }
     }
 
-    // MARK: - PP-5135: fetching the archive is a SEPARATE question from waiting on it
+    // MARK: - Fetching the archive is a SEPARATE question from waiting on it
 
     /// The fetch predicate must not consult the streaming flag at all. Whether
     /// the audio belongs on the device is not a function of how fast playback can
@@ -139,7 +139,7 @@ final class AudiobookContentGateTests: XCTestCase {
         }
     }
 
-    /// PP-5135, the regression this fix exists for.
+    /// Streaming must not stop the archive from being requested.
     ///
     /// Streaming ON + an LCP audiobook whose `.lcpa` is not on disk. Before the
     /// fix the gate returned `.proceed` and did nothing else, so the archive was
@@ -217,7 +217,7 @@ final class AudiobookContentGateTests: XCTestCase {
         XCTAssertEqual(result, .proceed)
     }
 
-    /// PP-5135, Claim E at THIS site: the open gate must not start a background
+    /// At this site, the open gate must not start a background
     /// archive fetch against the patron's `downloadOnlyOnWiFi` preference.
     ///
     /// Every other test in this suite sets `downloadOnlyOnWiFi = false`, so
@@ -260,7 +260,7 @@ final class AudiobookContentGateTests: XCTestCase {
     /// rather than read from `RemoteFeatureFlags.shared`, which is a live remote
     /// value and therefore non-deterministic in the test host.
     private func makeStreamingSUT() -> AudiobookSessionManager {
-        // The WiFi-only preference is pinned because PP-5135's background fetch
+        // The WiFi-only preference is pinned because the background archive fetch
         // is gated on it, and reading it from the test host would make these
         // assertions depend on whatever UserDefaults a previous test left behind.
         //
@@ -286,7 +286,7 @@ final class AudiobookContentGateTests: XCTestCase {
         return manager
     }
 
-    /// PP-5135: the fetch must NOT start when the background-fetch policy refuses
+    /// The fetch must NOT start when the background-fetch policy refuses
     /// — the book still opens and streams, only the archive is deferred.
     ///
     /// Honest about what it drives. `Reachability.isOnWiFi` is `public`, not
@@ -332,7 +332,7 @@ final class AudiobookContentGateTests: XCTestCase {
 
 
 
-    // MARK: - PP-5440: a licence that may be from an earlier loan
+    // MARK: - A licence that may be from an earlier loan
 
     private func makeDownloadFirstSUT(licenceNeedsCheck: Bool) -> AudiobookSessionManager {
         let manager = AudiobookSessionManager(

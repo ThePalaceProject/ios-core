@@ -50,7 +50,7 @@ struct CatalogLaneSkeletonView: View {
 /// the grouped catalog feed loads. The initial-load skeleton (`skeletonList`)
 /// has no selector of its own, so without this placeholder the first lane sits
 /// ~44pt higher in the skeleton than in the loaded state and every lane visibly
-/// pops DOWN when the selector appears (PP-4752).
+/// pops DOWN when the selector appears.
 ///
 /// Geometry is pulled 1:1 from `EntryPointsSelectorView` so the real control
 /// lands in exactly the space the placeholder reserved (zero layout shift):
@@ -70,7 +70,7 @@ struct CatalogEntryPointsSkeletonView: View {
     /// therefore the height the placeholder must reserve. Mirrors
     /// `EntryPointsSelectorView`'s `Picker(.segmented).frame(minHeight: 44)`
     /// (the control carries no vertical padding). A regression that zeroes or
-    /// shrinks this reintroduces the ~44pt lane pop (PP-4752), so it is pinned
+    /// shrinks this reintroduces the ~44pt lane pop, so it is pinned
     /// by `SkeletonTests`.
     static let placeholderHeight: CGFloat = 44
 

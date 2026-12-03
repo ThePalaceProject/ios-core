@@ -2,7 +2,7 @@
 //  SideLoadingView.swift
 //  Palace
 //
-//  Settings "Side Loading" screen (PP-2677). A test-only affordance, gated by
+//  Settings "Side Loading" screen. A test-only affordance, gated by
 //  `RemoteFeatureFlags.isSideLoadingEnabled` at the call site in
 //  `TPPSettingsView`. Lets a tester import a local EPUB / PDF / audiobook
 //  manifest file and manage (delete) the imported set. Importing registers the

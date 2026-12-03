@@ -603,9 +603,9 @@ final class OPDS2PublicationExtendedTests: XCTestCase {
         XCTAssertEqual(book?.bookDuration, "45:00")
     }
 
-    // MARK: - Series Metadata (PP-4463)
+    // MARK: - Series Metadata
 
-    /// PP-4463: when an OPDS2 publication carries `belongsTo.series[]`,
+    /// When an OPDS2 publication carries `belongsTo.series[]`,
     /// `OPDS2FullPublication.toBook()` must surface the first series's name
     /// and the href of its first link onto the resulting `TPPBook`. The Book
     /// Detail SERIES row keys off both fields; dropping either hides the row.
@@ -730,9 +730,9 @@ final class OPDS2PublicationExtendedTests: XCTestCase {
         XCTAssertNil(pub.toBook(), "toBook should return nil if no acquisition links exist")
     }
 
-    // MARK: - PP-4161: Streaming-HTML pass-through (both toBook sites)
+    // MARK: - Streaming-HTML pass-through (both toBook sites)
 
-    /// PP-4161: lightweight `OPDS2Publication.toBook()` must NOT drop a
+    /// Lightweight `OPDS2Publication.toBook()` must NOT drop a
     /// publication whose only acquisition leaf is the LibrarySimplified
     /// streaming-media MIME. Pre-fix, the `hasOpenablePath` guard
     /// (lines 270-282) rejected streaming-media because
@@ -773,7 +773,7 @@ final class OPDS2PublicationExtendedTests: XCTestCase {
                        "Resulting TPPBook must report .streamingHTML so Book Detail routes to the streaming reader")
     }
 
-    /// PP-4161: parallel filter at `OPDS2FullPublication.toBook()`
+    /// Parallel filter at `OPDS2FullPublication.toBook()`
     /// (lines 386-398). Same contract — streaming-media-only publications
     /// pass through. Pins the second `hasOpenablePath` site.
     func testOPDS2FullPublication_toBook_streamingMediaOnlyAcquisition_doesNotDrop() {

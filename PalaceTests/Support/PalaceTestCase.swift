@@ -117,7 +117,7 @@ class PalaceTestCase: XCTestCase {
     /// `currentAccount` setter on a manager bound to `.standard`. On a simulator
     /// that is the app's own container: a seeded fixture uuid survives the run,
     /// the app resolves it to no account, reports "No library", and every borrow
-    /// fails 401. Since PP-5411 `makeTestAppContainer()` builds its manager on an
+    /// fails 401. `makeTestAppContainer()` builds its manager on an
     /// isolated suite by default, so the remaining writers are the suites that
     /// seed `AppContainer.production().accountsManager` on purpose; those undo
     /// the write in `tearDown`, and this gate is what catches an undo that was

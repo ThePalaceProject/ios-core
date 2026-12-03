@@ -2,7 +2,7 @@
 //  ManagedLibraryConfigurationWatcherTests.swift
 //  PalaceTests
 //
-//  PP-5070 — a configuration that arrives AFTER the launch decision.
+//  A configuration that arrives AFTER the launch decision.
 //
 //  Apple does not promise the managed configuration is present before an app's
 //  first launch. If it is not, the old behaviour showed the library picker and

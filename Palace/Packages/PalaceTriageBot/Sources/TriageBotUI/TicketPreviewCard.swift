@@ -6,13 +6,13 @@ struct TicketPreviewCard: View {
     enum Action {
         case send
         case cancel
-        /// PP-4807: toggle whether an optional field is included in the ticket.
+        /// Toggle whether an optional field is included in the ticket.
         case toggleField(TicketField)
-        /// PP-4807: include/omit the log excerpt.
+        /// Include/omit the log excerpt.
         case omitLogs(Bool)
-        /// PP-4807: the user edited the description before sending.
+        /// The user edited the description before sending.
         case editDescription(String)
-        /// PP-4843: fired from onAppear once the preview is actually on screen.
+        /// Fired from onAppear once the preview is actually on screen.
         /// Releases the reducer's send-consent gate so a rapid Send burst can't
         /// auto-confirm a preview the patron never saw.
         case presented
@@ -66,7 +66,7 @@ struct TicketPreviewCard: View {
                 }
                 if let barcode = draft.context.libraryBarcode {
                     // Barcode is a privacy-sensitive opt-in — shown as a hash,
-                    // off by default (PP-4807).
+                    // off by default.
                     toggleRow("Library card", value: "\(barcode) · hashed", field: .barcode)
                 }
                 if let trace = draft.resolutionTrace {
@@ -102,7 +102,7 @@ struct TicketPreviewCard: View {
                 descriptionText = draft.userDescription
                 didSeed = true
             }
-            // PP-4843: acknowledge the preview is on screen — a later runloop
+            // Acknowledge the preview is on screen — a later runloop
             // turn than the tap burst that presented it, so it releases the
             // send-consent gate only after the patron could actually see it.
             onAction(.presented)
@@ -167,7 +167,7 @@ struct TicketPreviewCard: View {
     }
 
     /// A row with an include/omit toggle. Omitting drops the field from the
-    /// outgoing ticket (enforced in serialization, PP-4807).
+    /// outgoing ticket (enforced in serialization).
     @ViewBuilder private func toggleRow(_ label: String, value: String, field: TicketField) -> some View {
         let included = !draft.omittedFields.contains(field)
         HStack(alignment: .top, spacing: BotUI.Spacing.small) {
@@ -199,7 +199,7 @@ struct TicketPreviewCard: View {
     }
 }
 
-/// PP-4808: shown when a submission fails for real. Offers Retry (re-submit
+/// Shown when a submission fails for real. Offers Retry (re-submit
 /// the exact draft), Copy details (put the composed report on the clipboard so
 /// the patron can email support themselves), and Start over. Never a dead end.
 struct ErrorActionsCard: View {
@@ -277,7 +277,7 @@ struct TicketReceiptCard: View {
             Text("Reference: \(receipt.ticketId)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                // PP-4845: at the largest accessibility Dynamic Type this line
+                // At the largest accessibility Dynamic Type this line
                 // middle-truncated ("Referen…645573") so the patron couldn't
                 // read their ticket reference — their only handle on the filed
                 // ticket. Let it wrap like every other line on the receipt.

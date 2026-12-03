@@ -3,8 +3,7 @@
 //  PalaceTests
 //
 //  The production fetcher the no-active-loan borrow retry reads a catalog entry
-//  with, and the wiring that gives the retry path that capability at all
-//  (PP-5397).
+//  with, and the wiring that gives the retry path that capability at all.
 //
 
 import PalaceBookModel
@@ -157,8 +156,7 @@ final class CatalogEntryReborrowFetcherTests: XCTestCase {
     /// A production-shaped download centre wires the retry's catalog re-read.
     ///
     /// Without this the seam exists and its tests pass while the shipped app
-    /// still retries the dead fulfillment link, which is the state PP-5397 was
-    /// filed against.
+    /// still retries the dead fulfillment link.
     @MainActor
     func test_theDownloadCentreWiresTheRetrysCatalogReRead() {
         let centre = MyBooksDownloadCenter(

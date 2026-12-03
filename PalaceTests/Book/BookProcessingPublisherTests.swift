@@ -10,7 +10,7 @@ import Combine
 @testable import Palace
 import PalaceBookRegistry
 
-/// PP-5473 — book detail and the list cell show a book's borrow spinner from
+/// Book detail and the list cell show a book's borrow spinner from
 /// the registry's processing changes, so each `setProcessing` call must reach
 /// them, on main, for that book only.
 @MainActor

@@ -6,7 +6,7 @@ struct NavigationHostView<Content: View>: View {
     @StateObject private var coordinator = NavigationCoordinator()
     @Environment(\.appContainer) private var appContainer
     let rootView: Content
-    /// The tab that hosts this stack. PP-5022 — registration is keyed by tab so a
+    /// The tab that hosts this stack. Registration is keyed by tab so a
     /// stack that appears while its tab is offscreen cannot become the target for
     /// reader pushes. Optional, but deliberately WITHOUT a default: a future
     /// fifth tab that forgot to pass one would silently register as fallback-only
@@ -112,7 +112,7 @@ struct NavigationHostView<Content: View>: View {
                             EmptyView()
                         }
                     case .streamingHTML(let bookRoute):
-                        // PP-4161: in-app WKWebView reader. The book payload is
+                        // In-app WKWebView reader. The book payload is
                         // resolved from the coordinator's bookById storage —
                         // BookDetailViewModel.presentStreamingReader stores
                         // before pushing.

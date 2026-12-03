@@ -2,9 +2,9 @@
 //  SentimentGateView.swift
 //  Palace
 //
-//  The app-rating sentiment gate (PP-4089): a lightweight, dismissible card
-//  shown after a positive moment. Yes → native review (PP-4090); Not really →
-//  feedback follow-up (PP-4091); Ask me later / tap-outside → defer.
+//  The app-rating sentiment gate: a lightweight, dismissible card
+//  shown after a positive moment. Yes → native review; Not really →
+//  feedback follow-up; Ask me later / tap-outside → defer.
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 
@@ -26,7 +26,7 @@ struct SentimentGateView: View {
       // sentiment→feedback card swap. If it lived inside `if let step` it would
       // be torn down/rebuilt on each value change, and during the card's scale
       // transition a rapid tap leaked THROUGH to the content behind the gate
-      // (chaos-QA, PP-4716). `contentShape` makes the whole frame absorb taps.
+      // (found in chaos QA). `contentShape` makes the whole frame absorb taps.
       if presenter.step != nil {
         Color.black.opacity(0.4)
           .ignoresSafeArea()

@@ -52,7 +52,7 @@ final class ReaderInitialLocationNavigator {
     /// once the restore (incl. retries) completes. Nil in production.
     var onRestoreAttempt: ((Bool) -> Void)?
 
-    /// PP-4652: how many times to (re)try `go(to:)` before degrading to page 1,
+    /// How many times to (re)try `go(to:)` before degrading to page 1,
     /// and the delay between tries. A DRM EPUB loads its WebContent more slowly,
     /// so at `viewDidAppear` the location table may not be ready and the first
     /// `go(to:)` returns `false`.
@@ -99,8 +99,8 @@ final class ReaderInitialLocationNavigator {
         Task { @MainActor [weak self] in
             guard let self else { return }
             // Single restore authority (constructor restore is disabled). Each
-            // `false` attempt navigates nothing, so retrying is safe (PP-4652,
-            // #1084). Only a locator that never resolves degrades to page 1,
+            // `false` attempt navigates nothing, so retrying is safe
+            // (#1084). Only a locator that never resolves degrades to page 1,
             // which is recorded and logged.
             var restored = false
             for attempt in 0..<self.maxRestoreAttempts {

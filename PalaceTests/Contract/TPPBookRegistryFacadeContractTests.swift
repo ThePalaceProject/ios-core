@@ -267,7 +267,7 @@ final class TPPBookRegistryFacadeContractTests: PalaceWiringTestCase {
     // unit test cannot arrange without loading the catalog graph. The persisted
     // `fulfillmentId` present-on-disk assertion the spec names is therefore
     // left to tests where an injected `AccountScopeProviding` stub supplies
-    // a fixed `currentAccountID` (the same seam that enables the PP-4129
+    // a fixed `currentAccountID` (the same seam that enables the
     // account-capture flip test). The disk layer itself is already pinned by
     // TPPBookRegistryPersistenceTests via BookRegistrySync/BookRegistryStore.
     func testSetFulfillmentId_doesNotEmitPerBookState_norFetchThumbnail() async {

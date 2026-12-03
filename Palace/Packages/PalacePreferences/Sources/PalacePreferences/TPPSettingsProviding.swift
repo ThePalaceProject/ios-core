@@ -70,7 +70,7 @@ public protocol TPPSettingsProviding: AnyObject {
     /// Cellular/mobile data downloads are blocked with a user-facing message.
     var downloadOnlyOnWiFi: Bool { get set }
 
-    // MARK: - App Rating (PP-4087)
+    // MARK: - App Rating
     // Local/on-device engagement signals feeding the rating-prompt eligibility
     // policy. No PII; persisted so they survive app updates.
 

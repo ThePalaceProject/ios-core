@@ -2,7 +2,7 @@
 //  AudiobookPlaybackFailureRecordTests.swift
 //  PalaceTests
 //
-//  PP-5242: the Crashlytics record for an audiobook `.playbackFailed` must carry
+//  The Crashlytics record for an audiobook `.playbackFailed` must carry
 //  the cause AVFoundation moves into `NSUnderlyingError`, the content source the
 //  player was reading from, whether the failure was at the start of a track, and
 //  must not be re-sent for repeats of the same failure.

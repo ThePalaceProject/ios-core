@@ -35,13 +35,13 @@ enum BotUI {
 
     static let cardCornerRadius: CGFloat = 16
 
-    // MARK: - Motion (PP-4816)
+    // MARK: - Motion
 
     /// Motion vocabulary for the chat surface. Kept deliberately calm —
     /// short springs with high damping so entrances settle rather than
     /// bounce. Every consumer gates these through `gated(_:reduceMotion:)`
     /// so a patron with Reduce Motion on gets an instant, non-animated
-    /// result (hard accessibility requirement, PP-4816).
+    /// result (hard accessibility requirement).
     enum Motion {
         /// Message bubbles + cards easing into the log.
         static let entrance: Animation = .spring(response: 0.34, dampingFraction: 0.9)
@@ -170,7 +170,7 @@ enum BotUI {
         }
     }
 
-    // MARK: - Monochrome toggle (PP-4816)
+    // MARK: - Monochrome toggle
 
     /// Color-free, high-contrast include/omit switch for the ticket preview.
     /// A native switch signals "on" only with a COLORED track; in the
@@ -250,7 +250,7 @@ enum BotUI {
     }
 }
 
-// MARK: - Entrance transition (PP-4816)
+// MARK: - Entrance transition
 
 extension AnyTransition {
     /// Tasteful entrance for chat bubbles + cards: a small upward drift and
@@ -266,7 +266,7 @@ extension AnyTransition {
     }
 }
 
-// MARK: - Gathering-context indicator (PP-4816)
+// MARK: - Gathering-context indicator
 
 /// A calm "the bot is working" affordance shown in place of a dead pause
 /// while context loads, the AI classifier deliberates, or a ticket is being

@@ -110,7 +110,7 @@ enum BookmarkType: String, Codable {
         let lastSavedTimeStamp = (locatorData["timeStamp"] as? String)?.isEmpty == false ? locatorData["timeStamp"] as? String : timeStamp
         // A given ID is the server's annotation ID and wins: the selector this
         // app uploads carries `"annotationId": ""`, and a fetched bookmark must
-        // read as synced (PP-5577). Stored records pass no ID and keep theirs.
+        // read as synced. Stored records pass no ID and keep theirs.
         let id = annotationId.isEmpty ? (locatorData["annotationId"] as? String ?? "") : annotationId
 
         let readingOrderItem = locatorData["readingOrderItem"] as? String

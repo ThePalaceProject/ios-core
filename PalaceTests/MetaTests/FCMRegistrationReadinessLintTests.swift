@@ -2,7 +2,7 @@
 //  FCMRegistrationReadinessLintTests.swift
 //  PalaceTests
 //
-//  Pins PP-4958: `NotificationService.updateToken()` must `awaitReady` on the account
+//  Pins that `NotificationService.updateToken()` must `awaitReady` on the account
 //  before it can reach token registration. Registering before the auth document
 //  loaded left `Account.details` nil, so `getProfileDocument` returned early and
 //  push registration was skipped (~53,000 Crashlytics events across ~6,600 patrons
@@ -277,7 +277,7 @@ final class FCMRegistrationReadinessLintTests: XCTestCase {
     // shown failing is not a gate.
 
     /// Registration lives outside the awaiting Task. Textual ordering reads
-    /// "await first" and passes a naive check; this is PP-4958 fully restored.
+    /// "await first" and passes a naive check; this fully restores the skipped registration.
     func testLint_detectsRegistrationOutsideTheAwaitingTask() throws {
         let violator = """
         func updateToken() {
@@ -293,7 +293,7 @@ final class FCMRegistrationReadinessLintTests: XCTestCase {
     }
 
     /// Contained but mis-ordered. Passes a containment-only check and still
-    /// reintroduces PP-4958.
+    /// reintroduces the skipped registration.
     func testLint_detectsRegistrationBeforeAwaitInsideTheTask() throws {
         let violator = """
         func updateToken() {
@@ -461,7 +461,7 @@ final class FCMRegistrationReadinessLintTests: XCTestCase {
 
     /// Registration inside ITS OWN Task, with the readiness wait parked in a
     /// SECOND, unrelated Task. This compiles, reads as though a gate is
-    /// present, and restores PP-4958 completely — registration never waits for
+    /// present, and restores the skipped registration completely — registration never waits for
     /// anything. `await-not-in-task` is the only check that catches it, and
     /// before this test nothing exercised that check, so deleting it left the
     /// whole suite green.
@@ -620,7 +620,7 @@ final class FCMRegistrationReadinessLintTests: XCTestCase {
     /// `currentAccount?.hasUpdatedToken = true` at that point marks account B
     /// registered when only A was, and `AccountsManager` clears the flag on the
     /// OUTGOING account only — so B stays latched-but-unregistered and never
-    /// retries. That is the same silent-suppression class PP-4958 itself is.
+    /// retries. That is the same silent-suppression class as registering before readiness.
     ///
     /// A structural check because the write has no observable seam: `Account`
     /// is `final` and `hasUpdatedToken` is a plain stored property.

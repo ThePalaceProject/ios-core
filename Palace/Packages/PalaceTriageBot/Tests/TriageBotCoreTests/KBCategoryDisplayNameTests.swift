@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4847: the ticket-preview "Category" field must read like the chip the
+/// The ticket-preview "Category" field must read like the chip the
 /// patron tapped, not `rawValue.capitalized` (which produced "Signin" and
 /// surfaced the internal `reader` case as "Reader" instead of "Reading").
 final class KBCategoryDisplayNameTests: XCTestCase {

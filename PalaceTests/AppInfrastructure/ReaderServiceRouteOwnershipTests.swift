@@ -11,7 +11,7 @@ import PalaceBookModel
 import PalaceReadingPosition
 @testable import Palace
 
-/// PP-5022 — pins the ownership rule the LCP-PDF completions use before popping.
+/// Pins the ownership rule the LCP-PDF completions use before popping.
 ///
 /// An LCP open runs for seconds or minutes and finishes asynchronously. The
 /// patron can back out of the loading view — which restores the tab bar — and

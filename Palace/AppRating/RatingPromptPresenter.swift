@@ -2,9 +2,9 @@
 //  RatingPromptPresenter.swift
 //  Palace
 //
-//  Drives the sentiment-gate overlay (PP-4089) and routes the patron's
-//  response to the native review request (PP-4090) or the feedback path
-//  (PP-4091). Owns the published UI state; delegates recording/eligibility to
+//  Drives the sentiment-gate overlay and routes the patron's
+//  response to the native review request or the feedback path.
+//  Owns the published UI state; delegates recording/eligibility to
 //  AppRatingService and the terminal actions to injected protocols so the
 //  routing is fully unit-testable.
 //  Copyright © 2026 The Palace Project. All rights reserved.
@@ -60,7 +60,7 @@ final class RatingPromptPresenter: ObservableObject {
   private var deferralsRemaining = maxDeferrals
 
   /// - Parameter triggerDelayNanoseconds: the "brief delay" before the gate
-  ///   appears after a positive moment (PP-4088, ~2s), so it doesn't feel
+  ///   appears after a positive moment (~2s), so it doesn't feel
   ///   jarring. Injected as 0 in tests that drive `handleTrigger` directly.
   /// - Parameter sleep: the delay primitive. Injected because the deferral
   ///   behaviour is defined by the ORDER two sleeping continuations resume in,

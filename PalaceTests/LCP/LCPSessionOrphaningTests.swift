@@ -2,7 +2,7 @@
 //  LCPSessionOrphaningTests.swift
 //  PalaceTests
 //
-//  Tests for PP-3704: LCP background session orphaning fix.
+//  Tests for the LCP background session orphaning fix.
 //  Validates that:
 //  1. Background session identifiers are stable across simulated relaunches
 //  2. Registry validation resets orphaned LCP audiobooks to downloadNeeded

@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  One memory warning runs every registered release step once, in stage
-//  order, with the memory event line recorded first (PP-5580).
+//  order, with the memory event line recorded first.
 //
 
 import UIKit
@@ -54,8 +54,8 @@ final class MemoryReleaseCoordinatorTests: XCTestCase {
         center.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
     }
 
-    /// A memory warning releases the decoded covers that book objects hold
-    /// (PP-5583); before, the cover store ignored warnings.
+    /// A memory warning releases the decoded covers that book objects hold;
+    /// before, the cover store ignored warnings.
     func testRegisterBookCovers_warningReleasesTheCoverStoresImages() {
         let store = BookCoverStore(limits: .init(byteLimit: .max, keepRecent: 0))
         let book = Self.makeBook("warning-cover", store: store)
@@ -69,7 +69,7 @@ final class MemoryReleaseCoordinatorTests: XCTestCase {
         withExtendedLifetime(book) {}
     }
 
-    /// A background trim runs only the stages it names, still in stage order (PP-5581).
+    /// A background trim runs only the stages it names, still in stage order.
     func testReleaseAllStages_RunsOnlyNamedStages_InStageOrder() {
         let owners = [
             (Owner("downloads"), MemoryReleaseStage.downloads),

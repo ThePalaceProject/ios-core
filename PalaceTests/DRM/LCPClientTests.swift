@@ -213,10 +213,10 @@ final class LCPClientTests: XCTestCase {
         }
     }
 
-    // MARK: - getSupportedLCPProfileURIs — PP-4848 (Readium 3.11) facade forwarding
+    // MARK: - getSupportedLCPProfileURIs — Readium 3.11 facade forwarding
 
     func test_getSupportedLCPProfileURIs_forwardsLiblcpAdvertisedProfiles() {
-        // PP-4848: Readium 3.11 added getSupportedLCPProfileURIs() to the
+        // Readium 3.11 added getSupportedLCPProfileURIs() to the
         // LCPClient protocol WITH a hardcoded default implementation. The
         // facade must NOT rely on that default — it must forward the set the
         // embedded liblcp (R2LCPClient) actually advertises, so ReadiumLCP can

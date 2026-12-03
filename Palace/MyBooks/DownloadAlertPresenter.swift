@@ -111,7 +111,7 @@ final class DownloadAlertPresenter: @unchecked Sendable {
             // works. Also sweep any matching taskIdentifierToBook entries so
             // a later airplane-mode toggle can't misread a no-longer-active
             // task as in-flight and flip the book to .downloadFailed again
-            // (the regression of PP-4114 — same root cause as the
+            // (same root cause as the
             // success-path leak).
             await self.stateManager.bookIdentifierToDownloadInfo.remove(bookId)
             let stalePairs = await self.stateManager.taskIdentifierToBook.allPairs()
@@ -125,8 +125,8 @@ final class DownloadAlertPresenter: @unchecked Sendable {
             self.delegate?.schedulePendingStartsIfPossible()
         }
 
-        // Callers that hold the error pass `DownloadFailureDetail.message(for:)`
-        // (PP-5541); callers with no underlying error pass `nil`. An empty
+        // Callers that hold the error pass `DownloadFailureDetail.message(for:)`;
+        // callers with no underlying error pass `nil`. An empty
         // string is treated the same as `nil`: both mean the caller does not
         // know why, and the alert falls back to the generic line rather than
         // a developer placeholder (shipped as "No error message" in 3.1.0).

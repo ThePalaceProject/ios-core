@@ -59,14 +59,14 @@ seam is exercised only by tests, which pass a closure returning
   → `validateRequirements` → `makeLoader(true)`). Driving it end-to-end requires
   a ready authenticated `currentAccount` (deep `AccountsManager` state-machine
   setup not exposed by any existing test helper). That few-line glue is covered
-  by architect SoD review of this diff + device/simdrive validation of live
+  by independent review of this diff + device/simdrive validation of live
   OverDrive playback — the same device-validation ceiling as the other 3.2.0
   audiobook crash fixes (CarPlay `playerNotReady`, LCP `isLoaded`).
 
 ## Consequences
 
 - Additive and reversible. One injectable property + one visibility widening on a
-  critical-path file — flagged for architect SoD specifically to confirm the
+  critical-path file — flagged for independent review specifically to confirm the
   default-preserving invariant and the absence of any behavior change.
 - The integration test seam pattern (inject the loader factory) is reusable for
   future `AudiobookSessionManager` recovery-path tests.

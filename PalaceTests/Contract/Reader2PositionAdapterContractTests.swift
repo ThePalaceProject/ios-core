@@ -265,7 +265,7 @@ final class Reader2PositionAdapterContractTests: XCTestCase {
         // (test_epubSynchronizer_sync_sameDevice_returnsNil) already pins
         // the writer.load contract; cross-device alert flow is a simdrive
         // E2E concern. Marking as skip + leaving the body as documentation.
-        throw XCTSkip("Cross-device alert path needs UIWindow; covered by simdrive E2E follow-up — see .forgeos/swarms/swarm_f4fbef9c/outcome.md")
+        throw XCTSkip("Cross-device alert path needs UIWindow; needs an in-app check, not a unit test")
     }
 
     // MARK: - 3. EPUB Synchronizer — same device + local exists → suppressed

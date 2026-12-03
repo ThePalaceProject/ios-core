@@ -125,7 +125,7 @@ final class DebugSettingsTests: XCTestCase {
         XCTAssertNotNil(result?.problemDocument)
     }
 
-    // MARK: - Debug-simulation marker (PP-4454 follow-up)
+    // MARK: - Debug-simulation marker
     // A stale "Simulate Borrow Error" toggle was reported as a real server bug
     // because the simulated alert was indistinguishable from a genuine failure.
     // Every simulated error must now carry an unmistakable banner.
@@ -345,7 +345,7 @@ final class DebugSettingsTests: XCTestCase {
         XCTAssertEqual(settings.testHoldsConfiguration, .none)
     }
 
-    // MARK: - PP-4963 — the purge-on-off join
+    // MARK: - The purge-on-off join
 
     /// Switching the trace OFF removes the positions it recorded.
     ///

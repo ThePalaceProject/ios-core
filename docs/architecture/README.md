@@ -51,7 +51,6 @@ Read the one for the area before you change code in it.
 |---|---|
 | [`god-class-decomposition-plan.md`](./god-class-decomposition-plan.md) | The wave plan for splitting the large classes into `Palace/Packages/*` and smaller types, with a status section per wave. Read it when you change one of those classes or a package boundary, or need to know why a file lives where it does. |
 | [`singleton-census.md`](./singleton-census.md) | Captured inventory of `.shared` declarations and reads; feeds the `.shared`-read ratchet. Read it when you add or remove a `.shared` declaration or read. |
-| [`wave3-coupling-map.md`](./wave3-coupling-map.md) | Write-ahead characterization scouting for the decomposition — which seams are genuinely coupled versus incidentally adjacent. Read it when you move code between packages. |
 | [`swift-concurrency-doctrine.md`](./swift-concurrency-doctrine.md) | How to resolve a concurrency diagnostic: fix by isolation, never `nonisolated(unsafe)`; map shared types before fixing sites. Lifted from the six Swift 6 migration plans when the migration finished at #1199 (`SWIFT_VERSION 6.0` + `complete` on every config, so a violation is now a compile error). Those plans are in git history. Read it when the compiler reports a concurrency diagnostic. |
 
 ## Subsystem designs
@@ -94,14 +93,6 @@ Read the one for the area before you change code in it.
 | [`readium-upgrade-validation.md`](./readium-upgrade-validation.md) | The validation procedure a Readium upgrade must pass before the pin moves. Read it before you move the Readium pin. |
 | [`lcp-device-id-migration-validation.md`](./lcp-device-id-migration-validation.md) | Why the LCP device-registration-slot criterion cannot be tested from the app, how Readium's device-ID migration and Palace's license migration interact to create the risk, and the on-device procedure that closes it. Read it when you change LCP device registration or license migration. |
 
-## Process, retrospectives, and reviews
-
-| Doc | What it covers |
-|---|---|
-| [`parallel-agent-rebase-walkthrough.md`](./parallel-agent-rebase-walkthrough.md) | How five concurrent refactor agents on disjoint file partitions were merged into one linear stack via cherry-pick + rebase. The recipe, the conflict-avoidance strategy, and what we would change. Read it when you combine several branches that change separate files. |
-| [`pp4156-retro-2026-05-04.md`](./pp4156-retro-2026-05-04.md) | Retrospective on the PP-4156 audiobook download indicator. Read it when you change the audiobook download indicator. |
-| [`reviews/2026-08-remedy-ladder-review.md`](./reviews/2026-08-remedy-ladder-review.md) | The remedy-ladder review, recovered verbatim from the reviewing agent's transcript on 2026-08-14. Kept as the input the remedy design was distilled from. Read it only for the input to the remedy design; the design itself is in the remedy delivery doc. |
-
 ## Why these are public
 
 This is an open-source iOS reading app. Architecture decisions of this scope
@@ -111,8 +102,6 @@ their own app. The PRs that delivered the triad work are public:
 [#866](https://github.com/ThePalaceProject/ios-core/pull/866) and
 [#867](https://github.com/ThePalaceProject/ios-core/pull/867).
 
-Governance and planning artifacts — risk-scored changesets, gate evidence, agent
-run records, intent files, postmortem write-ups — are **not** architecture and
-are not kept in this repository. Their history up to 2026-09-30 is under
-`.forgeos/` in the repo history. Config
+Process artifacts (gate evidence, run records, review transcripts, postmortem
+write-ups) are **not** architecture and are not kept in this repository. Config
 that CI reads lives in [`config/ci/`](../../config/ci/README.md).

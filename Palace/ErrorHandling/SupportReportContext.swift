@@ -4,8 +4,7 @@
 //
 //  Account context that support emails and exported diagnostics carry. The
 //  patron's authorization identifier (usually the library card barcode) is
-//  hashed when the context is built, so no report path can send it raw
-//  (PP-4818).
+//  hashed when the context is built, so no report path can send it raw.
 //
 
 import TriageBotCore

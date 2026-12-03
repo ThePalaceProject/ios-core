@@ -5,7 +5,7 @@
 //  A returned book's stored acquisitions are fulfillment links scoped to the
 //  loan that ended, so they answer 400 no-active-loan. The auto-borrow retry
 //  re-sent the same book, so it asked the dead link again and failed the same
-//  way (PP-5397).
+//  way.
 //
 
 import Combine
@@ -304,7 +304,7 @@ final class NoActiveLoanReborrowTests: XCTestCase {
     ///
     /// `BorrowReducerCore` reads the pre-borrow book's availability to tell a
     /// deliberate Place Hold from a borrow the circulation manager downgraded
-    /// to a hold (PP-4178). The patron reached this path from Download, so the
+    /// to a hold. The patron reached this path from Download, so the
     /// loan-era availability is the faithful record of what they acted on;
     /// taking the catalog's would read as a Place Hold.
     func test_theRetryBookKeepsTheAvailabilityThePatronWasActingOn() async throws {
@@ -323,7 +323,7 @@ final class NoActiveLoanReborrowTests: XCTestCase {
         )
     }
 
-    /// Unavailable entry + a hold response still raises the PP-4178 alert.
+    /// Unavailable entry + a hold response still raises the Loan→Hold race alert.
     ///
     /// This is the risk the catalog re-read could have introduced: an
     /// `unavailable` pre-borrow reading silences the Loan→Hold race error, so a

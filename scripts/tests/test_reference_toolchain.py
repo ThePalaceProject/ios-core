@@ -77,7 +77,7 @@ def _run(*args: str, tmp_path: Path, simctl: dict | None = None, env: dict | Non
 
 def test_profiles_pin_exact_builds_not_major_versions():
     profiles = rt.load_profiles(_CONFIG)
-    # One profile: the test lanes and the release builds share it (PP-5523).
+    # One profile: the test lanes and the release builds share it.
     assert set(profiles) == {"reference"}
     for name, p in profiles.items():
         assert re.fullmatch(r"\d+\.\d+(\.\d+)?", p["xcode_version"]), name

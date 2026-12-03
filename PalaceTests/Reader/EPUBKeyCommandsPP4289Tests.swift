@@ -1,6 +1,6 @@
 //  EPUBKeyCommandsPP4289Tests.swift
 //
-//  PP-4289: on Apple Silicon Macs ("Designed for iPad") the reader had no way
+//  On Apple Silicon Macs ("Designed for iPad") the reader had no way
 //  out; tap-to-toggle did not fire on click, Esc had no visible effect, and
 //  Cmd+W closed the whole single-scene app. The fix adds two UIKeyCommands
 //  bound to existing actions (closeEPUB, presentUserSettings). These tests check
@@ -18,7 +18,7 @@ final class EPUBKeyCommandsPP4289Tests: XCTestCase {
 
     // MARK: - Cmd+W binding
 
-    /// PP-4289 critical: without this binding, Cmd+W in iPad-on-Mac closes
+    /// Without this binding, Cmd+W in iPad-on-Mac closes
     /// the entire Palace window/app instead of dismissing the reader.
     func testReaderKeyCommands_includesCmdW_routedToCloseReader() {
         let cmdW = commands.first { $0.input == "w" && $0.modifierFlags == .command }

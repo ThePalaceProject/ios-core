@@ -21,13 +21,13 @@ private struct TPPNetworkTaskInfo {
     /// `TPPNetworkResponder.maxResponseBodyBytes`. When true, `didReceive data:`
     /// stops appending and `didCompleteWithError` fails the task with a clean
     /// `responseTooLarge` error instead of surfacing the (partial / cancelled)
-    /// body. See PP-4769 (crash 898c0776).
+    /// body, rather than running out of memory buffering it (crash 898c0776).
     var didExceedSizeLimit: Bool = false
 
     /// The same pending completion, rebound to a retry attempt with a FRESH
     /// response buffer.
     ///
-    /// PP-5065: the completion must survive a token-refresh retry (that is the
+    /// The completion must survive a token-refresh retry (that is the
     /// whole point of remapping it), but the bytes must not. The 401's problem
     /// document is already buffered by the time the refresh is decided, and
     /// `didReceive data:` APPENDS, so carrying the buffer forward hands the
@@ -62,7 +62,7 @@ private struct TPPNetworkTaskInfo {
 /// and only read thereafter; the remaining stored members are immutable `let`s —
 /// including `fallbackCredentialsProvider`, a non-`Sendable` closure written once
 /// in `init` and only invoked (never reassigned), and
-/// `wasSuppliedCredentialsProvider`, a `Bool` captured at init (PP-4969).
+/// `wasSuppliedCredentialsProvider`, a `Bool` captured at init.
 /// `dispatchBrowserReauth` is replaced only by tests before any task runs. `owner`
 /// is a `weak var` set once by the owning executor's init, before any task runs,
 /// and only read thereafter.
@@ -88,12 +88,11 @@ class TPPNetworkResponder: NSObject, @unchecked Sendable {
     /// its executor chain, so it is normally alive whenever a challenge fires;
     /// every other site passes nil and already relies on the fallback.
     ///
-    /// KNOWN RACE, and PP-4895 widened the window rather than introducing it. The
-    /// read is no longer synchronous on the session's delegate queue: the callback
-    /// is now the SDK's `async` requirement, so the compiler-generated thunk hops
+    /// KNOWN RACE. The read is not synchronous on the session's delegate queue: the
+    /// callback is the SDK's `async` requirement, so the compiler-generated thunk hops
     /// to a Task before the body runs. If the VM is released inside that hop — or,
     /// as was already possible, before the challenge arrived at all — the weak
-    /// reference is nil. PP-4969 records whether one was supplied, so a released
+    /// reference is nil. The responder records whether one was supplied, so a released
     /// provider declines instead of substituting another account.
     private weak var credentialsProvider: NYPLBasicAuthCredentialsProvider?
 
@@ -131,7 +130,7 @@ class TPPNetworkResponder: NSObject, @unchecked Sendable {
     /// Pathological-response ceiling. Any response whose declared
     /// (`expectedContentLength`) or accumulated body would exceed this is
     /// refused before the whole payload is materialized into a single `Data`,
-    /// which is where iPad-under-memory-pressure crash 898c0776 (PP-4769)
+    /// which is where iPad-under-memory-pressure crash 898c0776
     /// OOM-trapped inside `__DataStorage.init`.
     ///
     /// 100 MB is deliberately far above every legitimate Palace response: OPDS
@@ -160,7 +159,7 @@ class TPPNetworkResponder: NSObject, @unchecked Sendable {
     /// - Parameter fallbackCredentialsProvider: Overrides the credentials used
     /// when NO provider was supplied at all — the deliberate configuration at
     /// every call site but `AccountDetailViewModel`. Injectable so that path can
-    /// be exercised without warming the production container (PP-4969).
+    /// be exercised without warming the production container.
     ///
     /// `nil` (the default) means "the account the task was sent for", read
     /// inside the challenge callback through the owning executor.
@@ -181,14 +180,14 @@ class TPPNetworkResponder: NSObject, @unchecked Sendable {
     /// `nil` keeps container reads off every construction path by shape rather
     /// than by argument-evaluation rules, which is the property worth having when
     /// the container builds you. `TPPNetworkExecutor`'s DI init takes the same
-    /// `nil` default for its `accountsManager` (PP-4980).
+    /// `nil` default for its `accountsManager`.
     init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
          useFallbackCaching: Bool = false,
          fallbackCredentialsProvider: (() -> NYPLBasicAuthCredentialsProvider)? = nil) {
         self.taskInfo = [Int: TPPNetworkTaskInfo]()
         self.useFallbackCaching = useFallbackCaching
         self.credentialsProvider = credentialsProvider
-        // PP-4969: a nil `credentialsProvider` READ LATER cannot distinguish
+        // A nil `credentialsProvider` READ LATER cannot distinguish
         // "released since" from "never supplied", and the two must be answered
         // differently. Recorded here, where the difference is still knowable.
         self.wasSuppliedCredentialsProvider = credentialsProvider != nil
@@ -277,7 +276,7 @@ class TPPNetworkResponder: NSObject, @unchecked Sendable {
             // fire twice — second call is a cancelled-error overwriting the
             // genuine retry result. Move the mapping to fix.
             //
-            // The completion MOVES; the accumulated body does NOT (PP-5065).
+            // The completion MOVES; the accumulated body does NOT.
             // See `rebornForRetry()`.
             if let info = self.taskInfo.removeValue(forKey: oldId) {
                 self.taskInfo[newId] = info.rebornForRetry()
@@ -303,8 +302,8 @@ class TPPNetworkResponder: NSObject, @unchecked Sendable {
     /// Read-only, and deliberately narrow. The delivery path in
     /// `didCompleteWithError` requires a real `URLResponse`, which a
     /// non-resumed `URLSessionDataTask` cannot carry, so the accumulated body
-    /// is not otherwise observable from a test — which is precisely how PP-5065
-    /// went unnoticed for four months. Sharing `taskInfoQueue` with the writers
+    /// is not otherwise observable from a test, so a retry body with the 401 body
+    /// still glued in front of it would go unnoticed. Sharing `taskInfoQueue` with the writers
     /// also makes a `sync` read an ordering barrier behind the async appends.
     func accumulatedBytesForTesting(taskID: TaskID) -> Data? {
         taskInfoQueue.sync { self.taskInfo[taskID]?.progressData }
@@ -354,7 +353,7 @@ extension TPPNetworkResponder: URLSessionDelegate {
 extension TPPNetworkResponder: URLSessionDataDelegate {
 
     // ----------------------------------------------------------------------------
-    /// Up-front oversize guard (PP-4769). When the server declares a
+    /// Up-front oversize guard. When the server declares a
     /// `Content-Length` (`expectedContentLength > 0`) that already exceeds
     /// `maxResponseBodyBytes`, refuse the response BEFORE any body is buffered:
     /// mark the task oversize and `.cancel` it. The cancellation surfaces in
@@ -394,7 +393,7 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
             guard !info.didExceedSizeLimit else { return }
 
             // Running-total guard for chunked / unknown-length responses that
-            // slipped past the up-front `didReceive response:` check (PP-4769).
+            // slipped past the up-front `didReceive response:` check.
             // If appending this chunk would cross `maxResponseBodyBytes`, mark
             // the task oversize, cancel it, and stop appending — the accumulated
             // partial body is discarded when `didCompleteWithError` fails the
@@ -493,7 +492,7 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
             return
         }
 
-        // Oversize guard (PP-4769): the response was refused by
+        // Oversize guard: the response was refused by
         // `didReceive response:` / `didReceive data:` for exceeding
         // `maxResponseBodyBytes`. That refusal cancels the task, so `networkError`
         // here is `NSURLErrorCancelled` — but this MUST fail with the clean,
@@ -597,7 +596,7 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
                 }
             }
         } else if let netErr = networkError as NSError? {
-            // PP-4987: surface the UNDERLYING transport error.
+            // Surface the UNDERLYING transport error.
             //
             // This branch is the no-HTTP-response case — the task never got a
             // reply, which is what "offline" looks like. It used to discard
@@ -608,9 +607,8 @@ extension TPPNetworkResponder: URLSessionDataDelegate {
             // What that broke, all of it silently:
             //   - `NetworkQueue.StatusCodes` is composed ENTIRELY of NSURLError
             //     values, so `willQueueOffline` could never be true and NOT ONE
-            //     write was ever queued for retry. That is PP-4987 itself, and
-            //     it is why patrons lose reading positions rather than having
-            //     them delivered late.
+            //     write was ever queued for retry. That is why patrons lose
+            //     reading positions rather than having them delivered late.
             //   - The offline/timeout arms of `TPPAlertUtils` (:68, :72),
             //     `PalaceError` (:596, :598), `TPPSignInBusinessLogic` (:688)
             //     and `PalaceAuth.AuthReducer` (:264) all match on those same
@@ -857,7 +855,7 @@ extension TPPNetworkResponder: URLSessionTaskDelegate {
     /// Answers an authentication challenge on any request routed through the
     /// network layer.
     ///
-    /// PP-4895 — deliberately the SDK's **async** spelling, and it must stay that
+    /// Deliberately the SDK's **async** spelling, and it must stay that
     /// way. The completion-handler requirement shares its block type with
     /// `WKNavigationDelegate.webView(_:didReceive:completionHandler:)`, which
     /// WebKit annotates `WK_SWIFT_UI_ACTOR`; under Xcode 26.2 the ClangImporter
@@ -878,7 +876,7 @@ extension TPPNetworkResponder: URLSessionTaskDelegate {
         didReceive challenge: URLAuthenticationChallenge
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         // Basic is answered only for a host of the library the task was sent
-        // for (PP-5639); a CDN or vendor challenge is cancelled.
+        // for; a CDN or vendor challenge is cancelled.
         let hosts = libraryServiceHosts(of: task)
         BasicChallengeScope.warnIfDeclined(challenge, libraryServiceHosts: hosts, libraryId: TaskProvenance.account(of: task))
         return TPPBasicAuth(credentialsProvider: challengeCredentialsProvider(for: task),
@@ -887,7 +885,7 @@ extension TPPNetworkResponder: URLSessionTaskDelegate {
 
     /// Follows every redirect, removing Authorization when the target is not
     /// one of the sending library's own hosts (a CDN or vendor link). The async
-    /// spelling for the same reason as the challenge callback above (PP-4895).
+    /// spelling for the same reason as the challenge callback above.
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
@@ -936,17 +934,17 @@ extension TPPNetworkResponder: URLSessionTaskDelegate {
         return EgressHostClassifier.libraryServiceHosts(of: account)
     }
 
-    /// Decides WHOSE credentials answer this challenge (PP-4969).
+    /// Decides WHOSE credentials answer this challenge.
     ///
     /// Three cases:
     ///   * the supplied provider is still alive — use it.
     ///   * a provider WAS supplied and has since been released — answer with no
     ///     credentials. Falling back here would hand the challenging library the
     ///     CURRENT library's barcode, which is the cross-account leak this
-    ///     guards (same boundary as F-034 / PP-4020).
+    ///     guards (same boundary as F-034).
     ///   * none was ever supplied — use the account the task was sent for,
-    ///     read through the owning executor, never the currently selected one
-    ///     (PP-5639). A task that names no library gets no credentials.
+    ///     read through the owning executor, never the currently selected one.
+    /// A task that names no library gets no credentials.
     ///
     /// The released case returns a credential-less PROVIDER rather than a
     /// hard-coded disposition on purpose: `TPPBasicAuth` then still answers each
@@ -974,7 +972,7 @@ extension TPPNetworkResponder: URLSessionTaskDelegate {
 
 /// A credentials provider that has no credentials, used to answer an
 /// authentication challenge when the provider that WOULD have answered it has
-/// been released (PP-4969). Routing that case through `TPPBasicAuth` with this
+/// been released. Routing that case through `TPPBasicAuth` with this
 /// keeps every protection space's disposition decided in one place.
 private final class NoCredentialsProvider: NSObject, NYPLBasicAuthCredentialsProvider {
     var username: String? { nil }

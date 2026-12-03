@@ -279,7 +279,7 @@ final class BookCellModelCache: ObservableObject {
     }
 
     /// Evicts stale entries on housekeeping ticks, which stop while the app is
-    /// not visible (PP-5508), and once on each return to visible so entries
+    /// not visible, and once on each return to visible so entries
     /// that aged in the background go at once. A memory warning clears all.
     private func scheduleCleanup(on policy: ActivityPolicy) {
         policy.ticks(for: .housekeeping)
@@ -332,7 +332,7 @@ extension BookCellModelCache {
 
 extension BookCellModelCache {
 
-    /// Called on a memory warning; AppContainer registers it (PP-5580).
+    /// Called on a memory warning; AppContainer registers it.
     public func handleMemoryWarning() {
         let previousCount = cache.count
 

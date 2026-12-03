@@ -24,7 +24,7 @@ import Foundation
 
     /// Lowercased hosts of the library whose credentials `credentialsProvider`
     /// holds. A Basic challenge from any other host, or over plain http, is
-    /// cancelled (PP-5639).
+    /// cancelled.
     private let libraryServiceHosts: Set<String>
 
     /// - Parameter libraryServiceHosts: the hosts of the library the
@@ -43,7 +43,7 @@ import Foundation
     /// - Parameters:
     ///   - challenge: The authentication challenge to respond to.
     ///   - completion: Always called, synchronously.
-    /// COUPLED (PP-4969): `MyBooksDownloadCenter+ChallengeAccount.swift` skips its
+    /// COUPLED: `MyBooksDownloadCenter+ChallengeAccount.swift` skips its
     /// account lookup for any protection space this switch answers WITHOUT
     /// reading `credentialsProvider` — today everything except HTTP basic. Adding
     /// a credential-consuming space here means updating that guard too, or the
@@ -88,7 +88,7 @@ import Foundation
     /// Those callbacks return their disposition rather than passing it to a
     /// completion handler — deliberately, because the completion-handler form of
     /// the delegate requirement can silently fail to register at all under the
-    /// Xcode 26.2 ClangImporter (PP-4895; see the callbacks in
+    /// Xcode 26.2 ClangImporter (see the callbacks in
     /// `MyBooksDownloadCenter` / `TPPNetworkResponder` for the full reasoning).
     /// This is the one place that adapts between the two shapes, so both sites
     /// stay identical and the assumption they rest on is stated once.
