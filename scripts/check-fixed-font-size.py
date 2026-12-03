@@ -496,8 +496,8 @@ def scan_motion(src: Source, only: set[int] | None) -> list[str]:
 # VoiceOver and UI tests find a control by its label, hint and identifier. The
 # rule pairs each removed one with an added one of the same kind in the same
 # file (a reworded label, a modifier moved within the view); a removed label or
-# hint also pairs with an added `.accessibilityHidden(true)` there (the element
-# no longer needs a name). Then it pairs with an added one in another file of
+# hint is also covered by an added `.accessibilityHidden(true)` there (the
+# element no longer needs a name). Then it pairs with an added one in another file of
 # the diff (a view moved or extracted) that has the same argument, or the same
 # qualified name before the argument list (`Strings.Generic.timeElapsedLabel(...)`
 # called with a renamed variable). What is left was deleted. Diff and base modes
@@ -553,7 +553,7 @@ def removed_a11y_findings(diff_text: str) -> list[str]:
                         removed.append((new_path, old_line, kind, arg, raw[1:].strip()))
             old_line += 1
         elif raw.startswith("+"):
-            if new_path:
+            if new_path and in_scope(new_path):
                 if A11Y_REMOVAL_ESCAPE.search(raw):
                     escaped.add(new_path)
                 added.setdefault(new_path, []).extend(a11y_attrs(raw[1:]))
@@ -565,10 +565,10 @@ def removed_a11y_findings(diff_text: str) -> list[str]:
     for rel, ln, kind, arg, text in removed:
         same = added.get(rel, [])
         hit = next((i for i, a in enumerate(same) if a[0] == kind), None)
-        if hit is None and kind in ("label", "hint"):
-            hit = next((i for i, a in enumerate(same) if a[0] == "hidden"), None)
         if hit is not None:
             same.pop(hit)
+        elif kind in ("label", "hint") and any(a[0] == "hidden" for a in same):
+            pass  # one hidden element needs neither its label nor its hint
         else:
             left.append((rel, ln, kind, arg, text))
     findings = []

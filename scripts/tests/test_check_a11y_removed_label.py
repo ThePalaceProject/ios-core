@@ -131,11 +131,31 @@ def test_a_label_moved_with_a_different_value_still_fails(tmp_path):
 def test_an_escape_comment_in_the_file_passes(tmp_path):
     repo = _repo(tmp_path)
     write(repo, "Palace/CatalogUI/CoverView.swift", LABELED.replace(
-        '            .accessibilityLabel(Text("Book cover"))\n',
-        '            // a11y-check: removed-label: the image is decorative; the row reads the title\n'
+        '            .accessibilityIdentifier("book.cover")\n',
+        '            // a11y-check: removed-label: UI tests find the cover by its label now\n'))
+    r = check(repo)
+    assert r.returncode == 0, r.stdout
+
+
+def test_one_hidden_element_covers_both_its_label_and_hint(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/CatalogUI/CoverView.swift", LABELED.replace(
+        '            .accessibilityLabel(Text("Book cover"))\n'
+        '            .accessibilityHint("Opens the book")\n',
         '            .accessibilityHidden(true)\n'))
     r = check(repo)
     assert r.returncode == 0, r.stdout
+
+
+def test_a_matching_label_added_in_a_test_file_is_not_a_move(tmp_path):
+    repo = _repo(tmp_path)
+    write(repo, "Palace/CatalogUI/CoverView.swift",
+          LABELED.replace('            .accessibilityLabel(Text("Book cover"))\n', ""))
+    write(repo, "PalaceTests/CoverTests.swift",
+          'let v = Image("c").accessibilityLabel(Text("Book cover"))\n')
+    r = check(repo)
+    assert r.returncode == 1, r.stdout
+    assert "CoverView.swift:5: removed accessibility label" in r.stdout
 
 
 def test_a_deleted_file_is_not_flagged(tmp_path):
