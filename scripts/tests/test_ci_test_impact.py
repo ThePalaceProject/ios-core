@@ -269,9 +269,15 @@ def _test_tree(tmp_path, files):
 T = "final class {c}: XCTestCase {{\n    func testA() {{ {body} }}\n}}\n"
 
 
-def test_a_test_file_whose_helper_another_test_uses_is_shared(tmp_path):
+@pytest.mark.parametrize("helper", [
+    "final class MockThing {}\n",
+    "struct MockThing {}\n",
+    "enum MockThing { case a }\n",
+    "func MockThing() {}\n",
+])
+def test_a_test_file_whose_helper_another_test_uses_is_shared(tmp_path, helper):
     ix = _test_tree(tmp_path, {
-        "PalaceTests/ATests.swift": T.format(c="ATests", body="") + "final class MockThing {}\n",
+        "PalaceTests/ATests.swift": T.format(c="ATests", body="") + helper,
         "PalaceTests/BTests.swift": T.format(c="BTests", body="_ = MockThing()"),
     })
     assert "MockThing" in ix.shared["PalaceTests/ATests.swift"]
