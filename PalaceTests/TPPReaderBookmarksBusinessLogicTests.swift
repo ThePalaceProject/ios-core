@@ -17,6 +17,7 @@ class TPPReaderBookmarksBusinessLogicTests: XCTestCase {
     var bookmarkBusinessLogic: TPPReaderBookmarksBusinessLogic!
     var bookRegistryMock: TPPBookRegistryMock!
     var libraryAccountMock: TPPLibraryAccountMock!
+    var deletionLog: TPPBookmarkDeletionLog!
     var bookmarkCounter: Int = 0
     let bookIdentifier = "fakeEpub"
 
@@ -66,18 +67,26 @@ class TPPReaderBookmarksBusinessLogicTests: XCTestCase {
         libraryAccountMock = TPPLibraryAccountMock()
         let manifest = Manifest(metadata: Metadata(title: "fakeMetadata"))
         let pub = Publication(manifest: manifest)
+        // Every test uses the same book id and annotation ids, so a deletion
+        // logged by one test would mark the next test's server bookmark as
+        // deleted. Each test gets its own log in its own defaults suite.
+        deletionLog = TPPBookmarkDeletionLog(defaults: Self.testUserDefaults())
         bookmarkBusinessLogic = TPPReaderBookmarksBusinessLogic(
             book: fakeBook,
             r2Publication: pub,
             drmDeviceID: "fakeDeviceID",
             bookRegistryProvider: bookRegistryMock,
-            currentLibraryAccountProvider: libraryAccountMock)
+            currentLibraryAccountProvider: libraryAccountMock,
+            deletionLog: deletionLog)
         bookmarkCounter = 0
     }
 
     override func tearDownWithError() throws {
         try super.tearDownWithError()
         bookmarkBusinessLogic = nil
+        // Writes are asynchronous; let them land before the suite is wiped.
+        deletionLog?._waitForPendingWritesForTesting()
+        deletionLog = nil
         libraryAccountMock = nil
         bookRegistryMock?.registry  = [:]
         bookRegistryMock = nil
