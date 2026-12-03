@@ -7,8 +7,9 @@ attributes, and whitespace that is part of a multi-line string. Each must be
 refused. Every failure of the tool must also be refused (fail closed).
 
 The token dumper is built from scripts/swift-token-dump. Set SWIFT_TOKEN_DUMP
-to a built binary; without one the tool-dependent tests skip locally and fail
-in CI, where tooling-checks builds it.
+to a built binary; without one the tool-dependent tests skip. The
+comment-only-classifier job in tooling-checks builds it and sets
+REQUIRE_SWIFT_TOKEN_DUMP, which turns a missing tool into a failure.
 """
 from __future__ import annotations
 
@@ -34,8 +35,8 @@ _DEFAULT_TOOL = REPO / "scripts/swift-token-dump/.build/release/swift-token-dump
 def tool() -> str:
     path = os.environ.get("SWIFT_TOKEN_DUMP") or str(_DEFAULT_TOOL)
     if not os.access(path, os.X_OK):
-        if os.environ.get("CI"):
-            pytest.fail(f"SWIFT_TOKEN_DUMP is not a built tool in CI: {path}")
+        if os.environ.get("REQUIRE_SWIFT_TOKEN_DUMP"):
+            pytest.fail(f"SWIFT_TOKEN_DUMP is not a built tool: {path}")
         pytest.skip("token dumper not built (swift build -c release in scripts/swift-token-dump)")
     return path
 
@@ -279,18 +280,33 @@ def test_cli_writes_false_when_the_classifier_breaks(repo, tmp_path):
 
 # --- CI builds the tool, so these tests run there -----------------------------
 
-def test_tooling_checks_builds_the_dumper_before_the_pytest_step():
-    """Without the build the tool-dependent tests would fail in CI, not skip."""
+def test_a_ci_job_builds_the_dumper_and_requires_these_tests_to_run():
+    """The tool-dependent tests skip without the tool, so one job must build it
+    and turn a skip into a failure. It is not the required tooling-integrity,
+    which the macOS workflows wait for: a cold build takes minutes."""
     import yaml
-    steps = yaml.safe_load((REPO / ".github/workflows/tooling-checks.yml").read_text())[
-        "jobs"]["tooling-integrity"]["steps"]
+    jobs = yaml.safe_load((REPO / ".github/workflows/tooling-checks.yml").read_text())["jobs"]
+    steps = jobs["comment-only-classifier"]["steps"]
     names = [s.get("name", "") for s in steps]
     build = names.index("Build the token dumper")
-    pytest_step = names.index("pytest detector suite")
-    assert build < pytest_step
+    tests = names.index("Comment-only classifier tests")
+    assert build < tests
     assert "--package-path scripts/swift-token-dump" in steps[build]["run"]
-    assert steps[pytest_step]["env"]["SWIFT_TOKEN_DUMP"].endswith(
-        "scripts/swift-token-dump/.build/release/swift-token-dump")
+    assert "scripts/tests/test_ci_comment_only.py" in steps[tests]["run"]
+    env = steps[tests]["env"]
+    assert env["SWIFT_TOKEN_DUMP"].endswith("scripts/swift-token-dump/.build/release/swift-token-dump")
+    assert env["REQUIRE_SWIFT_TOKEN_DUMP"] == "1"
+    assert all("swift-token-dump" not in str(s) for s in jobs["tooling-integrity"]["steps"])
+
+
+def test_a_required_run_without_the_tool_fails(tmp_path):
+    r = subprocess.run([sys.executable, "-m", "pytest", str(Path(__file__)), "-q", "-p", "no:cacheprovider",
+                        "-k", "test_comment_edits_are_comment_only"],
+                       capture_output=True, text=True,
+                       env={**os.environ, "SWIFT_TOKEN_DUMP": str(tmp_path / "absent"),
+                            "REQUIRE_SWIFT_TOKEN_DUMP": "1"})
+    assert r.returncode != 0, r.stdout
+    assert "is not a built tool" in r.stdout
 
 
 def test_the_swift_syntax_version_is_pinned_exactly():
@@ -424,19 +440,27 @@ def _step(name):
     return next(s for s in _changes_steps() if s.get("name") == name)
 
 
-@pytest.mark.parametrize("event,switch,runs", [
-    ("pull_request", "lint-only", True), ("pull_request", "package", True),
-    ("pull_request", "impact", True), ("pull_request", "off", False),
-    ("pull_request", "", False), ("pull_request", "bogus", False),
-    ("merge_group", "impact", False), ("workflow_dispatch", "lint-only", False),
+@pytest.mark.parametrize("event,switch,runs,builds", [
+    ("pull_request", "lint-only", True, True), ("pull_request", "package", True, True),
+    ("pull_request", "impact", True, True), ("pull_request", "off", False, False),
+    ("pull_request", "", False, False), ("pull_request", "bogus", False, False),
+    ("merge_group", "impact", False, False),
+    ("workflow_dispatch", "", False, True), ("workflow_dispatch", "lint-only", False, True),
 ])
-def test_the_comment_only_check_runs_only_on_switched_on_pull_requests(tmp_path, event, switch, runs):
+def test_the_comment_only_check_runs_only_on_switched_on_pull_requests(tmp_path, event, switch,
+                                                                       runs, builds):
+    """A dispatch (the nightly on develop) only builds, to seed a cache every PR can read."""
     out = tmp_path / "out"
     out.write_text("")
     subprocess.run(["bash", "-c", _step("Check whether a comment-only proposal can apply")["run"]],
                    check=True, capture_output=True,
                    env={**os.environ, "GITHUB_OUTPUT": str(out), "EVENT": event, "SWITCH": switch})
     assert ("run=true" in out.read_text()) is runs
+    assert ("build=true" in out.read_text()) is builds
+    assert _step("Cache the token dumper")["if"] == "steps.comment_only.outputs.build == 'true'"
+    assert _step("Build the token dumper")["if"] == "steps.comment_only.outputs.build == 'true'"
+    assert _step("Classify a comment-only change")["if"] == (
+        "steps.comment_only.outputs.run == 'true' && steps.token_dump.outcome == 'success'")
 
 
 def test_the_proposal_reaches_the_decide_step_and_failures_do_not_fail_the_job():

@@ -66,6 +66,13 @@ and every one under `PalaceTests/MetaTests`, plus the package tests when a
 changed file is under `Palace/Packages/`. `#line` values move when lines are
 added; no gate depends on them, and the nightly full run covers the rest.
 
+A cold build of the tool takes about 6 minutes on an Ubuntu runner. A cache a
+pull request saves serves only that pull request, so the `changes` job also
+builds the tool on `workflow_dispatch` (the nightly run on `develop`), and pull
+requests restore that cache. In tooling-checks the tool and its tests run in
+the `comment-only-classifier` job, not in the required `tooling-integrity`,
+which the macOS workflows wait for.
+
 `scripts/ci-comment-only-validate.py` checks the classifier offline: comments
 stripped from tracked files must be accepted, `scripts/palace_mutate.py`
 mutants must be refused, and every pair accepted in a replay of merged pull

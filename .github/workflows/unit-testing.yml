@@ -80,7 +80,9 @@ jobs:
       # lint-only run. Only on pull requests with the switch at lint-only or
       # above; every failure leaves no proposal or a `full` one, so the full
       # suite runs. The cache key matches tooling-checks', which builds the
-      # same tool.
+      # same tool. A dispatch (the nightly run on develop) builds the tool
+      # without classifying: a cache saved on develop is one every pull request
+      # can restore, while a cache a pull request saves serves only that one.
       - name: Check whether a comment-only proposal can apply
         id: comment_only
         env:
@@ -88,19 +90,22 @@ jobs:
           SWITCH: ${{ vars.CI_TEST_SELECTION }}
         run: |
           case "$EVENT:${SWITCH:-off}" in
-            pull_request:lint-only|pull_request:package|pull_request:impact) echo "run=true" >> "$GITHUB_OUTPUT" ;;
+            pull_request:lint-only|pull_request:package|pull_request:impact)
+              echo "run=true" >> "$GITHUB_OUTPUT"; echo "build=true" >> "$GITHUB_OUTPUT" ;;
+            workflow_dispatch:*)
+              echo "Building the token dumper to seed its cache."; echo "build=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "No comment-only check ($EVENT, switch ${SWITCH:-off})." ;;
           esac
           echo "v=$(swift --version 2>&1 | head -1 | tr -cd '[:alnum:]._-')" >> "$GITHUB_OUTPUT"
       - name: Cache the token dumper
-        if: steps.comment_only.outputs.run == 'true'
+        if: steps.comment_only.outputs.build == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: scripts/swift-token-dump/.build
           key: token-dump-${{ runner.os }}-${{ runner.arch }}-${{ steps.comment_only.outputs.v }}-${{ hashFiles('scripts/swift-token-dump/Package.swift', 'scripts/swift-token-dump/Package.resolved', 'scripts/swift-token-dump/Sources/**') }}
       - name: Build the token dumper
         id: token_dump
-        if: steps.comment_only.outputs.run == 'true'
+        if: steps.comment_only.outputs.build == 'true'
         continue-on-error: true
         timeout-minutes: 10
         run: swift build -c release --package-path scripts/swift-token-dump
