@@ -510,6 +510,24 @@ def test_reference_map_FollowsOneHopThroughATestMock(tree):
                                      "which names RequestExecuting from Palace/Network/Executing.swift"}
 
 
+def test_reference_map_FollowsAHelperInATestFileWithTestClasses(tree):
+    _write(tree, "Palace/Network/Executing.swift", "protocol RequestExecuting {}\n")
+    _write(tree, "PalaceTests/HelperOwnerTests.swift",
+           "import XCTest\nfinal class StubExecutor: RequestExecuting {}\n"
+           "final class HelperOwnerTests: XCTestCase {\n    func testA() {}\n}\n")
+    _write(tree, "PalaceTests/UsesStubTests.swift",
+           "import XCTest\nfinal class UsesStubTests: XCTestCase {\n    func testA() { _ = StubExecutor() }\n}\n")
+    assert "UsesStubTests" in _refs(tree)["Palace/Network/Executing.swift"]
+
+
+def test_reference_map_FollowsAHelperFunctionInASupportFile(tree):
+    _write(tree, "Palace/Network/Executing.swift", "protocol RequestExecuting {}\n")
+    _write(tree, "PalaceTests/Mocks/Factory.swift", "func makeExecutor() -> RequestExecuting? { nil }\n")
+    _write(tree, "PalaceTests/UsesFactoryFuncTests.swift",
+           "import XCTest\nfinal class UsesFactoryFuncTests: XCTestCase {\n    func testA() { _ = makeExecutor() }\n}\n")
+    assert "UsesFactoryFuncTests" in _refs(tree)["Palace/Network/Executing.swift"]
+
+
 def test_reference_map_DoesNotFollowASecondHop(tree):
     _write(tree, "Palace/Network/Executing.swift", "protocol RequestExecuting {}\n")
     _write(tree, "PalaceTests/Mocks/ExecutorMock.swift", "final class ExecutorMock: RequestExecuting {}\n")
@@ -529,6 +547,18 @@ def test_reference_map_DoesNotFollowASecondHop(tree):
 def test_reference_map_AFileWithATopLevelDeclarationItCannotReadIsLeftOut(tree, decl):
     _write(tree, "Palace/Utilities/Odd.swift", f"struct Readable {{}}\n{decl}\n")
     assert "Palace/Utilities/Odd.swift" not in _refs(tree)
+
+
+def test_reference_map_ABraceInATopLevelStringDoesNotHideAnUnreadDeclaration(tree):
+    _write(tree, "Palace/Utilities/Odd.swift",
+           'struct Readable {}\nlet template = "{name"\nprivate(set) var sharedCounter = 0\n')
+    assert "Palace/Utilities/Odd.swift" not in _refs(tree)
+
+
+def test_reference_map_AKeywordInATopLevelStringIsNotADeclaration(tree):
+    _write(tree, "Palace/Utilities/Words.swift",
+           'struct Words {}\nlet phrase = Words.self; let label = "var class func"\n')
+    assert "Palace/Utilities/Words.swift" in _refs(tree)
 
 
 def test_reference_map_MembersStringsAndCommentsAreNotUnreadDeclarations(tree):
