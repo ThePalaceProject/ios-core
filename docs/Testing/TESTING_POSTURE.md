@@ -34,7 +34,7 @@ Last updated: 2026-07-08
 | Chaos | 2 test files | Fully automated | Yes (in unit suite) |
 | Fuzz | 3 test files + 9 corpus | Fully automated | Yes (in unit suite) |
 | Performance | 2 test files + scripts | Manual + scripted | No |
-| Accessibility | Static analysis + audit | Ledger (non-blocking) | Partial |
+| Accessibility | Changed-file label check + audit | `verify-pr.sh` | Partial |
 | Manual device | Checklist-driven | Not automatable | No |
 
 ## Tool Inventory
@@ -108,7 +108,6 @@ For unit/integration tests this criterion is enforced by mutation testing + the 
 - `non-drm-build.yml`: builds `Palace-noDRM` on PRs that change its inputs; its `build-nodrm` job is a required check
 - Both macOS workflows start with a `preflight` job (`scripts/ci-preflight-wait.py`) that waits up to 20 minutes for `tooling-integrity`, `flake-lint` and `pr-text` on the PR's head commit. A red one at the deadline means no macOS job starts, and `build-and-test` and `build-nodrm` fail (`build-nodrm` fails on Ubuntu); an API error, or a check still absent or running at the deadline, starts the macOS jobs. The merge queue, a dispatch and a Dependabot PR do not wait. After a red preflight with no new push, "Re-run failed jobs" on each of the two workflows starts its build.
 - `ui-journeys.yml`: fixture-backed XCUITest journeys on PRs that change the app, the journeys or the project (not required)
-- `ledger.yml` — Ledger + QAAtlas + AccessLint (non-blocking)
 
 ## Pre-PR Verification
 

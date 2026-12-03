@@ -8,6 +8,7 @@ library account, no network and no private tooling.
 | Sign in and borrow | `SignInAndBorrowJourneyTests` | Settings shows the account signed in; after one borrow the book becomes readable and My Books holds exactly that one book |
 | Resume reading | `ResumeReadingJourneyTests` | After reading to the last chapter and relaunching, reopening the book shows that chapter, not the first |
 | Close an audiobook while it loads | `AudiobookCloseMidLoadJourneyTests` | With the open held mid-load, closing the player leaves the Listen button usable, with no spinner, alert or error text, and a second open also leaves it usable with no error (PP-5302) |
+| Accessibility audit | `AccessibilityAuditTests`, `AccessibilityAuditLargestTextTests` | Records Apple's accessibility audit on seven screens at the default and largest text size; see [`accessibility-audit-coverage.md`](accessibility-audit-coverage.md) |
 
 ## Run them
 

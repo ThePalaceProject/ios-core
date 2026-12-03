@@ -52,7 +52,7 @@ SKIPPABLE = (
     ".simdrive/*",
     "tools/*",              # local orchestration helpers, not invoked by CI tests
     "fastlane/*", "Gemfile", "Gemfile.lock",   # release lanes; the test path does not use fastlane
-    "LICENSE", "qaatlas.yml", "muter.conf.yml", ".jira-config.template",
+    "LICENSE", "muter.conf.yml", ".jira-config.template",
 )
 
 # Relevant even though a SKIPPABLE pattern matches them.

@@ -925,9 +925,10 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
             }
         }
 
-        // Navigate to Holds tab for hold-related notifications. Taps are
-        // user-initiated, so waiting on `awaitReady()` is acceptable; the
-        // decision lives in `decideHoldNavigation(...)` so it is testable.
+        // Navigate to Holds tab for hold-related notifications. The readiness
+        // wait is bounded, so the system completion handler below is always
+        // called; the decision lives in `decideHoldNavigation(...)` so it is
+        // testable.
         if isHoldNotification {
             // Box the non-`Sendable` UNUserNotificationCenter completion handler so
             // it can cross into the `@Sendable @MainActor` navigation Task; it is
@@ -969,7 +970,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         case skipUnsupportedReservations
         /// Skip navigation — no current account.
         case skipNoCurrentAccount
-        /// Skip navigation — awaitReady() failed (e.g. `.detailsFailed`).
+        /// Skip navigation — the readiness wait failed or timed out.
         case skipDetailsFailed
     }
 
@@ -980,17 +981,23 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
     /// account-state check here, then performs side-effecting navigation
     /// on the `.navigate` outcome.
     ///
-    /// - Parameter currentAccount: the account to check; pass
-    ///   `accountsManager.currentAccount` from production.
+    /// - Parameters:
+    ///   - currentAccount: the account to check; pass
+    ///     `accountsManager.currentAccount` from production.
+    ///   - readinessTimeout: bound on the readiness wait. The notification
+    ///     center's completion handler is called only after this returns.
     /// - Returns: navigation outcome; caller performs the actual
     ///   `tabRouterHub.navigate(to: .holds)` side effect on `.navigate`.
-    static func decideHoldNavigation(currentAccount: Account?) async -> HoldNavigationOutcome {
+    static func decideHoldNavigation(
+        currentAccount: Account?,
+        readinessTimeout: TimeInterval = Account.defaultReadinessTimeout
+    ) async -> HoldNavigationOutcome {
         guard let currentAccount = currentAccount else {
             return .skipNoCurrentAccount
         }
         let details: AccountDetails
         do {
-            details = try await currentAccount.awaitReady()
+            details = try await currentAccount.awaitReady(timeout: readinessTimeout)
         } catch {
             return .skipDetailsFailed
         }
