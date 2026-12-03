@@ -528,6 +528,9 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
         let poster = HeldBookmarkPost()
         let backed = useProductionBookmarkStore(poster: poster)
 
+        // A post that should not start is answered at once, so a regression
+        // fails on the count below instead of waiting on an unanswered post.
+        poster.answersAtOnce = true
         logic.postBookmark(Self.makeBookmark(annotationId: nil, href: "/one.html"))
         await joinServerSync()
 
@@ -589,16 +592,23 @@ private final class HeldBookmarkPost: @unchecked Sendable {
 
     private var _postCount = 0
     var postCount: Int { lock.withLock { _postCount } }
+    private var _answersAtOnce = false
+    /// When set, a post is answered with a failure as soon as it starts.
+    var answersAtOnce: Bool {
+        get { lock.withLock { _answersAtOnce } }
+        set { lock.withLock { _answersAtOnce = newValue } }
+    }
 
     func post(_ bookmark: TPPReadiumBookmark, _ bookID: String,
               _ completion: @escaping (AnnotationResponse?) -> Void) {
-        let waiters = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+        let (waiters, answerNow) = lock.withLock { () -> ([CheckedContinuation<Void, Never>], Bool) in
             _postCount += 1
-            completions.append(completion)
+            if !_answersAtOnce { completions.append(completion) }
             defer { postWaiters = [] }
-            return postWaiters
+            return (postWaiters, _answersAtOnce)
         }
         waiters.forEach { $0.resume() }
+        if answerNow { completion(AnnotationResponse(serverId: nil, timeStamp: nil)) }
     }
 
     /// Returns once a post has started, without a wall-clock deadline.
