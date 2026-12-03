@@ -11,6 +11,10 @@
 #   - DEVELOPMENT_TEAM = <real 10-char id>   (provide locally, not in git; blank
 #                                             `DEVELOPMENT_TEAM = ""` is allowed)
 #   - PROVISIONING_PROFILE = <uuid>          (per-machine profile UUID — never commit)
+#   - PROVISIONING_PROFILE_SPECIFIER = <name> (profile name; blank `""` is allowed)
+#
+# Each key may carry an SDK condition, as Xcode writes it in a pbxproj:
+# `"DEVELOPMENT_TEAM[sdk=iphoneos*]" = <id>;`.
 #
 # Operates on ADDED diff lines (leading '+') so it prevents NEW leaks without
 # firing on values already committed (which are cleaned out separately). A
@@ -57,8 +61,11 @@ RELEVANT_ADDED="$(printf '%s\n' "$DIFF" | awk '
 ')"
 
 # DEVELOPMENT_TEAM: trailing ';' (pbxproj) OR end-of-line (xcconfig has no ';').
+# KEY_END matches the end of a key: an optional `[sdk=...]` condition and the
+# closing quote Xcode puts around a conditional key.
+KEY_END='(\[[^]]*\])?"?[[:space:]]*=[[:space:]]*'
 FINDINGS="$(printf '%s\n' "$RELEVANT_ADDED" | grep -nE \
-  'CODE_SIGN_STYLE[[:space:]]*=[[:space:]]*Automatic|DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*"?[A-Z0-9]{10}"?[[:space:]]*(;|$)|PROVISIONING_PROFILE[[:space:]]*=[[:space:]]*"?[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}' \
+  "CODE_SIGN_STYLE${KEY_END}\"?Automatic|DEVELOPMENT_TEAM${KEY_END}\"?[A-Z0-9]{10}\"?[[:space:]]*(;|\$)|PROVISIONING_PROFILE${KEY_END}\"?[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|PROVISIONING_PROFILE_SPECIFIER${KEY_END}(\"[^\"]+\"|[^\";[:space:]]+)" \
   2>/dev/null || true)"
 
 # Drop allowlisted lines.

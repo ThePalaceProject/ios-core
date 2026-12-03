@@ -127,10 +127,13 @@ fi
 # Repo rule: never commit code-signing info (team ID / provisioning profile) and
 # never add Automatic signing. Bash detector (not python), so invoked directly
 # rather than via run_m1_check. Diff-based — blocks NEW signing info only.
+# Like the secret-basename list above, it blocks in every mode: a team ID or
+# profile in history cannot be taken back by a later fix.
+SIGNING_BLOCK=0
 if [[ -f "$REPO_ROOT_M1/scripts/check-no-committed-signing.sh" ]]; then
   if ! _ns_out=$(bash "$REPO_ROOT_M1/scripts/check-no-committed-signing.sh" "$M1_DIFF" 2>&1); then
     echo "$_ns_out" >&2
-    M1_FAIL=$((M1_FAIL + 1))
+    SIGNING_BLOCK=1
   fi
 fi
 
@@ -162,6 +165,11 @@ elif [[ -f "$REPO_ROOT_M1/scripts/check-doc-references-resolve.py" ]] \
 fi
 
 m1_enforce "$M1_FAIL"
+
+if (( SIGNING_BLOCK )); then
+  echo "ERROR: pre-commit hook — refusing to commit code-signing info (see [no-signing] above). This check blocks in every mode." >&2
+  exit 1
+fi
 
 # Friendly nudge — non-blocking. Only print if anything is staged at all.
 echo "pre-commit: ok. Tip — run 'scripts/verify-pr.sh --quick' before pushing."
