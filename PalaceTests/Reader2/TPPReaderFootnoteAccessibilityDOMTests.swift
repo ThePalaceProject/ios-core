@@ -548,6 +548,18 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(outcome, .finished)
   }
 
+  /// WebKit can report the finish before the test starts waiting; the waiter
+  /// keeps it and returns it at once.
+  func testLoadWaiter_whenNavigationFinishedBeforeTheWait_returnsFinishedWithoutWaitingForItsBound() async {
+    let waiter = LoadWaiter()
+    waiter.waitOutBound = { _ in await Self.boundThatNeverEnds() }
+    waiter.navigationDidFinish()
+
+    let outcome = await waiter.awaitLoad(within: .seconds(100))
+
+    XCTAssertEqual(outcome, .finished)
+  }
+
   func testLoadWaiter_whenWebContentProcessTerminates_reportsItInsteadOfWaiting() async {
     let waiter = LoadWaiter()
     waiter.waitOutBound = { _ in
