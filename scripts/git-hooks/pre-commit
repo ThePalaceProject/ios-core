@@ -53,6 +53,22 @@ EOF
   exit 1
 fi
 
+# The same refusal for secret-shaped VALUES on added lines in any file (API
+# keys, private keys, high-entropy key/token assignments in Swift and plists).
+# Blocks in every mode. Known fake fixtures are listed by fingerprint in
+# config/ci/secret-content-allowlist.txt; CI runs the same check on the PR diff.
+SECRET_SCAN="$(cd "$(dirname "$0")/../.." && pwd)/scripts/check-secret-content.py"
+if [[ -f "$SECRET_SCAN" ]]; then
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "pre-commit: python3 not found; skipping the secret content scan (CI still runs it)." >&2
+  elif ! python3 "$SECRET_SCAN" --quiet >&2; then
+    echo "ERROR: pre-commit hook — refusing to commit secret-shaped values (listed above)." >&2
+    echo "Move each value to a gitignored file or a CI secret, and rotate it if it was real. A known" >&2
+    echo "fake fixture goes in config/ci/secret-content-allowlist.txt by its fingerprint." >&2
+    exit 1
+  fi
+fi
+
 # =============================================================================
 # M1 Universal-Rigor Floor (swarm_M1_83be56fc) — diff-only gates
 # =============================================================================

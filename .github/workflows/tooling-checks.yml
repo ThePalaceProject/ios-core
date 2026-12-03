@@ -497,6 +497,26 @@ jobs:
           fi
           python3 scripts/check-fixed-font-size.py --base "origin/${BASE}"
 
+      # Secret-shaped values (API keys, private keys, high-entropy key/token
+      # assignments) on lines the PR adds, in any file. The commit hook runs the
+      # same script on the staged diff; this catches a commit made without it.
+      - name: no secret-shaped values in the PR's added lines
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/check-secret-content.py ]; then
+            echo "::error::scripts/check-secret-content.py is missing — the gate cannot run."
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet "origin/${BASE}^{commit}" >/dev/null; then
+            echo "::error::origin/${BASE} is not fetched; the secret scan cannot diff against it."
+            exit 1
+          fi
+          if ! git merge-base "origin/${BASE}" HEAD >/dev/null; then
+            echo "::error::HEAD shares no history with origin/${BASE}; the secret scan cannot diff against it."
+            exit 1
+          fi
+          python3 scripts/check-secret-content.py --base "origin/${BASE}"
+
       # Print the `// Known:` markers (tests that keep behavior suspected to be
       # wrong) to the job summary: the PR's additions first, then the whole tree.
       # Informational; a marker without a PP key is a warning here and fails the
