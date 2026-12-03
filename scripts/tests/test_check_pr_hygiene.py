@@ -992,11 +992,18 @@ def test_a_sha_list_without_parents_still_matches_cited_commits(tmp_path):
     assert run_commits(tmp_path, _reviewed_at("e49d31661"), commits).returncode == 1
 
 
+# A fixed date makes the scratch repository's SHAs the same on every run. With
+# this date the reviewed commit's first 9 characters are all digits, which the
+# checker does not read as a commit, so the test must cite the full SHA.
+_FIXED_GIT_DATE = "1700000010 +0000"
+
+
 def _git(repo: Path, *args: str) -> str:
     env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          check=True, env=env).stdout.strip()
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+           "GIT_AUTHOR_DATE": _FIXED_GIT_DATE, "GIT_COMMITTER_DATE": _FIXED_GIT_DATE}
+    return subprocess.run(["git", "-c", "commit.gpgsign=false", "-C", str(repo), *args],
+                          capture_output=True, text=True, check=True, env=env).stdout.strip()
 
 
 def test_git_range_reads_the_commits_from_local_history(tmp_path):
@@ -1018,7 +1025,7 @@ def test_git_range_reads_the_commits_from_local_history(tmp_path):
     _git(repo, "checkout", "-q", "feature")
     _git(repo, "merge", "-q", "--no-edit", "develop")
     body_file = tmp_path / "body.md"
-    body_file.write_text(_reviewed_at(reviewed[:9]))
+    body_file.write_text(_reviewed_at(reviewed))
 
     def run_range():
         return subprocess.run([sys.executable, str(_SCRIPT), "--title", CLEAN_TITLE, "--body-file",
