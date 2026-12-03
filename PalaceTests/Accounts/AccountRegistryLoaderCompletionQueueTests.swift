@@ -292,17 +292,17 @@ final class AccountRegistryLoaderCompletionQueueTests: PalaceWiringTestCase {
         let loader = makeLoader(store: AccountRegistryStore<Account>())
         loader.crawlerFetcher = fetcher
         let recorder = CompletionRecorder()
-        let completed = expectation(description: "the cancelled load completes")
 
         loader.loadCatalogs { @Sendable success in
             recorder.record(success: success, onMain: Thread.isMainThread)
-            completed.fulfill()
         }
         await fetcher.waitUntilEntered()
         loader.cancelBackgroundWork()
         fetcher.open()
-        await fulfillment(of: [completed], timeout: 5)
+        // Cancelled tasks stay in the owned registry until they finish, so this
+        // joins the cancelled crawl; the drain then runs its main-queue completion.
         await loader._awaitCatalogLoadForTesting()
+        await drainMainQueue()
 
         XCTAssertEqual(recorder.success, false)
         XCTAssertEqual(recorder.onMain, true)
