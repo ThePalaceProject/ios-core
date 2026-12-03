@@ -148,7 +148,13 @@ def test_commit_msg_hook_runs_nothing_from_the_home_directory(tmp_path, repo):
 
 def test_pre_push_hook_runs_nothing_from_the_home_directory(tmp_path, repo):
     home = _home_with_tool_hooks(tmp_path)
-    r = subprocess.run(["bash", str(REPO / "scripts/git-hooks/pre-push"), "origin", "url"], cwd=repo,
+    # Runners with Git LFS installed set filter.lfs.required, so the hook hands
+    # the push to `git lfs pre-push`, which needs a real remote.
+    subprocess.run(["git", "-C", str(repo), "config", "--local", "filter.lfs.required", "true"], check=True)
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(remote)], check=True)
+    r = subprocess.run(["bash", str(REPO / "scripts/git-hooks/pre-push"), "origin", str(remote)], cwd=repo,
                        input="", capture_output=True, text=True,
                        env={**os.environ, "HOME": str(home), "SKIP_VERIFY_PR": "1"})
     assert r.returncode == 0, r.stdout + r.stderr
