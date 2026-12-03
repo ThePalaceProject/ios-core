@@ -215,7 +215,7 @@ def _gate_repo(tmp_path: Path, test_classes=ALL_TEST_CLASSES, files=None) -> Pat
 
 
 def _run_gate(repo: Path, tmp_path: Path, log: str, rc: int = 0,
-              extra_env=None) -> subprocess.CompletedProcess:
+              extra_env=None, remote_ref=None) -> subprocess.CompletedProcess:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / "xcodebuild"
@@ -257,7 +257,10 @@ def _run_gate(repo: Path, tmp_path: Path, log: str, rc: int = 0,
     env.pop("PRE_PUSH_TESTS_SIM_ID", None)
     env.update(extra_env or {})
     head = _git(repo, "rev-parse", "HEAD").strip()
-    refs = f"refs/heads/main {head} refs/heads/main {'0' * 40}\n"
+    # The remote ref is the branch being pushed, as in a real push.
+    branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    remote_ref = remote_ref or f"refs/heads/{'main' if branch == 'HEAD' else branch}"
+    refs = f"refs/heads/main {head} {remote_ref} {'0' * 40}\n"
     return subprocess.run(
         ["bash", "scripts/pre-push-test-gate.sh", "origin", str(tmp_path / "origin.git")],
         cwd=repo, env=env, input=refs, capture_output=True, text=True, timeout=120,
@@ -654,6 +657,40 @@ def test_a_feature_branch_itself_is_diffed_against_its_integration_branch(tmp_pa
     _commit(repo, "Palace/Widget.swift", "struct Widget { let id = 1 }\n")
 
     result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert "GadgetTests" in _selected(tmp_path) and "WidgetTests" in _selected(tmp_path)
+
+
+def _with_child_feature_branch(repo: Path) -> None:
+    """origin/feature/child is cut from feature/x: a stacked feature branch."""
+    _git(repo, "checkout", "-q", "-b", "feature/child")
+    _commit(repo, "README.md", "child\n")
+    _git(repo, "push", "-q", "-u", "origin", "feature/child")
+    _git(repo, "checkout", "-q", "feature/x")
+
+
+def test_a_feature_branch_with_a_child_feature_branch_is_not_diffed_against_the_child(tmp_path):
+    """A branch cut from this one is never its base: against the child the range
+    would hold only the newest commits, or nothing."""
+    repo = _feature_repo(tmp_path)
+    _with_child_feature_branch(repo)
+    _commit(repo, "Palace/Widget.swift", "struct Widget { let id = 1 }\n")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log", remote_ref="refs/heads/feature/x")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert "GadgetTests" in _selected(tmp_path) and "WidgetTests" in _selected(tmp_path)
+
+
+def test_a_detached_head_pushed_to_a_feature_branch_is_diffed_against_main(tmp_path):
+    """No branch name to exclude; the pushed remote ref from stdin names it."""
+    repo = _feature_repo(tmp_path)
+    _with_child_feature_branch(repo)
+    _commit(repo, "Palace/Widget.swift", "struct Widget { let id = 1 }\n")
+    _git(repo, "checkout", "-q", "--detach")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log", remote_ref="refs/heads/feature/x")
 
     assert (tmp_path / "xcodebuild-args").exists(), result.stderr
     assert "GadgetTests" in _selected(tmp_path) and "WidgetTests" in _selected(tmp_path)

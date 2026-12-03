@@ -915,6 +915,11 @@ def test_an_xcodebuild_that_ignores_sigint_and_sigterm_is_killed_and_the_report_
     # the step, not by a tight window (one run was killed at 22.6 s against a
     # 21.5 s limit at load 95).
     assert at[2] - at[1] >= grace - 0.2 and at[3] - at[2] >= grace - 0.2, f"signal times {at}"
+    # ...and no more than its two graces in all: a schedule that waits longer
+    # (or adds a step) fails here whatever the load did to the start.
+    assert at[3] - at[1] <= 2 * grace + 1.5, f"signal times {at}"
+    hard_stop = step - reserve - 2 * grace
+    assert f"{hard_stop}s into the {step}s step" in r.stdout, "the hard stop is scheduled from the step"
     # The escalation's own SIGKILL ended it, not the backstop two seconds later.
     assert "a pass started as the hard stop fell" not in r.stdout
     kill_at = at[3]
