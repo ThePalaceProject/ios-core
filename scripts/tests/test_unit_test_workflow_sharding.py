@@ -326,3 +326,46 @@ def test_the_impact_stage_fetches_the_coverage_map_and_its_distance_from_the_bas
     assert "[ -f coverage-map/coverage-map.json ] && MAP+=(--coverage-map coverage-map/coverage-map.json)" in propose
     assert '[ -f map-behind.txt ] && MAP+=(--map-behind "$(cat map-behind.txt)")' in propose
     assert '"${MAP[@]}"' in propose
+
+
+DISPATCH_ON_DEVELOP = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop'"
+
+
+def test_a_dispatched_run_on_develop_records_coverage_and_builds_the_map():
+    """The nightly dispatch is the only run that writes class records; the
+    map job joins every shard's records, and the changes job reads the map
+    by the artifact name this job uploads."""
+    shard = next(s for s in _steps("test") if s.get("id") == "tests")
+    env = shard["env"]["TEST_RUNNER_PALACE_COVERAGE_MAP_DIR"]
+    assert DISPATCH_ON_DEVELOP in env and "coverage-records" in env and "|| ''" in env
+    observer = (REPO / "PalaceTests/Coverage/CoverageMapObserver.swift").read_text()
+    assert 'directoryKey = "PALACE_COVERAGE_MAP_DIR"' in observer
+    up = next(s for s in _steps("test") if s.get("name") == "Upload coverage records")
+    assert DISPATCH_ON_DEVELOP in up["if"] and "!cancelled()" in up["if"]
+    assert up["with"]["name"] == "coverage-records-${{ matrix.shard }}"
+    assert up["with"]["path"] == "${{ runner.temp }}/coverage-records/"
+
+    job = JOBS["coverage-map"]
+    assert set(job["needs"]) >= {"build", "test", "build-and-test"}
+    assert "always()" in job["if"] and DISPATCH_ON_DEVELOP in job["if"]
+    assert "needs.build.result == 'success'" in job["if"]
+    names = {s.get("with", {}).get("name") or s.get("with", {}).get("pattern")
+             for s in job["steps"] if "download-artifact" in s.get("uses", "")}
+    assert names == {"test-products", "coverage-records-*"}
+    build = next(s for s in job["steps"] if s.get("name") == "Build the coverage map")
+    assert build["env"]["PASSED"] == "${{ needs.build-and-test.result == 'success' }}"
+    run = build["run"]
+    assert "scripts/ci-coverage-map.py build" in run and '--suite-passed "$PASSED"' in run
+    assert '--commit "$GITHUB_SHA"' in run and "--out coverage-map/coverage-map.json" in run
+    assert 'RECORDS+=(--records "$d")' in run
+    assert '[ "${#BINS[@]}" -eq 1 ]' in run
+    upload = next(s for s in job["steps"] if "upload-artifact" in s.get("uses", ""))
+    assert upload["with"]["name"] == "test-coverage-map"
+    assert upload["with"]["if-no-files-found"] == "error"
+    fetch = _changes_step("Fetch the coverage map")["run"]
+    assert ".name == \"test-coverage-map\"" in fetch and "coverage-map/coverage-map.json" in fetch
+
+
+def test_the_coverage_map_job_is_not_a_required_input_of_the_gate():
+    """It runs after the gate on the nightly only; a pull request never waits on it."""
+    assert "coverage-map" not in JOBS["build-and-test"]["needs"]

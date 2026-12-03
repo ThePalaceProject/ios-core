@@ -210,6 +210,17 @@ declaration the patterns cannot read (an indented declaration inside `#if`,
 change to it runs the full suite. On develop at 2026-12-02, 643 of 644 app files
 are in the map, with a median of 7 classes per file; 99 are named by no test.
 
+**Where the map is built.** A dispatched Unit Tests run on develop (the
+nightly, which `nightly.yml` starts) sets `TEST_RUNNER_PALACE_COVERAGE_MAP_DIR`
+on every shard, and each shard uploads `coverage-records-<n>`. The
+`coverage-map` job then joins the records with `Palace.debug.dylib` from the
+test products and uploads `test-coverage-map` (the coverage map and the
+reference map at that commit), with `suite_passed` taken from `build-and-test`.
+It is not a required check and no pull request runs it. GitHub runs a schedule
+only from the default branch, so the nightly dispatch, and with it the map,
+starts once `nightly.yml` is on `main`; until then a map exists only after a
+dispatch by hand on develop, and without one every app change runs full.
+
 **The impact stage** (`CI_TEST_SELECTION=impact`) selects for an app source
 change the union of: the classes the coverage map lists for each changed app
 file, the classes the reference map lists for it, every test class the

@@ -588,6 +588,10 @@ jobs:
           # A shard ran 21-28 minutes on 2026-12-01, so 35 leaves headroom
           # for a slow simulator start or the serial pass's launch.
           SHARD_BUDGET_SECONDS: '2100'
+          # A dispatched run on develop (the nightly) records which app code
+          # each class ran, for the coverage map (coverage-map job below).
+          # Empty elsewhere, which leaves PalaceTests' CoverageMapObserver off.
+          TEST_RUNNER_PALACE_COVERAGE_MAP_DIR: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop') && format('{0}/coverage-records', runner.temp) || '' }}
         run: |
           set -o pipefail
           scripts/ci-run-test-shard.sh \
@@ -601,6 +605,17 @@ jobs:
       # has to download the xcresult to find out. The 2026-09 census traced the
       # allowance kills to memory pressure on this 3-CPU / 7 GB runner; each
       # spindump XCTest attached to a failure is summarized in one line.
+      - name: Upload coverage records
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-records-${{ matrix.shard }}
+          path: ${{ runner.temp }}/coverage-records/
+          retention-days: 3
+          if-no-files-found: warn
+          overwrite: true
+
       - name: Runner memory and hang diagnostics
         if: always()
         continue-on-error: true
@@ -933,6 +948,69 @@ jobs:
   # `changes` job found nothing that can affect the tests (build, test and
   # report then report `skipped`, which this job reads as a pass only then).
   # In the merge queue it passes on a green build with test and report skipped.
+  # Builds the coverage map for the impact stage of test selection
+  # (docs/architecture/ci-test-selection.md) on a dispatched run on develop,
+  # which nightly.yml starts every night. GitHub runs a schedule only from the
+  # default branch, so the nightly dispatch starts once nightly.yml is on main;
+  # a dispatch by hand on develop builds a map too. The map joins every
+  # shard's class records with the app binary from the test products. A run
+  # that did not pass still uploads its map, marked suite_passed=false, which
+  # the selector refuses. Not a required check, and no pull request runs it.
+  coverage-map:
+    needs: [build, test, build-and-test]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts
+            Palace
+            PalaceTests
+            .github
+
+      - name: Download test products
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-products
+          path: ${{ runner.temp }}/plan
+
+      # One directory per shard; a class or launch record in several is joined.
+      - name: Download coverage records
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-records-*
+          path: ${{ runner.temp }}/records
+
+      - name: Build the coverage map
+        env:
+          PASSED: ${{ needs.build-and-test.result == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/Build" coverage-map
+          zstd -dc "$RUNNER_TEMP/plan/Products.tar.zst" | tar -xf - -C "$RUNNER_TEMP/Build"
+          mapfile -t BINS < <(find "$RUNNER_TEMP/Build/Products" -path '*/Palace.app/Palace.debug.dylib')
+          [ "${#BINS[@]}" -eq 1 ] || { echo "::error::expected one Palace.debug.dylib, found ${#BINS[@]}"; exit 1; }
+          RECORDS=()
+          for d in "$RUNNER_TEMP"/records/coverage-records-*/; do RECORDS+=(--records "$d"); done
+          [ "${#RECORDS[@]}" -gt 0 ] || { echo "::error::no shard uploaded coverage records"; exit 1; }
+          python3 scripts/ci-coverage-map.py build --binary "${BINS[0]}" "${RECORDS[@]}" \
+            --commit "$GITHUB_SHA" --suite-passed "$PASSED" --out coverage-map/coverage-map.json \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci-test-impact.py reference-map --out coverage-map/reference-map.json
+
+      - name: Upload the coverage map
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-coverage-map
+          path: coverage-map/
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+
   build-and-test:
     needs: [changes, preflight, build, test, report]
     if: always()
