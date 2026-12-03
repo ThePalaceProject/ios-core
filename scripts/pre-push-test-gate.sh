@@ -40,8 +40,8 @@
 # The harness's existing STANZA_THRESHOLD_LOC bypass for commit-msg is
 # independent of this hook.
 #
-# This hook is OFF BY DEFAULT. Wire it up explicitly via:
-#   scripts/install-git-hooks.sh --with-pre-push-tests
+# This hook is OFF BY DEFAULT. To use it, point a pre-push hook at it, e.g.
+#   ln -s ../../scripts/pre-push-test-gate.sh .git/hooks/pre-push
 
 set -uo pipefail
 

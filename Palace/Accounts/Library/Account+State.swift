@@ -39,8 +39,9 @@ extension Account {
         /// Written against the prior account UUID when the user switches
         /// libraries. Not a load failure: the account is just no longer
         /// current. Awaiters on that UUID fail fast with
-        /// `AccountLoadError.evicted(reason:)` instead of hanging. Overwritten
-        /// via `.basicInfoLoaded` if the UUID becomes current again.
+        /// `AccountLoadError.evicted(reason:)` instead of hanging. If the UUID
+        /// becomes current again, `AuthDocumentLoader.driveCurrentAccountAuthDocIfNeeded()`
+        /// refetches it and the state goes straight to `.detailsLoading`.
         case detailsEvicted(AccountEvictionReason)
     }
 

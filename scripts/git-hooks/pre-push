@@ -3,8 +3,7 @@
 #
 # Purpose:
 #   Run the local pre-PR self-check before pushing, so failures surface here
-#   instead of burning a CI cycle. Preserves Git LFS push behavior and chains
-#   to the maintainer's harness gate hook when installed.
+#   instead of burning a CI cycle. Preserves Git LFS push behavior.
 #
 #   Set SKIP_VERIFY_PR=1 to bypass the verify-pr.sh run on a one-off
 #   (e.g. when pushing a docs-only branch you've already validated):
@@ -15,7 +14,7 @@
 #   (run from the repo root; one-time)
 #
 # Arguments:
-#   $@ — forwarded to git lfs pre-push (and the harness hook) verbatim.
+#   $@ — forwarded to git lfs pre-push verbatim.
 
 set -euo pipefail
 
@@ -50,14 +49,6 @@ unrelated to your change), use:
 EOF
     exit 1
   fi
-fi
-
-# --- Optional harness gate chain ----------------------------------------------
-# If a maintainer-local gate hook is installed, defer to it AFTER
-# verify-pr.sh has succeeded.
-HARNESS_HOOK="$HOME/harness/core/hooks/pre-push-check.sh"
-if [[ -x "$HARNESS_HOOK" ]]; then
-  exec "$HARNESS_HOOK" "$@"
 fi
 
 exit 0
