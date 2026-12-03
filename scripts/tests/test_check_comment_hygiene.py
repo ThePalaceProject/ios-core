@@ -303,3 +303,68 @@ def test_doc_comment_known_marker_keeps_its_key(tmp_path):
     write(repo, "PalaceTests/T.swift", "import XCTest\n/// Known: PP-1234 kept for now\n")
     r = run(repo, "--diff", str(_staged_diff(repo, tmp_path)))
     assert r.returncode == 0, r.stdout
+
+
+# A path into one machine's local tooling means nothing to a reader of the
+# shared repo. It is checked on the whole tree: no comment in it names one.
+
+@pytest.mark.parametrize("comment", [
+    "// Mirrors ~/harness/tool.sh.",
+    "// Logged by $HOME/harness/run.",
+    "/// See /Users/someone/harness/notes.yml",
+    "// Recorded under ~/.heka/notes.",
+])
+def test_a_local_tooling_path_is_reported_on_the_whole_tree(tmp_path, comment):
+    write(tmp_path, "Palace/A.swift", f"import Foundation\n{comment}\n")
+    r = run(tmp_path)
+    assert r.returncode == 1, r.stdout
+    assert "Palace/A.swift:2: local tooling path" in r.stdout, r.stdout
+
+
+def test_the_word_harness_and_a_string_path_are_not_reported(tmp_path):
+    write(tmp_path, "PalaceTests/T.swift",
+          'import XCTest\n// The test harness resets the registry between cases.\n'
+          'let p = "~/harness/tool.sh"\n')
+    assert run(tmp_path).returncode == 0
+
+
+# An ALL-CAPS heading in a comment is a changed-line rule, like a Jira key:
+# about a dozen predate it, so the whole-tree run reports them only on request.
+
+@pytest.mark.parametrize("comment", [
+    "// MUTATION SURFACE THESE KILL:",
+    "// ===== STALE-WHILE-REVALIDATE PATTERN =====",
+    "// MARK: - SIGN IN HELPERS",
+    "/// **USAGE IN VIEWS:**",
+    "// PINS A KNOWN DEFECT IN THE SHIPPED BEHAVIOUR.",
+])
+def test_an_all_caps_heading_in_an_added_comment_fails_in_diff_mode(tmp_path, comment):
+    repo = _repo_with_existing_violation(tmp_path)
+    write(repo, "PalaceTests/New.swift", f"import XCTest\n{comment}\n")
+    r = run(repo, "--diff", str(_staged_diff(repo, tmp_path)))
+    assert r.returncode == 1, r.stdout
+    assert "PalaceTests/New.swift:2: ALL-CAPS heading" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("comment", [
+    "// MARK: - OPDS 1 (XML)",
+    "// MARK: - OPDS 2 (JSON)",
+    "// LRE RLE PDF LRO RLO",
+    "// STARVE-001-OK: dedicated run-loop thread",
+    "// TODO: use the DRM URL here",
+    "// MARK: - Sign-in helpers",
+    "// The HTTP 503 from the CM means the LCP licence is not ready.",
+])
+def test_acronyms_rule_ids_and_sentences_are_not_headings(tmp_path, comment):
+    repo = _repo_with_existing_violation(tmp_path)
+    write(repo, "PalaceTests/New.swift", f"import XCTest\n{comment}\n")
+    r = run(repo, "--diff", str(_staged_diff(repo, tmp_path)))
+    assert r.returncode == 0, r.stdout
+
+
+def test_a_legacy_all_caps_heading_is_reported_only_with_the_census_flag(tmp_path):
+    write(tmp_path, "Palace/Legacy.swift", "import Foundation\n// USAGE IN VIEWS:\n")
+    assert run(tmp_path).returncode == 0
+    r = run(tmp_path, "--jira-keys")
+    assert r.returncode == 1
+    assert "Palace/Legacy.swift:2: ALL-CAPS heading" in r.stdout, r.stdout

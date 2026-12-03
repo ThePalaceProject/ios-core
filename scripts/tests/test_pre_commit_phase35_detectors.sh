@@ -362,6 +362,21 @@ if [ "$CH_KEY_EXIT" -eq 0 ] || ! echo "$CH_KEY_OUT" | grep -q "Jira key in a com
   echo "$CH_KEY_OUT" | sed 's/^/    /'
   exit 1
 fi
+# A local tooling path and an ALL-CAPS heading in an added comment block too.
+for CH_BAD in "// Mirrors ~/harness/tool.sh." "// MUTATION SURFACE THESE KILL:"; do
+  printf 'import Foundation\n%s\nstruct Commented {}\n' "$CH_BAD" > Palace/Commented.swift
+  git add Palace/Commented.swift
+  set +e
+  CH_BAD_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+  CH_BAD_EXIT=$?
+  set -e
+  if [ "$CH_BAD_EXIT" -eq 0 ] || ! echo "$CH_BAD_OUT" | grep -q "COMMENT_HYGIENE" \
+     || ! echo "$CH_BAD_OUT" | grep -qE "Palace/Commented.swift:2: (local tooling path|ALL-CAPS heading)"; then
+    echo "FAIL: comment '$CH_BAD' did not block (exit $CH_BAD_EXIT)"
+    echo "$CH_BAD_OUT" | sed 's/^/    /'
+    exit 1
+  fi
+done
 cat > Palace/Commented.swift <<'EOF'
 import Foundation
 // Retries once because the server returns 503 on a cold start.

@@ -2,16 +2,17 @@
 """Check Swift/ObjC comments in Palace/ and PalaceTests/ against the source-comment
 rules in CLAUDE.md "Writing conventions".
 
-Flags internal run IDs, harness paths and reviewer narratives in comments, and
-file-header comment blocks longer than HEADER_MAX lines. In --diff and --base
-mode it also flags a Jira key on an added or changed comment line: the comment
-states the reason itself. Keys in string literals and `// Known: PP-1234`
+Flags internal run IDs, local tooling paths (`~/harness`, `~/.heka`) and
+reviewer narratives in comments, and file-header comment blocks longer than
+HEADER_MAX lines. In --diff and --base mode it also flags, on an added or
+changed comment line, a Jira key (the comment states the reason itself) and an
+ALL-CAPS section heading. Keys in string literals and `// Known: PP-1234`
 markers (scripts/list-known-behaviors.py) are not flagged.
 
   check-comment-hygiene.py                 # whole tree
   check-comment-hygiene.py --diff FILE     # only lines added by a unified diff
   check-comment-hygiene.py --base REF      # only lines changed since merge-base with REF
-  check-comment-hygiene.py --jira-keys     # whole tree, Jira keys included (a census)
+  check-comment-hygiene.py --jira-keys     # whole tree, Jira keys and ALL-CAPS headings included (a census)
 
 Exit codes: 0 clean, 1 findings, 2 input error.
 """
@@ -40,12 +41,29 @@ PATTERNS = [
     (re.compile(r"\breview(?:er)?[- ]rounds?\s*\d", re.I), "reviewer-round narrative"),
     (re.compile(r"\bforge-review\b", re.I), "reviewer-role narrative"),
     (re.compile(r"\brev_[0-9a-f]{6,}\b", re.I), "review ID"),
+    (re.compile(r"(?:~|\$HOME|\$\{HOME\}|/Users/[^/\s]+)/(?:harness|\.heka)\b"),
+     "local tooling path"),
 ]
 
 # Jira project keys. Checked on changed lines only, so comments written before
 # the rule do not fail the whole-tree run; --jira-keys runs it over the tree.
 JIRA_KEY = re.compile(r"\b(?:PP|SIMPLY)-\d+\b")
 KNOWN_MARKER = re.compile(r"^/*\s*Known:")
+
+# An ALL-CAPS section heading: comment text with no lower-case letter and at
+# least two words of four or more letters, one of them five or more, so
+# acronyms (`OPDS 2 (JSON)`, `LRE RLE PDF`) and rule IDs (`STARVE-001-OK`) are
+# not headings. Changed lines only,
+# like Jira keys; --jira-keys reports the ones already in the tree.
+HEADING_DECORATION = re.compile(r"^[\s/*!]*(?:MARK:\s*-?\s*)?|[\s\-=#*~_:.]+$")
+
+
+def caps_heading(text: str) -> bool:
+    body = HEADING_DECORATION.sub("", text).strip(" -=#*~_:")
+    if not body or re.search(r"[a-z]", body):
+        return False
+    words = re.findall(r"[A-Z]{4,}", body)
+    return len(words) >= 2 and any(len(w) >= 5 for w in words)
 
 
 def comment_lines(source: str) -> dict[int, str]:
@@ -173,6 +191,9 @@ def scan_file(path: Path, rel: str, only_lines: set[int] | None = None,
             if m:
                 findings.append(f"{rel}:{ln}: Jira key in a comment (state the reason "
                                 f"instead): {m.group(0)!r}")
+            elif jira_keys and caps_heading(text):
+                findings.append(f"{rel}:{ln}: ALL-CAPS heading in a comment (write it in "
+                                f"sentence case): {text.strip()[:60]!r}")
     start, length = header_length(source)
     if length > HEADER_MAX:
         header_lines = set(range(start, start + length))
@@ -229,7 +250,8 @@ def main(argv=None) -> int:
     ap.add_argument("--root", help="repository root (default: git toplevel, else cwd)")
     ap.add_argument("--quiet", action="store_true", help="print findings only")
     ap.add_argument("--jira-keys", action="store_true",
-                    help="whole-tree mode: also report Jira keys in comments")
+                    help="whole-tree mode: also report Jira keys and ALL-CAPS headings "
+                         "in comments")
     args = ap.parse_args(argv)
     root = Path(args.root or _toplevel()).resolve()
 

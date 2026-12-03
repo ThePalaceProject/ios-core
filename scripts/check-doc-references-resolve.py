@@ -797,8 +797,8 @@ STUB_MARKER = "STUB:"
 
 
 def model_types(index) -> set:
-    """Qualified names of every reducer under Palace/ and every `*State` or
-    `*Phase` enum declared in a critical-path directory."""
+    """Qualified names of every reducer under Palace/ and every `*State`,
+    `*Phase` or `*Status` enum declared in a critical-path directory."""
     out = set()
     for d in index.app:
         if d.kind == "extension":
@@ -806,7 +806,7 @@ def model_types(index) -> set:
         name = d.path[-1]
         if "Reducer" in name and d.kind in ("enum", "struct", "class", "actor"):
             out.add(".".join(d.path))
-        elif (d.kind == "enum" and re.search(r"(State|Phase)$", name)
+        elif (d.kind == "enum" and re.search(r"(State|Phase|Status)$", name)
               and d.file.startswith(CRITICAL_STATE_DIRS)):
             out.add(".".join(d.path))
     return out
