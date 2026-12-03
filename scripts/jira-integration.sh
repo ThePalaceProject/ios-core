@@ -1121,7 +1121,7 @@ set_points() {
 
   # customfield_10033 = "Story Points" — the field the PP board actually reads.
   # (customfield_10016 exists but is UNUSED on this instance; writing it looks like
-  # success on a 204 while the board shows nothing. Verified against PP-4822.)
+  # success on a 204 while the board shows nothing.)
   local http_code
   http_code=$(curl -s -o /dev/null -w "%{http_code}" \
     -X PUT \

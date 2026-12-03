@@ -252,7 +252,7 @@ final class MyBooksViewModelExtendedTests: XCTestCase {
     /// The stock keyboard substitutes U+2019 as the patron types, so a shelf title
     /// stored with an ASCII apostrophe has to match a query carrying the curly one.
     ///
-    /// This is the wiring test for PP-5021: `FoldedSearchQueryTests` covers the
+    /// This is the wiring test: `FoldedSearchQueryTests` covers the
     /// folding itself, but it would keep passing if this filter went back to
     /// comparing the two forms raw, which is the defect.
     func testFilterBooks_CurlyApostropheQuery_MatchesStraightApostropheTitle() async {
@@ -1508,7 +1508,7 @@ final class MyBooksViewModelSearchEdgeCaseTests: XCTestCase {
     /// exercises `localizedCaseInsensitiveContains` and not the production filter.
     /// And the query is assigned, never typed: accented input from a patron goes
     /// through the iOS input system, which no unit test reaches, and which the
-    /// simulator driver also bypasses because it pastes non-ASCII text (PP-5035).
+    /// simulator driver also bypasses because it pastes non-ASCII text.
     /// See docs/Testing/REGRESSION_TEST_MATRIX.md, "What automated text input reaches".
     func testFilterLogic_UnicodeCharacters_Matches() {
         let books = [
@@ -1530,7 +1530,7 @@ final class MyBooksViewModelSearchEdgeCaseTests: XCTestCase {
     ///
     /// Same two limits as the accented-input test above: the predicate is this
     /// test's own closure rather than the production filter, and an emoji a patron
-    /// enters arrives through an input path no automated test exercises (PP-5035).
+    /// enters arrives through an input path no automated test exercises.
     func testFilterLogic_EmojiInContent_HandledCorrectly() {
         let books = [
             TPPBookMocker.mockBook(identifier: "1", title: "Happy 😊 Book", authors: "Author")
@@ -2260,7 +2260,7 @@ final class MyBooksViewModelFacetPublisherTests: XCTestCase {
     }
 }
 
-// MARK: - Unchanged-sync gate (PP-5497)
+// MARK: - Unchanged-sync gate
 
 /// A sync that returns the same shelf must not republish `books`; each sync
 /// builds new `TPPBook` instances, and a republish redraws every cell and
@@ -2399,7 +2399,7 @@ final class MyBooksViewModelUnchangedSyncTests: XCTestCase {
 // MARK: - Search Across Sync Tests
 
 /// A sync replaces the shelf while the search field still holds text, so the
-/// reload has to apply that text again (PP-5491).
+/// reload has to apply that text again.
 @MainActor
 final class MyBooksViewModelSearchAfterSyncTests: XCTestCase {
 

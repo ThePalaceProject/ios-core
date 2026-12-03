@@ -3,7 +3,7 @@
 //  Palace
 //
 //  The book detail screen opens catalog lanes through this capability, handed
-//  to its view model, instead of building catalog screens itself (PP-5548).
+//  to its view model, instead of building catalog screens itself.
 //
 
 import Foundation

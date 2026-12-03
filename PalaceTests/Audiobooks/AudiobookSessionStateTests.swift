@@ -241,10 +241,10 @@ final class AudiobookSessionStateTransitionTests: XCTestCase {
         cancellable.cancel()
     }
 
-    // MARK: - PP-4632: stop playback when the playing book is returned
+    // MARK: - Stop playback when the playing book is returned
 
     /// The currently-playing book becoming `.unregistered` (returned / removed /
-    /// expired) MUST trigger teardown — the exact PP-4632 condition (a returned
+    /// expired) MUST trigger teardown — the condition this guards (a returned
     /// audiobook kept playing because the session never observed the registry).
     func testShouldStopPlayback_currentBookUnregistered_returnsTrue() {
         XCTAssertTrue(AudiobookSessionManager.shouldStopPlaybackOnRegistryChange(

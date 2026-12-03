@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4808 — never dead-end on a submit failure. Pins the pure error-message
+/// Never dead-end on a submit failure. Pins the pure error-message
 /// mapping and the pending-draft persistence contract (both TriageBotCore, so
 /// macOS-testable). The EmailGatewayError → SubmissionFailure mapping itself is
 /// exercised in the iOS-gated tests (EmailGatewayError needs MessageUI).

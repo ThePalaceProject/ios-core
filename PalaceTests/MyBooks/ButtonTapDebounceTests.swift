@@ -2,15 +2,13 @@
 //  ButtonTapDebounceTests.swift
 //  PalaceTests
 //
-//  PP-5063.
-//
 
 import XCTest
 @testable import Palace
 
 /// Pins the debounce window that stops one press becoming several.
 ///
-/// PP-5063: the book action buttons never debounced. Five quick taps on Borrow
+/// The book action buttons never debounced. Five quick taps on Borrow
 /// started five borrows; three on Remove sent three returns. `isProcessing`
 /// drove a spinner but never disabled the control, and it only flips *after*
 /// the action is dispatched — so every press inside that window was delivered.

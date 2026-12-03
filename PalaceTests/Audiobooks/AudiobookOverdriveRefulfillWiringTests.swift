@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Drives the session manager's bound wiring for the OverDrive re-fulfilment
-//  (PP-4967): `openAudiobook`'s re-arm, what a failure decides from the live
+//  `openAudiobook`'s re-arm, what a failure decides from the live
 //  bounds, and the recovery leaving flight. `currentBook` stays nil here, so the
 //  recovery returns as superseded and the `.playbackFailed` arm is not reached.
 //

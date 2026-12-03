@@ -110,7 +110,7 @@ public extension TPPBookState {
         .init(from: .downloadNeeded, to: .unregistered),
         .init(from: .downloadNeeded, to: .downloadFailed),
         // A loan that is not downloaded yet becomes a hold again when the
-        // loans feed reports it as reserved or ready (sync merge, PP-5360).
+        // loans feed reports it as reserved or ready (sync merge).
         .init(from: .downloadNeeded, to: .holding),
         // Content arriving for a record that load-time reconciliation parked
         // here. `BookRegistrySync.armDecision` sends a book holding only its
@@ -137,7 +137,7 @@ public extension TPPBookState {
         .init(from: .downloadFailed, to: .downloadNeeded),
         .init(from: .downloadFailed, to: .downloading),
         .init(from: .downloadFailed, to: .unregistered),
-        // Same sync-merge move for a loan whose download failed (PP-5360).
+        // Same sync-merge move for a loan whose download failed.
         .init(from: .downloadFailed, to: .holding),
         // From .downloadSuccessful
         .init(from: .downloadSuccessful, to: .used),

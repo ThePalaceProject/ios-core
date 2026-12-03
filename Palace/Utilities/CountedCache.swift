@@ -3,7 +3,7 @@
 //  Palace
 //
 //  An NSCache that keeps a count of the bytes it holds, for the memory event
-//  line (PP-5509). NSCache does not report its size, so the count is kept here.
+//  line. NSCache does not report its size, so the count is kept here.
 //
 
 import Foundation

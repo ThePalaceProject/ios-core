@@ -65,7 +65,7 @@ final class HoldoutGeneralizationTests: XCTestCase {
         // Unseen KI-004 phrasing: the patron said "Palace Bookshelf" + "invalid
         // credentials" but none of KI-004's other trigger phrases, so it hits one
         // region and safely escalates instead of suggesting. Acceptable (escalates
-        // to a human); improving it is corpus growth (PP-4831).
+        // to a human); improving it is corpus growth.
         "the app says I have invalid credentials but I was listening yesterday and my library card is not expired, it shows Palace Bookshelf",
     ]
     static let knownFalseSuggests: Set<String> = [

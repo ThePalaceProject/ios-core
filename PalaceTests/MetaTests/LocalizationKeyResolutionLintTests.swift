@@ -5,7 +5,7 @@
 //  variant group has only es, fr, it and de children, and `developmentRegion`
 //  is `en`. So for an English patron `NSLocalizedString(key)` returns `key`
 //  verbatim, always. An identifier-shaped key therefore reaches the screen as
-//  an identifier unless the call supplies `value:`. PP-5094 shipped that way.
+//  an identifier unless the call supplies `value:`.
 //
 
 import XCTest

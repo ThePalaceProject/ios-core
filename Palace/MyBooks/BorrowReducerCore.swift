@@ -4,7 +4,7 @@
 //
 //  Pure borrow decisions. `BorrowOperation` is the effect runner (network,
 //  timeout, DRM activation, main-actor hops, alerts, reauth); this core decides:
-//    - `responseState`: availability → registry state, plus the PP-4178
+//    - `responseState`: availability → registry state, plus the
 //      Loan→Hold race error.
 //    - `postResponseEffects`: the ordered post-borrow success plan.
 //    - `alreadyHasActiveLoan`: the SQ-007 suppression predicate.
@@ -25,7 +25,7 @@ enum BorrowReducerCore {
     /// registry state and any error to surface. `preBorrowBook` disambiguates a
     /// deliberate Place Hold (an `unavailable`/`reserved` response is the
     /// expected queue placement, NOT a failure) from a CM Loan→Hold race where
-    /// a Borrow was downgraded to a hold (PP-4178). When `preBorrowBook` is nil,
+    /// a Borrow was downgraded to a hold. When `preBorrowBook` is nil,
     /// retains the original behavior (treat `unavailable`/`reserved` as a race).
     static func responseState(
         for postBorrowBook: TPPBook,
@@ -65,7 +65,7 @@ enum BorrowReducerCore {
     }
 
     /// Pre-borrow availability discriminator: was the user looking at a
-    /// no-copies title and able only to Place Hold? PP-4178 follow-up.
+    /// no-copies title and able only to Place Hold?
     private static func preBorrowWasUnavailable(_ book: TPPBook) -> Bool {
         guard let availability = book.defaultAcquisition?.availability else {
             return false
@@ -84,13 +84,13 @@ enum BorrowReducerCore {
     // MARK: - Phase 2: post-response effect plan
 
     enum Effect: Equatable {
-        /// PP-4178 race: the registry has already been updated to `.holding`;
+        /// Loan→Hold race: the registry has already been updated to `.holding`;
         /// the operation must now throw the race error (which the catch block
         /// surfaces as a borrow-failed alert). No announce / note / download.
         case failWithRaceError
         /// `downloadAnnouncementService.announceBorrowSucceeded(for:)`.
         case announceBorrowSucceeded
-        /// The app-rating secondary trigger (PP-4088) via the injected seam.
+        /// The app-rating secondary trigger via the injected seam.
         case noteBorrowSucceeded
         /// F-014 auto-download: `attemptDownload && state == .downloadNeeded &&
         /// !isStreamingHTML`. The borrow→download chain is one user-intent step.
@@ -160,9 +160,8 @@ enum BorrowReducerCore {
     enum AuthErrorReason: Equatable, Sendable {
         case authenticationError
         case credentialsProblemType
-        /// PP-3716.
         case recoverableProblemDocument
-        /// PP-3716: browser sign-in with credentials gets `no-active-loan`.
+        /// Browser sign-in with credentials gets `no-active-loan`.
         case browserNoActiveLoan
         case networkUnauthorized
         case networkForbidden
@@ -183,7 +182,7 @@ enum BorrowReducerCore {
     /// Classifies a borrow failure. An `.authentication` error is always one.
     /// Otherwise a problem document decides on its own: one
     /// that is not about credentials (a loan limit arrives as 403 with one) is
-    /// not an auth error, since signing in cannot fix it (PP-5359). Without a
+    /// not an auth error, since signing in cannot fix it. Without a
     /// document, a bare 401/403 or the invalid-credentials code is one; a
     /// timeout or server error is not.
     static func authErrorReason(
@@ -239,7 +238,7 @@ enum BorrowReducerCore {
         case markReauthAttempted
         case markCredentialsStale
         /// OIDC silent reauth. On success the borrow is retried once with the
-        /// breaker still armed (PP-5359); on failure `fallback` runs.
+        /// breaker still armed; on failure `fallback` runs.
         case oidcSilentReauth(fallback: FailureEffect)
         case coordinatorRefresh(reason: ReauthReason, authLabel: String)
         /// The sign-in sheet. Its completion retries the borrow when the
@@ -296,7 +295,7 @@ enum BorrowReducerCore {
                 effects.append(.presentSignInModal(authLabel: "SAML", requiresSignedIn: false))
             }
         } else if hasCredentials && authKind == .basic {
-            // PP-5449: the sheet offers empty fields; cancelling leaves the
+            // The sheet offers empty fields; cancelling leaves the
             // refused barcode/PIN stored, so retry only after a real sign-in.
             effects.append(.presentSignInModal(authLabel: "Basic", requiresSignedIn: true))
         } else if !hasCredentials && authKind != .noAuthentication {

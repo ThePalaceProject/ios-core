@@ -2,7 +2,7 @@
 //  PlaybackReadinessGate.swift
 //  Palace
 //
-//  PP-4436: the first `play(at:)` must wait until the toolkit player reports
+//  The first `play(at:)` must wait until the toolkit player reports
 //  `Player.isLoaded`; a play issued earlier is dropped, leaving an unresponsive
 //  Play button. `PlaybackReadinessGate` is an actor that latches ready/failed
 //  and resumes every awaiter with the same outcome; `awaitReadinessAndPlay`

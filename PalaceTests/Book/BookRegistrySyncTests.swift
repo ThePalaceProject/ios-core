@@ -773,7 +773,7 @@ final class BookRegistrySyncTests: PalaceWiringTestCase {
 
     // MARK: - sync: account-fixture injection helper
     //
-    // F-003 / PP-4542: the PP-4407 awaitReady() migration changed sync()'s
+    // F-003: the awaitReady() migration changed sync()'s
     // contract for the "current account present but no loansUrl" case. The
     // OLD synchronous guard `guard let loansUrl = currentAccount.loansUrl
     // else { return }` was a clean no-op; the NEW code reaches setState(.loaded)
@@ -845,7 +845,7 @@ final class BookRegistrySyncTests: PalaceWiringTestCase {
 
         // Credentials must live on the instance sync() reads:
         // sharedAccount(libraryUUID:) → production manager's userAccount(for:).
-        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: PP-4542 — sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
+        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
         prodUserAccount.setAuthToken("pp4542-token", barcode: "bc", pin: "1234",
                                      expirationDate: Date().addingTimeInterval(3600))
         defer { prodUserAccount.removeAll() }
@@ -889,7 +889,7 @@ final class BookRegistrySyncTests: PalaceWiringTestCase {
         let (uuid, cleanup) = seedFixtureCurrentAccount()
         defer { cleanup() }
 
-        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: PP-4542 — sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
+        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
         prodUserAccount.setAuthToken("pp4542-token", barcode: "bc", pin: "1234",
                                      expirationDate: Date().addingTimeInterval(3600))
         defer { prodUserAccount.removeAll() }
@@ -962,7 +962,7 @@ final class BookRegistrySyncTests: PalaceWiringTestCase {
     }
 
     func test_sync_withCurrentAccountButNoCredentials_resolvesToLoadedSynchronously() {
-        // F-003 / PP-4542. NEW contract: with a current account whose
+        // F-003. NEW contract: with a current account whose
         // production-stack user-account has NO stored credentials, sync() takes
         // the credentials gate — setState(.loaded) + completion(nil,false) —
         // and returns BEFORE touching awaitReady/the loans feed. This replaces
@@ -976,7 +976,7 @@ final class BookRegistrySyncTests: PalaceWiringTestCase {
         let (uuid, cleanup) = seedFixtureCurrentAccount()
         defer { cleanup() }
 
-        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: PP-4542 — sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
+        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
         XCTAssertFalse(prodUserAccount.hasCredentials(),
                        "Precondition: fresh-UUID fixture must have no stored credentials")
 
@@ -1079,7 +1079,7 @@ final class BookRegistrySyncTests: PalaceWiringTestCase {
         try KeychainAvailability.skipIfUnavailable()
         let (uuid, seedCleanup) = seedFixtureCurrentAccount()
 
-        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: PP-4542 — sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
+        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
         prodUserAccount.setAuthToken("p5-token", barcode: "bc", pin: "1234",
                                      expirationDate: Date().addingTimeInterval(3600))
         XCTAssertTrue(prodUserAccount.hasCredentials(),
@@ -1122,7 +1122,7 @@ final class BookRegistrySyncTests: PalaceWiringTestCase {
     }
 
     /// The sync join must cover a fetch that is still in flight when the test
-    /// starts waiting; otherwise these tests depend on host speed again (PP-5296).
+    /// starts waiting; otherwise these tests depend on host speed again.
     func test_awaitSyncTasks_whenFeedFetchIsStillInFlight_returnsOnlyAfterCompletion() async throws {
         let (_, cleanup) = try seedCredentialedLoansAccount()
         defer { cleanup() }
@@ -1174,7 +1174,7 @@ final class BookRegistrySyncTests: PalaceWiringTestCase {
         let (uuid, seedCleanup) = seedFixtureCurrentAccount()
         defer { seedCleanup() }
 
-        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: PP-4542 — sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
+        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
         prodUserAccount.setAuthToken("p5-token", barcode: "bc", pin: "1234",
                                      expirationDate: Date().addingTimeInterval(3600))
         defer { prodUserAccount.removeAll() }

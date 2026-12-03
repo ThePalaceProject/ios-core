@@ -28,8 +28,7 @@ protocol AudiobookFileReading: AnyObject {
 /// so adapter tests can drive both refresh-success and refresh-failure
 /// branches without hitting URLSession.
 ///
-/// `@MainActor` and `async` for the reason recorded on `AudiobookVendorAdapter`
-/// (PP-5301).
+/// `@MainActor` and `async` for the reason recorded on `AudiobookVendorAdapter`.
 @MainActor
 protocol BearerTokenRefreshing {
     func refreshToken(from fulfillURL: URL) async -> MyBooksSimplifiedBearerToken?

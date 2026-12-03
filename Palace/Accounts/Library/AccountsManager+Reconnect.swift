@@ -14,7 +14,7 @@ import Foundation
 extension AccountsManager {
     /// Drives the current account's authentication document each time
     /// `connectivity` reports the network is back. A launch made offline leaves
-    /// the account unloaded until then (PP-5492). The composition root binds it
+    /// the account unloaded until then. The composition root binds it
     /// to the app's `Reachability`. Binds once: a later call keeps the first
     /// subscription and returns false.
     @discardableResult

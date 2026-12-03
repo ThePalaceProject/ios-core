@@ -2,7 +2,7 @@
 //  SupportSectionDecisionTests.swift
 //  PalaceTests
 //
-//  PP-4542 / F-012: when the triage bot is disabled (production Firebase
+//  F-012: when the triage bot is disabled (production Firebase
 //  default), the Settings Support section must still appear with a legacy
 //  email report path. These tests pin the pure decision that the view body
 //  renders from, so the fallback can't silently disappear again.

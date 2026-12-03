@@ -15,7 +15,7 @@ import Foundation
 import PalaceLogging
 // Exception to this file's toolkit-free rule: `ChapterNavigationPolicy` calls one
 // pure String comparison (`positionUpdateIsForNavigationTarget`) so both players
-// share a single copy of the navigation-hold rule (PP-5205).
+// share a single copy of the navigation-hold rule.
 import PalaceAudiobookToolkit
 
 // MARK: - Beginning-position predicate
@@ -264,7 +264,7 @@ public struct DefaultAudiobookPositionLogger: AudiobookPositionLogging {
 }
 
 
-// MARK: - Chapter navigation (PP-5205)
+// MARK: - Chapter navigation
 
 /// How an EXPLICIT chapter selection interacts with the reactive chapter cache.
 ///

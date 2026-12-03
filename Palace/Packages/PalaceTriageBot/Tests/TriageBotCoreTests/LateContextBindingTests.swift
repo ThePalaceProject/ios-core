@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4811 — the context-capture race. The async `.captureContext` effect can
+/// The context-capture race. The async `.captureContext` effect can
 /// return AFTER the patron has already raced ahead to a ticket draft (they tap
 /// a category, type, and escalate faster than OSLog/AVAudioSession answer). When
 /// that happens the draft was assembled with the all-"unknown" placeholder

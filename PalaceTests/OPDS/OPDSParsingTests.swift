@@ -413,7 +413,7 @@ final class OPDSParsingTests: XCTestCase {
         XCTAssertEqual(entry.contributors?["editor"]?.first, "Chief Editor")
     }
 
-    /// PP-4230: real OPDS 1.x feeds (e.g. A1QA Test Library, Bibliotheca,
+    /// Real OPDS 1.x feeds (e.g. A1QA Test Library, Bibliotheca,
     /// BiblioBoard) declare `xmlns:opf="http://www.idpf.org/2007/opf"` at
     /// the feed root. Foundation's XMLParser with `shouldProcessNamespaces`
     /// then STRIPS the `opf:` prefix from attribute names — so what the
@@ -526,7 +526,7 @@ final class OPDSParsingTests: XCTestCase {
         XCTAssertEqual(entry.duration, "PT10H30M", "Duration should be parsed for audiobooks")
     }
 
-    // MARK: - Audience + Language (PP-4046)
+    // MARK: - Audience + Language
 
     private let entryWithAudienceAndLanguageXML = """
         <entry xmlns="http://www.w3.org/2005/Atom"
@@ -545,7 +545,7 @@ final class OPDSParsingTests: XCTestCase {
 
     /// Some legacy feeds don't declare the dcterms namespace, so the parser
     /// sees the literal "dcterms:language" element name instead of the
-    /// stripped form. Mirrors the role/opf:role pattern from PP-4230.
+    /// stripped form. Mirrors the role/opf:role pattern above.
     private let entryWithUnnamespacedLanguageXML = """
         <entry xmlns="http://www.w3.org/2005/Atom">
             <id>urn:uuid:audience-002</id>
@@ -570,7 +570,7 @@ final class OPDSParsingTests: XCTestCase {
     }
 
     func testEntry_AudienceCategoryIsNotInRegularCategoryList() {
-        // After PP-4046, audience is its own field. The audience category
+        // Audience is its own field. The audience category
         // should not leak into TPPBook.categoryStrings (which is filtered to
         // Simplified-genre + unscoped categories — but a regression here would
         // mean the audience scheme reappears as a generic category badge).
@@ -1193,9 +1193,9 @@ final class OPDSParsingTests: XCTestCase {
         XCTAssertNotNil(entry.previewLink, "HTML preview should be accepted for non-Marketplace providers")
     }
 
-    // MARK: - Series Metadata (PP-4463)
+    // MARK: - Series Metadata
 
-    /// PP-4463: when the OPDS 1.x feed serves `<schema:series><link/></schema:series>`,
+    /// When the OPDS 1.x feed serves `<schema:series><link/></schema:series>`,
     /// the entry's `seriesLink` must surface both the href and the title.
     /// TPPBook downstream pulls `.title` into `seriesName` and `.href` into
     /// `seriesURL`; the Book Detail SERIES row keys off both.

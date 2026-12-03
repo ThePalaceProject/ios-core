@@ -40,13 +40,13 @@ struct BookListView: View {
 
     /// Number of items to prefetch beyond visible range.
     /// Kept low to avoid memory pressure from concurrent image decodes
-    /// when browsing catalogs with many entries (e.g., Stanislaus County PP-3682).
+    /// when browsing catalogs with many entries (e.g., Stanislaus County).
     private let prefetchBuffer = 4
 
     var body: some View {
         LazyVGrid(columns: gridLayout, spacing: 0) {
             ForEach(books, id: \.identifier) { book in
-                // PP-4326: just wrap the cell in a SwiftUI Button with a
+                // Just wrap the cell in a SwiftUI Button with a
                 // custom voiceOverLabel + hint. Let SwiftUI's natural
                 // accessibility do the rest — the outer Button is the
                 // "tap anywhere on the row" element, and the inner action
@@ -56,7 +56,7 @@ struct BookListView: View {
                 // tap to the topmost accessibility element at the tap
                 // location: tap on Borrow → Borrow is the topmost there
                 // and gets focus; tap on cover/title → no inner Button at
-                // that location, the outer row Button gets focus. PP-3968
+                // that location, the outer row Button gets focus.
                 // broke this by adding .accessibilityElement(children:
                 // .ignore), which collapsed the cell into one element and
                 // hid the inner buttons. Just don't do that.

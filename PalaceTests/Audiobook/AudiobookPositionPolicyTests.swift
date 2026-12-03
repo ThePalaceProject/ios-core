@@ -356,7 +356,7 @@ final class PlaybackOpenPolicyTests: XCTestCase {
     }
 
     // Test 4 — control case for FINDING-B: non-LCP audiobook must keep
-    // the gate intact (that's where F-011 / PP-4436 originally fired).
+    // the gate intact (that's where F-011 originally fired).
     func testDecide_nonLCPAudiobook_keepsReadinessGate() {
         let decision = PlaybackOpenPolicy.decide(
             isReBorrowOfSameBook: false,
@@ -431,7 +431,7 @@ final class AudiobookPositionLoggerSpy: AudiobookPositionLogging {
 // pin the formatter, add a sink protocol to DefaultAudiobookPositionLogger and
 // test that protocol directly.
 
-// MARK: - ChapterNavigationPolicy (PP-5205)
+// MARK: - ChapterNavigationPolicy
 
 /// The chapter label is written from a CACHE that only position updates touch, so
 /// an explicit chapter tap changed nothing until the seek produced a position —

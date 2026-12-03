@@ -141,8 +141,7 @@ final class HoldsViewModelTests: XCTestCase {
     }
 
     /// Without an injected publisher, Holds resets on its accounts manager's
-    /// library changes, so the new library's first sync shows the placeholder
-    /// (PP-5468).
+    /// library changes, so the new library's first sync shows the placeholder.
     func testDefaultAccountChangeSource_IsTheAccountsManager() async {
         let viewModel = HoldsViewModel(
             bookRegistry: mockRegistry,
@@ -186,7 +185,7 @@ final class HoldsViewModelTests: XCTestCase {
     /// The registry re-publishes its records without a sync (a library switch
     /// clears them). That must not count as an answered sync, or the new
     /// library's first sync would show an empty state instead of the
-    /// placeholder (PP-5468).
+    /// placeholder.
     func testRecordsRepublishedWithoutSync_DoNotCountAsAnsweredSync() async {
         let viewModel = createViewModel()
         // `removeBook` re-publishes the records without a registry-change event.
@@ -475,7 +474,7 @@ final class HoldsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.visibleBooks.count, 1, "Filter should be case insensitive")
     }
 
-    /// Same contract as the My Books filter (PP-5021): the apostrophe the keyboard
+    /// Same contract as the My Books filter: the apostrophe the keyboard
     /// types must match the apostrophe the catalogue stored. Wiring test — the
     /// folding's own unit tests pass whether or not this filter uses it.
     func testFilterBooks_CurlyApostropheQuery_MatchesStraightApostropheTitle() async {
@@ -541,7 +540,7 @@ final class HoldsViewModelTests: XCTestCase {
     }
 }
 
-// MARK: - Sync Failure Error Handling Tests (PP-3811 Fix)
+// MARK: - Sync Failure Error Handling Tests
 
 /// Tests that HoldsViewModel now properly surfaces sync failures to the user
 /// instead of silently showing stale data.

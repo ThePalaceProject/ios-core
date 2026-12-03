@@ -3,7 +3,7 @@
 //  Palace
 //
 //  The Crashlytics non-fatal recorded for an audiobook `.playbackFailed`, and the
-//  decision whether to send it at all (PP-5242). The record carries the
+//  decision whether to send it at all. The record carries the
 //  `NSUnderlyingError` chain (AVFoundation rewrites resource-loader failures to
 //  NSURLErrorDomain -1001 or AVFoundationErrorDomain -11800, so the top level
 //  cannot tell causes apart), the content source, whether the failure was at a
@@ -284,7 +284,7 @@ extension AudiobookSessionManager {
 
     /// Content source for the audiobook being bound. Evaluated at bind time, not
     /// at failure time: a streaming LCP book can have its `.lcpa` land in the
-    /// background mid-session (PP-5135), and a check at failure time would then
+    /// background mid-session, and a check at failure time would then
     /// label a streaming failure as local.
     static func contentSourceForBinding(book: TPPBook, decryptor: AnyObject?) -> AudiobookContentSource {
         contentSource(for: book, isLCP: PlaybackOpenPolicy.decideForLoad(decryptor: decryptor).bypassReadinessGate)

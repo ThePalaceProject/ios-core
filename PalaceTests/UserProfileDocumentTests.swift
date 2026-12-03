@@ -319,7 +319,7 @@ class UserProfileDocumentTests: XCTestCase {
         }
     }
 
-    // MARK: - Redaction (PP-3649)
+    // MARK: - Redaction
     //
     // `toJson()` used to be written into a `Log.error`, and `Log.error` is
     // appended to `Documents/Logs/palace_error.log` — a file the patron can

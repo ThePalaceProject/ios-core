@@ -128,7 +128,7 @@ def test_invalid_json_is_flagged(tmp_path):
 # CHECK A guards what a contributor READS. CHECK C guards what a contributor's
 # agent EXECUTES, which is strictly worse when it leaks: a skill is markdown and
 # cannot `command -v` its way out, so a missing ForgeOS MCP tool is discovered
-# partway through a run, after the tokens are spent (PP-5234).
+# partway through a run, after the tokens are spent.
 #
 # Both directions are asserted. The clean paths matter as much as the firing
 # one: CHECK C enumerates via `git ls-files`, so a wiring bug would either scan

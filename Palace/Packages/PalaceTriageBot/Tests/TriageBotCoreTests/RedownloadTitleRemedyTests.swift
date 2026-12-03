@@ -17,9 +17,8 @@ final class RedownloadTitleRemedyTests: XCTestCase {
 
     /// Scoped destruction of content, classified to match `resetLibrary` rather
     /// than the free tier. The loan survives, but the deletion is irreversible
-    /// from the patron's side and re-fulfilment is not guaranteed — PP-4951 is
-    /// the standing reason we do not treat "the app will just fetch it again" as
-    /// a promise.
+    /// from the patron's side and re-fulfilment is not guaranteed, so we do not
+    /// treat "the app will just fetch it again" as a promise.
     func testRedownloadIsClassifiedAsDestructiveLikeOtherScopedDeletion() {
         XCTAssertEqual(Remedy.redownloadTitle.costTier, .destructive)
         XCTAssertEqual(Remedy.resetLibrary.costTier, .destructive,

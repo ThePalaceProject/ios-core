@@ -1,6 +1,6 @@
 //  AdobeActivationGenerationGateTests.swift
 //
-//  PP-5251: pins the connector-generation gate on `ensureDeviceActivated`.
+//  Pins the connector-generation gate on `ensureDeviceActivated`.
 //
 //  The gate exists because `isUserAuthorized` is the signal that LIES across a
 //  connector change: the Wipro binaries report an Adobe-era activation as
@@ -132,8 +132,8 @@ final class AdobeActivationGenerationGateTests: XCTestCase {
     // MARK: - The gate
 
     /// The defect this exists to prevent. The connector reports the device as
-    /// authorized, so the pre-PP-5251 guard returned early and every later Adobe
-    /// operation failed with `E_ACT_NOT_READY`.
+    /// authorized, so a guard that trusts the connector alone returns early and
+    /// every later Adobe operation fails with `E_ACT_NOT_READY`.
     func testStaleGeneration_ReActivates_EvenThoughTheConnectorSaysAuthorized() async throws {
         drm.isUserAuthorizedReturnValue = true
         // One generation BELOW current: with current == 2 that is 1, the
@@ -302,7 +302,7 @@ final class AdobeActivationGenerationGateTests: XCTestCase {
     /// takes the whole account, so the overload is now the only place
     /// identifiers and generation are paired. Substituting
     /// `AdobeConnectorGeneration.current` for the account's recorded value
-    /// there would restore PP-5026 at all three at once, and no corpus lint can
+    /// there would accept a stale-generation activation at all three at once, and no corpus lint can
     /// see inside a method body.
     func testTheAccountOverloadReadsTheAccountsRecordedGeneration() {
         drm.isUserAuthorizedReturnValue = true
@@ -342,7 +342,7 @@ final class AdobeActivationGenerationGateTests: XCTestCase {
 
     // MARK: - The connector swap, driven through the gate
 
-    /// The case PP-5251 exists for, end to end rather than as pure logic.
+    /// The connector swap the gate exists for, end to end rather than as pure logic.
     ///
     /// Every other gate test is written relative to `AdobeConnectorGeneration
     /// .current`, so all of them pass by construction once that constant moves

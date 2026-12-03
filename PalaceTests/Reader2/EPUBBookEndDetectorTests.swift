@@ -2,7 +2,7 @@
 //  EPUBBookEndDetectorTests.swift
 //  PalaceTests
 //
-//  When an EPUB counts as finished for the rating prompt (PP-5692): at the end
+//  When an EPUB counts as finished for the rating prompt: at the end
 //  of the last reading-order item, not only at a total progression of 0.99.
 //
 

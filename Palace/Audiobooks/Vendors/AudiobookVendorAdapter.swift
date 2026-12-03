@@ -29,11 +29,11 @@ import PalaceBookModel
 /// - Errors are mapped to existing `AudiobookLoadError` cases — adapters do
 ///   not introduce new error types.
 ///
-/// `@MainActor` and `async` rather than a callback (PP-5301). Every adapter
+/// `@MainActor` and `async` rather than a callback. Every adapter
 /// previously fetched through a completion handler and hopped the outcome to
 /// the main actor itself, because `AudiobookLoader` is `@MainActor` and the
 /// closure it passed inherited that isolation while the network layer
-/// delivered off it — the PP-5299 crash class. An `await` resumes on the
+/// delivered off it, which traps at runtime. An `await` resumes on the
 /// caller's actor, so the hop is not something an adapter has to remember:
 /// the mismatch cannot be written here.
 @MainActor

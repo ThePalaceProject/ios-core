@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Loans-feed reconciliation when the feed holds an entry the OPDS parser
-//  rejects (PP-5452). Both sync paths, `BookRegistrySync.sync` and
+//  rejects. Both sync paths, `BookRegistrySync.sync` and
 //  `TPPBookRegistry.syncAsync` (run after every Return), must keep a loan
 //  the server still lists, and must not remove books on an empty feed.
 //

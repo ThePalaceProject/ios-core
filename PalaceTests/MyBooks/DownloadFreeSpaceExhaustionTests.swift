@@ -2,7 +2,7 @@
 //  DownloadFreeSpaceExhaustionTests.swift
 //  PalaceTests
 //
-//  Disk-exhaustion and LRU eviction policy (PP-4178):
+//  Disk-exhaustion and LRU eviction policy:
 //    1. Mid-download disk-out: when `replaceBook` / `moveFile` cannot write,
 //       the registry must not advance to .downloadSuccessful, no partial file
 //       survives, and the failure reaches the delegate.

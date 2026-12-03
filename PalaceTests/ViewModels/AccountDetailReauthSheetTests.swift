@@ -4,8 +4,8 @@
 //
 //  The sign-in sheet opened for re-authentication (`forceReauthMode`) must
 //  offer a way to sign in again when the stored credentials were refused,
-//  for every auth type it serves (PP-5449). The Settings account page keeps
-//  showing stale credentials as signed in (PP-3784).
+//  for every auth type it serves. The Settings account page keeps
+//  showing stale credentials as signed in.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
@@ -286,7 +286,7 @@ final class AccountDetailReauthSheetTests: PalaceTestCase {
         XCTAssertTrue(cells(viewModel).contains(.barcode))
     }
 
-    /// PP-3784: outside the re-auth sheet, stale credentials still read as
+    /// Outside the re-auth sheet, stale credentials still read as
     /// signed in so the Settings page keeps offering Sign Out.
     func testSettingsPage_WhenBasicCredentialsAreStale_StillShowsSignedIn() async throws {
         let (viewModel, restore) = try await presentedViewModel(
@@ -373,7 +373,7 @@ final class AccountDetailReauthSheetTests: PalaceTestCase {
         XCTAssertTrue(viewModel.shouldShowSignInPrompt)
     }
 
-    /// PP-3784 for browser auth: the Settings page lists the account with
+    /// With stale browser-auth credentials, the Settings page lists the account with
     /// Sign Out rather than replacing it with the sign-in prompt.
     func testSettingsPage_WhenOIDCCredentialsAreStale_ShowsAccountList() async throws {
         let (viewModel, restore) = try await presentedViewModel(

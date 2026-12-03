@@ -7,7 +7,7 @@
 //  `AppContainer.production()`. Driven by a spy scope:
 //    1. `fileUrl(for:)` resolves the on-disk path under the seam's account.
 //    2. `persistStartedTaskRecord` stamps the seam's account, read live per
-//       persist. Since PP-4978 that stamp decides whose credentials answer a
+//       persist. That stamp decides whose credentials answer a
 //       re-issued request's auth challenge, so a wrong stamp authenticates
 //       against the wrong library.
 //
@@ -143,7 +143,7 @@ final class MyBooksDownloadCenterAccountScopeSeamTests: XCTestCase {
 
     /// The durable started-task record survives a mid-download process kill. Its
     /// `account` is not used by launch reconciliation — that matches by `bookID`
-    /// and `taskIdentifier` — but since PP-4978 it is read back on the download
+    /// and `taskIdentifier` — but it is read back on the download
     /// path (`BackgroundDownloadHandler.startedForAccount`) to recover which
     /// library a download was started under when re-issuing its request. A wrong
     /// stamp therefore answers an auth challenge with the wrong library's
@@ -181,7 +181,7 @@ final class MyBooksDownloadCenterAccountScopeSeamTests: XCTestCase {
             "the live task's originalRequest url must win over the passed request's — a retry re-issues against a refreshed url and the record must track it")
     }
 
-    /// PP-4986: the same account must also land ON THE TASK, not only in the
+    /// The same account must also land ON THE TASK, not only in the
     /// durable record.
     ///
     /// A download that 401s is queued for retry in `TPPNetworkExecutor`, and the
@@ -189,8 +189,8 @@ final class MyBooksDownloadCenterAccountScopeSeamTests: XCTestCase {
     /// are created on the download center's own background session, so they never
     /// pass through `performDataTask` and were unstamped — the rebuild fell back
     /// to whatever library was current at refresh time and sent that library's
-    /// bearer to the one the download started under. That is the scenario
-    /// PP-4986 names, and it was the half the first three revisions did not fix.
+    /// bearer to the one the download started under. That is the cross-library
+    /// bearer leak this test guards.
     ///
     /// Asserting BOTH here is the point: record and stamp are written from one
     /// value, so `startedForAccount` (which reads the record) and the retry

@@ -112,7 +112,7 @@ final class LCPCharacterizationTests: XCTestCase {
 
     // MARK: - TPPLCPLicense: malformed / missing-required-field shapes
 
-    /// PP-5440 reads `issued` from licences on disk. A licence without it, or
+    /// The app reads `issued` from licences on disk. A licence without it, or
     /// with a value of the wrong type, must still parse, or every open and
     /// fulfilment that reads a licence would fail.
     func test_TPPLCPLicense_issuedMissingOrWrongType_stillParses() throws {
@@ -129,7 +129,7 @@ final class LCPCharacterizationTests: XCTestCase {
         }
     }
 
-    /// `issued` decides whether a licence is from an earlier loan (PP-5440),
+    /// `issued` decides whether a licence is from an earlier loan,
     /// so each ISO 8601 shape a licence server may send must give the instant.
     func test_TPPLCPLicense_issued_parsesEachISO8601Shape() throws {
         let whole = 1_793_376_678.0 // 2026-10-30T16:11:18Z

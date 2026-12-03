@@ -281,7 +281,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             )
 
             // Serialize
-            // PP-5191 RULE: `numberOfItems` is NEVER carried forward from cache — it
+            // Rule: `numberOfItems` is NEVER carried forward from cache — it
             // always comes from the response just fetched. `feedMetadata` here is the
             // CACHED feed's metadata, so inheriting it would republish a stale total.
             // On the deletion-reconcile path that is fatal in the quiet direction: a
@@ -342,7 +342,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             saveCrawlState(state)
 
             // Serialize first page as a partial catalog for immediate display
-            // PP-5191: carry the declared total so a page-1 feed is identifiable as
+            // Carry the declared total so a page-1 feed is identifiable as
             // PARTIAL once it reaches disk. Dropping it here is what made a 100-row
             // page and a 1457-row crawl indistinguishable to every later reader.
             let meta = OPDS2CatalogsFeed.Metadata(
@@ -383,7 +383,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             state.lastCrawlAppVersion = currentAppVersion
             saveCrawlState(state)
 
-            // PP-5191 RULE: declared total from the freshly-fetched first page, never
+            // Rule: declared total from the freshly-fetched first page, never
             // from the cached `feedMetadata`.
             let meta = OPDS2CatalogsFeed.Metadata(
                 adobe_vendor_id: feedMetadata?.adobe_vendor_id,
@@ -427,7 +427,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
                 }
             }
 
-            // PP-5191 shrink vector 2. Page offsets are derived from the server's
+            // Second way the list can shrink: page offsets are derived from the server's
             // declared `numberOfItems`. If the server UNDER-reports it, too few
             // offsets are computed, no child task throws, and this would merge with
             // `isFullCrawl: true` and stamp `lastFullCrawlDate` — publishing a short
@@ -443,7 +443,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
                 isFullCrawl: reachedDeclaredTotal
             )
 
-            // PP-5191 RULE: declared total from the freshly-fetched first page, never
+            // Rule: declared total from the freshly-fetched first page, never
             // from the cached `feedMetadata`.
             let meta = OPDS2CatalogsFeed.Metadata(
                 adobe_vendor_id: feedMetadata?.adobe_vendor_id,
@@ -592,7 +592,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
         stateDirectory.appendingPathComponent("crawl_state_\(hash).json")
     }
 
-    /// PP-5191. Clear the completed-crawl markers so the NEXT `crawl()` takes the
+    /// Clear the completed-crawl markers so the NEXT `crawl()` takes the
     /// FULL branch rather than the incremental one.
     ///
     /// Called after a partial page is merged into the cache. Without it the cache

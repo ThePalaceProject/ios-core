@@ -1,5 +1,5 @@
 //
-//  PP-3649. Activation failures all surfaced as `.drm(.authenticationFailed)`,
+//  Activation failures all surfaced as `.drm(.authenticationFailed)`,
 //  telling patrons to sign in again; for E_ACT_TOO_MANY_ACTIVATIONS that consumes
 //  another activation. These pin the mapping at the source, the last point where
 //  Adobe's original NSError still exists; downstream only the PalaceError remains.
@@ -45,7 +45,7 @@ final class AdobeDRMErrorMappingTests: XCTestCase {
     ///
     /// This assertion is INVERTED from its first version. The mapper originally
     /// fell back to `.authenticationFailed`, which is the one recovery hint that
-    /// tells a patron to spend another activation — the advice PP-3649 exists to
+    /// tells a patron to spend another activation — the advice this mapping exists to
     /// stop giving. An error we cannot name is not evidence the credentials are
     /// bad. `.adobeError` says "contact support if this persists", which is what
     /// an unrecognised DRM fault actually warrants, and it is what the

@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4807 — the ticket preview editor. Proves per-field include/omit toggles
+/// The ticket preview editor. Proves per-field include/omit toggles
 /// and description edits flow through the reducer AND that an omitted field is
 /// truly absent from the serialized payload (email body + JSON attachment), not
 /// merely hidden in the card. Also pins the barcode's default-omitted + hashed
@@ -107,7 +107,7 @@ final class PreviewEditorTests: XCTestCase {
         )
     }
 
-    // MARK: - Description editing (redacted, PP-4805 posture)
+    // MARK: - Description editing (redacted like other free text)
 
     func testEditDescription_redactsAndReplacesDescription() {
         let reducer = emptyKBReducer()

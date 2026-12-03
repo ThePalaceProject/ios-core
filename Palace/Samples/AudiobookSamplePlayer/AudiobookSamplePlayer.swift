@@ -52,7 +52,7 @@ class AudiobookSamplePlayer: NSObject, ObservableObject {
     private var sample: any Sample & Sendable
     private var player: (any SampleAudioEngine)?
     private let activityPolicy: ActivityPolicy
-    /// Refreshes `remainingTime` while the main scene is visible (PP-5508).
+    /// Refreshes `remainingTime` while the main scene is visible.
     private var countdown: AnyCancellable?
     private let makeEngine: (Data, AVAudioPlayerDelegate) throws -> any SampleAudioEngine
 
@@ -149,7 +149,7 @@ class AudiobookSamplePlayer: NSObject, ObservableObject {
         max(0, currentTime - skipBackInterval)
     }
 
-    /// Moves the playhead back and keeps playing or paused as it was (PP-4027).
+    /// Moves the playhead back and keeps playing or paused as it was.
     /// Seeks through `currentTime`: `AVAudioPlayer.play(atTime:)` schedules a
     /// start on the device clock and does not move the playhead.
     func goBack() {
@@ -176,7 +176,7 @@ class AudiobookSamplePlayer: NSObject, ObservableObject {
         Log.debug(#file, "Downloading sample from: \(sample.url.absoluteString)")
 
         // Awaited, so both arms resume on this `@MainActor` type and neither
-        // needs the `DispatchQueue.main.async` they used to carry (PP-5301).
+        // needs the `DispatchQueue.main.async` they used to carry.
         //
         // `[weak self]` with a re-check after the suspension, matching what the
         // completion handler did. Holding `self` across the fetch would keep a
@@ -208,8 +208,7 @@ class AudiobookSamplePlayer: NSObject, ObservableObject {
 // `@preconcurrency`: `AVAudioPlayerDelegate` requirements are nonisolated, but
 // AVFoundation delivers this callback on the run loop where the player was
 // created — here always the main run loop (`setupPlayer(data:)` runs inside the
-// `Task { @MainActor }` in `downloadFile()`; it was a `DispatchQueue.main.async`
-// until PP-5301). Satisfying the nonisolated requirement with a
+// `Task { @MainActor }` in `downloadFile()`). Satisfying the nonisolated requirement with a
 // main-actor-isolated method is therefore safe; `@preconcurrency` silences the
 // isolation-mismatch warning without changing the (main-thread) call behavior.
 extension AudiobookSamplePlayer: @preconcurrency AVAudioPlayerDelegate {

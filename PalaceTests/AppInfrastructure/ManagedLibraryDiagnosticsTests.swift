@@ -1,7 +1,7 @@
 //
 //  ManagedLibraryDiagnosticsTests.swift
 //
-//  PP-5221: what the app reports when a school's pasted library identifier is
+//  What the app reports when a school's pasted library identifier is
 //  wrong. Asserted as a table: the report distinguishes a typo, a well-formed
 //  identifier naming an unknown library, and a registry that has not loaded yet
 //  (each needs a different reply), and it stays quiet otherwise, so slow

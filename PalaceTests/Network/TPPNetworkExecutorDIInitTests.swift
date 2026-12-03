@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The DI initializer must not read `AppContainer.production()` while it runs:
-//  the container builds an executor under its build lock (PP-4980).
+//  the container builds an executor under its build lock.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

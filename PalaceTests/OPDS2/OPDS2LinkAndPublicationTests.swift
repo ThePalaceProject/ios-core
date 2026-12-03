@@ -347,20 +347,20 @@ final class OPDS2PublicationImageTests: XCTestCase {
     }
 }
 
-// MARK: - PP-4230: Narrator survives lightweight OPDS2Publication.toBook()
+// MARK: - Narrator survives lightweight OPDS2Publication.toBook()
 //
 // The full-metadata path (OPDS2FullPublication) already maps narrator into
 // the TPPBook contributors dict; the lightweight OPDS2Publication path was
 // silently dropping it, so audiobooks served via the lightweight feed have
-// no narrator row in the book details view (PP-4230).
+// no narrator row in the book details view.
 
 @MainActor
 final class OPDS2PublicationNarratorTests: XCTestCase {
 
     /// Behavioral: an OPDS2 publication JSON that includes `narrator` must
     /// surface that name through TPPBook's `narrators` computed property.
-    /// Before PP-4230, OPDS2Publication.toBook() hardcoded `contributors: nil`,
-    /// so this assertion failed even when the feed contained the data.
+    /// It fails if OPDS2Publication.toBook() passes `contributors: nil`, even
+    /// when the feed contains the data.
     func testToBook_WithNarratorInJSON_ExposesNarratorOnBook() throws {
         let json = """
         {

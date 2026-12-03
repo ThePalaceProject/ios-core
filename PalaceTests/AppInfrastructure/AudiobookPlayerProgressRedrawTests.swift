@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  A playback tick arrives four times a second. Only the views that show
-//  progress may observe it; the player root must not (PP-5505).
+//  progress may observe it; the player root must not.
 //
 
 import SwiftUI
@@ -169,7 +169,7 @@ final class AudiobookPlayerProgressRedrawTests: XCTestCase {
 }
 
 /// The values the progress leaves show, moved out of the player root
-/// unchanged (PP-5505).
+/// unchanged.
 @MainActor
 final class AudiobookPlayerProgressTextTests: XCTestCase {
     private typealias Text = AudiobookPlayerProgressText

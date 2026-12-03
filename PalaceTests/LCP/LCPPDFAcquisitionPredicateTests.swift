@@ -1,8 +1,8 @@
 //
-//  PP-4454: `LCPPDFs.hasLCPAcquisition(_:)` must find the LCP MIME type nested in
+//  `LCPPDFs.hasLCPAcquisition(_:)` must find the LCP MIME type nested in
 //  `indirectAcquisitions` for both XML `/loans/` and JSON `/groups/` feed shapes.
 //  Otherwise Marketplace LCP PDFs save with the wrong extension and fail to
-//  decrypt. Mirrors `LCPAcquisitionPredicateTests` (audiobooks, PP-4407).
+//  decrypt. Mirrors `LCPAcquisitionPredicateTests` (audiobooks).
 //
 
 #if LCP
@@ -97,14 +97,14 @@ final class LCPPDFAcquisitionPredicateTests: XCTestCase {
     }
 
     /// `/groups/` JSON feed shape — the Marketplace OPDS variant that
-    /// produced PP-4454. Top-level type is `application/opds-publication+json`,
+    /// broke LCP PDF opens. Top-level type is `application/opds-publication+json`,
     /// LCP license MIME is nested one level deep, terminal is `application/pdf`.
     /// `canOpenBook` returns FALSE (it only inspects the top-level type);
     /// `hasLCPAcquisition` must return TRUE.
     ///
-    /// **THIS IS THE PP-4454 REGRESSION KILL POINT.** Ported in structure
+    /// **THIS IS THE REGRESSION KILL POINT.** Ported in structure
     /// from `LCPAcquisitionPredicateTests.testHasLCPAcquisition_nestedLCPInIndirectChain_returnsTrue`
-    /// (PP-4407 audiobook fix). If this test ever fails, the Marketplace
+    /// (the audiobook fix). If this test ever fails, the Marketplace
     /// LCP-wrapped PDF open regression has reopened.
     func testHasLCPAcquisition_nestedLCPInIndirectChain_returnsTrue() {
         let book = makeBook(acquisitions: [
@@ -125,7 +125,7 @@ final class LCPPDFAcquisitionPredicateTests: XCTestCase {
     }
 
     /// OPDS-Catalog wrapping shape — the failing fixture from
-    /// **Power Rangers Unlimited: Edge of Darkness** in PP-4454. The book
+    /// **Power Rangers Unlimited: Edge of Darkness**. The book
     /// exposes TWO top-level acquisitions: `[0]` is the OPDS Catalog entry
     /// (becomes `defaultAcquisition`), `[1]` is the LCP license MIME
     /// directly. A predicate that only inspects `defaultAcquisition` (or
@@ -133,7 +133,7 @@ final class LCPPDFAcquisitionPredicateTests: XCTestCase {
     /// because it lives on a *sibling* acquisition, not nested under the
     /// default one.
     ///
-    /// **THIS IS THE PP-4454 EDGE OF DARKNESS KILL POINT.** If this test
+    /// **THIS IS THE EDGE OF DARKNESS KILL POINT.** If this test
     /// fails, OPDS-Catalog-wrapped LCP PDFs route to the open-access
     /// PDFKit path and the user sees "Unable to load PDF file."
     func testHasLCPAcquisition_siblingLCPAcquisition_returnsTrue() {

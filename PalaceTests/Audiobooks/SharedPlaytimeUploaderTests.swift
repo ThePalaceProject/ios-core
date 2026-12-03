@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The play-time uploader sends on the policy's schedule and when the app
-//  goes to the background, and never loses or double-sends an entry (PP-5508).
+//  goes to the background, and never loses or double-sends an entry.
 //
 
 import Combine

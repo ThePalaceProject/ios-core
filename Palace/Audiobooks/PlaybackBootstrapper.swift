@@ -342,7 +342,7 @@ public final class PlaybackBootstrapper {
         commandCenter.playCommand.isEnabled = true
         commandCenter.pauseCommand.isEnabled = true
         commandCenter.togglePlayPauseCommand.isEnabled = true
-        // PP-4712: reflect the patron's global skip-interval choices on the
+        // Reflect the patron's global skip-interval choices on the
         // lock-screen / CarPlay skip controls (default 30s each).
         let skipSettings = AudiobookSkipIntervalSettings()
         commandCenter.skipForwardCommand.isEnabled = true

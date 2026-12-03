@@ -54,7 +54,7 @@ final class BorrowFailureRouteTests: XCTestCase {
         XCTAssertNil(reason(.other, doc: Self.noActiveLoanDoc, browser: true, credentials: false))
     }
 
-    /// PP-5359: a loan limit arrives as a 403 with a document; signing in cannot fix it.
+    /// A loan limit arrives as a 403 with a document; signing in cannot fix it.
     func testAuthErrorReason_NonAuthProblemDocumentOn403_IsNotAnAuthError() {
         XCTAssertNil(reason(.networkForbidden, doc: Self.loanLimitDoc))
         XCTAssertNil(reason(.networkUnauthorized, doc: Self.loanLimitDoc))

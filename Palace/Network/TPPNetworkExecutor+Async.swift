@@ -7,7 +7,7 @@
 //  these bridge to, `execute`, and the shared `preflight` remain there.
 //
 //  Every overload here resumes on the awaiting caller's actor, which is the
-//  reason callers are being moved onto them (PP-5301): a completion parameter
+//  reason callers are being moved onto them: a completion parameter
 //  carries no isolation, so a closure formed in a `@MainActor` context inherits
 //  that isolation while the network layer delivers off it.
 //
@@ -24,7 +24,7 @@ extension TPPNetworkExecutor {
     /// not by a manual timer.
     ///
     /// Cancelling the awaiting Task stops both the request and the delivery of
-    /// its answer, and the GET throws `CancellationError` (PP-5556). This goes
+    /// its answer, and the GET throws `CancellationError`. This goes
     /// through `execute`, which owns the `URLSessionDataTask`, including the one
     /// sent after a proactive token refresh. A request cancelled by something
     /// else, such as an account switch, still throws its `NSURLErrorCancelled`.
@@ -113,7 +113,7 @@ extension TPPNetworkExecutor {
     ///
     /// This is the shape the completion-handler
     /// `GET(_:useTokenIfAvailable:completion:)` had, so a caller moving to it
-    /// changes only how the answer arrives (PP-5301) — on the caller's own
+    /// changes only how the answer arrives — on the caller's own
     /// actor, instead of on whichever executor the network layer finished on.
     func fetchResult(from reqURL: URL, useTokenIfAvailable: Bool = true) async -> NYPLResult<Data> {
         let req = request(for: reqURL, useTokenIfAvailable: useTokenIfAvailable)
@@ -125,7 +125,7 @@ extension TPPNetworkExecutor {
     /// `refreshTokenAndResume`'s completion fires from inside that method's own
     /// `Task`, i.e. the cooperative pool, so a caller on an actor had to hop
     /// the outcome itself — `AudiobookLoader` crashed in 3.3.0 for not doing so
-    /// at one exit (PP-5299). Awaiting resumes on the caller's actor instead,
+    /// at one exit. Awaiting resumes on the caller's actor instead,
     /// which is why the loader no longer carries a hop.
     ///
     /// `presentsSignInOnFailure` is not exposed: every awaiting caller handles

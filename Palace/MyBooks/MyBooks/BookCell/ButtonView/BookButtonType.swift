@@ -25,7 +25,7 @@ enum BookButtonType: String {
     case manageHold
     case `return`
     case returning
-    /// PP-4161: terminal action for `streaming-media` (text/html) titles.
+    /// Terminal action for `streaming-media` (text/html) titles.
     /// Borrowed streaming-HTML books show this in place of `.read` / `.listen`;
     /// tapping presents the in-app `StreamingReaderView` (no download).
     case readStreaming
@@ -54,7 +54,7 @@ enum BookButtonType: String {
         switch self {
         case .read, .listen, .remove:
             false
-        // PP-4161: streaming-HTML reader is online-only — surface the same
+        // Streaming-HTML reader is online-only — surface the same
         // reachability gate as the network-bound actions so users can't tap
         // through to an empty web view that's going to fail loadProvisional
         // anyway. (StreamingReaderViewModel will still render `.offline`,
@@ -88,7 +88,7 @@ extension BookButtonType {
         case .manageHold: DisplayStrings.manageHold
         case .cancelHold: DisplayStrings.cancelHold
         case .close: DisplayStrings.close
-        // PP-4161: reuse the existing "Read" label for streaming-HTML titles.
+        // Reuse the existing "Read" label for streaming-HTML titles.
         // Same affordance from the user's perspective, different render path.
         case .readStreaming: DisplayStrings.readStreaming
         }

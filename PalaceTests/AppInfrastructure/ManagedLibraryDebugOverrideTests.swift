@@ -2,7 +2,7 @@
 //  ManagedLibraryDebugOverrideTests.swift
 //  PalaceTests
 //
-//  PP-5070 — the Testing-screen stand-in for an MDM.
+//  The Testing-screen stand-in for an MDM.
 //
 //  The load-bearing assertions here are not about the happy path. They are that
 //  the override writes the key production reads (so the screen tests the real

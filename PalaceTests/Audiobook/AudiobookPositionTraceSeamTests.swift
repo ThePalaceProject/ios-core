@@ -1,7 +1,7 @@
 //
 //  AudiobookPositionTraceSeamTests.swift
 //
-//  PP-4963: the three seams connecting the trace to the app, including the
+//  The three seams connecting the trace to the app, including the
 //  cross-track arithmetic behind the "hours behind" figure and the `observe`
 //  entry point. Uses the real `Manifest` / `Tracks` / `AudiobookTableOfContents`
 //  fixture, so a toolkit arithmetic change surfaces here, not in a device trace.

@@ -1,6 +1,6 @@
 //  AudiobookLoaderPositionTraceWiringTests.swift
 //
-//  PP-4963: pins the wiring in `AudiobookLoader.finalizeBuild` that constructs the
+//  Pins the wiring in `AudiobookLoader.finalizeBuild` that constructs the
 //  position-trace recorder, installs it as `manager.bookmarkDelegate` and subscribes
 //  the liveness signal. Other tests drive a recorder they build themselves, so
 //  deleting those calls would go unnoticed. An unwired recorder emits nothing,

@@ -2,7 +2,7 @@
 //  ManagedAppConfigurationTests.swift
 //  PalaceTests
 //
-//  PP-5070 — the parse surface an MDM administrator types into. Every case here
+//  The parse surface an MDM administrator types into. Every case here
 //  is a spelling a real administrator can plausibly produce; the point is that
 //  a wrong one reads as "no configuration" rather than as a library the app
 //  cannot resolve.

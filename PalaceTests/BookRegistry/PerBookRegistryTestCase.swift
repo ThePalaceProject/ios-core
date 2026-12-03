@@ -2,7 +2,7 @@
 //  PerBookRegistryTestCase.swift
 //  PalaceTests
 //
-//  PP-5507: shared fixture for the per-book shelf layout tests. Each "launch"
+//  Shared fixture for the per-book shelf layout tests. Each "launch"
 //  is a new registry over the same directory; a crash is a write step that
 //  throws and makes every later write of that launch throw. Layout and rules:
 //  docs/architecture/per-book-registry-storage.md.

@@ -29,19 +29,19 @@ public struct ContextRedactor: Sendable {
             recentLogLines: snapshot.recentLogLines.map(redactLine),
             // Crash fingerprints are hashes by contract, but a stack frame or
             // a symbol name can accidentally carry a typed secret. Map them
-            // through the same line redactor defensively (PP-4805).
+            // through the same line redactor defensively.
             crashlyticsFingerprints: snapshot.crashlyticsFingerprints.map(redactLine),
             capturedAt: snapshot.capturedAt,
             // Additive diagnostics are non-sensitive and pass through unchanged.
             // (Previously dropped here because the ContextSnapshot init defaults
-            // them to nil — that silently stripped them from every ticket; PP-4807
+            // them to nil — that silently stripped them from every ticket
             // restores them alongside the new barcode handling.)
             audioOutputRoute: snapshot.audioOutputRoute,
             lowPowerModeEnabled: snapshot.lowPowerModeEnabled,
             appUptimeSeconds: snapshot.appUptimeSeconds,
             buildChannel: snapshot.buildChannel,
             availableMemoryMB: snapshot.availableMemoryMB,
-            // PP-4807: the raw library barcode never lands in state — hash it
+            // The raw library barcode never lands in state — hash it
             // immediately (like libraryUUID). Support gets a stable cluster id,
             // never the card number. Still omitted from the ticket by default.
             libraryBarcode: snapshot.libraryBarcode.map(hashIdentifier)
@@ -51,7 +51,7 @@ public struct ContextRedactor: Sendable {
     /// Redact a single log line. Public for tests; the snapshot pipeline
     /// calls this through `redact(_:)`.
     public func redactLine(_ line: String) -> String {
-        // Strip Unicode bidi / RTL-override controls FIRST (PP-4842): they can
+        // Strip Unicode bidi / RTL-override controls FIRST: they can
         // visually reverse or spoof the text a patron sees or that lands in the
         // ticket, and they can be spliced between a card number's digits to dodge
         // the digit-run match below. Removing them up front normalizes the line
@@ -60,7 +60,7 @@ public struct ContextRedactor: Sendable {
         for pattern in Self.patterns {
             result = pattern.replace(in: result)
         }
-        // Generic long-sensitive-digit-run (PAN) redaction (PP-4842). Runs after
+        // Generic long-sensitive-digit-run (PAN) redaction. Runs after
         // the keyword patterns — the existing `barcode_standalone` rule handles
         // contiguous 10–14 digit runs and keeps its own marker; this catches the
         // 15–19 digit and single-space/dash-grouped card shapes those rules miss.
@@ -157,7 +157,7 @@ public struct ContextRedactor: Sendable {
             replacement: "[uuid-redacted]"
         ),
 
-        // === PP-4805: patron-typed free-text leaks =========================
+        // === Patron-typed free-text leaks =================================
         // The HelpSpot forensic showed the real leaks are humans typing PINs /
         // passwords / barcodes / tokens into the description, not the
         // auto-context. These patterns run on every user-authored line the
@@ -197,8 +197,8 @@ public struct ContextRedactor: Sendable {
         // PIN / passcode stated in prose without a delimiter ("my pin is 1234").
         // `\b` on the keyword avoids "spinning". Digit run is \d{3,8} to match
         // the delimiter'd `pin` rule above — a prose "my pin is 12345" / "123456"
-        // must redact just like "pin: 12345" (PP-4805: the narrower \d{3,4} here
-        // leaked 5-6 digit prose PINs into the ticket).
+        // must redact just like "pin: 12345" (a narrower \d{3,4} here
+        // leaks 5-6 digit prose PINs into the ticket).
         RedactionPattern(
             label: "pin_prose",
             regex: #"(?i)\b(pin|passcode)\b[^\d\n]{0,10}\d{3,8}\b"#,
@@ -207,7 +207,7 @@ public struct ContextRedactor: Sendable {
         // Password stated in prose without a delimiter ("my password is hunter2").
         // The delimited "password: X" / "password=X" forms are caught by
         // `kv_creds`; this covers the "<keyword> is|was <token>" prose form a
-        // patron naturally types in a support chat (PP-4817 chaos F-002: a prose
+        // patron naturally types in a support chat (chaos F-002: a prose
         // password leaked into the ticket + real clipboard payload). Requiring an
         // explicit "is"/"was" linker keeps benign phrases safe — "password reset",
         // "forgot my password", "password not working" have no linker and are
@@ -222,7 +222,7 @@ public struct ContextRedactor: Sendable {
         // Word-boundaried so 4-digit years and 3-digit error codes survive.
         // The negative lookahead carves out exactly a 13-digit 978/979 ISBN —
         // patrons routinely type a book's ISBN into a reading-app report and it
-        // must not be mangled as a card number (PP-4805). Scoped tightly to
+        // must not be mangled as a card number. Scoped tightly to
         // `97[89]` + 10 more digits so real barcodes that merely start with 97
         // are still redacted.
         // follow-up: extend redaction to 15-16 digit card numbers — deferred,
@@ -234,12 +234,11 @@ public struct ContextRedactor: Sendable {
         )
     ]
 
-    // MARK: - PP-4842: PAN / long-digit-run + bidi-control handling
+    // MARK: - PAN / long-digit-run + bidi-control handling
 
     /// Unicode bidirectional / RTL-override formatting controls. Stripped from
     /// every redacted line so they cannot visually reverse or spoof the text a
-    /// patron sees or that lands in the ticket (a chaos-redaction finding folded
-    /// into PP-4842).
+    /// patron sees or that lands in the ticket (a chaos-redaction finding).
     private static let bidiControlScalars: Set<UInt32> = [
         0x202A, 0x202B, 0x202C, 0x202D, 0x202E, // LRE RLE PDF LRO RLO
         0x2066, 0x2067, 0x2068, 0x2069,         // LRI RLI FSI PDI

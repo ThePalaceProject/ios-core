@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4832: escalation carries the context the bot already recognized, and the
+/// Escalation carries the context the bot already recognized, and the
 /// previously-dead `escalate_anyway` / `trust_level` fields now change behavior.
 final class StructuredEscalationTests: XCTestCase {
 

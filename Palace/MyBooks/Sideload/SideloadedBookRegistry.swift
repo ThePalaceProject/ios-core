@@ -1,7 +1,7 @@
 //
 //  SideloadedBookRegistry.swift
 //
-//  Local-only persistence for side-loaded books (PP-2678; see
+//  Local-only persistence for side-loaded books (see
 //  docs/architecture/sideloading-plan.md). Loan state stays in `TPPBookRegistry`.
 //  `BookRegistrySync.sync()` subtracts `identifiers` from its delete set on the
 //  main actor so a loans feed that omits a side-loaded book does not evict it;

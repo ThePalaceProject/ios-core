@@ -2,7 +2,7 @@
 //  RatingEngagementTrackerTests.swift
 //  PalaceTests
 //
-//  Tests for the app-rating engagement tracker (PP-4087): increment/read
+//  Tests for the app-rating engagement tracker: increment/read
 //  behavior and app-update-surviving persistence through TPPSettings.
 //
 

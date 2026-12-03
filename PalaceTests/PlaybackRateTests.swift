@@ -19,12 +19,12 @@ class PlaybackRateTests: XCTestCase {
     XCTAssertEqual(PlaybackRate.convert(rate: .oneAndAQuarterTime), 1.25, accuracy: 0.001)
     XCTAssertEqual(PlaybackRate.convert(rate: .oneAndAHalfTime),   1.50, accuracy: 0.001)
     XCTAssertEqual(PlaybackRate.convert(rate: .doubleTime),         2.00, accuracy: 0.001)
-    // PP-4518: 3.0× is the new ceiling.
+    // 3.0× is the new ceiling.
     XCTAssertEqual(PlaybackRate.convert(rate: .tripleTime),         3.00, accuracy: 0.001)
   }
 
   func testConvert_IntermediateCases_ReturnCorrectMultipliers() {
-    // PP-4518 extends the rail down to 0.5× and up to 3.0×.
+    // The rail runs from 0.5× up to 3.0×.
     XCTAssertEqual(PlaybackRate.convert(rate: .p050), 0.50, accuracy: 0.001)
     XCTAssertEqual(PlaybackRate.convert(rate: .p065), 0.65, accuracy: 0.001)
     XCTAssertEqual(PlaybackRate.convert(rate: .p080), 0.80, accuracy: 0.001)
@@ -42,7 +42,7 @@ class PlaybackRateTests: XCTestCase {
 
   // MARK: - presets
 
-  /// PP-4518 product direction: the user-facing preset chips are even 0.5×
+  /// Product direction: the user-facing preset chips are even 0.5×
   /// steps across the full rail — [0.5×, 1.0×, 1.5×, 2.0×, 2.5×, 3.0×]. Pinning
   /// the *order* and the *exact* enum cases together catches changes that:
   ///   - shuffle the order
@@ -74,7 +74,7 @@ class PlaybackRateTests: XCTestCase {
     }
   }
 
-  /// PP-4518 acceptance: the slow-down chip is 0.5× and there are TWO chips
+  /// Acceptance: the slow-down chip is 0.5× and there are TWO chips
   /// above 2.0× (2.5× and 3.0×).
   func testPresets_SlowChipIs0p5_AndTwoChipsExceed2x() {
     XCTAssertEqual(PlaybackRate.presets.first, .p050,
@@ -229,7 +229,7 @@ class PlaybackRateTests: XCTestCase {
     XCTAssertEqual(HumanReadablePlaybackRate.formatMultiplier(1.25), "1.25×")
     XCTAssertEqual(HumanReadablePlaybackRate.formatMultiplier(1.95), "1.95×")
     XCTAssertEqual(HumanReadablePlaybackRate.formatMultiplier(0.85), "0.85×")
-    // PP-4518: above-2.0× labels, e.g. "2.75×".
+    // Above-2.0× labels, e.g. "2.75×".
     XCTAssertEqual(HumanReadablePlaybackRate.formatMultiplier(2.75), "2.75×")
     XCTAssertEqual(HumanReadablePlaybackRate.formatMultiplier(2.05), "2.05×")
   }
@@ -247,7 +247,7 @@ class PlaybackRateTests: XCTestCase {
     }
   }
 
-  /// PP-4518: the fastest rate's spoken VoiceOver description must identify it as
+  /// The fastest rate's spoken VoiceOver description must identify it as
   /// the fastest (and 2.0× must no longer claim to be the fastest).
   func testAccessibleDescription_FastestIsNowTripleTime_Not2x() {
     let tripleDesc = HumanReadablePlaybackRate(rate: .tripleTime).accessibleDescription.lowercased()

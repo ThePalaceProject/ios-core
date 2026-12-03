@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Records what production code reports to error logging, so tests can assert
-//  on it (PP-4965). Whether a failure is reported AT ALL — and with what
+//  on it. Whether a failure is reported AT ALL — and with what
 //  underlying error attached — is behaviour, not a side effect: reporting a
 //  write that was safely queued for retry is what made "Error posting
 //  annotation" the largest error in the app.

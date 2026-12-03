@@ -125,7 +125,7 @@ final class DownloadStartDispatcherContractTests: XCTestCase {
 
     // MARK: - processDownloadWithCredentials routing
 
-    /// PP-4161 Path X: a streaming-HTML title has no downloadable asset. The
+    /// A streaming-HTML title has no downloadable asset. The
     /// dispatcher must early-return — NO startBorrow, NO addDownloadTask.
     func test_withCredentials_streamingHTML_returnsEarly_emitsNothing() {
         let book = Self.makeStreamingHTMLBook(identifier: "DSD-STREAM")

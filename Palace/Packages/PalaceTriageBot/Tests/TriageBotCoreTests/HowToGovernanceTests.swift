@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4831 — governance for the general-help (how_to) lane. A how_to answer names
+/// Governance for the general-help (how_to) lane. A how_to answer names
 /// UI ("go to Settings → Libraries") and has no fix version to expire against, so
 /// it goes stale silently when the app's navigation moves. This pins that every
 /// how_to entry is anchored to a UI surface + carries a review date, and flags any
@@ -14,11 +14,11 @@ final class HowToGovernanceTests: XCTestCase {
     /// until a human re-verifies the answer and bumps its `reviewed_at`.
     ///
     /// `settings-libraries` last changed 2026-07-20 — the Palace-icon library
-    /// switcher moved into Settings (PP-4825). The switch/add-library answers were
+    /// switcher moved into Settings. The switch/add-library answers were
     /// re-reviewed the same day, so they pass; had they not been, this would fail.
     ///
     /// `holds` and `my-books` both last changed **2026-09-02**: `ed8361a2d`
-    /// (PP-5066, #1447) removed the Palace-icon library-switch affordance from
+    /// (#1447) removed the Palace-icon library-switch affordance from
     /// `HoldsView.swift` and `MyBooksView.swift`. An earlier draft of this entry
     /// said 2026-07-10 — `76a3586e0`, the empty-state icon removal — which was
     /// the right commit when the draft was written and was overtaken while it

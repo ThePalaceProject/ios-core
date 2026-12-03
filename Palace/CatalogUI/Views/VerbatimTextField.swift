@@ -2,7 +2,7 @@
 //  VerbatimTextField.swift
 //  Palace
 //
-//  PP-5021: a text field that sends the characters the patron typed.
+//  A text field that sends the characters the patron typed.
 //
 
 import SwiftUI
@@ -38,8 +38,8 @@ struct VerbatimTextField: UIViewRepresentable {
     ///
     /// Deliberately does **not** touch `autocapitalizationType`. Autocapitalisation
     /// also rewrites typed characters, so it arguably belongs here, but it is
-    /// outside what PP-5021 claims and is flagged on the ticket rather than
-    /// changed silently.
+    /// outside the smart-punctuation change this helper makes, so it is left as
+    /// is.
     static func applyVerbatimInputTraits(to field: UITextField) {
         field.smartQuotesType = .no
         field.smartDashesType = .no

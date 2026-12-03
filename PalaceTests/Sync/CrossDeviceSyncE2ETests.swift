@@ -28,14 +28,14 @@ final class CrossDeviceSyncE2ETests: XCTestCase {
     private var executorA: TPPNetworkExecutor!
     private var executorB: TPPNetworkExecutor!
     /// Device A with no connectivity. NoNetworkURLProtocol answers every
-    /// request with NSURLErrorNotConnectedToInternet, and as of PP-4987 that
+    /// request with NSURLErrorNotConnectedToInternet, and that
     /// IS what `postAnnotation` sees — `TPPNetworkResponder` no longer
     /// substitutes code 914 for it. The code is in `NetworkQueue.StatusCodes`,
     /// so the write is queued for retry and, being pending rather than lost,
     /// is not reported. The offline test below pins exactly that.
     private var executorAOffline: TPPNetworkExecutor!
 
-    /// Installed for the whole suite because PP-4987 made the offline branch
+    /// Installed for the whole suite because the offline branch is
     /// reachable: without it, the offline test writes a durable row into the
     /// app's REAL `simplified.db` in Application Support, which a later
     /// reachability event could replay as a live POST.
@@ -292,7 +292,7 @@ final class CrossDeviceSyncE2ETests: XCTestCase {
         //
         // Keep the key so the fixture matches the bytes the app uploads; parsing
         // and return cleanup are tested against that shape (HelpSpot #18468 /
-        // #18019 / #18449, PP-5577).
+        // #18019 / #18449).
         let dict: [String: Any] = [
             "@type": "LocatorAudioBookTime",
             "@version": 2,
@@ -347,7 +347,7 @@ final class CrossDeviceSyncE2ETests: XCTestCase {
     /// environment (no auth doc loaded, no credentials, etc.), the
     /// TPPAnnotations static methods early-return without touching the
     /// network. We skip rather than report a misleading pass.
-    // MARK: - PP-4965: what an offline device does to the other device
+    // MARK: - What an offline device does to the other device
 
     /// Device A loses connectivity. Its position write is handed to the offline
     /// queue, so nothing reaches the server and device B correctly sees
@@ -382,16 +382,12 @@ final class CrossDeviceSyncE2ETests: XCTestCase {
                        "An offline write must never reach the server")
         XCTAssertEqual(backend.allAnnotations(forBook: Self.bookID).count, 0,
                        "Backend must hold nothing after an offline write")
-        // PP-4987 HAS LANDED — this is the flip the expectation above was
-        // waiting for, and the assertions are now the correct ones.
-        //
         // `TPPNetworkResponder` no longer replaces the transport error with a
         // generic no-response code, so the NSURLError survives to
         // `postAnnotation`, matches `NetworkQueue.StatusCodes`, and the write
         // goes to the offline queue instead of being lost. A queued write is
         // pending delivery, not a failure, so nothing is reported — which is
-        // the entire point of PP-4965's `.queuedForRetry` case, unreachable
-        // until now.
+        // the point of the `.queuedForRetry` case.
         XCTAssertEqual(spy.loggedSummaries, [],
                        "A write that was queued for retry must not be reported as an error — it is pending, not lost")
         XCTAssertNil(spy.firstReportedNSError,
@@ -1018,7 +1014,7 @@ final class CrossDeviceSyncE2ETests: XCTestCase {
 
         // An audiobook user `.bookmark` this app wrote is also kept. Its
         // selector carries `"annotationId": ""`, so shipped builds parsed it
-        // without its server ID and did not delete it; since PP-5577 it parses
+        // without its server ID and did not delete it; it now parses
         // with the ID and `serverAnnotationId` keeps it explicitly. Deleting it
         // needs the same product decision as the position.
         XCTAssertTrue(remaining.contains { $0.motivation == TPPBookmarkSpec.Motivation.bookmark.rawValue },

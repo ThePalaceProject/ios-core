@@ -23,7 +23,7 @@ extension AudiobookMorphingPlayerView {
     enum LoadingOverlayState: Equatable, CaseIterable {
         /// Player is loaded — no overlay.
         case hidden
-        /// Content is still downloading (the pre-bind PP-4542 `.lcpa` wait, or a
+        /// Content is still downloading (the pre-bind `.lcpa` wait, or a
         /// post-bind track download). Show a determinate "Downloading… NN%" state
         /// — NOT the shimmer skeleton (which is opaque and occluded the download
         /// bar, so a healthy multi-minute download read as a hang) and NOT the
@@ -36,29 +36,28 @@ extension AudiobookMorphingPlayerView {
         /// whether content is downloading (or the toolkit is buffering a
         /// locally-present book). Also the QA `forceSkeletons` inspection state.
         case skeleton
-        /// PP-5205: mid-session the player is momentarily not loaded — a cross-track
+        /// Mid-session the player is momentarily not loaded — a cross-track
         /// seek, or iOS evicting the AVPlayer buffer on backgrounding. Draw NOTHING:
         /// the player underneath keeps its transport controls live. The load timer is
         /// still armed, so a genuine stall reaches `.loadError`.
         ///
         /// No overlay spinner, deliberately. One was tried on-device and read as
         /// unexplained chrome beside working controls. The wait is shown on the play
-        /// control instead, and only past a short threshold (`AudioWaitPhase`,
-        /// PP-5399).
+        /// control instead, and only past a short threshold (`AudioWaitPhase`).
         case awaitingReload
     }
 
     /// Pure decision for which loading presentation to show. Kept free of view
     /// state so it can be unit-tested for every combination.
     ///
-    /// `forceSkeletons` (the PP-4797 QA override, a compile-time `false` in
+    /// `forceSkeletons` (the QA override, a compile-time `false` in
     /// release) always wins so the skeleton can be inspected on the sim — the
     /// real `!isLoaded` window is shorter than simdrive's observe latency.
     /// Otherwise: a loaded player shows nothing; an in-flight download shows the
     /// determinate downloading state (BEFORE the load-error check, so a slow
     /// download never trips the 30s error); a timed-out non-downloading load
     /// shows the error; everything else is the transient skeleton.
-    /// PP-5205: `hasStartedPlayback` has NO default. A `= false` would let the call
+    /// `hasStartedPlayback` has NO default. A `= false` would let the call
     /// site compile unchanged and silently preserve the defect.
     ///
     /// Once playback has begun in this session, `isLoaded == false` means "changing
@@ -165,7 +164,7 @@ extension AudiobookMorphingPlayerView {
     /// Which states arm the load-error timer: the ones meaning "the player is not
     /// usable yet". Pure so the table can assert it — an arming rule that lives only
     /// inside a `.onChange` closure cannot be enumerated, and the cell that matters
-    /// (`.awaitingReload` DOES arm) is the one that closes PP-5205's F1 hole.
+    /// (`.awaitingReload` DOES arm) is the one that keeps `.loadError` reachable from it.
     nonisolated static func stateArmsLoadTimeout(_ state: LoadingOverlayState) -> Bool {
         loadTimeoutAction(for: state) == .arm
     }

@@ -140,8 +140,8 @@ import PalaceBookRegistry
 
     /// Called when the reader leaves the screen. Saves a page change the
     /// one-second debounce has not saved yet, then asks the writer to post
-    /// its queued position now instead of when the throttle window ends
-    /// (PP-5595). The writer runs that post in a background task, so leaving
+    /// its queued position now instead of when the throttle window ends.
+    /// The writer runs that post in a background task, so leaving
     /// the reader never waits on the network.
     ///
     /// Leaves the page subscription in place: the view also disappears on a

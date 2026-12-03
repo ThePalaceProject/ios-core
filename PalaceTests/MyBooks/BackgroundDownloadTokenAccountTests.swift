@@ -1,9 +1,9 @@
 //
-//  PP-4978: a download re-issued mid-flight must carry the credentials of the
+//  A download re-issued mid-flight must carry the credentials of the
 //  library it started under, recovered from its started-task record, not the
 //  currently selected library. Otherwise a library switch sends the new library's
-//  bearer token to the original server. Same boundary as F-034 / PP-4020 and
-//  PP-4969.
+//  bearer token to the original server. Same boundary as F-034 and the
+//  download auth challenge.
 //
 
 import XCTest
@@ -34,7 +34,7 @@ final class BackgroundDownloadTokenAccountTests: PalaceWiringTestCase {
 
     /// One manager shared by the fixture and the code under test, so credentials
     /// never have to round-trip through the keychain — that round-trip works
-    /// locally and fails on CI (-34018), which is how PP-4969 lost a cycle.
+    /// locally and fails on CI (-34018).
     private lazy var testAccountsManager: AccountsManager = makeFreshAccountsManager()
 
     /// Per-test persistence file, removed in tearDown. Without this the suite
@@ -84,7 +84,7 @@ final class BackgroundDownloadTokenAccountTests: PalaceWiringTestCase {
     // MARK: - The re-issued request's Authorization header
 
     func testReissuedRequest_afterLibrarySwitch_carriesTheStartedForLibrarysToken() async throws {
-        // The heart of PP-4978. The download started under library A; the patron
+        // The core case. The download started under library A; the patron
         // has since switched, so the delegate's `userAccount` is library B.
         // The follow-up request must still authenticate as A.
         let startedAccount = makeAccount(id: startedLibraryID, token: "started-library-token")

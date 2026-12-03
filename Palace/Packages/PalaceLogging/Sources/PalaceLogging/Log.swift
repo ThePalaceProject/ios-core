@@ -83,7 +83,7 @@ public final class Log {
 
     /// An info line that is also written to the app's log file, which keeps
     /// it across launches and is not throttled. For measurement lines that a
-    /// device run reads back (PP-5509).
+    /// device run reads back.
     // PUBLIC_INTENT: called by the app target's memory event record.
     public static func record(_ tag: String, _ message: String) {
         let tag = trimTag(tag)

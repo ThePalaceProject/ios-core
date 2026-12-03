@@ -114,7 +114,7 @@ public extension CGFloat {
     /// ("… not representable in Int"), and into a `CGSize` / CoreGraphics renderer
     /// produces an invalid-context crash. The cover pipeline converted a raw display
     /// height straight into an `Int` cache key and a decode dimension without this
-    /// guard — the source of PP-4772 / Crashlytics `077218fc` (`fetchCoverImage`
+    /// guard — the source of Crashlytics `077218fc` (`fetchCoverImage`
     /// `EXC_BREAKPOINT`). Callers use this to fall back to the unsized cover path
     /// instead of trapping.
     var finitePositiveDimension: CGFloat? {

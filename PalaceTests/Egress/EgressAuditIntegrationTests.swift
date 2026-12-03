@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The runtime auditor on real sessions: it sees requests another protocol
-//  answers, without changing the answer, and sees each redirect hop (PP-5639).
+//  answers, without changing the answer, and sees each redirect hop.
 //  Each test swaps in its own auditor so planted violations stay out of the
 //  bundle's count.
 //

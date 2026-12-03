@@ -393,7 +393,7 @@ final class TokenRefreshInterceptorTests: XCTestCase {
         XCTAssertTrue(result, "SAML + no-active-loan should be treated as session expiry")
     }
 
-    // MARK: - F-008 / PP-4542 — SAML vs browser legacy-path split (lines 166 & 216)
+    // MARK: - F-008 — SAML vs browser legacy-path split (lines 166 & 216)
     //
     // In the legacy (no-coordinator) re-auth dispatch, `authDefinition?.isSaml
     // == true` selects `triggerSAMLReauth` over `triggerBrowserReauth`:

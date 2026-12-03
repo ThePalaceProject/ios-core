@@ -1,7 +1,7 @@
 import SwiftUI
 import PalaceBookModel
 
-/// Covers are decorative: the surrounding cell or detail header already announces the book (PP-3968, PP-4326).
+/// Covers are decorative: the surrounding cell or detail header already announces the book.
 struct BookImageView: View {
     @ObservedObject var book: TPPBook
     var width: CGFloat?
@@ -14,7 +14,7 @@ struct BookImageView: View {
     var coverShadowRadius: CGFloat? = nil
 
     @State private var showSkeleton: Bool = true
-    /// PP-5285 Testing menu toggle; `@AppStorage` so flipping it redraws covers
+    /// Testing menu toggle; `@AppStorage` so flipping it redraws covers
     /// already on screen.
     @AppStorage(DebugSettings.coverFormatAndDRMLabelsKey) private var showsFormatAndDRMLabels = false
 

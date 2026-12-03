@@ -2,7 +2,7 @@
 //  SkeletonTests.swift
 //  PalaceTests
 //
-//  PP-4752 — pins the pure geometry seams of the unified skeleton system:
+//  Pins the pure geometry seams of the unified skeleton system:
 //  the diagonal sweep translation across phase, the text last-line fraction,
 //  and the reduce-motion sweep gate. These are the parts that render the
 //  "great" bar mechanical + regression-proof without a SwiftUI host.
@@ -187,7 +187,7 @@ final class SkeletonTests: XCTestCase {
                       "Highlight must adapt to color scheme")
   }
 
-  // MARK: - Catalog entry-point selector placeholder (PP-4752 lane-pop fix)
+  // MARK: - Catalog entry-point selector placeholder
 
   /// The initial-load catalog skeleton reserves the entry-point segmented
   /// selector's vertical footprint so the first lane lands at the same y in the

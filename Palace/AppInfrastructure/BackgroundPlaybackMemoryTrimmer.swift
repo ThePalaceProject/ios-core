@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Releases memory that only screens use while the app is in the background
-//  and an audiobook is playing (PP-5581).
+//  and an audiobook is playing.
 //
 
 import Combine

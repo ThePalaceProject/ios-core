@@ -508,7 +508,7 @@ final class AudiobookSessionPresenterTests: XCTestCase {
                        "Row 5: over-1.0 ratio (saved position past EOF) must clamp to 1.0 — pins the upper-clamp branch of `min(max(progress, 0), 1)`")
     }
 
-    // MARK: - Polish-phase: re-subscribe semantics (PP-3783, contract C3)
+    // MARK: - Polish-phase: re-subscribe semantics (contract C3)
 
     /// Round-trip wiring test. Pins the contract that calling
     /// `adoptPlaybackModel(_:)` more than once results in the presenter
@@ -615,7 +615,7 @@ final class AudiobookSessionPresenterTests: XCTestCase {
     /// Mutates: dropping any of the three `progress.chapter* = 0` lines from
     /// `clearActiveSession()` leaves that field non-zero and fails here.
     ///
-    /// PP-5205 adds a FOURTH member to that family, `chapterTitle`, and it is asserted
+    /// A FOURTH member of that family, `chapterTitle`, is asserted
     /// here rather than in a test of its own for a specific reason: its predecessor
     /// (`AudiobookSessionManager.currentChapter`) was nilled at teardown by the session
     /// manager, so this reset list never had to carry the chapter NAME. Moving the
@@ -733,7 +733,7 @@ final class AudiobookSessionPresenterTests: XCTestCase {
 
     // MARK: - fix/audiobook-first-open-hang: pre-bind download progress
     //
-    // During the PP-4542 content-download wait the toolkit playback model that
+    // During the content-download wait the toolkit playback model that
     // normally mirrors `$overallDownloadProgress` doesn't exist yet, so the
     // loading shell showed a static skeleton that read as "hung." `showDownloadProgress`
     // feeds download-center progress into the shell during that window so it shows

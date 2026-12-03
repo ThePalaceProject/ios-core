@@ -123,7 +123,7 @@ final class EPUBPositionTests: XCTestCase {
                           "Throttling interval must be less than 60s to ensure position is saved frequently enough")
     }
 
-    // MARK: - Locator round-trip (PP-4340 JSONValue migration)
+    // MARK: - Locator round-trip (Readium JSONValue migration)
 
     /// Covers the serialization path changed by the Readium 3.9.0 JSONValue
     /// migration: `init?(locator:)` reads `otherLocations[cssSelector]?.string`

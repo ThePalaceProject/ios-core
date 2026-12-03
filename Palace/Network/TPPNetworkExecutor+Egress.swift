@@ -54,7 +54,7 @@ extension TPPNetworkExecutor {
 
     /// `Basic` credentials for a barcode-and-PIN library, sent up front
     /// instead of in answer to a challenge, which is no longer answered for
-    /// other hosts (PP-5639). Only for one of that library's own hosts.
+    /// other hosts. Only for one of that library's own hosts.
     private func basicAuthorization(_ snapshot: TPPUserAccount.CredentialSnapshot,
                                     for url: URL,
                                     accountId: String) -> String? {

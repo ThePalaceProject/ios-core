@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The work the app did in `applicationDidBecomeActive` now runs from the
-//  scene lifecycle (PP-5690): a Remote Config fetch, then the CarPlay flag
+//  scene lifecycle: a Remote Config fetch, then the CarPlay flag
 //  cache, on each activation.
 //
 

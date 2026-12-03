@@ -145,7 +145,7 @@ final class TPPCrossLibrarySignOutTests: XCTestCase {
 
     /// Verifies that each library gets its own separate user account via the mock.
     func testMultiLibraryMock_returnsSeparateAccountsPerUUID() {
-        // Cross-library account isolation is a safety invariant (PP-4020 F-034):
+        // Cross-library account isolation is a safety invariant (F-034):
         // if two business-logic instances for different libraries shared a
         // user-account instance, credentials from library A would leak to
         // library B. Assert instance identity AND distinct libraryAccountIDs

@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Pins the audiobook open-failure alert: the non-fatal it files (fixed domain
-//  and code, PP-5242), the bounded Retry (PP-3707), and the session manager
+//  and code), the bounded Retry, and the session manager
 //  call site that hands it a loader failure.
 //
 

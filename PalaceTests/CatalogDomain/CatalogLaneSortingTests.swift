@@ -2,7 +2,7 @@
 //  CatalogLaneSortingTests.swift
 //  PalaceTests
 //
-//  Regression tests for PP-3629: Reverse sorting in lanes.
+//  Regression tests for reverse sorting in lanes.
 //  Verifies that sort facets (including reverse options) are extracted
 //  from grouped OPDS feeds and made available in lane views.
 //
@@ -20,7 +20,7 @@ final class CatalogLaneSortingTests: XCTestCase {
 
   // MARK: - extractFacets Tests
   
-  /// PP-3629: Verify extractFacets parses sort facets from an OPDS grouped feed
+  /// Verify extractFacets parses sort facets from an OPDS grouped feed
   /// that includes reverse sort options (e.g., "Title (Z-A)").
   @MainActor
   func testExtractFacets_GroupedFeedWithSortFacets_ExtractsSortGroup() {
@@ -50,7 +50,7 @@ final class CatalogLaneSortingTests: XCTestCase {
     XCTAssertTrue(titles.contains("Author (Z-A)"), "Should include reverse 'Author (Z-A)' sort option")
   }
   
-  /// PP-3629: Verify the active facet is correctly identified.
+  /// Verify the active facet is correctly identified.
   @MainActor
   func testExtractFacets_ActiveSortFacet_IsMarkedActive() {
     let xml = makeGroupedFeedWithSortFacets(activeSortTitle: "Title")
@@ -73,7 +73,7 @@ final class CatalogLaneSortingTests: XCTestCase {
   
   // MARK: - CatalogLaneMoreViewModel Tests
   
-  /// PP-3629: When a grouped feed has sort facets, CatalogLaneMoreViewModel
+  /// When a grouped feed has sort facets, CatalogLaneMoreViewModel
   /// should expose them via sortFacets so the sort toolbar appears.
   @MainActor
   func testLaneMoreViewModel_GroupedFeedWithSortFacets_ExposesSortFacets() async {
@@ -104,7 +104,7 @@ final class CatalogLaneSortingTests: XCTestCase {
     XCTAssertTrue(sortTitles.contains("Author (Z-A)"), "Reverse author sort should be available")
   }
   
-  /// PP-3629: activeSortTitle should return the title of the active sort facet.
+  /// activeSortTitle should return the title of the active sort facet.
   @MainActor
   func testLaneMoreViewModel_ActiveSortTitle_ReturnsActiveFacetTitle() async {
     let feedURL = URL(string: "https://example.com/feed")!
@@ -122,7 +122,7 @@ final class CatalogLaneSortingTests: XCTestCase {
                    "Active sort title should reflect the active reverse sort facet")
   }
   
-  // MARK: - PP-4553: OPDS 1 grouped single-title lane must render its cover
+  // MARK: - OPDS 1 grouped single-title lane must render its cover
 
   /// Mirror of the OPDS2 single-title guard for the OPDS 1 path
   /// (CatalogViewModel.buildGroupedContent). A 1-entry grouped feed must

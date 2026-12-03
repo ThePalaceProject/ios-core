@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The cell cache's stale-entry cleanup runs on the policy's housekeeping
-//  ticks while the app is visible, and once on return to visible (PP-5508).
+//  ticks while the app is visible, and once on return to visible.
 //
 
 import XCTest

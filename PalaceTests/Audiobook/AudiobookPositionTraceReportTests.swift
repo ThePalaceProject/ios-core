@@ -1,7 +1,7 @@
 //
 //  AudiobookPositionTraceReportTests.swift
 //
-//  PP-4963: exactly which fields leave the device. The trace ships ungated for
+//  Exactly which fields leave the device. The trace ships ungated for
 //  codes 404, 406 and 407 on the basis that no book, title or patron identity
 //  reaches Crashlytics. These pin the exact key set of each emitting payload,
 //  so adding any new key fails a named test. Scope: this covers only what the

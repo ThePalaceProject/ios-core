@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The rating prompt's session count is driven by the scene lifecycle
-//  (PP-5690): one session per foreground, none per activation.
+//  One session per foreground, none per activation.
 //
 
 import XCTest

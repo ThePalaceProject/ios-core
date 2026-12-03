@@ -17,7 +17,7 @@ struct BorrowState {
     /// are suppressed so the "Returning…" UI sticks until the server confirms.
     /// Every transition that lands on `.unregistered` clears it: the VM copies
     /// this value back after its `bookState` write, so a value left armed here
-    /// would outlive the return and drop the next borrow (PP-5493).
+    /// would outlive the return and drop the next borrow.
     var localBookStateOverride: TPPBookState? = nil
     var downloadProgress: Double = 0.0
     var processingButtons: Set<BookButtonType> = []
@@ -74,8 +74,7 @@ enum BorrowAction {
     /// authoritative truth at the time of the tap. `DownloadCancellationHandler`
     /// declines a cancel for a book with no download task whose state is not in
     /// flight, so an optimistic `.downloading` set by `startDownloadAfterAuth`
-    /// has to be resolved from the registry here or Cancel resolves nothing
-    /// (PP-5407).
+    /// has to be resolved from the registry here or Cancel resolves nothing.
     case cancelTapped(registryState: TPPBookState, registryProcessing: Bool)
 
     /// User chose Manage Hold — flip to managing-hold UI.
@@ -247,7 +246,7 @@ enum BorrowReducer {
             // `isProcessingDownload` reads `bookState == .downloading` and the
             // acquire buttons, and a return raises neither. Gating on it
             // stranded Cancel on the `.downloading` sheet this case exists to
-            // resolve (PP-5407).
+            // resolve.
             state.bookState = registryState
             state.processingButtons.subtract(downloadRelatedButtons)
             // Exhaustive (no `default:`) for the same reason the registry

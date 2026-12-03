@@ -11,7 +11,7 @@ import Foundation
 import PalaceAudiobookToolkit
 
 extension AudiobookMorphingPlayerView {
-    /// PP-4971: phrase the whole-book figure in wall-clock time at the speed the
+    /// Phrase the whole-book figure in wall-clock time at the speed the
     /// patron is listening at, not in book time.
     ///
     /// This is the "how much longer will this take me" number, so it has to

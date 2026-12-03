@@ -43,7 +43,7 @@ enum TriageBotFactory {
         let keyStore = AnthropicKeyStore()
         let bootstrappedKey = keyStore.bootstrapFromEnvironmentIfNeeded()
         // Inert-by-default invariant (flag AND key) lives in TriageBotAIWiring so
-        // it is unit-tested under `swift test`; see TriageBotAIWiringTests (PP-4810).
+        // it is unit-tested under `swift test`; see TriageBotAIWiringTests.
         let aiEnabled = TriageBotAIWiring.aiWiring(
             flagEnabled: featureFlags.isTriageBotAIFallbackEnabled,
             keyPresent: bootstrappedKey != nil
@@ -64,7 +64,7 @@ enum TriageBotFactory {
             },
             logSubsystem: Bundle.main.bundleIdentifier
         )
-        // PP-4809: honor the patron's "Include diagnostics" choice (default ON).
+        // Honor the patron's "Include diagnostics" choice (default ON).
         // OFF returns an app/OS/device-only snapshot without the full capture.
         let contextProvider = DiagnosticsGatingContextProvider(
             full: fullContextProvider,
@@ -92,7 +92,7 @@ enum TriageBotFactory {
             gateway = ClipboardTicketGateway()
         }
 
-        // PP-4808/PP-4813: DEBUG-only failure injection. On a simulator
+        // DEBUG-only failure injection. On a simulator
         // canSendMail() is false and every gateway succeeds, so the error+retry
         // UI is unreachable. The "Force ticket submission failure" developer
         // toggle (or `-TriageBotForceSubmitFailure 1`) swaps in a gateway that
@@ -111,7 +111,7 @@ enum TriageBotFactory {
         #endif
 
         // Telemetry sink: OSLog for local/dev visibility, Firebase Analytics in
-        // release builds (PP-4814). Both forward only enumerable id/count/enum
+        // release builds. Both forward only enumerable id/count/enum
         // parameters — FirebaseTriageTelemetrySink runs TelemetryContract so no
         // free text can reach Analytics.
         let sink: TelemetrySink
@@ -145,7 +145,7 @@ enum TriageBotFactory {
                 libraryUUID: account?.uuid,
                 distributor: nil,        // Phase 2: derive from catalog metadata
                 authType: nil,           // Phase 2: derive from currentAuthentication
-                // PP-4807: raw barcode — hashed by the redactor, omitted by default.
+                // Raw barcode — hashed by the redactor, omitted by default.
                 barcode: TPPUserAccount.sharedAccount().barcode
             )
         }
@@ -175,7 +175,7 @@ private extension TriageBotFactory {
             ticketGateway: gateway,
             telemetry: sink,
             fallbackClassifier: fallbackClassifier,
-            // PP-4808: persist a failed ticket so it can be re-offered next open.
+            // Persist a failed ticket so it can be re-offered next open.
             pendingDraftStore: UserDefaultsPendingDraftStore()
         )
     }

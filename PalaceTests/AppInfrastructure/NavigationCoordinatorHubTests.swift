@@ -8,7 +8,7 @@
 import XCTest
 @testable import Palace
 
-/// PP-5022 — the hub must answer "which navigation stack is on screen", not
+/// The hub must answer "which navigation stack is on screen", not
 /// "which stack appeared most recently".
 ///
 /// The defect: the hub held ONE global `weak var coordinator` that every tab's
@@ -42,7 +42,7 @@ final class NavigationCoordinatorHubTests: XCTestCase {
 
     // MARK: - The regression
 
-    /// The exact PP-5022 shape: My Books is on screen, but the Catalog stack
+    /// The regression shape: My Books is on screen, but the Catalog stack
     /// registered LAST (its root re-appeared offscreen when the tab switch popped
     /// it to root). The hub must still hand back My Books' stack.
     func testCoordinator_WhenAnotherTabsStackRegisteredLast_StillResolvesTheSelectedTab() {

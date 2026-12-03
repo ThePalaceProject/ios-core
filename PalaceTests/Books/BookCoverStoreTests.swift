@@ -309,7 +309,7 @@ final class BookCoverStoreTests: XCTestCase {
         XCTAssertEqual(extractor.count, 2)
     }
 
-    // MARK: - Byte limit and release (PP-5583)
+    // MARK: - Byte limit and release
 
     /// Over the byte limit the store lets go of the cover read longest ago, so a
     /// long scroll does not keep every cover it passed.
@@ -680,7 +680,7 @@ final class BookCoverStoreTests: XCTestCase {
 
 
     /// A released cover that a view still holds comes back as the same image,
-    /// at the same size, from the getter and after a restore (PP-5581).
+    /// at the same size, from the getter and after a restore.
     func testReleasedCoverStillHeldElsewhere_getterAndRestoreReturnTheSameImage() async {
         let limited = makeLimitedStore(byteLimit: .max, keepRecent: 0)
         let book = Self.makeBook("weak-a", cache: CountingCache(), store: limited)

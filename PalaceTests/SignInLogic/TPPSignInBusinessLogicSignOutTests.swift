@@ -127,7 +127,7 @@ final class TPPSignInBusinessLogicSignOutTests: XCTestCase {
         XCTAssertNil(acct.barcode, "No stale barcode may remain")
     }
 
-    /// PP-4986's other half: Settings signs OUT for a library that may not be
+    /// Settings signs OUT for a library that may not be
     /// the selected one, and the double answers identically either way, so the
     /// library the request names is only observable here.
     func test_signOut_namesTheLibraryItWasBuiltFor() async {
@@ -177,7 +177,7 @@ final class TPPSignInBusinessLogicSignOutTests: XCTestCase {
                       "businessLogicWillSignOut must fire before businessLogicDidFinishDeauthorizing")
     }
 
-    // MARK: - Sign-out cancels in-flight sign-out work (PP-3491 generation guard)
+    // MARK: - Sign-out cancels in-flight sign-out work (generation guard)
 
     func test_signOut_preservesNewCredentials_whenUserReauthenticatesDuringSignOut() async {
         // The signInGeneration race-condition guard: if the user signs back
@@ -315,8 +315,8 @@ final class TPPSignInBusinessLogicSignOutTests: XCTestCase {
     // MARK: - Sign-out 401 silent path
 
     func test_signOut_401Response_doesNotShowSignOutErrorToUser() async {
-        // A 401 on sign-out is the expected "token expired during idle" path
-        // (PP-3491 trail). It must NOT surface a confusing
+        // A 401 on sign-out is the expected "token expired during idle" path.
+        // It must NOT surface a confusing
         // "Unexpected Credentials" alert to the user — it must take the
         // silent local-cleanup path through deauthorizeDevice().
         seedSignedInBasicUserWithAdobe()

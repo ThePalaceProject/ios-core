@@ -2,7 +2,7 @@
 //  ChapterNavigationHold.swift
 //  Palace
 //
-//  PP-5205. The hold an explicit chapter selection keeps on the displayed chapter
+//  The hold an explicit chapter selection keeps on the displayed chapter
 //  until the seek it started actually produces a position for that chapter.
 //
 //  Without it, the chapter label stays on the previous chapter until the seek

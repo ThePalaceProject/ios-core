@@ -31,7 +31,7 @@ enum BookButtonState: Equatable, CaseIterable {
 }
 
 extension BookButtonState {
-    /// - parameter lcpStreamingEnabled: PP-5402: with streaming on, a loan whose
+    /// - parameter lcpStreamingEnabled: with streaming on, a loan whose
     ///   audiobook can stream offers Listen before its license is fetched.
     func buttonTypes(book: TPPBook, previewEnabled: Bool = true, lcpStreamingEnabled: Bool = false, now: Date = Date()) -> [BookButtonType] {
         var buttons = [BookButtonType]()
@@ -65,7 +65,7 @@ extension BookButtonState {
                 buttons = [.cancelHold]
             }
         case .downloadNeeded:
-            // PP-4161 Option (c): purely presentation-layer mapping. After a
+            // Purely presentation-layer mapping. After a
             // streaming-HTML borrow the registry transitions to its NORMAL
             // `.downloadNeeded` state (no state-machine shortcut). Here we map
             // that state directly to `[.readStreaming, .return]` — there is no
@@ -97,7 +97,7 @@ extension BookButtonState {
             case .pdf, .epub:
                 buttons.append(.read)
             case .streamingHTML:
-                // PP-4161: a streaming-HTML title that's somehow in
+                // A streaming-HTML title that's somehow in
                 // .downloadSuccessful (e.g. carried over from a prior session
                 // where the registry persisted that state) still uses the
                 // streaming reader — there's nothing on disk to read.

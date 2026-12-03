@@ -2,18 +2,18 @@
 //  PDFPageActionLintTests.swift
 //  PalaceTests
 //
-//  PP-3838 — the guard the original fix did not have.
+//  Guards the PDF reader's named page actions, which the toolbar tests do not cover.
 //
 
 import XCTest
 
-/// PP-3838 shipped two things: an on-screen Previous/Next toolbar, and named
+/// PDF page navigation has two parts: an on-screen Previous/Next toolbar, and named
 /// custom actions on the PDF document view so a Full Keyboard Access user can
 /// page from the Tab-Z menu without hunting for the toolbar. Whether
 /// VoiceOver's rotor also surfaces them is unverified: they sit on a
 /// `UIViewRepresentable` container, UIKit reads custom actions from the focused
 /// element rather than walking ancestors, and the sibling reader's equivalent
-/// was refuted by a device recording (PP-4527). Only a device can settle it. `PDFAccessibilityToolbarTests`
+/// was refuted by a device recording. Only a device can settle it. `PDFAccessibilityToolbarTests`
 /// covers the first and never mentions the second, so when the custom actions
 /// were dropped from `TPPPDFView` the suite stayed green and the regression
 /// shipped from 3.0.0 onward. It was found by reading history.

@@ -37,7 +37,7 @@ final class ResponseQualityTests: XCTestCase {
     // distinct-region counting) and coverage grew (add-library KI + how_to
     // lane). Precision/rejection are raised because a wrong or misdirected
     // answer is the expensive failure; recall is deliberately HELD at 0.75 —
-    // the how_to lane is young and grows in PP-4831, and raising recall while
+    // the how_to lane is young and still growing, and raising recall while
     // still curating keywords is self-defeating (a miss escalates safely to a
     // human; a false match misleads).
     static let recallTarget: Double = 0.75       // bot finds ≥75% of in-KB issues

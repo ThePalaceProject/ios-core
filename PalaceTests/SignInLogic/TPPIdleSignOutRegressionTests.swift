@@ -1,6 +1,6 @@
 //  TPPIdleSignOutRegressionTests.swift
 //
-//  PP-3819: after hours idle the token expires and sign-out gets a 401. Pins
+//  After hours idle the token expires and sign-out gets a 401. Pins
 //  that sign-out keeps the licensor until DRM deauthorization has used it, calls
 //  removeAll() once (a second call in completeLogOutProcess() caused duplicate
 //  notifications and a disappearing tab bar), treats the 401 as expected rather
@@ -10,7 +10,7 @@
 import XCTest
 @testable import Palace
 
-// MARK: - PP-3819 Regression Tests
+// MARK: - Regression Tests
 
 @MainActor
 final class TPPIdleSignOutRegressionTests: XCTestCase {
@@ -96,7 +96,7 @@ final class TPPIdleSignOutRegressionTests: XCTestCase {
 
     // MARK: - Test: 401 on sign-out does NOT show "Unexpected Credentials" error
 
-    /// PP-3819: When the sign-out request returns 401 (token expired during
+    /// When the sign-out request returns 401 (token expired during
     /// idle), we should proceed with local cleanup silently instead of showing
     /// the confusing "Unexpected Credentials" error dialog.
     func testSignOut401_doesNotShowUnexpectedCredentialsError() async {
@@ -158,7 +158,7 @@ final class TPPIdleSignOutRegressionTests: XCTestCase {
 
     // MARK: - Test: No premature removeAll (single cleanup)
 
-    /// PP-3819: The previous code called removeAll() in the failure handler
+    /// The previous code called removeAll() in the failure handler
     /// and then again in completeLogOutProcess(). This caused double
     /// notifications that corrupted UI state (disappearing tab bar).
     /// With the fix, removeAll() is only called once in completeLogOutProcess().
@@ -183,7 +183,7 @@ final class TPPIdleSignOutRegressionTests: XCTestCase {
 
     // MARK: - Test: Race condition — sign-in during pending DRM deauthorization
 
-    /// PP-3819 CRITICAL: If the user signs back in while the DRM deauthorization
+    /// If the user signs back in while the DRM deauthorization
     /// callback is still pending, the stale callback must NOT wipe the new
     /// credentials. This was the primary cause of the "weird state" where
     /// borrow/read stopped working after idle + sign-out + sign-in.
@@ -296,7 +296,7 @@ final class TPPIdleSignOutRegressionTests: XCTestCase {
 
     // MARK: - Test: Sign-out → sign-in → borrow cycle
 
-    /// Simulates the full PP-3819 scenario: sign-in → idle → sign-out (401)
+    /// Simulates the full idle sign-out scenario: sign-in → idle → sign-out (401)
     /// → sign-in → verify licensor is available for borrow.
     func testSignOutSignInCycle_licensorPreservedForBorrow() async {
         // Initial sign-in with licensor

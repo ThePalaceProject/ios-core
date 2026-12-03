@@ -163,22 +163,22 @@ private let nullString = "null"
     /// across a background → foreground transition. Indicates the toolkit
     /// timer or position publisher has regressed.
     case audiobookNowPlayingDry = 403
-    /// PP-4963 — position saves went quiet while the playback clock showed
+    /// Position saves went quiet while the playback clock showed
     /// audio still running. Carries the dry duration and the app state, never
     /// book or patron identity.
     case audiobookPositionSaveDry = 404
-    /// PP-4963 — the position restored on open sits behind the last position
+    /// The position restored on open sits behind the last position
     /// the playback clock observed, or the recorded position could not be
     /// located in the loaded manifest.
     case audiobookPositionRestoreGap = 405
-    /// PP-4963 — the playback tick stream itself went quiet, so the instrument
+    /// The playback tick stream itself went quiet, so the instrument
     /// cannot say whether saves kept up. Its own code rather than a silent
     /// `.saving`: a gap has two causes (the patron paused, or playback
     /// continued while main-queue delivery was suppressed) and the second is
     /// the hypothesis under test. Carries the gap duration, never book or
     /// patron identity.
     case audiobookPositionTickGap = 406
-    /// PP-4963 — the device clock moved backwards under a session, so the
+    /// The device clock moved backwards under a session, so the
     /// intervals the trace measured for it cannot be trusted. Its own code so
     /// those sessions can be excluded from the aggregate rather than quietly
     /// diluting it.
@@ -190,7 +190,7 @@ private let nullString = "null"
     /// is corroborating detail about how choppy the session was; this code is
     /// the key.
     case audiobookPositionClockRegressed = 407
-    /// PP-4973 — an audiobook open was still running when the router released
+    /// An audiobook open was still running when the router released
     /// its open lock. iOS reports no hang, so this is the only count of opens
     /// that never finish. It does not count a session parked at `.loading`
     /// between opens.
@@ -240,15 +240,15 @@ private let nullString = "null"
     case invalidOrNoHTTPResponse = 914
     /// A response body exceeded `TPPNetworkResponder.maxResponseBodyBytes` and
     /// was refused before buffering the whole payload into a single `Data`
-    /// (PP-4769, crash 898c0776 — `__DataStorage.init` OOM under memory
+    /// (crash 898c0776 — `__DataStorage.init` OOM under memory
     /// pressure). The task is cancelled and its completion fails cleanly.
     case responseTooLarge = 915
     /// A write handed to the offline retry queue was NOT persisted — the
     /// database connection was unavailable, or the insert threw. Reported
     /// because `TPPAnnotations` deliberately stops reporting a write once it
-    /// is queued (PP-4965); if the queue then drops it, the loss would be
+    /// is queued; if the queue then drops it, the loss would be
     /// completely silent. Queueing only earns that silence if it actually
-    /// took the write (PP-4987).
+    /// took the write.
     case offlineQueueWriteFailed = 916
 
     // DRM

@@ -4,7 +4,7 @@
 //
 //  Reads of the authentication document for the library this object signs in
 //  to, which Settings opens for any library the patron taps — not only the
-//  selected one (PP-5390).
+//  selected one.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
@@ -66,8 +66,8 @@ extension TPPSignInBusinessLogic {
             // Name a sole SIGN-IN method explicitly. The getter derives it from
             // the account state machine, which only the selected library is
             // driven through, so on any other library it stays nil and
-            // `logIn()` parks on the readiness gate and drops the tap
-            // (PP-5390). On the selected library this is the value the getter
+            // `logIn()` parks on the readiness gate and drops the tap.
+            // On the selected library this is the value the getter
             // already returned.
             //
             // An age gate is excluded: it is not a sign-in method, and naming

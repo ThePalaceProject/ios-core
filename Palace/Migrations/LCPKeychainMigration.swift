@@ -32,7 +32,7 @@ enum LCPKeychainMigration {
     ///
     /// Keyed by `UserDefaults` object identity so a caller with a different store
     /// is not absorbed into an unrelated flight. Production only passes
-    /// `.standard`. (PP-5091)
+    /// `.standard`.
     private static let singleFlight = SingleFlight()
 
     private actor SingleFlight {

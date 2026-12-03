@@ -7,7 +7,7 @@
 //
 //  When the coordinator is injected, the SAML + generic browser dispatch
 //  branches inside `handleDownloadFailureWithAuthCheck`,
-//  the `no-active-loan` PP-3716 branch, and `handleProblem` route through
+//  the `no-active-loan` branch, and `handleProblem` route through
 //  `coordinator.refreshCredentialsIfNeeded(reason:)`. The OIDC silent
 //  reauth path is unchanged.
 //
@@ -238,7 +238,7 @@ final class TokenRefreshInterceptorAuthCoordinatorTests: XCTestCase {
                        "OIDC must NOT route through the coordinator's modal — it has its own silent-reauth dance")
     }
 
-    // MARK: - no-active-loan (PP-3716) routes through coordinator for SAML
+    // MARK: - No-active-loan routes through coordinator for SAML
 
     func testCoordinator_noActiveLoan_SAML_dispatchesViaCoordinator_andSetsSAMLStarted() async throws {
         let (coordinator, _, modal, _, _) = SpyAuthCoordinatorFactory.make(

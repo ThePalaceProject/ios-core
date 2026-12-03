@@ -2,7 +2,7 @@
 //  ClientIdentity.swift
 //  Palace
 //
-//  The app's identity on every outgoing request (PP-5639). Read from the
+//  The app's identity on every outgoing request. Read from the
 //  bundle and ProcessInfo, which any thread may use, instead of UIDevice,
 //  which is main-thread only.
 //

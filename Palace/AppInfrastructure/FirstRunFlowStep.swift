@@ -2,11 +2,11 @@
 //  FirstRunFlowStep.swift
 //  Palace
 //
-//  PP-5220 — the decision behind "does this patron see the library picker?",
+//  The decision behind "does this patron see the library picker?",
 //  as a pure function over the five inputs that determine it, so it can be
 //  tested. `TPPAppDelegate` carries the inputs in and acts on the answer.
 //  A mistake here leaves a new patron with no library, or with stacked pickers
-//  (PP-4329: four `TPPAccountList` modals on a fresh install).
+//  Four `TPPAccountList` modals on a fresh install).
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
@@ -15,7 +15,7 @@ import Foundation
 
 /// What the first-run flow should do, given everything it knows.
 enum FirstRunFlowStep: Equatable {
-    /// The picker was already presented this launch. PP-4329's guard: the
+    /// The picker was already presented this launch. Guarded because the
     /// catalog load posts up to eight notifications in worst-case fallback
     /// paths, and each one re-enters this decision.
     case alreadyHandled
@@ -46,7 +46,7 @@ enum FirstRunFlowDecision {
     /// Order matters and is the substance of it:
     ///
     /// 1. `hasPresented` first, because re-entry is the failure that already
-    ///    shipped once (PP-4329) and it must short-circuit before anything
+    ///    shipped once and it must short-circuit before anything
     ///    else can present a second picker.
     /// 2. `catalogHasLoaded` next, because every question after it reads state
     ///    that is not trustworthy until the library list exists.

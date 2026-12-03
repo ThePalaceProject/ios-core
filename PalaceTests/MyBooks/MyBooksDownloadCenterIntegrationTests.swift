@@ -435,7 +435,7 @@ final class DownloadStateMachineIntegrationTests: XCTestCase {
         XCTAssertEqual(mockBookRegistry.state(for: book.identifier), .downloadSuccessful)
     }
 
-    // MARK: - Borrow Response Mapping (PP-4178 + Place Hold disambiguation)
+    // MARK: - Borrow Response Mapping (race-loss alert + Place Hold disambiguation)
 
     // The mapping must distinguish two scenarios that share the borrowAsync code path:
     //   1. Place Hold tap on a no-copies title (pre=unavailable). A `.holding` response
@@ -447,7 +447,7 @@ final class DownloadStateMachineIntegrationTests: XCTestCase {
     // MARK: Place Hold path — pre availability == unavailable
 
     /// Place Hold on a no-copies title is a success when CM responds `unavailable`
-    /// (patron is now queued). The pre-PP-4178-follow-up alert was incorrectly firing here.
+    /// (patron is now queued). The race-loss alert must not fire here.
     func testBorrowResponseState_placeHold_unavailableResponse_noError() {
         let preBook = Self.makeBook(withAvailability: TPPOPDSAcquisitionAvailabilityUnavailable(
             copiesHeld: 3,
@@ -487,7 +487,7 @@ final class DownloadStateMachineIntegrationTests: XCTestCase {
 
     // MARK: Borrow race-loss path — pre availability was Borrow-eligible
 
-    /// Original PP-4178 race: Borrow on a `ready` (hold became available for this patron)
+    /// The race-loss case: Borrow on a `ready` (hold became available for this patron)
     /// title returns `unavailable` because another patron consumed the copy first. The
     /// alert exists for this scenario and must keep firing.
     func testBorrowResponseState_borrowFromReady_unavailableResponse_returnsRaceLossError() {

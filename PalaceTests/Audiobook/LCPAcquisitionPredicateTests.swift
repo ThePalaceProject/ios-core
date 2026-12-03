@@ -2,7 +2,7 @@
 //  LCPAcquisitionPredicateTests.swift
 //
 //  `LCPAudiobooks.hasLCPAcquisition(_:)` recognizes Marketplace audiobooks from
-//  either OPDS feed (XML /loans/ or JSON /groups/), closing the PP-4407 class;
+//  either OPDS feed (XML /loans/ or JSON /groups/), closing the nested-MIME misroute class;
 //  it ports hotfix `ca2ff13b6` (3.0.3 release branch only). File-level guard,
 //  NOT `#if LCP`: the predicate is `@objc static` and reachable from
 //  Palace-noDRM, and the LCP MIME constant is a plain string.
@@ -97,18 +97,18 @@ final class LCPAcquisitionPredicateTests: XCTestCase {
                       "Sanity: legacy canOpenBook also agrees on the XML feed shape")
     }
 
-    /// `/groups/` JSON feed shape — the Marketplace OPDS variant that produced
-    /// PP-4407. Top-level type is `application/opds-publication+json` and the
+    /// `/groups/` JSON feed shape — the Marketplace OPDS variant that was
+    /// misrouted. Top-level type is `application/opds-publication+json` and the
     /// LCP license MIME is nested one level deep inside `indirectAcquisitions`.
     /// `canOpenBook` returns FALSE here (it only inspects the top-level type);
     /// `hasLCPAcquisition` must return TRUE.
     ///
-    /// **THIS IS THE PP-4407 REGRESSION KILL POINT.** Ported from the 3.0.3
+    /// **This is the Marketplace regression kill point.** Ported from the 3.0.3
     /// hotfix commit `ca2ff13b6` on the release branch (never forward-merged
     /// to develop). If this test ever fails, the Marketplace audiobook open
     /// regression has reopened.
     func testHasLCPAcquisition_nestedLCPInIndirectChain_returnsTrue() {
-        // PP-4407 / commit ca2ff13b6: Marketplace OPDS shape — top-level is
+        // Commit ca2ff13b6: Marketplace OPDS shape — top-level is
         // opds-publication+json, LCP MIME is nested one level deep, with the
         // audiobook+lcp content type below it.
         let book = makeBook(acquisitions: [
@@ -124,7 +124,7 @@ final class LCPAcquisitionPredicateTests: XCTestCase {
                       "Marketplace /groups/ JSON shape (LCP nested in indirectAcquisitions) must match — PP-4407 kill point")
         // `canOpenBook` now delegates to `hasLCPAcquisition` (the canonical
         // recursive predicate). The historical divergence — `canOpenBook`
-        // narrow + `hasLCPAcquisition` recursive — was the PP-4407 bug shape,
+        // narrow + `hasLCPAcquisition` recursive — was the misroute bug shape,
         // so equivalence is locked here.
         XCTAssertTrue(LCPAudiobooks.canOpenBook(book),
                       "canOpenBook MUST agree with hasLCPAcquisition on Marketplace fixtures")
@@ -143,7 +143,7 @@ final class LCPAcquisitionPredicateTests: XCTestCase {
     // `OPDSPublication` (Marketplace's actual shape) has LCP buried at
     // depth > 1. The single real-world depth-1 shape is covered by
     // `testHasLCPAcquisition_nestedLCPInIndirectChain_returnsTrue` above
-    // (PP-4407 regression guard).
+    // (Marketplace regression guard).
 
     /// OpenAccess audiobook fixture — no LCP MIME anywhere in the chain.
     /// Companion negative case: pins that `hasLCPAcquisition` does NOT

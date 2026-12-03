@@ -2,7 +2,7 @@
 //  PalacePDFView.swift
 //  Palace
 //
-//  PP-4297: PDFKit PDFView subclass that gates the system text-selection
+//  PDFKit PDFView subclass that gates the system text-selection
 //  edit menu on a per-instance `allowsCopy` flag. The PDF reader sets the
 //  flag based on `TPPBook.isDRMProtected` before user interaction can
 //  reach the view, so DRM-protected titles never expose Copy/Cut/Paste/

@@ -2,7 +2,7 @@
 //
 //  Disk writes run outside the cache lock, so a slow write does not hold up
 //  reads of other keys, and a remove or a newer set during the write still
-//  wins (PP-5499).
+//  wins.
 
 import XCTest
 @testable import Palace

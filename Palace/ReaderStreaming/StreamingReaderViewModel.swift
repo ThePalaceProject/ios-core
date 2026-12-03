@@ -2,7 +2,7 @@
 //  StreamingReaderViewModel.swift
 //  Palace
 //
-//  PP-4161: state machine + progress-store coordinator for the WKWebView
+//  State machine + progress-store coordinator for the WKWebView
 //  streaming reader. Owns the URL the web view should load, tracks the
 //  latest scroll offset reported by the view controller, and persists the
 //  offset on dismiss so reopens land at the saved position.

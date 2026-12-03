@@ -1,5 +1,5 @@
 //
-//  PP-4161: BorrowOperation auto-starts a download only when
+//  BorrowOperation auto-starts a download only when
 //  `mapping.state == .downloadNeeded && !borrowedBook.isStreamingHTML`. Without the
 //  streamingHTML clause the download center requests a non-existent asset, the
 //  registry lands in `.downloadFailed`, and the readStreaming action is lost.

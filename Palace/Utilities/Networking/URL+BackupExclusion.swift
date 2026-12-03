@@ -4,7 +4,7 @@
 //
 //  Sets `isExcludedFromBackup = true` so files written by Palace do not
 //  replicate into the patron's iCloud quota. Required by Apple for
-//  re-downloadable content (HelpSpot 17517 / PP-4179: patron reported
+//  re-downloadable content (HelpSpot 17517: patron reported
 //  1.2 GB iCloud backup footprint from accumulated borrows).
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.

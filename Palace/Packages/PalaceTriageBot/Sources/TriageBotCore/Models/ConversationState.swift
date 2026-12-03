@@ -20,7 +20,7 @@ public struct ConversationMessage: Equatable, Identifiable, Sendable {
         /// Terminal-but-recoverable submission failure. Renders Retry / Copy
         /// details / Start over. Carries the failed draft (nil only if the
         /// draft was somehow lost) so Retry re-submits the exact ticket and
-        /// Copy details can reconstruct it (PP-4808).
+        /// Copy details can reconstruct it.
         case errorActions(draft: TicketDraft?)
     }
 
@@ -74,7 +74,7 @@ public struct ConversationState: Equatable, Sendable {
         case sent(receipt: TicketReceipt)
         /// A real submission failure. Carries the friendly message AND the
         /// failed draft so the user can Retry the exact ticket, Copy its
-        /// details, or Start over — never a dead end (PP-4808).
+        /// details, or Start over — never a dead end.
         case error(message: String, failedDraft: TicketDraft?)
     }
 
@@ -83,14 +83,14 @@ public struct ConversationState: Equatable, Sendable {
     public var context: ContextSnapshot?
     public var lastClassification: ClassificationResult?
     public var inputText: String
-    /// PP-4843 send-consent gate. `true` means the reducer has just presented a
+    /// Send-consent gate. `true` means the reducer has just presented a
     /// FRESH ticket preview and the patron has not yet been shown to have seen
     /// it — a `.userConfirmedTicketSubmit` that arrives while this is `true` is a
     /// same-burst rapid double-tap that skipped past the preview, so it is
     /// suppressed rather than silently filing a ticket the patron never reviewed.
     /// The preview card clears it by dispatching `.ticketPreviewPresented` on
-    /// appear. Defaults to `false` so a directly-constructed drafting state (and
-    /// every pre-PP-4843 flow) sends normally — only reducer-driven fresh
+    /// appear. Defaults to `false` so a directly-constructed drafting state
+    /// sends normally — only reducer-driven fresh
     /// previews arm the gate.
     public var pendingSendConsent: Bool
     /// Remedies the patron said, in their own description, that they already
@@ -164,15 +164,15 @@ public enum ConversationAction: Equatable, Sendable {
     /// "just file a ticket" mid-walkthrough). Reducer records the trace
     /// with outcome=abandoned and escalates.
     case userTappedAbandonGuidedFlow
-    /// PP-4807 preview editor: toggle whether an optional field is included
+    /// Preview editor: toggle whether an optional field is included
     /// in the outgoing ticket. Only valid while in `.drafting`.
     case userToggledDraftField(TicketField)
-    /// PP-4807 preview editor: the user edited the description text before
-    /// sending. The reducer redacts it (PP-4805) and updates the preview.
+    /// Preview editor: the user edited the description text before
+    /// sending. The reducer redacts it and updates the preview.
     case userEditedDescription(String)
-    /// PP-4807 preview editor: explicit include/omit for the log excerpt.
+    /// Preview editor: explicit include/omit for the log excerpt.
     case userOmittedLogs(Bool)
-    /// PP-4843: the ticket preview card became visible to the patron (its
+    /// The ticket preview card became visible to the patron (its
     /// `onAppear`). Clears the send-consent gate so a deliberate Send is
     /// honored. Because this only fires once the view has actually laid out —
     /// a runloop turn AFTER the escalation — it does NOT fire in the middle of
@@ -185,7 +185,7 @@ public enum ConversationAction: Equatable, Sendable {
     /// Submission didn't complete. Carries a structured `SubmissionFailure`
     /// so the reducer can distinguish a user cancel (restore the preview)
     /// from a real transport failure (offer Retry / Copy / Start over and
-    /// persist the draft). Replaces the old raw-string form (PP-4808).
+    /// persist the draft). Replaces the old raw-string form.
     case ticketSubmissionFailed(SubmissionFailure)
     /// User tapped Retry on the error card — re-submit the failed draft.
     case userTappedRetrySubmission
@@ -193,7 +193,7 @@ public enum ConversationAction: Equatable, Sendable {
     /// and clear any persisted pending draft.
     case userTappedStartOver
     /// Host loaded a draft persisted from a prior failed session and is
-    /// re-offering it (PP-4808). Reducer restores the preview.
+    /// re-offering it. Reducer restores the preview.
     case restorePendingDraft(TicketDraft)
     case inputChanged(String)
     /// AI fallback returned a classification. Reducer routes to .matched

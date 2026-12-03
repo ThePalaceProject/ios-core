@@ -1,6 +1,6 @@
 //  EPUBPositionWireFormatTests.swift
 //
-//  PP-5138: pins the EPUB reading position Palace posts to the annotation server
+//  Pins the EPUB reading position Palace posts to the annotation server
 //  and accepts back. The wire format is `LocatorHrefProgression` from
 //  `ThePalaceProject/mobile-specs` (`@type`, `href`, `progressWithinChapter`).
 //  Palace used to post the Readium `Locator` shape, which Android reads as
@@ -18,7 +18,7 @@ final class EPUBPositionWireFormatTests: XCTestCase {
 
     // MARK: - Helpers mirroring production
 
-    /// What the local book registry stores, and — since PP-5138 — the exact
+    /// What the local book registry stores, and the exact
     /// bytes `TPPLastReadPositionPoster` posts. Mirrors `storeReadPosition`.
     private func locationString(for locator: Locator,
                                 publication: Publication) throws -> String {

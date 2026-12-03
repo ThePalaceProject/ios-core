@@ -57,7 +57,7 @@ final class LCPKeychainMigrationTests: XCTestCase {
         XCTAssertFalse(ran.value, "Migration work must NOT run once the flag is set")
     }
 
-    // MARK: - Concurrent callers (PP-5091)
+    // MARK: - Concurrent callers
 
     /// Two callers can be in `runIfNeeded` at once. `TPPMigrationManager.migrate`
     /// starts one without awaiting it, so two calls to `migrate` overlap. The flag

@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The container serves one play-time uploader, wired to the activity
-//  policy so it sends when the app goes to the background (PP-5508).
+//  policy so it sends when the app goes to the background.
 //
 
 import XCTest

@@ -4,7 +4,7 @@
 //
 //  Writes one line per memory event (a memory warning or a system memory
 //  pressure event) with the app's footprint, the memory still available to it,
-//  and the size of each registered cache (PP-5509). Device runs read these
+//  and the size of each registered cache. Device runs read these
 //  lines from the app's log file to set the memory budget.
 //
 
