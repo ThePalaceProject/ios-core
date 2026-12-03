@@ -9,8 +9,8 @@
 #
 # Algorithm:
 #   1. Compute changed Swift files: `git diff --name-only <merge-base>..HEAD`,
-#      the merge-base with the integration branch (origin/develop or
-#      origin/main), filtered to `Palace/**/*.swift`. If any changed, run
+#      the merge-base with the integration branch (origin/develop,
+#      origin/main or the origin/feature/* branch nearest HEAD), filtered to `Palace/**/*.swift`. If any changed, run
 #      `scripts/check-file-size-ceiling.sh`; a non-zero exit blocks the push.
 #   2. For each changed file, derive its test classes: Foo.swift ->
 #      Foo*Tests.swift, then every class in each candidate file that
@@ -89,23 +89,69 @@ GATE_LOG="${PRE_PUSH_TESTS_LOG:-/tmp/pre-push-test-gate.log}"
 # sides and cancel out, and the range holds only the commits it was rebased
 # onto (another branch's files are tested, its own are not).
 #
-# The integration branch is the upstream when that is origin/develop or
-# origin/main (pushing develop or main itself), otherwise origin/develop, then
-# origin/main. Campaign/tooling branches are cut from `develop`; diffing a
-# develop-cut branch against origin/main would surface develop's whole delta
-# from main. With neither ref, fall back to the upstream, then the last commit.
+# The candidates are the upstream when that is origin/develop or origin/main
+# (pushing develop or main itself), then origin/develop, origin/main and the
+# origin/feature/* branches; the nearest merge-base wins (see below).
+# Campaign/tooling branches are cut from `develop`; diffing a develop-cut
+# branch against origin/main would surface develop's whole delta from main.
+# With no candidate, fall back to the upstream, then the last commit.
 UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
 INTEGRATION_REFS=()
 case "$UPSTREAM" in
   origin/develop|origin/main) INTEGRATION_REFS+=("$UPSTREAM") ;;
 esac
 INTEGRATION_REFS+=(origin/develop origin/main)
+# A sub-PR targets a feature branch (origin/feature/*), not develop; against
+# develop its range would also hold the feature branch's own work, and every
+# sub-PR push would test it. So the feature branches are candidates too, and
+# the base is the candidate whose merge-base is nearest HEAD (fewest commits
+# from it to HEAD). A tie keeps the earlier candidate, so a develop-cut branch
+# still diffs against develop.
+# Never a base: this branch's own remote copy (origin/<branch>, and each
+# remote branch named in the push, which also covers a detached HEAD), and any
+# feature branch cut from this one, a stacked child that would leave only the
+# newest commits, or none, in the range. The upstream is not excluded: a
+# sub-branch made with `git worktree add -b sub origin/feature/x` tracks the
+# feature branch it targets. With ~50 feature branches this adds a few
+# seconds to a push.
+_SELF_REFS=("origin/$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)")
+while read -r _lref _lsha _rref _rsha; do
+  case "$_rref" in refs/heads/*) _SELF_REFS+=("origin/${_rref#refs/heads/}") ;; esac
+done < "$STDIN_CAPTURE"
+# The descendant checks apply only to a push to a feature branch: the commit
+# graph cannot tell a stacked child of this branch from the feature branch a
+# sub-branch with no commits of its own (or first pushed empty) was cut from.
+_FEATURE_PUSH=0
+for _s in "${_SELF_REFS[@]}"; do
+  case "$_s" in origin/feature/*) _FEATURE_PUSH=1 ;; esac
+done
+_is_self_or_child() {  # $1 = candidate ref -> 0 when it must not be the base
+  local s
+  for s in "${_SELF_REFS[@]}"; do
+    [[ "$1" == "$s" ]] && return 0
+  done
+  [[ "$_FEATURE_PUSH" -eq 1 ]] || return 1
+  git merge-base --is-ancestor HEAD "$1" 2>/dev/null && return 0
+  for s in "${_SELF_REFS[@]}"; do
+    git rev-parse --verify -q "$s" >/dev/null 2>&1 \
+      && git merge-base --is-ancestor "$s" "$1" 2>/dev/null && return 0
+  done
+  return 1
+}
+for _ref in $(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/feature/' 2>/dev/null); do
+  _is_self_or_child "$_ref" && continue
+  INTEGRATION_REFS+=("$_ref")
+done
 RANGE=""
+_BEST=""
 for _ref in "${INTEGRATION_REFS[@]}"; do
   if git rev-parse --verify -q "$_ref" >/dev/null 2>&1 \
      && _BASE="$(git merge-base "$_ref" HEAD 2>/dev/null)"; then
-    RANGE="${_BASE}..HEAD"
-    break
+    _DIST="$(git rev-list --count "${_BASE}..HEAD")"
+    if [[ -z "$_BEST" ]] || (( _DIST < _BEST )); then
+      _BEST="$_DIST"
+      RANGE="${_BASE}..HEAD"
+    fi
   fi
 done
 if [[ -z "$RANGE" ]]; then

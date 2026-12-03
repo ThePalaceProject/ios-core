@@ -215,7 +215,7 @@ def _gate_repo(tmp_path: Path, test_classes=ALL_TEST_CLASSES, files=None) -> Pat
 
 
 def _run_gate(repo: Path, tmp_path: Path, log: str, rc: int = 0,
-              extra_env=None) -> subprocess.CompletedProcess:
+              extra_env=None, remote_ref=None) -> subprocess.CompletedProcess:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / "xcodebuild"
@@ -257,7 +257,10 @@ def _run_gate(repo: Path, tmp_path: Path, log: str, rc: int = 0,
     env.pop("PRE_PUSH_TESTS_SIM_ID", None)
     env.update(extra_env or {})
     head = _git(repo, "rev-parse", "HEAD").strip()
-    refs = f"refs/heads/main {head} refs/heads/main {'0' * 40}\n"
+    # The remote ref is the branch being pushed, as in a real push.
+    branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    remote_ref = remote_ref or f"refs/heads/{'main' if branch == 'HEAD' else branch}"
+    refs = f"refs/heads/main {head} {remote_ref} {'0' * 40}\n"
     return subprocess.run(
         ["bash", "scripts/pre-push-test-gate.sh", "origin", str(tmp_path / "origin.git")],
         cwd=repo, env=env, input=refs, capture_output=True, text=True, timeout=120,
@@ -594,6 +597,156 @@ def test_after_a_rebase_the_branch_s_own_files_are_selected_not_the_rebased_onto
 
     assert (tmp_path / "xcodebuild-args").exists(), result.stderr
     assert _selected(tmp_path) == ["WidgetExtraTests", "WidgetTests"]
+
+
+# --- A sub-branch cut from a feature branch --------------------------------------
+
+def _feature_repo(tmp_path: Path) -> Path:
+    """main, then `feature/x` cut from it with a Gadget.swift change (the feature
+    branch's own work, already pushed), then checked out on `feature/x`."""
+    repo = _gate_repo(tmp_path, test_classes=("WidgetTests", "WidgetExtraTests", "GadgetTests"))
+    _git(repo, "reset", "-q", "--hard", "origin/main")
+    pbxproj = (PBXPROJ
+               .replace("children = (F2, F3, F4, F5)", "children = (F2, F3, F4, F5, F6)")
+               .replace("\t\tB1 = {", "\t\tF6 = {isa = PBXFileReference; path = GadgetTests.swift; "
+                        "sourceTree = \"<group>\";};\n\t\tB6 = {isa = PBXBuildFile; fileRef = F6;};\n\t\tB1 = {")
+               .replace("files = (B2, B3);", "files = (B2, B3, B6);"))
+    (repo / "Palace.xcodeproj" / "project.pbxproj").write_text(pbxproj)
+    (repo / "Palace" / "Gadget.swift").write_text("struct Gadget {}\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "gadget")
+    _git(repo, "push", "-q", "origin", "main")
+    _git(repo, "checkout", "-q", "-b", "feature/x")
+    _commit(repo, "Palace/Gadget.swift", "struct Gadget { let id = 2 }\n")
+    _git(repo, "push", "-q", "-u", "origin", "feature/x")
+    return repo
+
+
+def test_a_sub_branch_of_a_feature_branch_tests_only_its_own_files(tmp_path):
+    """A sub-PR targets the feature branch; diffing against main would also
+    select the feature branch's own work (Gadget) on every sub-PR push."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "sub")
+    _commit(repo, "Palace/Widget.swift", "struct Widget { let id = 1 }\n")
+    _git(repo, "push", "-q", "-u", "origin", "sub")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert _selected(tmp_path) == ["WidgetExtraTests", "WidgetTests"]
+
+
+def test_a_sub_branch_that_tracks_its_feature_branch_tests_only_its_own_files(tmp_path):
+    """`git worktree add -b sub origin/feature/x` (or `checkout -b --track`) makes
+    the feature branch the sub-branch's upstream; it is still the base."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "--track", "-b", "sub", "origin/feature/x")
+    _commit(repo, "README.md", "readme 2\n")
+    assert _git(repo, "rev-parse", "--abbrev-ref", "@{u}").strip() == "origin/feature/x"
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert result.returncode == 0, result.stderr
+    assert "Zero .swift files" in result.stderr
+    assert not (tmp_path / "xcodebuild-args").exists()
+
+
+def test_a_feature_branch_itself_is_diffed_against_its_integration_branch(tmp_path):
+    """Its own upstream is not its base: pushing feature/x tests its own work."""
+    repo = _feature_repo(tmp_path)
+    _commit(repo, "Palace/Widget.swift", "struct Widget { let id = 1 }\n")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert "GadgetTests" in _selected(tmp_path) and "WidgetTests" in _selected(tmp_path)
+
+
+def _with_child_feature_branch(repo: Path) -> None:
+    """origin/feature/child is cut from feature/x: a stacked feature branch."""
+    _git(repo, "checkout", "-q", "-b", "feature/child")
+    _commit(repo, "README.md", "child\n")
+    _git(repo, "push", "-q", "-u", "origin", "feature/child")
+    _git(repo, "checkout", "-q", "feature/x")
+
+
+def test_a_feature_branch_with_a_child_feature_branch_is_not_diffed_against_the_child(tmp_path):
+    """A branch cut from this one is never its base: against the child the range
+    would hold only the newest commits, or nothing."""
+    repo = _feature_repo(tmp_path)
+    _with_child_feature_branch(repo)
+    _commit(repo, "Palace/Widget.swift", "struct Widget { let id = 1 }\n")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log", remote_ref="refs/heads/feature/x")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert "GadgetTests" in _selected(tmp_path) and "WidgetTests" in _selected(tmp_path)
+
+
+def test_a_detached_head_pushed_to_a_feature_branch_is_diffed_against_main(tmp_path):
+    """No branch name to exclude; the pushed remote ref from stdin names it."""
+    repo = _feature_repo(tmp_path)
+    _with_child_feature_branch(repo)
+    _commit(repo, "Palace/Widget.swift", "struct Widget { let id = 1 }\n")
+    _git(repo, "checkout", "-q", "--detach")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log", remote_ref="refs/heads/feature/x")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert "GadgetTests" in _selected(tmp_path) and "WidgetTests" in _selected(tmp_path)
+
+
+def test_a_sub_branch_first_pushed_empty_still_diffs_against_its_feature_branch(tmp_path):
+    """`push -u origin sub` before the first commit leaves origin/sub an ancestor
+    of origin/feature/x; the feature branch is still the base."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "sub")
+    _git(repo, "push", "-q", "-u", "origin", "sub")
+    _commit(repo, "README.md", "readme 2\n")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "xcodebuild-args").exists()
+
+
+def test_a_sub_branch_with_no_commits_of_its_own_runs_no_ios_tests(tmp_path):
+    """HEAD is the feature tip, so HEAD is an ancestor of the feature branch;
+    for a sub-branch that is not a stacked child."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "sub")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "xcodebuild-args").exists()
+
+
+def test_a_feature_branch_pushed_with_no_new_commits_is_not_diffed_against_its_child(tmp_path):
+    """HEAD is an ancestor of the child; the HEAD check alone excludes it."""
+    repo = _feature_repo(tmp_path)
+    _with_child_feature_branch(repo)
+    _git(repo, "push", "-q", "origin", "--delete", "feature/x")
+    _git(repo, "fetch", "-q", "--prune", "origin")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert "GadgetTests" in _selected(tmp_path)
+
+
+def test_a_sub_branch_of_a_feature_branch_with_only_scripts_runs_no_ios_tests(tmp_path):
+    """The case that started an app build: a tooling-only sub-PR whose feature
+    branch carries Swift changes."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "sub")
+    _commit(repo, "README.md", "readme 2\n")
+    _git(repo, "push", "-q", "-u", "origin", "sub")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "xcodebuild-args").exists()
 
 
 def test_a_branch_with_no_commits_ahead_of_its_base_runs_no_ios_tests(tmp_path):
