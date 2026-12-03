@@ -102,6 +102,41 @@ to a sprint on its own. Add the **parent Story** to the active sprint:
 `jira_add_issues_to_sprint sprint_id=<active> issue_keys="PP-####"`. The Story also
 auto-moves to *In Progress* once any sub-task is *In Progress*; that's expected.
 
+### Labels
+
+Labels let the board be filtered by kind of work (bugs, tech debt, docs) and by area.
+Set them at create time (`labels` in `additional_fields`) and check them when you pick up a
+ticket. When you update labels, send the full list: existing labels plus the new ones.
+Add labels; do not remove someone else's.
+
+Every iOS ticket carries:
+
+1. **`iOS`** (the platform), as well as the `iOS` component.
+2. **At least one kind label**, lowercase and hyphenated:
+
+   | Label | Use for |
+   |---|---|
+   | `bug` | a defect a patron can hit, and any ticket of type Bug |
+   | `feature` | new behavior a patron can see |
+   | `tech-debt` | internal code quality: refactors, cleanup, test debt |
+   | `infrastructure` | CI, build, tooling, release automation, dev environment |
+   | `documentation` | docs, guides, domain model, PR and ticket conventions |
+   | `accessibility` | VoiceOver, text size, contrast, motion, labels |
+   | `privacy` | personal data, cookies, data retention |
+   | `security` | credentials, sign-in hardening, DRM key handling |
+   | `performance` | memory, speed, battery, network cost |
+   | `compliance` | App Store and platform requirements (privacy manifest, SDK deadlines) |
+   | `testing` | test coverage, flaky tests, QA tooling |
+
+3. **An area label**, only when the ticket clearly sits in one area: `accounts`, `sign-in`,
+   `borrow`, `downloads`, `drm`, `audiobooks`, `reader`, `pdf`, `catalog`, `my-books`,
+   `carplay`, `mdm`, `settings`.
+
+Use the existing spellings: `tech-debt`, not `TechDebt`. Labels are case-sensitive, so
+`ios` and `iOS` are two different labels. A sub-task carries its story's kind label unless
+it is clearly a different kind of work. Version labels (for example `3.5.0`) are added by
+release work, not when a ticket is filed.
+
 ---
 
 ## 3. Four gotchas that will bite you
@@ -189,5 +224,6 @@ of the board is that it reflects reality right now.
 - [ ] Real newlines in descriptions (not literal backslash-n).
 - [ ] Issue read back with `jira_get_issue` and DIFFED against what was sent (the create echo is not the stored text).
 - [ ] Description written in Markdown (`##`, `-`) and the rendered page LOOKED AT in a browser — the diff above cannot tell a heading from literal `###`.
+- [ ] Labels set: `iOS`, at least one kind label, and an area label if the area is clear.
 - [ ] Pointed with a Fibonacci value on `customfield_10033`; assigned; parent Story in the active sprint.
 - [ ] Statuses reflect reality (In Progress / Code Review / Done set as work moves).

@@ -1,3 +1,9 @@
+---
+purpose: The rules for where state lives, who may mutate it, and how it is observed.
+read_when: You add state to a view model, write a reducer, or change how the book registry or a store is mutated.
+related: [domain-model.md, architectural-triad.md]
+---
+
 # State-Management Doctrine (ADR)
 
 **Status:** Accepted · supersedes the ambient,
@@ -185,3 +191,10 @@ file. No tool generates flow diagrams from the snapshots today.
 
 ## References
 - `docs/architecture/architectural-triad.md` (MVVM + Services + Reducers rationale)
+
+<!-- anchors
+type: Store Effect TPPBookRegistry SideloadedBookRegistry BookDetailViewModel HoldsViewModel MyBooksDownloadCenter
+type: BorrowReducer BorrowReducerCore DownloadStartReducer DownloadStartDispatcher ReturnReducer BookReturnService AuthReducer TPPSignInBusinessLogic
+member: TPPBookRegistry.setState TPPBookState.allowedTransitions
+test: TPPBookRegistryMutationContractTests BorrowReducerTests BorrowReducerContractTests
+-->

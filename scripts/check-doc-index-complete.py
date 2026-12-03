@@ -39,6 +39,7 @@ import sys
 # directory -> the index that must name everything under it.
 INDEXED = {
     "docs/architecture": "docs/architecture/README.md",
+    "docs/guides": "docs/guides/README.md",
 }
 
 

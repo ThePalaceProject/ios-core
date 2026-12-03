@@ -1,44 +1,48 @@
 ---
 name: auth-verification-checklist
+purpose: What to verify before changing how a 401 or 403 is classified and how the app re-authenticates the patron.
+read_when: You change AuthErrorClassifier, AuthCoordinator, a site that handles a 401/403, or the sign-in business logic dispatch.
+related: [../signin-modal/verification-checklist.md, ../accounts/verification-checklist.md, ../network/verification-checklist.md, ../../../3.2.0-auth-idp-catalog.md]
 type: evolving
 status: active
 created: 2026-05-27
-last_refresh: 2026-05-27
-freshness_window: 180d
-owners: [auth]
 description: Per-area verification reference; refresh before changing this area
 ---
 
 
 # Auth area — verification checklist
 
-**Owner area:** `Palace/SignInLogic/`, `Palace/Packages/PalaceAuth/`, `Palace/Accounts/`, and the auth-error decision points in `Palace/Network/TPPNetworkResponder.swift`, `Palace/MyBooks/TokenRefreshInterceptor.swift`, `Palace/MyBooks/DownloadAuthRetryHandler.swift`, `Palace/MyBooks/BorrowOperation.swift`, `Palace/MyBooks/BookReturnService.swift`, `Palace/Audiobooks/AudiobookSessionManager.swift`.
+`AuthErrorClassifier` (PalaceAuth) turns an HTTP response into an `AuthOutcome`. `AuthCoordinator` refreshes
+credentials for the current library: one refresh at a time, a 30-second cooldown after a failure, a silent
+refresh for `basic` and `token` on an expired token, and the sign-in modal otherwise. The 401 sites in the
+network, borrow, download, return and audiobook code hand off to these two types, and each keeps its own
+per-task or per-book guard. The anchors block at the end lists the symbols this page names.
 
-**Purpose:** the first deliverable of any non-trivial change in this area is *update this file*. Verify what's still true, add what's changed, mark what's UNKNOWN. Without it, every new initiative re-discovers the same surface (PR #1018's architect produced ~1,000 lines of recon docs that should have started from a baseline like this).
+**Owner area:** `Palace/SignInLogic/`, `Palace/Packages/PalaceAuth/`, `Palace/Accounts/`, and the auth-error decision points in `Palace/Network/TPPNetworkResponder.swift`, `Palace/MyBooks/TokenRefreshInterceptor.swift`, `Palace/MyBooks/DownloadAuthRetryHandler.swift`, `Palace/MyBooks/BorrowOperation.swift`, `Palace/MyBooks/BookReturnService.swift`, `Palace/MyBooks/LoanRenewalService.swift`, `Palace/Audiobooks/AudiobookSessionManager.swift`.
 
-**Last refresh:** 2026-05-28 (post PR #1018 — see `derived-improvements.md` entry for source).
-**Refreshing architect:** sign and date the next-refresh row at the bottom of this file.
+**Purpose:** the first deliverable of any non-trivial change in this area is *update this file*. Verify what's still true, add what's changed, mark what's UNKNOWN.
+
+**Refreshing:** add a row to the refresh history at the bottom of this file.
 
 ---
 
 ## 1. Call-site map (sites that handle 401/403, mutate TPPUserAccount, or read AccountDetails)
 
-| File | Lines | What it does | Migration status |
-|------|-------|-------------|------------------|
-| `Palace/Network/TPPNetworkResponder.swift` | 221, 230, 367, 463 | Direct `statusCode == 401` checks | **MIGRATED** in PR #1018 — routes through `AuthErrorClassifier`. Cross-domain 401 carve-out + per-task `tokenRefreshAttempts < 2` budget intentionally retained. |
-| `Palace/MyBooks/TokenRefreshInterceptor.swift` | 79, 116, 296 | Per-book auth-failure routing | **MIGRATED** in PR #1018 — routes through coordinator. OIDC silent-reauth at `triggerOIDCReauth` (line 533) preserved per Option A (silent on success, coordinator on failure). |
-| `Palace/MyBooks/DownloadAuthRetryHandler.swift` | 95, 131 | Browser-session-expired + no-active-loan retry | **MIGRATED** in PR #1018. |
-| `Palace/MyBooks/BorrowOperation.swift` | 540-576, 609-636, 643, 818, 821, 785 | Borrow-flow auth-error handling | **MIGRATED** in PR #1018. Per-book `hasBorrowReauthBeenAttempted` circuit breaker preserved. OIDC `attemptOIDCSilentReauth` body preserved per contract. |
-| `Palace/MyBooks/BookReturnService.swift` | 302 | Return-flow auth-error handling | **MIGRATED** in PR #1018. Legacy `else` fallback retained for tests that don't inject a coordinator (will delete when fallback removed — tech debt). |
-| `Palace/Audiobooks/AudiobookSessionManager.swift` | 1125-1147 | Playback `.playbackFailed` re-auth | **MIGRATED** in PR #1018 — `shouldTriggerSAMLReauthForPlaybackFailure` boundary predicate preserved. |
-| `Palace/SignInLogic/TPPSignInBusinessLogic.swift` | 376, 652, 666, 748 | Auth flow dispatch (basic/oauth/saml/oidc/token) | Sites 376/652/748 marked **OFF-LIMITS** by architect — they're sign-in-pipeline-internal, not consumer-side. Site 666 uses `isBrowserBased` post-PR #1018. |
-| `Palace/Accounts/Library/Account.swift` | 246 | `isBrowserBased` definition | **LANDED** in PR #1018. `isOauth || isSaml || isOidc`. |
-| `Palace/Settings/AccountDetailViewModel.swift` | 367, 759 | Auth-type-driven UI gating | Site 367 OFF-LIMITS (architect). Site 759 uses `isBrowserBased`. |
-| `Palace/Settings/AccountDetailView.swift` | 85 | Sign-in prompt visibility | Uses `isBrowserBased`. |
+| File | Symbol | What it does | Status |
+|------|--------|-------------|--------|
+| `Palace/Network/TPPNetworkResponder.swift` | `TPPNetworkResponder.urlSession(_:task:didCompleteWithError:)` → `handleExpiredTokenIfNeeded` | 401 on any executor task. Classifies with `AuthErrorClassifier` scoped to the request account's `authSurfaceHosts`. Browser auth (`reauthStrategy == .browser`) dispatches `AuthCoordinator` through `dispatchBrowserReauth` (skipped for `/patrons/me` and for a library no longer selected); other auth marks stale and calls `TPPNetworkExecutor.refreshTokenAndResume`. | **MIGRATED** (PR #1018). Per-URL retry budget `canRetry(url:)` / `maxRetryAttempts` (1); DELETE requests are not refreshed. |
+| `Palace/MyBooks/TokenRefreshInterceptor.swift` | `TokenRefreshInterceptor.handleDownloadFailureWithAuthCheck`, `TokenRefreshInterceptor.handleProblem`, `TokenRefreshInterceptor.triggerCoordinatorReauth`, `TokenRefreshInterceptor.triggerBrowserReauth` | Per-book download auth failures. Dispatches `AuthCoordinator`. | **MIGRATED** (PR #1018). OIDC keeps its silent `triggerOIDCReauth` (`ASWebAuthenticationSession`); its failure path goes through `triggerBrowserReauth`. |
+| `Palace/MyBooks/DownloadAuthRetryHandler.swift` | `DownloadAuthRetryHandler.handleBrowserSessionExpired`, `DownloadAuthRetryHandler.handleNoActiveLoanAsSessionExpiry` | Browser-session-expired and no-active-loan retry through the coordinator. | **MIGRATED** (PR #1018). |
+| `Palace/MyBooks/BorrowOperation.swift` | `BorrowOperation.coordinatorRetryBorrow` | Borrow-flow auth errors through the coordinator. | **MIGRATED** (PR #1018). Per-book circuit breaker `BorrowOperation.hasBorrowReauthBeenAttempted` (`BorrowReauthTracker`) kept. OIDC silent reauth is `BorrowOperation.attemptOIDCSilentReauth`. |
+| `Palace/MyBooks/BookReturnService.swift` | `BookReturnService.handleRevokeError` (`.reauthAndRetry` route) | Return-flow auth errors through the coordinator, then retries the return. | **MIGRATED** (PR #1018). The `else` branch without a coordinator is used only by tests that inject none. |
+| `Palace/MyBooks/LoanRenewalService.swift` | `LoanRenewalService.renew` | Classifies the renew response with `AuthErrorClassifier`. | Uses the classifier. |
+| `Palace/Audiobooks/AudiobookSessionManager.swift` | `AudiobookSessionManager.handleManagerState` (`.samlReauth` recovery) | Playback failure re-auth through the coordinator with `.samlSessionExpired`, then re-fetches the fulfill link. | **MIGRATED** (PR #1018). The decision is `AudiobookPlaybackRecoveryReducer.shouldTriggerSAMLReauthForPlaybackFailure`. |
+| `Palace/SignInLogic/TPPSignInBusinessLogic.swift` | `TPPSignInBusinessLogic.dispatch`, `TPPSignInBusinessLogic.makeRequest`, `TPPSignInBusinessLogic.refreshAuthIfNeeded`, `TPPSignInBusinessLogic.updateUserAccount`, `TPPSignInBusinessLogic.isSamlPossible` | Auth-type branches inside the sign-in pipeline. | Internal to the sign-in pipeline, not consumer-side 401 handling. |
+| `Palace/Accounts/Library/Account.swift` | `AccountDetails.Authentication.isBrowserBased`, `AccountDetails.Authentication.reauthStrategy` | `isBrowserBased` is `isOauth || isSaml || isOidc`. `reauthStrategy`: `.browser` for SAML and OIDC, `.tokenRefresh` for OAuth-intermediary and token, `.credentialPrompt` for basic, `.none` otherwise. | **LANDED** (PR #1018). Note the two disagree on OAuth-intermediary. |
+| `Palace/Settings/AccountDetailViewModel.swift` | `AccountDetailViewModel.canSignIn`, `AccountDetailViewModel.shouldShowSignInPrompt`, `AccountDetailViewModel.businessLogicWillSignIn` | Auth-type-driven UI gating. `canSignIn` lists `isOauth`/`isSaml`/`isOidc`; the other two use `isBrowserBased`. | |
+| `Palace/Settings/AccountDetailView.swift` | `AccountDetailView.signInButtonSection`, `AccountDetailView.body` | SAML IdP list; OIDC auto sign-in in `forceReauthMode` when credentials are stale. | |
 
-**STILL UNMIGRATED** (next sprint candidates per PR #1018 deferral):
-- `TokenRefreshInterceptor.swift:106` — still calls `indicatesAuthenticationNeedsRefresh`. Out-of-scope for PR #1018 TPPNetworkResponder-focused work.
-- `DownloadAuthRetryHandler.swift:109` — same.
+**Still on the boolean predicate:** `TokenRefreshInterceptor.handleDownloadFailureWithAuthCheck` and `DownloadAuthRetryHandler.handleAuthFailureIfApplicable` call `indicatesAuthenticationNeedsRefresh(with:originalRequestURL:)` instead of `AuthErrorClassifier`. Both carry an inline foreign-host guard (Section 7).
 
 ---
 
@@ -46,110 +50,112 @@ description: Per-area verification reference; refresh before changing this area
 
 | Module | Owner | Public surface (what changes here is a contract break) |
 |--------|-------|---------------------------------------------------------|
-| `Palace/Packages/PalaceAuth/` | SPM trunk | `AuthErrorClassifier`, `AuthCoordinator`, `AuthOutcome` enum, `AuthCoordinatorSeams` protocols, `AuthDecisionPayload`, `TPPSAMLHelper`, `AuthReducer`, `TokenRequest`, `TPPUserAccountFrontEndValidation` |
-| `Palace/SignInLogic/` | Main target — auth flow UI + business logic | `TPPSignInBusinessLogic` + 7 extensions, `TPPReauthenticator`, `SignInModalView` + sheets, `LegacySAMLAuthAdapter`. **Next-sprint trunk move target** — currently in main, planned to move under PalaceAuth (see `~/.claude/plans/palace-3.2.0-auth-architecture.md`). |
-| `Palace/Accounts/` | Main target | `Account`, `AccountDetails`, `AccountsManager`, `TPPUserAccount`, the 4 conformance adapters (`CoordinatorUserAccountAdapter`, `CoordinatorSignInModalPresenter`, `CoordinatorAccountProvider`, `TPPReauthenticator+Reauthenticating`) |
-| `Palace/Network/` | Main target | `TPPNetworkResponder` (routes errors), `TPPNetworkExecutor` (sends requests), `URLResponse+TPPAuthentication` extension |
+| `Palace/Packages/PalaceAuth/` | Swift package | `AuthErrorClassifier`, `AuthCoordinator`, `AuthOutcome` / `ReauthReason` / `ForbiddenReason`, `AuthRefreshCancellation`, `AuthMechanism` and the seams in `AuthCoordinatorSeams.swift`, `AuthDecisionPayload` / `AuthDecisionStep` / `AuthDecisionRecording`, `TPPSAMLHelper`, `AuthReducer`, `TokenRequest`, `TPPUserAccountFrontEndValidation`, `URLResponse+TPPAuthentication` |
+| `Palace/SignInLogic/` | Main target — sign-in UI and business logic | `TPPSignInBusinessLogic` and its extensions, `TPPReauthenticator`, the sign-in modal and web-sheet files, `LegacySAMLAuthAdapter`. PR #936 moved leaf files into PalaceAuth; the rest stays in the main target. |
+| `Palace/Accounts/` | Main target | `Account`, `AccountDetails`, `AccountsManager`, `TPPUserAccount`, and the coordinator adapters `CoordinatorUserAccountAdapter`, `CoordinatorAccountProvider`, plus `TPPReauthenticator: Reauthenticating` (in `SignInLogic/`) and `CoordinatorSignInModalPresenter` (in `SignInLogic/`). |
+| `Palace/Network/` | Main target | `TPPNetworkResponder` (routes errors), `TPPNetworkExecutor` (sends requests and refreshes tokens). |
 
 ---
 
-## 3. AuthCoordinator dispatch matrix (verify before changing routing logic)
+## 3. AuthCoordinator dispatch (verify before changing routing logic)
 
-| AuthMechanism | `.expiredToken` reason | `.invalidCredentials` | `.forbidden(...)` | `.serverError` | `.networkError` |
-|---|---|---|---|---|---|
-| `.basic` | silent refresh → modal fallback | modal | propagate to caller | propagate | propagate |
-| `.token` | silent refresh → modal fallback | modal | propagate | propagate | propagate |
-| `.saml` | always modal | always modal | propagate | propagate | propagate |
-| `.oidc` | always modal (silent reauth is at TokenRefreshInterceptor's `triggerOIDCReauth`, NOT in coordinator) | always modal | propagate | propagate | propagate |
-| `.oauthIntermediary` (Clever) | always modal | always modal | propagate | propagate | propagate |
-| `.noActiveAccount` | `.noActiveAccount` outcome immediately | `.noActiveAccount` | `.noActiveAccount` | `.noActiveAccount` | `.noActiveAccount` |
+`AuthCoordinator.refreshCredentialsIfNeeded(reason:)` takes a `ReauthReason`; `AuthCoordinator.route(reason:mechanism:)` decides:
 
-Single-flight semantics: only one `refreshCredentialsIfNeeded(...)` in-flight at a time per coordinator instance. 30s post-failure cooldown — second calls within 30s of a failure short-circuit to `.refreshAlreadyFailed` without re-prompting.
+| `AuthMechanism` | `.expiredToken` | `.invalidCredentials`, `.samlSessionExpired`, `.oidcRefreshFailed`, `.unknown401` |
+|---|---|---|
+| `.basic` | silent refresh (`Reauthenticating.authenticateIfNeeded(usingExistingCredentials: true)`), modal if it fails | modal |
+| `.token` | silent refresh, modal if it fails | modal |
+| `.saml` | modal | modal |
+| `.oidc` | modal (silent OIDC reauth is in `TokenRefreshInterceptor.triggerOIDCReauth` and `BorrowOperation.attemptOIDCSilentReauth`, not in the coordinator) | modal |
+| `.oauthIntermediary` | modal | modal |
+
+Before routing, the coordinator calls `markCredentialsStale()`. With no current mechanism it returns `.failure(.noActiveAccount)`. Concurrent callers join the one in-flight refresh. After a failure, calls within `failureCooldown` (30 s) return `.failure(.refreshAlreadyFailed)` without prompting. A modal that ends without credentials returns `.failure(.userCancelled)`.
+
+`AuthOutcome.forbidden`, `.serverError` and `.networkError` never reach the coordinator; the call site handles them.
 
 ---
 
-## 4. IdP × scenario truth table (subset — full version at `docs/3.2.0-auth-idp-catalog.md`)
+## 4. IdP × scenario truth table (summary of `docs/3.2.0-auth-idp-catalog.md`)
+
+This table describes server behaviour per identity provider, not app code, and was not re-verified in the 2026-12-02 refresh. The catalog marks the cells that still need a recording as `UNKNOWN`.
 
 | IdP | Success | Expired token | Invalid creds | Server 5xx | Network fail | Malformed problem doc |
 |-----|---------|--------------|--------------|-----------|-------------|---------------------|
 | Basic | 200, no problem doc | 401 + problem doc `expired_token` | 401 + problem doc `invalid_credentials` | 5xx | nil response | 401 + non-JSON body |
 | OAuth-intermediary (Clever) | 200 via redirect | 401 + redirect to IdP | 401 + cleared cookies | 5xx | nil | 401 + HTML body |
-| OIDC | 200 + ID token | 401 + `expired_token`; silent reauth via ASWebAuthenticationSession at TokenRefreshInterceptor | 401 + IdP rejection | 5xx | nil | 401 + IdP-specific JSON |
+| OIDC | 200 + ID token | 401 + `expired_token`; silent reauth via `ASWebAuthenticationSession` | 401 + IdP rejection | 5xx | nil | 401 + IdP-specific JSON |
 | SAML (no SLO) | 200 + SAML assertion cookie | 401 + cookie expired (server-side) | 401 + IdP-specific redirect | 5xx | nil | varies by IdP |
-| SAML (w/ SLO) | 200 + assertion cookie + SLO endpoint | Same as no-SLO | Same | Same | Same | Same |
-| Library-specific Shibboleth (Cornell/RAILS/Sonoma/NJStateLib) | varies — see `docs/3.2.0-auth-idp-catalog.md` for per-IdP recordings | UNKNOWN for some — pending simdrive recordings | UNKNOWN for some | UNKNOWN for some | UNKNOWN for some | UNKNOWN for some |
-
-11 IdP × scenario cells are still UNKNOWN — see `transcripts/D-fixtures-gap-report.md` for the recording plan.
+| SAML (with SLO) | 200 + assertion cookie + SLO endpoint | Same as no-SLO | Same | Same | Same | Same |
+| Library-specific Shibboleth | see the catalog | UNKNOWN for some | UNKNOWN for some | UNKNOWN for some | UNKNOWN for some | UNKNOWN for some |
 
 ---
 
-## 5. Telemetry surface points (every auth decision emits)
+## 5. Telemetry surface points
 
-| Surface point | File | Event | Payload extras |
-|---------------|------|-------|----------------|
-| `classifier.classify(...)` | `Palace/Packages/PalaceAuth/Sources/PalaceAuth/AuthErrorClassifier.swift` | `classifierOutcome` | `(idp_type, library_uuid, status_code, problem_doc_type, decision)` |
-| Coordinator refresh start | `AuthCoordinator.swift` | `refreshStart` | `+ reason` |
-| Coordinator refresh end | `AuthCoordinator.swift` | `refreshEnd` | `+ outcome (.success / .userCancelled / .refreshAlreadyFailed)` |
-| Modal cancel | `AuthCoordinator.swift` | `modalCancel` | `+ duration_ms` |
-| Silent refresh outcome | `AuthCoordinator.swift` | `silentRefreshOutcome` | `+ outcome` |
-| Cookie validation failure | (next sprint — when SAML internals move into PalaceAuth) | `cookieValidationFailed` | `+ cookie_count, expired_count` |
-| Token refresh success/fail | `TokenRefreshInterceptor.swift` (delegate-style emission via main-target wrapper) | `tokenRefreshOutcome` | `+ http_status, error_code` |
+Events are `AuthDecisionStep` cases recorded through `AuthDecisionRecording`. In the app the recorder is `AuthDecisionRecorder` (`Palace/AppInfrastructure/Telemetry/AuthDecisionRecorder.swift`), which records each payload to Crashlytics as a non-fatal; PalaceAuth does not import Firebase.
 
-Main-target wrapper: `AuthDecisionRecorder` in `Palace/AppInfrastructure/Telemetry/AuthDecisionRecorder.swift` — the only file that links FirebaseCrashlytics. PalaceAuth itself does NOT link Firebase; it emits via the `AuthDecisionRecording` protocol.
+| Step | Emitted by | Notes |
+|------|-----------|-------|
+| `classifierClassified` | `AuthErrorClassifier.classify` | Goes nowhere today: both production classifiers (`TPPNetworkResponder.handleExpiredTokenIfNeeded`, `LoanRenewalService.renew`) are built with the default `NullAuthDecisionRecorder`. |
+| `coordinatorRefreshStarted` | `AuthCoordinator.refreshCredentialsIfNeeded` | Once per real refresh; decision `started.<route>`. |
+| `coordinatorRefreshCompleted` | `AuthCoordinator.refreshCredentialsIfNeeded` | Also for the cooldown and no-account short-circuits. |
+| `coordinatorModalCancelled` | `AuthCoordinator.presentModal` | Modal ended without credentials. |
+| `coordinatorSilentRefresh` | `AuthCoordinator.performRefresh` | Silent refresh result. |
+| `samlCookieValidationFailed` | `AuthCoordinator.recordSAMLCookieValidationFailure` | No production caller today (tests only). |
+| `tokenRefreshCompleted` | `AuthCoordinator.recordTokenRefreshCompleted` | No production caller today (tests only). |
 
 ---
 
 ## 6. Test surface
 
-**Existing test files** (385+ tests total per PR #1018 architect Phase 0):
-- `PalaceTests/SignInLogic/SAMLHelperTests.swift` (5 tests)
-- `PalaceTests/SignInLogic/TPPSAMLSignInTests.swift` (27)
-- `PalaceTests/SignInLogic/SignInModalSAMLOIDCTests.swift` (8)
-- `PalaceTests/SignInLogic/TPPSAMLFlowTests.swift` (new in PR #1018)
-- `PalaceTests/SignInLogic/TPPBasicAuthTests.swift`
+**Test files** (counts of `test*` methods, 2026-12-02):
+- `PalaceTests/SignInLogic/TPPSAMLSignInTests.swift` (28), `PalaceTests/SignInLogic/TPPSAMLFlowTests.swift` (31)
+- `PalaceTests/SignInLogic/SignInModalSAMLOIDCTests.swift` (6)
+- `PalaceTests/SignInLogic/TPPBasicAuthTests.swift` (18)
 - `PalaceTests/Network/SAMLCookieSyncTests.swift` (8)
-- `PalaceTests/Network/URLResponseAuthenticationTests.swift`
-- `PalaceTests/Network/CrossDomain401Tests.swift`
-- `PalaceTests/Network/AuthErrorCategoryTests.swift`
-- `PalaceTests/Accounts/AccountsManagerStateMachineWiringTests.swift` (canonical round-trip reference)
-- `PalaceTests/Accounts/AccountDetailsAuthenticationIsBrowserBasedTests.swift` (new in PR #1018)
-- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthErrorClassifierTests.swift` (34)
-- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthErrorClassifierPropertyTests.swift` (1 fuzz, 200 trials)
-- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthCoordinatorTests.swift` (23)
+- `PalaceTests/Network/URLResponseAuthenticationTests.swift` — classes `URLResponseAuthenticationTests`, `CrossDomain401Tests`, `AuthErrorCategoryTests` (30 in total)
+- `PalaceTests/Accounts/AccountsManagerStateMachineWiringTests.swift` (round-trip reference)
+- `PalaceTests/Accounts/AccountDetailsAuthenticationIsBrowserBasedTests.swift` (10)
+- `PalaceTests/Accounts/AccountAuthSurfaceHostsTests.swift` (7)
+- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthErrorClassifierTests.swift` (40)
+- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthErrorClassifierPropertyTests.swift` (2, generated inputs)
+- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthCoordinatorTests.swift` (24)
 - `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthCoordinatorWiringTests.swift` (2)
-- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthDecisionPayloadTests.swift`
-- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthTelemetryEmissionTests.swift`
-- `PalaceTests/AppInfrastructure/AppContainerAuthCoordinatorWiringTests.swift` (renamed to *RegistrationTests* in PR #1018 reviewer fixup — file name still wiring per follow-up)
-- `PalaceTests/AppInfrastructure/AuthCoordinatorTelemetryTests.swift`
-- `PalaceTests/AppInfrastructure/AuthDecisionEventEmissionTests.swift`
-- `PalaceTests/MyBooks/BookReturnServiceAuthCoordinatorTests.swift`
-- `PalaceTests/MyBooks/BorrowOperationAuthCoordinatorTests.swift`
-- `PalaceTests/MyBooks/TokenRefreshInterceptorAuthCoordinatorTests.swift`
-- `PalaceTests/MyBooks/DownloadAuthRetryHandlerAuthCoordinatorTests.swift`
-- `PalaceTests/Network/TPPNetworkResponderAuthCoordinatorTests.swift`
+- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthDecisionPayloadTests.swift` (21)
+- `Palace/Packages/PalaceAuth/Tests/PalaceAuthTests/AuthTelemetryEmissionTests.swift` (15)
+- `PalaceTests/AppInfrastructure/AppContainerAuthCoordinatorWiringTests.swift` (3)
+- `PalaceTests/AppInfrastructure/AuthCoordinatorTelemetryTests.swift` (5)
+- `PalaceTests/AppInfrastructure/AuthDecisionEventEmissionTests.swift` (7)
+- `PalaceTests/MyBooks/BookReturnServiceAuthCoordinatorTests.swift` (3)
+- `PalaceTests/MyBooks/BorrowOperationAuthCoordinatorTests.swift` (6)
+- `PalaceTests/MyBooks/TokenRefreshInterceptorAuthCoordinatorTests.swift` (8)
+- `PalaceTests/MyBooks/DownloadAuthRetryHandlerAuthCoordinatorTests.swift` (6)
+- `PalaceTests/Network/TPPNetworkResponderAuthCoordinatorTests.swift` (5)
 
-**Tests that test BEHAVIOR (must-survive any refactor):**
-- Sign-in flow end-to-end (basic/saml/oidc/oauth/token)
-- Sign-out behavior incl. credential clear
-- 401 → coordinator → modal/refresh dispatch
+The former `SAMLHelperTests.swift` is no longer in the tree; `TPPSAMLHelper` is exercised through `TPPSAMLFlowTests` and `TPPSAMLSignInTests`.
+
+**Tests that test behaviour (must survive any refactor):**
+- Sign-in flow end to end (basic, SAML, OIDC, OAuth, token)
+- Sign-out, including the credential clear
+- 401 → coordinator → silent refresh or modal
 - Multi-account credential isolation
 - Round-trip state-machine wiring (`AccountsManagerStateMachineWiringTests`)
 
-**Tests that test IMPLEMENTATION (can be rewritten when underlying changes):**
-- Tests asserting on specific call orders inside `TPPSignInBusinessLogic`
-- Tests that exercise the legacy `markCredentialsStale` direct-call path (only relevant until the legacy `else` fallback in BookReturnService is removed)
+**Tests that test implementation (can be rewritten when the code underneath changes):**
+- Tests on call order inside `TPPSignInBusinessLogic`
+- Tests of the `markCredentialsStale` path in `BookReturnService` without a coordinator (relevant until that branch is removed)
 
 ---
 
-## 7. Known traps / anti-patterns (lessons from prior work)
+## 7. Known traps
 
-- **Foreign-library cross-host 401** (added 2026-06-05 with #1044, which fixed a cross-host logout regression from PR #1018): a 401 from a host that shares base-domain with the current account but does NOT belong to the current account's auth surface (different library backend within `*.palaceproject.io`, e.g. `gorgon.staging.palaceproject.io` vs `minotaur.dev.palaceproject.io`) must NOT be classified as `.reauthRequired`. The base-domain `isSameDomain` helper does NOT catch this. The fix is `Account.authSurfaceHosts` → `AuthErrorClassifier.currentAccountHostsProvider` → Rule 4b (foreign-host 401 → `.ok`). Tests live in `PalaceAuthTests/AuthErrorClassifierTests` (host-scoping tests) and `PalaceTests/Accounts/AccountAuthSurfaceHostsTests`. Property-fuzz Invariant 8 enforces this structurally. Sibling sites `TokenRefreshInterceptor:106` and `DownloadAuthRetryHandler:212` carry inline foreign-host guards with the same closure shape.
-- **Two-surface auth model**: bearer token + IdP cookie expire independently. Do NOT mark stale on `/patrons/me` 401 alone — the bearer might be valid but the cookie expired, or vice versa.
-- **OIDC silent reauth uses ASWebAuthenticationSession directly** — not through AuthCoordinator. Don't accidentally route it through the coordinator (would break the silent UX).
-- **Per-book circuit breaker** at BorrowOperation (`hasBorrowReauthBeenAttempted`) — process-wide coordinator single-flight is NOT a substitute. Both layers serve different roles.
-- **Per-task token-refresh budget** at TPPNetworkResponder (`tokenRefreshAttempts < 2`) — preserved through PR #1018 migration. Cross-domain 401 carve-out at line 463 also preserved.
-- **SAML cookie sync** between WKWebView and URLSession is fragile. Don't change cookie handling without device-testing each IdP.
-- **`.accountNotFound` enum case** — currently overloaded with two meanings (real failure vs eviction marker). Next sprint candidate for split. Tests need explicit semantics pins per CLAUDE.md round-trip rules.
+- **Foreign-library cross-host 401** (PR #1044, which fixed a cross-host logout from PR #1018): a 401 from a host that shares a base domain with the current library but is not one of its auth-surface hosts (another library's backend under `palaceproject.io`) is not `.reauthRequired`. The base-domain `isSameDomain` check does not catch this. The fix is `Account.authSurfaceHosts` → `AuthErrorClassifier`'s `currentAccountHostsProvider` → Rule 4b (foreign-host 401 → `.ok`). Tests: the host-scoping tests in `AuthErrorClassifierTests`, `AccountAuthSurfaceHostsTests`, and `AuthErrorClassifierPropertyTests.testInvariant8_foreignHost401_alwaysYieldsOk`. `TokenRefreshInterceptor.handleDownloadFailureWithAuthCheck` and `DownloadAuthRetryHandler.handleAuthFailureIfApplicable` carry the same guard inline.
+- **Two-surface auth model:** the bearer token and the IdP cookie expire independently. `handleExpiredTokenIfNeeded` does not dispatch on a browser-auth 401 from `/patrons/me`; user actions dispatch on a real borrow or fulfillment failure.
+- **OIDC silent reauth uses `ASWebAuthenticationSession` directly**, not `AuthCoordinator`. Routing it through the coordinator would replace the silent path with a modal.
+- **Per-book circuit breaker** in `BorrowOperation` (`hasBorrowReauthBeenAttempted`) and the coordinator's single flight do different jobs; neither replaces the other.
+- **Per-URL retry budget** in `TPPNetworkResponder` (`canRetry(url:)`, `maxRetryAttempts` = 1). The cross-domain 401 carve-out is now `AuthErrorClassifier` Rule 4.
+- **SAML cookie sync** between `WKWebView` and `URLSession` is easy to break. Do not change cookie handling without testing each IdP on a device.
+- **Eviction vs `.accountNotFound`** was split in PR #1022: a library switch writes `Account.LoadState.detailsEvicted`, and `AccountLoadError.accountNotFound` means an unknown UUID. See the accounts checklist, Section 4.
 
 ---
 
@@ -157,12 +163,12 @@ Main-target wrapper: `AuthDecisionRecorder` in `Palace/AppInfrastructure/Telemet
 
 Before any non-trivial change in this area:
 
-1. **Refresh this file's sections 1-3** — confirm the call-site map, module ownership, and dispatch matrix are still accurate. Add new sites or mark removed ones.
-2. **Re-run the IdP catalog truth-table grep** — `python3 scripts/find-auth-call-sites.py` (if exists) or manual.
-3. **Re-run test inventory** — `find PalaceTests -name "*Auth*Tests.swift" -o -name "*SignIn*Tests.swift" -o -name "*SAML*Tests.swift" | wc -l` — confirm count and update Section 6.
-4. **Re-grep scattered predicates** — `grep -rn "isOauth.*isSaml\|isSaml.*isOauth\|isOauth.*isOidc" Palace/` — any new matches outside Section 1's known sites need triage.
-5. **Re-check critical-path tests pass** — run the must-survive-behavior tests from Section 6 against current `develop` BEFORE the change starts, so later regressions are attributable.
-6. **Update Section 9 (refresh history)** with date + your initials.
+1. **Refresh Sections 1-3** — confirm the call-site map, module ownership and dispatch table. Add new sites or mark removed ones.
+2. **Find the 401 handling sites** — `git grep -n "refreshCredentialsIfNeeded\|AuthErrorClassifier(\|indicatesAuthenticationNeedsRefresh" -- 'Palace/*.swift'`. New matches outside Section 1 need triage.
+3. **Re-run the test inventory** — `find PalaceTests Palace/Packages/PalaceAuth/Tests -name "*Auth*Tests.swift" -o -name "*SignIn*Tests.swift" -o -name "*SAML*Tests.swift" | wc -l` — and update Section 6.
+4. **Re-run the scattered-predicate search** — `git grep -n "isOauth.*isSaml\|isSaml.*isOauth\|isOauth.*isOidc" -- Palace` — any new matches outside Section 1 need triage.
+5. **Run the must-survive behaviour tests from Section 6 against current `develop`** before the change starts, so later regressions are attributable.
+6. **Add a row to Section 9.**
 
 ---
 
@@ -170,8 +176,32 @@ Before any non-trivial change in this area:
 
 | Date | Refreshed by | Notes |
 |------|-------------|-------|
-| 2026-05-28 | PR #1018 | Initial baseline derived from PR #1018 Phase 0 recon docs. Lifted from `docs/3.2.0-auth-recon.md` + `-deps.md` + `-test-inventory.md` + `-idp-catalog.md`. |
+| 2026-12-02 | PP-5708 | Line numbers replaced with symbols and an anchors block. Dispatch table rewritten from `AuthCoordinator.route`. Per-task refresh budget corrected to the per-URL `canRetry(url:)`. Telemetry rows matched to `AuthDecisionStep`, noting the steps with no production emitter. Removed the missing `find-auth-call-sites.py` and `SAMLHelperTests.swift` and references to notes outside the repo. |
+| 2026-05-28 | PR #1018 | Initial baseline derived from the PR #1018 investigation docs (`docs/3.2.0-auth-recon.md`, `docs/3.2.0-auth-deps.md`, `docs/3.2.0-auth-test-inventory.md`, `docs/3.2.0-auth-idp-catalog.md`). |
 
 ---
 
-**This file is owned by the auth area.** If you change anything in the modules listed in Section 2, update the relevant section here before you commit. The Definition of Done (CLAUDE.md) treats out-of-date area checklists as scope debt.
+**This file is owned by the auth area.** If you change anything in the modules listed in Section 2, update the relevant section here before you commit.
+
+<!-- anchors
+type: AuthErrorClassifier AuthCoordinator AuthDecisionRecorder NullAuthDecisionRecorder CoordinatorUserAccountAdapter CoordinatorAccountProvider CoordinatorSignInModalPresenter TPPReauthenticator
+type: TPPNetworkResponder TokenRefreshInterceptor DownloadAuthRetryHandler BorrowOperation BorrowReauthTracker BookReturnService LoanRenewalService AudiobookPlaybackRecoveryReducer TPPSAMLHelper
+member: AuthErrorClassifier.classify AuthErrorClassifier.currentAccountHostsProvider AuthCoordinator.refreshCredentialsIfNeeded AuthCoordinator.route AuthCoordinator.performRefresh AuthCoordinator.presentModal AuthCoordinator.failureCooldown
+member: AuthCoordinator.recordSAMLCookieValidationFailure AuthCoordinator.recordTokenRefreshCompleted
+member: TPPNetworkResponder.dispatchBrowserReauth TPPNetworkResponder.canRetry TPPNetworkResponder.maxRetryAttempts TPPNetworkExecutor.refreshTokenAndResume
+member: TokenRefreshInterceptor.handleDownloadFailureWithAuthCheck TokenRefreshInterceptor.handleProblem TokenRefreshInterceptor.triggerCoordinatorReauth TokenRefreshInterceptor.triggerBrowserReauth TokenRefreshInterceptor.triggerOIDCReauth
+member: DownloadAuthRetryHandler.handleBrowserSessionExpired DownloadAuthRetryHandler.handleNoActiveLoanAsSessionExpiry DownloadAuthRetryHandler.handleAuthFailureIfApplicable
+member: BorrowOperation.coordinatorRetryBorrow BorrowOperation.hasBorrowReauthBeenAttempted BorrowOperation.attemptOIDCSilentReauth BookReturnService.handleRevokeError LoanRenewalService.renew
+member: AudiobookSessionManager.handleManagerState AudiobookPlaybackRecoveryReducer.shouldTriggerSAMLReauthForPlaybackFailure Account.authSurfaceHosts
+member: TPPSignInBusinessLogic.dispatch TPPSignInBusinessLogic.makeRequest TPPSignInBusinessLogic.refreshAuthIfNeeded TPPSignInBusinessLogic.updateUserAccount TPPSignInBusinessLogic.isSamlPossible
+member: AccountDetailViewModel.canSignIn AccountDetailViewModel.shouldShowSignInPrompt AccountDetailViewModel.businessLogicWillSignIn AccountDetailView.signInButtonSection
+cases: AuthMechanism = basic token oauthIntermediary saml oidc
+cases: AuthOutcome = ok reauthRequired forbidden serverError networkError
+cases: ReauthReason = expiredToken invalidCredentials samlSessionExpired oidcRefreshFailed unknown401
+cases: AuthRefreshCancellation = userCancelled noActiveAccount refreshAlreadyFailed unsupportedAuthenticationType
+cases: AuthDecisionStep = classifierClassified coordinatorRefreshStarted coordinatorRefreshCompleted coordinatorModalCancelled coordinatorSilentRefresh samlCookieValidationFailed tokenRefreshCompleted
+test: AuthErrorClassifierTests AuthCoordinatorTests AuthCoordinatorWiringTests AuthDecisionPayloadTests AuthTelemetryEmissionTests CrossDomain401Tests AuthErrorCategoryTests URLResponseAuthenticationTests
+test: TPPSAMLSignInTests TPPSAMLFlowTests TPPBasicAuthTests SAMLCookieSyncTests AccountDetailsAuthenticationIsBrowserBasedTests AccountAuthSurfaceHostsTests
+test: BookReturnServiceAuthCoordinatorTests BorrowOperationAuthCoordinatorTests TokenRefreshInterceptorAuthCoordinatorTests DownloadAuthRetryHandlerAuthCoordinatorTests TPPNetworkResponderAuthCoordinatorTests
+test: AuthErrorClassifierPropertyTests.testInvariant8_foreignHost401_alwaysYieldsOk AuthDecisionEventEmissionTests AuthCoordinatorTelemetryTests
+-->
