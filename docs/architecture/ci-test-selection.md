@@ -155,6 +155,26 @@ requests (the merge commit's tree, the pull request's file list) and, with
 `--failures`, checks every test that failed all iterations of a first attempt
 against the selection.
 
+## Stage 2: the reference map
+
+`ci-test-impact.py reference-map` (and the impact stage, which builds it from
+the pull request's own tree) lists, for each app file outside
+`Palace/Packages/`, the test classes whose file names a top-level type,
+extension, function, constant or variable the app file declares, or names a
+declaration of a test support file (a mock, a helper, a test file other tests
+depend on) that names one. It is a whole-word match: one hop through support
+files and none through app files, because a second hop by name selects a
+large part of the suite for a typical file. The coverage map, built from a
+run, covers chains of app code.
+
+Its limits: an extension of a framework type (`UILabel+...`) is keyed by that
+type's name only, and code the compiler generates (`Codable`, raw values) is
+reached only by name. A file that declares no name, or has a top-level
+declaration the patterns cannot read (an indented declaration inside `#if`,
+`nonisolated(unsafe)`, `private(set)`, `package`), is left out of the map, so a
+change to it runs the full suite. On develop at 2026-12-02, 643 of 644 app files
+are in the map, with a median of 7 classes per file; 99 are named by no test.
+
 ## The audit after each nightly
 
 `.github/workflows/test-selection-audit.yml` runs after each nightly full Unit

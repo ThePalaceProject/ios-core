@@ -492,6 +492,30 @@ class SourceFile:
     words: set[str]
     reads_flag: bool
     top_values: set[str] = field(default_factory=set)
+    # Top-level lines that hold a declaration keyword no pattern above read.
+    unread: list[str] = field(default_factory=list)
+
+
+_DECL_KEYWORD = re.compile(r"\b(?:class|struct|enum|actor|protocol|typealias|func|let|var|extension|macro|"
+                           r"operator|precedencegroup)\b")
+_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+
+
+def unread_declarations(text: str) -> list[str]:
+    """-> top-level lines (brace depth 0) that hold a declaration keyword but
+    match none of the declaration patterns: an indented declaration inside
+    `#if`, or a form the patterns do not know (`nonisolated(unsafe) var`,
+    `private(set) var`, `package`, `distributed actor`). Comments and string
+    literals are dropped first; a miscount here can only leave a file out."""
+    out, depth = [], 0
+    for raw in _BLOCK_COMMENT.sub("", text).splitlines():
+        line = _STRING.sub('""', raw).split("//", 1)[0]
+        if depth == 0 and _DECL_KEYWORD.search(line) and not (
+                _TYPE_DECL.match(line) or _APP_EXT.match(line) or _TOP_VALUE.match(line)):
+            out.append(line.strip())
+        depth = max(0, depth + line.count("{") - line.count("}"))
+    return out
 
 
 def read_sources(root: Path, repo: Path = REPO, skip: str | None = None) -> dict[str, SourceFile]:
@@ -505,7 +529,8 @@ def read_sources(root: Path, repo: Path = REPO, skip: str | None = None) -> dict
                               {m.group("name") for m in _TYPE_DECL.finditer(text)}
                               | {m.group("name").split(".")[0] for m in _APP_EXT.finditer(text)},
                               set(_WORD.findall(text)), bool(FLAG_READ.search(text)),
-                              {m.group("name") for m in _TOP_VALUE.finditer(text)})
+                              {m.group("name") for m in _TOP_VALUE.finditer(text)},
+                              unread_declarations(text))
     return out
 
 
@@ -547,31 +572,46 @@ def package_selection(packages: set[str], graph: PackageGraph, app: dict[str, So
 
 def reference_map(app: dict[str, SourceFile], tests: dict[str, SourceFile],
                   index: TestIndex) -> dict[str, dict[str, str]]:
-    """-> {app file: {test class: why}} for every app file that declares a name.
+    """-> {app file: {test class: why}} for every app file the matcher can read.
 
     A test class is listed when its file names a top-level type, extension,
-    function, constant or variable the app file declares. This is the same
-    whole-word match as the package stage's step 3, one hop deep: it does not
-    follow a chain of app files, which the coverage map covers by recording
-    what ran. It finds what a run can miss: a type a test only names (a
-    protocol, a declaration with no code), code no test happened to reach.
-    A file that declares no name is left out, so the selector runs the full
-    suite for it."""
+    function, constant or variable the app file declares, or names a
+    declaration of a test support file (a file with no test class, such as a
+    mock, or a test file other tests depend on) that names one. This is a
+    whole-word match, one hop through support files and none through app
+    files; the coverage map covers chains of app code by recording what ran.
+    It finds what a run can miss: a protocol a test reaches through a mock, a
+    declaration with no code, code no test happened to reach.
+
+    A file is left out, so the selector runs the full suite for it, when it
+    declares no name or has a top-level declaration the patterns cannot read."""
     users: dict[str, set[str]] = {}
     for f, src in tests.items():
         if index.classes_by_file.get(f):
             for w in src.words:
                 users.setdefault(w, set()).add(f)
+    support = {f: src for f, src in tests.items()
+               if not index.classes_by_file.get(f) or f in index.shared}
     out: dict[str, dict[str, str]] = {}
     for f, src in sorted(app.items()):
         names = src.declares | src.top_values
-        if not names:
+        if not names or src.unread:
             continue
         classes: dict[str, str] = {}
         for name in sorted(names):
             for tf in sorted(users.get(name, ())):
                 for c in index.classes_by_file[tf]:
                     classes.setdefault(c, f"names {name}, declared in {f}")
+        for sf, ssrc in sorted(support.items()):
+            hit = sorted(ssrc.words & names)
+            if not hit:
+                continue
+            for via in sorted((ssrc.declares | ssrc.top_values) - names):
+                for tf in sorted(users.get(via, ())):
+                    if tf == sf:
+                        continue
+                    for c in index.classes_by_file[tf]:
+                        classes.setdefault(c, f"names {via} from {sf}, which names {hit[0]} from {f}")
         out[f] = classes
     return out
 

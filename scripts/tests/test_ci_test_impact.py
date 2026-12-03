@@ -479,6 +479,66 @@ def test_reference_map_ATopLevelFunctionNamedByATestSelectsIt(tree):
     assert set(_refs(tree)["Palace/Utilities/Format.swift"]) == {"FormatTests"}
 
 
+@pytest.mark.parametrize("decl", ["let accountKeyName = \"k\"", "var accountKeyName = 0",
+                                  "public let accountKeyName = 1"])
+def test_reference_map_ATopLevelConstantOrVariableNamedByATestSelectsIt(tree, decl):
+    _write(tree, "Palace/Utilities/Keys.swift", f"import Foundation\n\n{decl}\n")
+    _write(tree, "PalaceTests/KeysTests.swift",
+           "import XCTest\nfinal class KeysTests: XCTestCase {\n    func testA() { _ = accountKeyName }\n}\n")
+    assert set(_refs(tree)["Palace/Utilities/Keys.swift"]) == {"KeysTests"}
+
+
+def test_reference_map_AMemberNameDoesNotSelect(tree):
+    """Only top-level names count: a test calling a member named like it uses the owning type's name."""
+    _write(tree, "Palace/Utilities/Shelf.swift",
+           "struct Shelf {\n    func arrange() {}\n    let width = 1\n    var height = 2\n}\n")
+    _write(tree, "PalaceTests/ArrangeTests.swift",
+           "import XCTest\nfinal class ArrangeTests: XCTestCase {\n"
+           "    func testA() { arrange(); _ = width; _ = height }\n}\n")
+    assert "ArrangeTests" not in _refs(tree)["Palace/Utilities/Shelf.swift"]
+
+
+def test_reference_map_FollowsOneHopThroughATestMock(tree):
+    """A protocol has no code to record; tests reach it through a mock."""
+    _write(tree, "Palace/Network/Executing.swift", "protocol RequestExecuting {}\n")
+    _write(tree, "PalaceTests/Mocks/ExecutorMock.swift",
+           "@testable import Palace\nfinal class ExecutorMock: RequestExecuting {}\n")
+    _write(tree, "PalaceTests/UsesMockTests.swift",
+           "import XCTest\nfinal class UsesMockTests: XCTestCase {\n    func testA() { _ = ExecutorMock() }\n}\n")
+    refs = _refs(tree)["Palace/Network/Executing.swift"]
+    assert refs == {"UsesMockTests": "names ExecutorMock from PalaceTests/Mocks/ExecutorMock.swift, "
+                                     "which names RequestExecuting from Palace/Network/Executing.swift"}
+
+
+def test_reference_map_DoesNotFollowASecondHop(tree):
+    _write(tree, "Palace/Network/Executing.swift", "protocol RequestExecuting {}\n")
+    _write(tree, "PalaceTests/Mocks/ExecutorMock.swift", "final class ExecutorMock: RequestExecuting {}\n")
+    _write(tree, "PalaceTests/Mocks/Factory.swift", "func makeFactory() -> ExecutorMock { ExecutorMock() }\n")
+    _write(tree, "PalaceTests/UsesFactoryTests.swift",
+           "import XCTest\nfinal class UsesFactoryTests: XCTestCase {\n    func testA() { _ = makeFactory() }\n}\n")
+    assert "UsesFactoryTests" not in _refs(tree)["Palace/Network/Executing.swift"]
+
+
+@pytest.mark.parametrize("decl", [
+    "nonisolated(unsafe) var sharedCounter = 0",
+    "private(set) var sharedCounter = 0",
+    "package let sharedCounter = 0",
+    "#if DEBUG\n    func sharedCounter() {}\n#endif",
+    "distributed actor SharedCounter {}",
+])
+def test_reference_map_AFileWithATopLevelDeclarationItCannotReadIsLeftOut(tree, decl):
+    _write(tree, "Palace/Utilities/Odd.swift", f"struct Readable {{}}\n{decl}\n")
+    assert "Palace/Utilities/Odd.swift" not in _refs(tree)
+
+
+def test_reference_map_MembersStringsAndCommentsAreNotUnreadDeclarations(tree):
+    _write(tree, "Palace/Utilities/Fine.swift",
+           "/* let commented = 1\n var block = 2 */\n"
+           "struct Fine {\n    let width = 1\n    func f() { let s = \"//{\"; _ = s }\n}\n"
+           "// var trailing = 3\nextension Fine {\n    var height: Int { 2 }\n}\n")
+    assert "Palace/Utilities/Fine.swift" in _refs(tree)
+
+
 def test_reference_map_AFileThatDeclaresNoNameIsLeftOut(tree):
     _write(tree, "Palace/Utilities/Empty.swift", "import Foundation\n// nothing here yet\n")
     assert "Palace/Utilities/Empty.swift" not in _refs(tree)
@@ -500,7 +560,7 @@ def test_reference_map_PackageSourcesAreNotAppFiles(tree):
     assert not any(f.startswith("Palace/Packages/") for f in _refs(tree))
 
 
-def test_cli_reference_map_WritesEveryAppFileThatDeclaresAName(tmp_path):
+def test_cli_reference_map_WritesTheMapForTheTree(tmp_path):
     out = tmp_path / "refs.json"
     r = subprocess.run([sys.executable, str(SCRIPT), "reference-map", "--out", str(out)],
                        capture_output=True, text=True)
