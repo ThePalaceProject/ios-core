@@ -69,6 +69,8 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
     private var libraryProvider: TwoLibraryAccountsProviderMock!
     /// Sign-in requests the executor made after a refused token refresh.
     private let signInPresentations = LockIsolated(0)
+    /// Token requests library A's token endpoint received in this test.
+    private let tokenPostsA = LockIsolated(0)
 
     private let tokenURL_A = URL(string: "https://token.libraryA.example.com/oauth/token")!
     private let tokenURL_B = URL(string: "https://token.libraryB.example.com/oauth/token")!
@@ -674,8 +676,9 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
     /// accepts the current token. Returns the Authorization headers the API saw.
     private func stubRefusedRefreshAndAcceptingAPI() -> LockIsolated<[String?]> {
         let apiAuth = LockIsolated<[String?]>([])
-        HTTPStubURLProtocol.register { @Sendable [tokenURL_A, apiURL_A] request in
+        HTTPStubURLProtocol.register { @Sendable [tokenURL_A, apiURL_A, tokenPostsA] request in
             if request.url == tokenURL_A {
+                tokenPostsA.withValue { $0 += 1 }
                 let body = Data(#"{"type":"http://palaceproject.io/terms/problem/auth/unrecoverable/credentials/invalid","title":"Invalid credentials","status":401,"detail":"Error contacting authentication server"}"#.utf8)
                 return .init(statusCode: 401, headers: ["Content-Type": "application/api-problem+json"], body: body)
             }
@@ -688,7 +691,8 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
         return apiAuth
     }
 
-    /// A second request after the first refusal is refused again and stays quiet too.
+    /// A second request after the first refusal does not ask the token endpoint
+    /// again (the refusal is remembered) and stays quiet too.
     func test_EarlyRefreshRefused_WithValidToken_CompletionRequest_OpensNoSignIn() async throws {
         setTokenA(expiringIn: 120)
         await executor.resetRefreshAttemptCount()
@@ -702,6 +706,9 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
         XCTAssertEqual(signInPresentations.value, 0, "a refused early refresh of a valid token opened the sign-in sheet")
         XCTAssertEqual(apiAuth.value, ["Bearer bearerA", "Bearer bearerA"],
                        "each request still goes out once, with the current token")
+        XCTAssertEqual(tokenPostsA.value, 1, "the second early refresh sent the refused credentials again")
+        XCTAssertEqual(libraryProvider.accountA.authState, .loggedIn,
+                       "after a quiet refusal the account is signed in: its requests still succeed")
     }
 
     /// Same through the async entry.
@@ -718,6 +725,9 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
         XCTAssertEqual(signInPresentations.value, 0, "a refused early refresh of a valid token opened the sign-in sheet")
         XCTAssertEqual(apiAuth.value, ["Bearer bearerA", "Bearer bearerA"],
                        "each request still goes out once, with the current token")
+        XCTAssertEqual(tokenPostsA.value, 1, "the second early refresh sent the refused credentials again")
+        XCTAssertEqual(libraryProvider.accountA.authState, .loggedIn,
+                       "after a quiet refusal the account is signed in: its requests still succeed")
     }
 
     /// An expired token that the token endpoint refuses still asks for sign-in:
