@@ -767,10 +767,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
             guard let self = self else { return }
             do {
                 let (data, _) = try await self.networkExecutorProvider().GET(targetUrl, useTokenIfAvailable: false)
-                if Task.isCancelled {
-                    self.callAndClearLoadingHandlers(for: hash, false)
-                    return
-                }
+                if Task.isCancelled { return }
                 Log.info(#file, "Fallback direct refresh successful for hash \(hash)")
                 // INV-2 decides; the disk only follows where the bucket went. Ungated,
                 // a refusal protects memory for one session while the rejected bytes sit
