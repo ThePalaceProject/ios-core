@@ -55,6 +55,7 @@ def test_each_closing_keyword_form_is_found(body, expected):
     "Closes OtherOrg/other-repo#25",
     "Fixes https://github.com/OtherOrg/other/issues/26",
     "closes#27",
+    "Closes\n\n#28 is a different topic",
     "",
     None,
 ])
@@ -72,14 +73,22 @@ def test_issues_to_close_skips_closed_issues_and_pull_requests():
     issues = {1944: {"state": "OPEN", "is_pr": False},
               1900: {"state": "CLOSED", "is_pr": False},
               1958: {"state": "OPEN", "is_pr": True}}
-    found = rci.issues_to_close(prs, lambda n: issues[n], REPO)
+    found, unread = rci.issues_to_close(prs, lambda n: issues[n], REPO)
     assert found == [(1944, [1953, 1962])]
+    assert unread == []
 
 
-def test_an_issue_that_cannot_be_read_is_skipped_not_fatal():
-    def lookup(n):
-        return None
-    assert rci.issues_to_close([{"number": 1, "body": "Closes #2"}], lookup, REPO) == []
+def test_an_issue_that_cannot_be_read_is_reported_not_fatal():
+    found, unread = rci.issues_to_close([{"number": 1, "body": "Closes #2"}],
+                                        lambda n: None, REPO)
+    assert (found, unread) == ([], [2])
+
+
+def test_only_prs_whose_merge_commit_is_on_the_head_count():
+    prs = [{"number": 1, "mergeCommit": {"oid": "aaa"}},
+           {"number": 2, "mergeCommit": {"oid": "bbb"}},
+           {"number": 3, "mergeCommit": None}]
+    assert [p["number"] for p in rci.prs_on_head(prs, {"aaa"})] == [1]
 
 
 def test_body_gets_a_marked_section_and_a_second_run_changes_nothing():
@@ -91,6 +100,12 @@ def test_body_gets_a_marked_section_and_a_second_run_changes_nothing():
     assert rci.with_closing_lines(once, [(1944, [1953]), (1950, [1960, 1961])]) == once
 
 
+def test_a_crlf_body_is_written_back_with_plain_newlines():
+    once = rci.with_closing_lines("Release\r\n\r\nSigned off.\r\n", [(1, [2])])
+    assert "\r" not in once
+    assert once.startswith("Release\n\nSigned off.\n\n" + rci.MARK_START)
+
+
 def test_rerun_replaces_the_section_rather_than_appending_a_second():
     once = rci.with_closing_lines("Body", [(1, [2])])
     twice = rci.with_closing_lines(once, [(1, [2]), (3, [4])])
@@ -99,37 +114,52 @@ def test_rerun_replaces_the_section_rather_than_appending_a_second():
     assert rci.with_closing_lines(twice, []).strip() == "Body"
 
 
-def test_last_release_merge_picks_the_newest_release_or_hotfix_head():
-    merged = [
-        {"number": 1955, "headRefName": "ci/nightly-drop-ledger", "mergedAt": "2026-12-02T19:04:00Z"},
-        {"number": 1874, "headRefName": "hotfix/3.4.2", "mergedAt": "2026-11-17T01:21:26Z"},
-        {"number": 1800, "headRefName": "release/3.4.0", "mergedAt": "2026-11-01T00:00:00Z"},
-    ]
-    assert rci.last_release_merge(merged)["number"] == 1874
-    assert rci.last_release_merge([merged[0]]) is None
+# --- CLI against a real git history and a stub `gh` ---------------------------
+
+def _git(repo: Path, *args: str) -> str:
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    return subprocess.run(["git", *args], cwd=repo, env=env, check=True,
+                          capture_output=True, text=True).stdout.strip()
 
 
-# --- CLI against a stub `gh` -------------------------------------------------
+def _history(tmp_path: Path) -> tuple[Path, dict]:
+    """main <- develop: #1953 (before the release cut), #1960; release/3.5.0 cut;
+    then #1970 on develop. hotfix/3.4.3 is cut from main."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    oids = {}
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "main")
+    _git(repo, "checkout", "-q", "-b", "develop")
+    for pr in (1953, 1960):
+        _git(repo, "commit", "-q", "--allow-empty", "-m", f"PR {pr}")
+        oids[pr] = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "branch", "release/3.5.0")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "PR 1970")
+    oids[1970] = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "branch", "hotfix/3.4.3", "main")
+    return repo, oids
+
 
 def _stub_gh(tmp_path: Path, data: dict) -> dict:
     """A `gh` that answers the script's calls from `data` and logs PR edits."""
     (tmp_path / "data.json").write_text(json.dumps(data))
     gh = tmp_path / "bin" / "gh"
-    gh.parent.mkdir()
+    gh.parent.mkdir(exist_ok=True)
     gh.write_text(f"""#!{sys.executable}
 import json, sys
 data = json.load(open({str(tmp_path / 'data.json')!r}))
 args = sys.argv[1:]
 if args[:2] == ["pr", "list"]:
-    base = args[args.index("--base") + 1]
-    print(json.dumps(data["prs"][base]))
+    print(json.dumps(data["prs"]))
 elif args[:2] == ["api", "graphql"]:
     num = int([a for a in args if a.startswith("number=")][0].split("=")[1])
     issue = data["issues"].get(str(num))
     print(json.dumps({{"data": {{"repository": {{"issueOrPullRequest": issue}}}}}}))
 elif args[:2] == ["pr", "view"]:
     print(json.dumps({{"body": data["release_body"], "baseRefName": "main",
-                      "headRefName": data.get("release_head", "release/3.5.0")}}))
+                      "headRefName": data["release_head"], "headRefOid": data["release_oid"]}}))
 elif args[:2] == ["pr", "edit"]:
     body = open(args[args.index("--body-file") + 1]).read()
     open({str(tmp_path / 'edited.md')!r}, "w").write(body)
@@ -140,53 +170,80 @@ else:
     return {**os.environ, "PATH": f"{gh.parent}:{os.environ['PATH']}"}
 
 
-DATA = {
-    "prs": {
-        "main": [{"number": 1874, "headRefName": "hotfix/3.4.2", "mergedAt": "2026-11-17T01:21:26Z"}],
-        "develop": [
-            {"number": 1953, "body": "## What\nAdds the manifest.\n\nCloses #1944", "mergedAt": "2026-12-03T01:43:58Z"},
-            {"number": 1960, "body": "fixes #1900", "mergedAt": "2026-12-01T00:00:00Z"},
-            {"number": 1700, "body": "Closes #1600", "mergedAt": "2026-10-01T00:00:00Z"},
+def _data(oids: dict, head: str, oid: str, body: str = "Release 3.5.0") -> dict:
+    return {
+        "prs": [
+            {"number": 1953, "body": "## What\nAdds the manifest.\n\nCloses #1944",
+             "mergeCommit": {"oid": oids[1953]}},
+            {"number": 1960, "body": "fixes #1900", "mergeCommit": {"oid": oids[1960]}},
+            {"number": 1970, "body": "Closes #1965", "mergeCommit": {"oid": oids[1970]}},
         ],
-    },
-    "issues": {"1944": {"__typename": "Issue", "state": "OPEN"},
-               "1900": {"__typename": "Issue", "state": "CLOSED"},
-               "1600": {"__typename": "Issue", "state": "OPEN"}},
-    "release_body": "Release 3.5.0",
-}
+        "issues": {"1944": {"__typename": "Issue", "state": "OPEN"},
+                   "1900": {"__typename": "Issue", "state": "CLOSED"},
+                   "1965": {"__typename": "Issue", "state": "OPEN"}},
+        "release_body": body, "release_head": head, "release_oid": oid,
+    }
 
 
-def _cli(env, *args):
-    return subprocess.run([sys.executable, str(_SCRIPT), "--repo", REPO, *args],
-                          capture_output=True, text=True, env=env)
+def _cli(repo, env, *args):
+    return subprocess.run([sys.executable, str(_SCRIPT), "--repo", REPO, "--main", "main", *args],
+                          cwd=repo, capture_output=True, text=True, env=env)
 
 
-def test_cli_lists_open_issues_closed_by_develop_prs_since_the_last_release(tmp_path):
-    r = _cli(_stub_gh(tmp_path, DATA))
+def test_cli_lists_open_issues_from_develop_prs_on_the_release_head(tmp_path):
+    repo, oids = _history(tmp_path)
+    env = _stub_gh(tmp_path, _data(oids, "release/3.5.0", ""))
+    r = _cli(repo, env, "--head", "release/3.5.0")
     assert r.returncode == 0, r.stderr
     assert "Closes #1944 (from #1953)" in r.stdout
     assert "#1900" not in r.stdout                  # already closed
-    assert "#1600" not in r.stdout                  # merged before the last release
-    assert "since #1874 (hotfix/3.4.2," in r.stdout
+    assert "#1965" not in r.stdout                  # merged after the release was cut
+    assert "2 develop PR(s) on release/3.5.0" in r.stdout
+
+
+def test_cli_next_release_reads_everything_on_develop(tmp_path):
+    repo, oids = _history(tmp_path)
+    r = _cli(repo, _stub_gh(tmp_path, _data(oids, "", "")), "--head", "develop")
+    assert r.returncode == 0, r.stderr
+    assert "Closes #1944 (from #1953)" in r.stdout and "Closes #1965 (from #1970)" in r.stdout
+
+
+def test_cli_a_hotfix_cut_from_main_gets_no_develop_issues(tmp_path):
+    repo, oids = _history(tmp_path)
+    r = _cli(repo, _stub_gh(tmp_path, _data(oids, "", "")), "--head", "hotfix/3.4.3")
+    assert r.returncode == 0, r.stderr
+    assert "0 open issue(s)" in r.stdout and "Closes #" not in r.stdout
+
+
+def test_cli_warns_about_an_issue_it_could_not_read(tmp_path):
+    repo, oids = _history(tmp_path)
+    data = _data(oids, "", "")
+    del data["issues"]["1944"]
+    r = _cli(repo, _stub_gh(tmp_path, data), "--head", "release/3.5.0")
+    assert r.returncode == 0, r.stderr
+    assert "could not read #1944" in r.stderr
 
 
 def test_cli_pr_mode_edits_the_release_pr_body_once(tmp_path):
-    env = _stub_gh(tmp_path, DATA)
-    r = _cli(env, "--pr", "2001")
+    repo, oids = _history(tmp_path)
+    head_oid = _git(repo, "rev-parse", "release/3.5.0")
+    r = _cli(repo, _stub_gh(tmp_path, _data(oids, "release/3.5.0", head_oid)), "--pr", "2001")
     assert r.returncode == 0, r.stderr
     edited = (tmp_path / "edited.md").read_text()
     assert edited.startswith("Release 3.5.0") and "Closes #1944 (from #1953)" in edited
+    assert "#1965" not in edited
     again = tmp_path / "again"
     again.mkdir()
-    r2 = _cli(_stub_gh(again, {**DATA, "release_body": edited}), "--pr", "2001")
+    r2 = _cli(repo, _stub_gh(again, _data(oids, "release/3.5.0", head_oid, edited)),
+              "--pr", "2001")
     assert r2.returncode == 0, r2.stderr
     assert "already up to date" in r2.stdout
-    assert not (tmp_path / "again" / "edited.md").exists()
+    assert not (again / "edited.md").exists()
 
 
 def test_cli_pr_mode_leaves_a_non_release_pr_alone(tmp_path):
-    env = _stub_gh(tmp_path, {**DATA, "release_head": "ci/nightly-on-main"})
-    r = _cli(env, "--pr", "2001")
+    repo, oids = _history(tmp_path)
+    r = _cli(repo, _stub_gh(tmp_path, _data(oids, "ci/nightly-on-main", "")), "--pr", "2001")
     assert r.returncode == 0, r.stderr
     assert "not a release or hotfix branch" in r.stdout
     assert not (tmp_path / "edited.md").exists()
@@ -216,14 +273,20 @@ def test_workflow_runs_on_release_and_hotfix_prs_into_main_only():
 
 def test_workflow_step_edits_the_pr_through_the_script(tmp_path):
     _, _, job = _workflow()
+    checkout = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout"))
+    assert (checkout.get("with") or {}).get("fetch-depth") == 0
     step = next(s for s in job["steps"] if "release-closing-issues.py" in str(s.get("run", "")))
     assert not step.get("continue-on-error")
-    work = tmp_path / "work"
-    (work / "scripts").mkdir(parents=True)
-    (work / "scripts/release-closing-issues.py").write_text(_SCRIPT.read_text())
-    env = _stub_gh(tmp_path, DATA)
+    repo, oids = _history(tmp_path)
+    _git(repo, "update-ref", "refs/remotes/origin/main", "main")
+    (repo / "scripts").mkdir()
+    (repo / "scripts/release-closing-issues.py").write_text(_SCRIPT.read_text())
+    head_oid = _git(repo, "rev-parse", "release/3.5.0")
+    env = _stub_gh(tmp_path, _data(oids, "release/3.5.0", head_oid))
     run = (step["run"].replace("${{ github.repository }}", REPO)
-           .replace("${{ github.event.pull_request.number }}", "2001"))
-    r = subprocess.run(["bash", "-c", run], cwd=work, env=env, capture_output=True, text=True)
+           .replace("${{ github.event.pull_request.number }}", "2001")
+           .replace("git fetch --no-tags origin main", "true"))
+    r = subprocess.run(["bash", "-c", run], cwd=repo, env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "Closes #1944 (from #1953)" in (tmp_path / "edited.md").read_text()
+    edited = (tmp_path / "edited.md").read_text()
+    assert "Closes #1944 (from #1953)" in edited and "#1965" not in edited

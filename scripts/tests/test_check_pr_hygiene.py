@@ -1133,6 +1133,16 @@ def test_the_release_closing_issues_section_does_not_count_toward_length():
 
 
 def test_text_outside_the_closing_section_still_counts():
-    body = ("Intro\n<!-- release-closing-issues:start -->\nCloses #1\n"
+    body = ("Intro\n<!-- release-closing-issues:start -->\nCloses #1 (from #2)\n"
             "<!-- release-closing-issues:end -->\nOutro")
-    assert countable(body) == "Intro\n\nOutro"
+    counted = countable(body)
+    assert "Closes" not in counted
+    assert counted.startswith("Intro") and counted.endswith("Outro")
+
+
+def test_prose_wrapped_in_the_closing_markers_still_counts():
+    prose = "A long paragraph the author wrote. " * 50
+    body = ("Release\n<!-- release-closing-issues:start -->\nCloses #1 (from #2)\n"
+            f"{prose}\n<!-- release-closing-issues:end -->")
+    assert prose.strip() in countable(body)
+    assert "Closes #1" not in countable(body)
