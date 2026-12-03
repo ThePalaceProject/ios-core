@@ -1,5 +1,5 @@
 //
-//  Unified skeleton loading system (PP-4752).
+//  Unified skeleton loading system.
 //
 //  Every content-shaped loading placeholder is built from these primitives, so
 //  base color, shimmer cadence and direction, and corner radii all come from

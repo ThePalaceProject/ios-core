@@ -66,7 +66,7 @@ final class BorrowReducerContractTests: XCTestCase {
             )
         }
         // The same row with the `.returning` override armed: only `.unregistered`
-        // is applied, and it disarms the override (PP-5493).
+        // is applied, and it disarms the override.
         for newState in registryStates {
             var state = BorrowState(
                 bookState: .returning,
@@ -104,7 +104,7 @@ final class BorrowReducerContractTests: XCTestCase {
             ("returnStartConfirmed", .returnStartConfirmed),
             // Both arms of the declined-cancel recovery: `.unregistered` means
             // nothing was in flight, so the sheet closes; any other state has
-            // something to render, so it stays open (PP-5407).
+            // something to render, so it stays open.
             ("cancelTapped.unregistered", .cancelTapped(registryState: .unregistered, registryProcessing: false)),
             ("cancelTapped.downloading", .cancelTapped(registryState: .downloading, registryProcessing: false)),
             ("manageHoldTapped", .manageHoldTapped),
@@ -132,7 +132,7 @@ final class BorrowReducerContractTests: XCTestCase {
             )
         }
         // `.returnFinished` from a return still showing, and after a re-borrow
-        // already replaced it (PP-5493).
+        // already replaced it.
         let returnFinishedStarts: [(String, TPPBookState, TPPBookState?)] = [
             ("returnFinished.stillReturning", .returning, .returning),
             ("returnFinished.afterNewLoan", .downloadNeeded, nil),

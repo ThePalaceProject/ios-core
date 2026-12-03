@@ -2,7 +2,7 @@
 //  PDFKitThumbnailProviderTests.swift
 //  PalaceTests
 //
-//  PP-1916: the bottom thumbnail strip must render thumbnails lazily/on-demand
+//  The bottom thumbnail strip must render thumbnails lazily/on-demand
 //  rather than rasterizing every page up front. These tests pin the provider's
 //  on-demand caching + bounds contract that makes that possible.
 //
@@ -57,7 +57,7 @@ final class PDFKitThumbnailProviderTests: XCTestCase {
         XCTAssertTrue(cached === rendered, "Cache should return the same instance, not re-render")
 
         // A page that was never requested stays uncached — proof rendering is
-        // on-demand per page, not an all-pages pass (PP-1916).
+        // on-demand per page, not an all-pages pass.
         XCTAssertNil(provider.cachedThumbnail(for: 0))
         XCTAssertNil(provider.cachedThumbnail(for: 2))
     }

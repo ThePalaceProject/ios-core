@@ -2,7 +2,7 @@
 //  NotificationServiceReadinessGateTests.swift
 //  PalaceTests
 //
-//  Runtime coverage for the PP-4958 readiness gate: `updateToken()` must not
+//  Runtime coverage for the readiness gate: `updateToken()` must not
 //  reach token registration while the current account is still fetching its
 //  authentication document.
 //
@@ -78,7 +78,7 @@ final class NotificationServiceReadinessGateTests: XCTestCase {
     }
 
     /// An account parked mid-load: no authentication document, so `details` is
-    /// nil — precisely the PP-4958 state. Registration reaching it is the defect.
+    /// nil — precisely the state the gate guards. Registration reaching it is the defect.
     private func makeLoadingAccount() -> Account {
         let account = makeFreshAccount(uuid: "gate-\(UUID().uuidString)")
         account._setState(.detailsLoading)

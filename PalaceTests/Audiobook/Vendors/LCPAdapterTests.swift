@@ -159,7 +159,7 @@ final class LCPAdapterTests: XCTestCase {
         }
     }
 
-    /// PP-4407 fixture: top-level type is `application/opds-publication+json`
+    /// Marketplace fixture: top-level type is `application/opds-publication+json`
     /// (the Marketplace /groups/ JSON feed shape), LCP MIME nested inside
     /// `indirectAcquisitions`. `LCPAdapter.canHandle` must return TRUE so
     /// the loader routes this through the LCP chain.
@@ -329,7 +329,7 @@ final class LCPAdapterTests: XCTestCase {
     /// handle, so the adapter must stream rather than assume the archive is
     /// whole. Scoped deliberately to that case: a readable file that only
     /// momentarily refuses a handle is a different question, and the check
-    /// cannot currently tell the two apart (PP-5368).
+    /// cannot currently tell the two apart.
     func testResolveManifest_lcpaPathThatCannotBeOpened_usesLicenseFileInstead() async {
         let book = makeBook(
             acquisitionType: lcpLicenseMIME,
@@ -378,7 +378,7 @@ final class LCPAdapterTests: XCTestCase {
     /// package plays at once while a chapter further in cannot be read until
     /// the download reaches it. A patron sees playback start on chapter 1 and
     /// stall on a resumed chapter until the download passes that point. The
-    /// licence URL streams from the origin and has no such gap (PP-5368).
+    /// licence URL streams from the origin and has no such gap.
     func testResolveManifest_partiallyDownloadedLCPA_usesLicenseFileInstead() async {
         let book = makeBook(
             acquisitionType: lcpLicenseMIME,
@@ -414,7 +414,7 @@ final class LCPAdapterTests: XCTestCase {
         )
     }
 
-    // MARK: - PP-5440: licences left by an earlier loan
+    // MARK: - Licences left by an earlier loan
 
     /// The loan the device test used: borrowed 2026-10-30T16:11:18Z, after the
     /// earlier loan's licence was issued (2026-10-29T19:27:42Z).

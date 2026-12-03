@@ -5,7 +5,7 @@
 //  The book detail half-sheet shows Cancel as soon as Borrow is tapped, before
 //  the request runs. A borrow that fails never touches the registry, so the two
 //  ways out of that optimistic state are the published borrow error and the
-//  Cancel button itself. Both are pinned here (PP-5407).
+//  Cancel button itself. Both are pinned here.
 //
 
 import XCTest
@@ -162,8 +162,8 @@ final class BookDetailBorrowFailureRecoveryTests: XCTestCase {
     }
 
     /// The producer-already-alerted case. `BorrowOperation` presents
-    /// `TPPAlertUtils.alertWithDetails`, which carries "View Error Details"
-    /// (PP-3439); the SwiftUI `Alert` the sheet builds takes two buttons and a
+    /// `TPPAlertUtils.alertWithDetails`, which carries "View Error Details";
+    /// the SwiftUI `Alert` the sheet builds takes two buttons and a
     /// retryable borrow failure uses both, so it cannot offer that. The sheet
     /// must still resync, and must not stack a second dialog on the first.
     func testPublishedBorrowError_markedAsAlreadyPresented_resyncsWithoutASecondAlert() async {
@@ -192,7 +192,7 @@ final class BookDetailBorrowFailureRecoveryTests: XCTestCase {
                      "Two alerts for one failure: the patron dismisses one and finds another behind it")
     }
 
-    /// PP-4178: when the circulation manager answers a Borrow with a hold, the
+    /// When the circulation manager answers a Borrow with a hold, the
     /// operation registers the hold and only then throws. The reducer has
     /// already cleared `.get` and moved the sheet to `.holding` by the time the
     /// borrow error arrives, so a filter keyed only on `.get`/`.unregistered`

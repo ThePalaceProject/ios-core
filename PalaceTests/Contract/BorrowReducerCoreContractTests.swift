@@ -16,7 +16,7 @@ import PalaceBookModel
 
 final class BorrowReducerCoreContractTests: XCTestCase {
 
-    // MARK: - responseState (PP-4178 Loan→Hold race)
+    // MARK: - responseState (Loan→Hold race)
 
     func test_responseState_unlimited_downloadNeeded_noError() {
         let book = Self.book(availability: TPPOPDSAcquisitionAvailabilityUnlimited())
@@ -70,7 +70,7 @@ final class BorrowReducerCoreContractTests: XCTestCase {
     }
 
     func test_post_streamingHTML_skipsStartDownload_evenWithAttemptDownload() {
-        // PP-4161 advisory F: streaming-HTML has no downloadable asset.
+        // Streaming-HTML has no downloadable asset.
         XCTAssertEqual(
             BorrowReducerCore.postResponseEffects(state: .downloadNeeded, isStreamingHTML: true,
                                                   attemptDownload: true, hasRaceError: false),

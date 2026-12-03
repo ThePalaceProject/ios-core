@@ -2,7 +2,7 @@
 //  TPPReaderFootnoteAccessibility.swift
 //  Palace
 //
-//  PP-4531 — "Properly handle footnotes with VoiceOver in the iOS reader" (DAISY
+//  "Properly handle footnotes with VoiceOver in the iOS reader" (DAISY
 //  reading-420). EPUBs mark a footnote reference with `epub:type="doc-noteref"`,
 //  the note with `doc-footnote` (or `doc-endnote` / `doc-rearnote`), and the
 //  return link with `doc-backlink`. These live INLINE in the spine HTML — not in

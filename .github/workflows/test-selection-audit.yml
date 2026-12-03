@@ -1,0 +1,111 @@
+name: Test selection audit
+
+# After each nightly full Unit Tests run on develop, checks every pull request
+# merged since the previous green nightly: a test that failed every iteration
+# of the nightly and that a selected run left out is a miss, and this run ends
+# red. The Unit Tests `changes` job reads this workflow's runs
+# (scripts/ci-test-selection-audit.py state) and runs the full suite while the
+# newest one is red, older than 48 hours, or absent. After a red run, selection
+# returns only when a person dispatches this workflow with reviewed=true; that
+# run lists the misses and passes. See docs/architecture/ci-test-selection.md.
+#
+# GitHub starts workflow_run only for a workflow file on the default branch
+# (main). Until this file is there, dispatch it by hand after a nightly; with
+# no run, selection stays off.
+
+run-name: ${{ inputs.reviewed && 'Test selection audit (reviewed)' || 'Test selection audit' }}
+
+on:
+  workflow_run:
+    workflows: ["Unit Tests"]
+    types: [completed]
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      reviewed:
+        description: 'A person has read the last red audit and fixed or accepted its cause'
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: test-selection-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    # Only the nightly is a full run on develop (workflow_dispatch); a push or
+    # merge-queue run is not. A cancelled nightly has no verdict to audit.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+       (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
+
+      - name: Find the nightly run
+        id: nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh run list --repo "${{ github.repository }}" --workflow "Unit Tests" \
+              --branch develop --event workflow_dispatch --status completed --limit 1 \
+              --json databaseId --jq '.[0].databaseId')
+          fi
+          [ -n "$RUN_ID" ] || { echo "::error::no nightly Unit Tests run on develop to audit"; exit 1; }
+          echo "id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "Auditing nightly run $RUN_ID"
+
+      - name: Read the nightly's failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/ci-test-selection-audit.py nightly-failures \
+            --repo "${{ github.repository }}" --run "${{ steps.nightly.outputs.id }}" --out failures.json
+
+      - name: Collect the selections of the pull requests it covers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/ci-test-selection-audit.py collect \
+            --repo "${{ github.repository }}" --run "${{ steps.nightly.outputs.id }}" --out-dir selections
+
+      - name: Audit
+        env:
+          REVIEWED: ${{ inputs.reviewed }}
+        run: |
+          set -uo pipefail
+          python3 scripts/ci-test-selection-audit.py audit --failures failures.json \
+            --selections selections --out audit.json | tee -a "$GITHUB_STEP_SUMMARY"
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ] && [ "$REVIEWED" = "true" ]; then
+            echo "::notice::reviewed=true: the findings above are acknowledged; selection may run again"
+            exit 0
+          fi
+          exit "$rc"
+
+      - name: Upload the audit
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-selection-audit
+          path: |
+            failures.json
+            selections/
+            audit.json
+          retention-days: 30
+          if-no-files-found: warn
+          overwrite: true

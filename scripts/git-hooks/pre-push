@@ -53,8 +53,8 @@ EOF
 fi
 
 # --- Optional harness gate chain ----------------------------------------------
-# If the maintainer's harness is installed, defer to its richer gate logic
-# (ForgeOS, etc.) AFTER verify-pr.sh has succeeded.
+# If a maintainer-local gate hook is installed, defer to it AFTER
+# verify-pr.sh has succeeded.
 HARNESS_HOOK="$HOME/harness/core/hooks/pre-push-check.sh"
 if [[ -x "$HARNESS_HOOK" ]]; then
   exec "$HARNESS_HOOK" "$@"

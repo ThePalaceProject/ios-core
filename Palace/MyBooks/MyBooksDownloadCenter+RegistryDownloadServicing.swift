@@ -52,7 +52,7 @@ extension MyBooksDownloadCenter: RegistryDownloadServicing {
 
     /// Whether an LCP audiobook is playable-via-streaming (license present, counted
     /// satisfied above) but missing its local `.lcpa` content file — the signal to
-    /// schedule a silent background re-download (PP-3704). noDRM: always `false`.
+    /// schedule a silent background re-download. noDRM: always `false`.
     public func lcpContentFileMissing(for book: TPPBook, account: String) -> Bool {
         #if LCP
         if LCPAudiobooks.canOpenBook(book),
@@ -84,7 +84,7 @@ extension MyBooksDownloadCenter: RegistryDownloadServicing {
         if LCPAudiobooks.canOpenBook(book) {
             let licenseURL = bookURL.deletingPathExtension().appendingPathExtension("lcpl")
             if FileManager.default.fileExists(atPath: licenseURL.path) {
-                // PP-4957: when streaming is ON, an LCP audiobook is playable on its
+                // When streaming is ON, an LCP audiobook is playable on its
                 // `.lcpl` license alone — report it as `.present` so load-time
                 // reconciliation keeps it `.downloadSuccessful` across launches
                 // instead of downgrading `.downloadSuccessful`+`.licenseOnly` to

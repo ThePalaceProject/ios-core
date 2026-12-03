@@ -168,7 +168,7 @@ final class CoverSourceBadResponseCacheTests: XCTestCase {
         XCTAssertNotNil(second, "Once the host serves real bytes the cover must appear")
     }
 
-    // MARK: - PP-4968: a dead cover must stop costing a fetch on every scroll
+    // MARK: - A dead cover must stop costing a fetch on every scroll
 
     /// The defect this pins. BiblioBoard serves 403 (its signed CloudFront
     /// redirect denies us) and 404 ("unable to map thumbnail request … type=

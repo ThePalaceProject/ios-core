@@ -62,6 +62,13 @@ EXEMPT: dict[str, str] = {
         "documented as firing off-main. Its sole caller "
         "(AudiobookSessionManager.swift:1746) hops deliberately and says so.",
 
+    "Palace/SignInLogic/TPPSignInBusinessLogic+CardCreation.swift:startRegularCardCreation":
+        "an extension of TPPSignInBusinessLogic, which is @MainActor "
+        "(TPPSignInBusinessLogic.swift), so its Task runs on main; the completion "
+        "is also delivered through TPPMainThreadRun. Callers: "
+        "AccountDetailViewModel.openRegistration (hops to the main actor itself) and "
+        "locationManagerDidChangeAuthorization in the same @MainActor extension.",
+
     "Palace/Accounts/AgeCheck/TPPAgeCheck.swift:verifyCurrentAccountAgeRequirement":
         "delivery is explicitly onto a private serialQueue — an intentional off-main "
         "contract, not an omitted hop.",

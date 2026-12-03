@@ -20,7 +20,7 @@ final class AccountStateMachineTests: XCTestCase {
 
     // MARK: - Helpers
 
-    // PP-5057: `makeAccount()` used to return
+    // `makeAccount()` used to return
     // `AppContainer.production().accountsManager.accounts().first` and every
     // caller guarded `else { XCTSkip("…"); return }` — with no `throw`, so on a
     // machine with no signed-in library the test reported PASS having asserted

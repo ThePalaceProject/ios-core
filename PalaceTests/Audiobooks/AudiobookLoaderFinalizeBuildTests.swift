@@ -349,9 +349,9 @@ final class AudiobookLoaderFinalizeBuildTests: XCTestCase {
         }
     }
 
-    // MARK: - PP-4768: zero-track OverDrive audiobook must fail, not build a trackless player
+    // MARK: - Zero-track OverDrive audiobook must fail, not build a trackless player
 
-    /// F-004 residual fixture. An OverDrive manifest that hits the PP-4631 decode
+    /// F-004 residual fixture. An OverDrive manifest that hits the OverDrive decode
     /// exemption (formatType=overdrive + a non-empty `contentlinks`) but whose
     /// single content link has an empty `href`: it decodes fine (Link requires
     /// `href` present, "" satisfies that) and the exemption is satisfied, but

@@ -5,8 +5,8 @@
 //  Copyright © 2025 The Palace Project. All rights reserved.
 //
 //  The "Testing" screen: engineering-tier sections, plus the hidden-libraries
-//  toggle that App Store builds also show (PP-5382). Support-tier content
-//  (Send Error Logs, Data & Reset) is in `AppAdvancedSettingsView` (PP-4788);
+//  toggle that App Store builds also show. Support-tier content
+//  (Send Error Logs, Data & Reset) is in `AppAdvancedSettingsView`;
 //  both share `DeveloperSettingsViewModel`.
 //
 
@@ -24,8 +24,8 @@ struct DeveloperSettingsView: View {
 
     var body: some View {
         List {
-            // App Store builds show only the hidden-libraries toggle
-            // (PP-5382), so a patron who trips the version long-press cannot
+            // App Store builds show only the hidden-libraries toggle,
+            // so a patron who trips the version long-press cannot
             // flip behavior-changing flags. Patron functions live in the
             // always-visible Advanced screen.
             librarySettingsSection
@@ -59,7 +59,7 @@ struct DeveloperSettingsView: View {
         action(vc)
     }
 
-    // MARK: - MDM Managed App Configuration (PP-5070)
+    // MARK: - MDM Managed App Configuration
 
     /// Stands in for an MDM by writing the REAL `com.apple.configuration.managed`
     /// key, so everything downstream is the production path. Gated by
@@ -123,7 +123,7 @@ struct DeveloperSettingsView: View {
     // MARK: - Developer Tools (engineering)
 
     /// Engineering-tier Developer Tools ("Email Audiobook Logs"); the patron-facing
-    /// "Send Error Logs" is on the Advanced screen (PP-4788).
+    /// "Send Error Logs" is on the Advanced screen.
     @ViewBuilder private var developerToolsSection: some View {
         Section(header: Text("Developer Tools")) {
             DevToggleRow(title: "Show Format and DRM on Covers",
@@ -244,7 +244,7 @@ struct DeveloperSettingsView: View {
     }
     #endif
 
-    // MARK: - Reset Account Testing (DEBUG, PP-4282)
+    // MARK: - Reset Account Testing (DEBUG)
 
     #if DEBUG
     @ViewBuilder private var resetAccountTestingSection: some View {

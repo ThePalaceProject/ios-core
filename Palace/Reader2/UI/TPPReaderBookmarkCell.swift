@@ -6,7 +6,7 @@ import UIKit
 
     /// `.medium` time, not `.short`: `.short` has no seconds, so two bookmarks
     /// saved in the same minute rendered the same subtitle and a patron could
-    /// not tell which passage was which (PP-5395).
+    /// not tell which passage was which.
     private static var dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.timeStyle = .medium

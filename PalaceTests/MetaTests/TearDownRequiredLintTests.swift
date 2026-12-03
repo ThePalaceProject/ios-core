@@ -214,7 +214,7 @@ final class TearDownRequiredLintTests: XCTestCase {
                    "Expected at least one .swift file under PalaceTests/")
 
     XCTAssertFalse(Self.baselinedFiles.isEmpty,
-                   "Expected E-teardown-baseline.txt to load with at least one entry. Most likely the file is not in this checkout rather than the resolver being wrong — it is a gate INPUT and must be tracked; it previously lived under gitignored `.forgeos/swarms/` and vanished for every fresh checkout.")
+                   "Expected E-teardown-baseline.txt to load with at least one entry. Most likely the file is not in this checkout rather than the resolver being wrong — it is a gate INPUT and must be tracked; a gitignored location would leave every fresh checkout without it.")
 
     var violations: [String] = []
 
@@ -244,7 +244,7 @@ final class TearDownRequiredLintTests: XCTestCase {
     if !violations.isEmpty {
       XCTFail(
         """
-        TearDown lint violation — swarm_47883816 work package E:
+        TearDown lint violation:
 
         \(violations.sorted().joined(separator: "\n"))
 

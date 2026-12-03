@@ -206,7 +206,7 @@ final class BookmarkManagerTests: XCTestCase {
                       "Empty-id setLocation must NOT cross-contaminate another book's location")
     }
 
-    /// PP-5500: the autosave's annotation-id commit refines a position that was
+    /// The autosave's annotation-id commit refines a position that was
     /// just persisted, so it must store the location without asking for a save.
     func test_setLocationDeferringSave_storesTheLocationWithoutAnySave() {
         let book = makeBook()
@@ -747,7 +747,7 @@ final class BookmarkManagerTests: XCTestCase {
                        "the location change takes the position-only save instead (PP-5268)")
     }
 
-    // MARK: - Shelf broadcast (PP-5268)
+    // MARK: - Shelf broadcast
 
     /// Counts registry-change events and `registrySubject` emissions caused by
     /// `work`, after the barrier and the main queue have drained.

@@ -2,7 +2,7 @@
 //  AudiobookContentWaitSessionTests.swift
 //  PalaceTests
 //
-//  The session's waits for an LCP audiobook's content (PP-5451) can now last
+//  The session's waits for an LCP audiobook's content can now last
 //  a whole download. Pinned: progress reaches the player only while the book
 //  is still loading, and closing the player ends the cold-load wait.
 //

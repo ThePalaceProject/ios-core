@@ -1,5 +1,5 @@
 //
-//  PP-5051: both `TabView(selection:)` builders in `AppTabHostView` must bind to
+//  Both `TabView(selection:)` builders in `AppTabHostView` must bind to
 //  `tabSelection`, not `$router.selected`. Its setter observes a re-tap of the
 //  current tab (the one-tap way back to a tab's root); `$router.selected` drops
 //  that write. Telling them apart needs a rendered TabView, which PalaceTests has

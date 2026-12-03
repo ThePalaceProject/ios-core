@@ -10,7 +10,7 @@ import Combine
 import PalaceCatalog
 @testable import Palace
 
-/// PP-5473 — a browser sign-in (Clever and other OAuth intermediaries) ends
+/// A browser sign-in (Clever and other OAuth intermediaries) ends
 /// when the app receives a universal link on the redirect host. The app
 /// delegate hands it to the relay, and the sign-in that opened the browser
 /// takes the next one.

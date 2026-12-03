@@ -80,12 +80,12 @@ final class DownloadAuthRetryHandler: @unchecked Sendable {
     /// expiry.
     ///
     /// Browser auth cannot tell a timed-out session from a loan that ended: the
-    /// server answers 400 for both, which is why PP-3716 assumes the session.
+    /// server answers 400 for both, which is why reauth assumes an expired session.
     /// The catalog cannot settle it either — an entry advertises a borrow link
-    /// for a book that IS on loan (PP-5400, `TPPBook.mergingMetadataOnly`). So
+    /// for a book that IS on loan (`TPPBook.mergingMetadataOnly`). So
     /// this asks the server again rather than inferring: re-authenticate and
     /// retry as before, and if 400 comes back with fresh credentials the loan
-    /// itself has ended and the re-borrow applies (PP-5397).
+    /// itself has ended and the re-borrow applies.
     @MainActor private var sessionExpiryAttempts: [String: Date] = [:]
 
     /// How long a dispatched session-expiry retry and the failure that answers
@@ -104,8 +104,8 @@ final class DownloadAuthRetryHandler: @unchecked Sendable {
     }
 
     /// Whether the no-active-loan retry can re-read a book's catalog entry
-    /// before borrowing. False leaves it retrying the stored book, which is the
-    /// dead-link path PP-5397 describes, so a test asserts production wires it.
+    /// before borrowing. False leaves it retrying the stored book's dead borrow
+    /// link, so a test asserts production wires it.
     var canReReadCatalogEntry: Bool { catalogEntryFetcher != nil }
 
     /// Retained handles for the reauth-dispatch Tasks, so
@@ -277,8 +277,7 @@ final class DownloadAuthRetryHandler: @unchecked Sendable {
             // "no-active-loan" (400) instead of 401. Treat as session expiry.
             // A second failure inside the same episode answers a retry that was
             // dispatched after a completed re-authentication, so the session is
-            // not what is missing — the loan is, and the re-borrow path applies
-            // (PP-5397).
+            // not what is missing — the loan is, and the re-borrow path applies.
             //
             // `hasCredentials` stays true through `markCredentialsStale`, which
             // flips `authState` but keeps the credentials so the Adobe
@@ -487,7 +486,7 @@ final class DownloadAuthRetryHandler: @unchecked Sendable {
         // just ended, which is why the download got 400 no-active-loan.
         // Borrowing with the same book sends `defaultAcquisition` — that same
         // dead link — so the retry failed identically and every tap for the next
-        // few seconds with it (PP-5397). Re-read the catalog entry first, whose
+        // few seconds with it. Re-read the catalog entry first, whose
         // links are not loan-scoped.
         guard let catalogEntryFetcher, book.alternateURL != nil else {
             startAutoBorrow(of: book, problemDoc: problemDoc, failureError: failureError)
@@ -518,7 +517,7 @@ final class DownloadAuthRetryHandler: @unchecked Sendable {
     /// loan that ended. Its availability must stay out, because
     /// `BorrowReducerCore.responseState` reads the pre-borrow book's
     /// availability to tell a deliberate Place Hold from a borrow the
-    /// circulation manager downgraded to a hold (PP-4178). The entry reads
+    /// circulation manager downgraded to a hold. The entry reads
     /// `unavailable` whenever someone took the copy after the loan ended, and
     /// that reading would pass as place-hold intent and silence the alert. The
     /// patron reached this path from Download, so the loan-era availability is

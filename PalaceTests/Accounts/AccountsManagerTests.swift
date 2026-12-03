@@ -633,13 +633,13 @@ extension AccountsManagerTests {
     }
 }
 
-// MARK: - Auth Document Carryover Tests (PP-3810)
+// MARK: - Auth Document Carryover Tests
 
 /// Tests that Account.details (and authenticationDocument) are preserved when
 /// Account objects are replaced during background catalog refreshes.
 /// Regression: loadAccountSetsAndAuthDoc created new Account objects that lost
 /// the authenticationDocument/details from the old ones, causing
-/// syncIsPossibleAndPermitted() to return false (PP-3810).
+/// syncIsPossibleAndPermitted() to return false.
 @MainActor
 final class AccountAuthDocCarryoverTests: XCTestCase {
 

@@ -33,14 +33,14 @@ class EpubSampleFactory: NSObject {
 
     /// Prepare a playable location for `book`'s sample.
     ///
-    /// `@MainActor` and `async` (PP-5301). Both callers are `@MainActor`
+    /// `@MainActor` and `async`. Both callers are `@MainActor`
     /// (`BookCellModel`, `BookDetailViewModel`), so the completion they passed
     /// inherited main-actor isolation — and this method delivered the success
     /// case through `DispatchQueue.main.async` while handing every failure
     /// straight back on the network executor's own thread. `BookCellModel`'s
     /// closure then read `self.isLoading` and presented a view controller from
-    /// there, which is the PP-5299 crash class on a sample whose download
-    /// fails. Returning instead of calling back puts every arm on the caller's
+    /// there, which crashes (UIKit off the main thread) on a sample whose
+    /// download fails. Returning instead of calling back puts every arm on the caller's
     /// actor, so the asymmetry cannot be written.
     @MainActor
     static func createSample(book: TPPBook) async throws -> EpubLocationSampleURL {

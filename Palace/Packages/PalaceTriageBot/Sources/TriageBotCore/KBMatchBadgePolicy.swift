@@ -58,7 +58,7 @@ public enum KBMatchBadge: Equatable, Sendable {
 /// support." Badging the second as the first makes a failed match look like an
 /// answer — a patron who asked how to renew a loan was shown a "How to" card
 /// whose first step was "check which library is selected… are your books
-/// there?" (observed on device, PP-4865 follow-up).
+/// there?" (observed on device).
 ///
 /// Kind is checked before status precisely because status cannot distinguish
 /// them: both arms are `nil`.

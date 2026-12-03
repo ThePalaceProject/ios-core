@@ -2,7 +2,7 @@
 //  RegistryPositionOtherLibraryTests.swift
 //  PalaceTests
 //
-//  PP-5578: an audiobook keeps playing after the patron selects another library.
+//  An audiobook keeps playing after the patron selects another library.
 //  A position saved for a book of a library whose shelf is no longer in memory
 //  is written to that library's registry file and read back when it loads again.
 //

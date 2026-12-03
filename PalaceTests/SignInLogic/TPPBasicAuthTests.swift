@@ -210,7 +210,7 @@ final class TPPBasicAuthTests: XCTestCase {
         }
     }
 
-    // MARK: - Returning form used by the async delegate callbacks (PP-4895)
+    // MARK: - Returning form used by the async delegate callbacks
 
     func testResponseTo_returnsTheSameAnswerAsTheCompletionForm() {
         // The async URLSession delegate callbacks return a disposition instead of

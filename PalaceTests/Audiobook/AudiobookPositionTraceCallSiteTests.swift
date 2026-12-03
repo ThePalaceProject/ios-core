@@ -1,11 +1,11 @@
 //
 //  AudiobookPositionTraceCallSiteTests.swift
 //
-//  PP-4963: the two production call sites that tell the trace a save happened,
+//  The two production call sites that tell the trace a save happened,
 //  and the store that persists the last-live marker. Deleting only the two
 //  `positionTrace?.noteSave` lines previously left every test green; then
 //  `lastSaveAt` stays nil and every healthy locked session reports `.dry`,
-//  producing the very finding PP-4963 exists to confirm.
+//  producing the very finding the trace exists to confirm.
 //
 
 import XCTest

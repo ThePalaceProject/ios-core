@@ -122,7 +122,7 @@ class TPPBookCreationTests: XCTestCase {
                        "Factory init must populate title from entry")
     }
 
-    // MARK: - PP-4046: Audience + Language
+    // MARK: - Audience + Language
 
     func testBookCreation_FromEntry_PopulatesAudienceAndLanguage() {
         // The NYPLOPDSAcquisitionPathEntry fixture has:

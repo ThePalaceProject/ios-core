@@ -1,6 +1,6 @@
 //  StreamingReaderPresentationContractTests.swift
 //
-//  PP-4161: snapshot of the BookDetailViewModel -> NavigationCoordinator sequence
+//  Snapshot of the BookDetailViewModel -> NavigationCoordinator sequence
 //  for `.readStreaming`: insert processing button, `store(book:)`,
 //  `push(.streamingHTML(BookRoute(id:)))`, remove processing button.
 //  NavigationCoordinator is final, so the test records its path and bookById

@@ -200,7 +200,7 @@ final class AuthDocumentLoader: @unchecked Sendable {
     /// case for every unsuccessful fetch (no connection, bad URL, HTTP error, parse
     /// failure), so a reconnect retries all of them. A launch made offline leaves
     /// that state, which the launch drive treats as final and on which
-    /// `awaitReady()` throws (PP-5492).
+    /// `awaitReady()` throws.
     /// On an online launch the first `true` after `startMonitoring` also lands here;
     /// it finds the details loaded or is deduped against the launch fetch.
     func driveCurrentAccountAuthDocAfterReconnect() {

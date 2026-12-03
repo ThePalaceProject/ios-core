@@ -2,7 +2,7 @@
 //  BackupExclusionMigrationTests.swift
 //  PalaceTests
 //
-//  Tests the 3.1.0 upgrade-pass walker (PP-4179) that recursively flags
+//  Tests the 3.1.0 upgrade-pass walker that recursively flags
 //  every existing entry under Application Support and Documents as
 //  excluded from iCloud backup. URL.excludeFromBackup() primitive has
 //  its own tests in URL+BackupExclusionTests.swift.

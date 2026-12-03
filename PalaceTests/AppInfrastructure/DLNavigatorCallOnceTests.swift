@@ -9,7 +9,7 @@ import XCTest
 import Combine
 @testable import Palace
 
-/// PP-5471 — a deep link to another library signs the patron in once the
+/// A deep link to another library signs the patron in once the
 /// switch is announced. The helper owns its subscription, so the caller keeps
 /// nothing; if the helper let go, the sign-in would never run.
 @MainActor

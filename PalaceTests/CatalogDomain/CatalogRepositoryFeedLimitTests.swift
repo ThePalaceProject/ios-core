@@ -2,7 +2,7 @@
 //  CatalogRepository keeps feeds the patron has read up to one limit and
 //  preloaded facet feeds up to a smaller one. A preload never evicts a read
 //  feed, so a long browse stops growing memory while going back to a recent
-//  feed stays a memory hit (PP-5585).
+//  feed stays a memory hit.
 //
 
 import XCTest

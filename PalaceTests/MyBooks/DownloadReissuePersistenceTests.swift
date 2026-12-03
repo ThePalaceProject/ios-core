@@ -1,6 +1,6 @@
 //
-//  PP-5023: every path that starts a download must record it. Launch
-//  reconciliation (PP-4997) refuses adoption when two persisted records share a
+//  Every path that starts a download must record it. Launch
+//  reconciliation refuses adoption when two persisted records share a
 //  URL, so an unrecorded live task on another book's URL gets adopted by that book.
 //  Pins that BackgroundDownloadHandler's acquisition follow-up and
 //  RightsManagementDispatcher's bearer-token hop now record. The last two tests are
@@ -85,7 +85,7 @@ final class DownloadReissuePersistenceTests: PalaceWiringTestCase {
     }
 
     func testFollowAcquisitionLink_preservesTheAccountTheDownloadStartedUnder() async throws {
-        // PP-4978 boundary. `persistStartedTaskRecord` stamps the CURRENT account
+        // Started-under boundary. `persistStartedTaskRecord` stamps the CURRENT account
         // and upserts by book id, so re-issuing through it would overwrite the
         // started-under account — and `startedForAccount` reads exactly that field
         // to decide which library's credential the next re-issue carries. Writing
@@ -353,7 +353,7 @@ final class DownloadReissuePersistenceTests: PalaceWiringTestCase {
     /// The bearer hop must report that it left a live task behind, so the
     /// caller's terminal cleanup does not drop the record it just wrote.
     ///
-    /// This is the shape that made the bearer half of PP-5023 inert. The hop
+    /// Without that report the bearer hop keeps no record. The hop
     /// writes the record inside `dispatch`; `handleDownloadCompletion` then runs
     /// `removePersistedRecord(for: book.identifier)` about 100ms later on the
     /// same key, so the bearer content transfer ran for minutes with no record —
@@ -782,9 +782,9 @@ final class DownloadReissuePersistenceTests: PalaceWiringTestCase {
             decisions, [.adopt(bookID: bookAID, taskIdentifier: liveTaskID)],
             "control: with no record for the live task's owner, the guard is blind and A adopts it")
     }
-    // MARK: - PP-4986: the re-issued TASK carries the inherited account
+    // MARK: - The re-issued TASK carries the inherited account
 
-    /// The fix for the worst finding of PP-4986's review: `followAcquisitionLink`
+    /// The account stamp on re-issued tasks: `followAcquisitionLink`
     /// and the `RightsManagementDispatcher` bearer hop create download tasks that
     /// never reach `MyBooksDownloadCenter.persistStartedTaskRecord`, so they were
     /// unstamped and a 401 retry rebuilt them with whatever library was current.

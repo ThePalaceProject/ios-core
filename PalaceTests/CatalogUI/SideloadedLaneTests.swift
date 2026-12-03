@@ -1,6 +1,6 @@
 //  SideloadedLaneTests.swift
 //
-//  PP-2679: the "Side Loaded" catalog lane. Covers
+//  The "Side Loaded" catalog lane. Covers
 //  `MappedCatalog.toCatalogContent(prepending:)` (injected lanes force `.grouped`
 //  for every feed shape; an empty prepend matches the baseline) and the
 //  `CatalogViewModel` wiring: `withSideloadedLane(_:)` runs on the load path and

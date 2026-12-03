@@ -105,7 +105,7 @@ final class BorrowOperationAuthCoordinatorTests: XCTestCase {
     func testCoordinator_SAML_authError_routesThroughCoordinator_skipsLegacyPresentSignInModal() async throws {
         let (coordinator, _, modal, userAcctSpy, _) = SpyAuthCoordinatorFactory.make(
             mechanism: .saml,
-            stubModalResult: true   // sign-in succeeds; the one retry fails and shows an error (PP-5359)
+            stubModalResult: true   // sign-in succeeds; the one retry fails and shows an error
         )
         makeOperation(coordinator: coordinator)
 
@@ -141,7 +141,7 @@ final class BorrowOperationAuthCoordinatorTests: XCTestCase {
     func testCoordinator_OAuthIntermediary_authError_routesThroughCoordinator() async throws {
         let (coordinator, _, modal, _, _) = SpyAuthCoordinatorFactory.make(
             mechanism: .oauthIntermediary,
-            stubModalResult: true   // the retry runs once (PP-5359)
+            stubModalResult: true   // the retry runs once
         )
         makeOperation(coordinator: coordinator)
 
@@ -209,7 +209,7 @@ final class BorrowOperationAuthCoordinatorTests: XCTestCase {
     func testCoordinator_OIDC_silentReauthFails_fallsBackToCoordinator() async throws {
         let (coordinator, _, modal, _, _) = SpyAuthCoordinatorFactory.make(
             mechanism: .oidc,
-            stubModalResult: true   // the retry runs once (PP-5359)
+            stubModalResult: true   // the retry runs once
         )
         makeOperation(coordinator: coordinator)
 

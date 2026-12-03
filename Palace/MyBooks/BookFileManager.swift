@@ -143,7 +143,7 @@ class BookFileManager {
     /// with the LCP MIME *nested* in the indirect chain — `canOpenBook`
     /// misses this and the file gets saved as `.epub`, breaking the LCP
     /// extract pass. Both the audiobook and the PDF branch therefore use the
-    /// recursive scan (PP-4407, PP-4454).
+    /// recursive scan.
     func pathExtension(for book: TPPBook?) -> String {
         #if LCP
         if let book = book {

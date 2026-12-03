@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Each separately built container owns one set of process-lifetime services,
-//  wired to its own graph; copies of a container share it (PP-5545).
+//  wired to its own graph; copies of a container share it.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

@@ -2,7 +2,7 @@
 //  TPPReaderFootnoteAccessibilityTests.swift
 //  PalaceTests
 //
-//  PP-4531 (DAISY reading-420) — unit tests for the pure footnote-accessibility
+//  DAISY reading-420 — unit tests for the pure footnote-accessibility
 //  core: epub:type/role classification and VoiceOver label composition. The
 //  WKWebView annotation JS is a thin mirror of this spec and is verified at
 //  runtime (device VoiceOver / simdrive host-AX), not here.

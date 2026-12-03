@@ -1,5 +1,5 @@
 //
-//  The detail line a failed download shows in its alert (PP-5541).
+//  The detail line a failed download shows in its alert.
 //
 
 import XCTest

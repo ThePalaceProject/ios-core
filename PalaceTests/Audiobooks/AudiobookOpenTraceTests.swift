@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The open trace names the step a stalled open reached, and only for the
-//  current open, so a superseded open is never reported (PP-4973).
+//  current open, so a superseded open is never reported.
 //
 
 import XCTest

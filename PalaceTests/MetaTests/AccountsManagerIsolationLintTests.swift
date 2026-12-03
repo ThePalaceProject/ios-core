@@ -325,7 +325,7 @@ final class AccountsManagerIsolationLintTests: XCTestCase {
             `AccountsManager(` constructed in PalaceTests/ files whose class does NOT extend \
             `PalaceWiringTestCase` and which are NOT on the seam allowlist. Move the test onto \
             `PalaceWiringTestCase` (so the tearDown cancel + boundary main-hop flush fire), or \
-            add the file to `wiringBaseAllowlistSuffixes` with a reason + wall-failure note. \
+            add the file to `wiringBaseAllowlistSuffixes` with a reason. \
             Violations:
               \(rendered)
             """)

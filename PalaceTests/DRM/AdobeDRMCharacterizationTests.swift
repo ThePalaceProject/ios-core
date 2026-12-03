@@ -36,7 +36,7 @@ final class AdobeDRMCharacterizationTests: XCTestCase {
     func test_isUserAuthorized_defaultsTrue_onFreshMock() {
         // Characterization: the mock ships with `isUserAuthorizedReturnValue
         // = true`. Production callers that rely on the default-true gate
-        // (PP-3649 short-circuit) must continue to see "already authorized"
+        // (the already-authorized short-circuit) must continue to see "already authorized"
         // unless they explicitly flip the gate. If a future refactor flips
         // the default to false, the production sign-in flow would burn a
         // fresh Adobe activation slot on every launch — a real $$$/quota
@@ -107,7 +107,7 @@ final class AdobeDRMCharacterizationTests: XCTestCase {
     func test_doubleAuthorize_doesNotShortCircuit_atTheMockLayer() {
         // Adobe RMSDK does NOT short-circuit a second authorize() call —
         // it would happily burn a second activation slot. The production
-        // gate (PP-3649) lives ABOVE this layer (it calls isUserAuthorized
+        // gate lives ABOVE this layer (it calls isUserAuthorized
         // first). This test pins the contract at the seam: the mock itself
         // is non-idempotent so production must implement the gate.
         // A change that made the mock idempotent (silently dropping the

@@ -2,7 +2,7 @@
 //  ChapterNavigationHoldTests.swift
 //  PalaceTests
 //
-//  PP-5205 — the hold an explicit chapter selection keeps on the displayed chapter
+//  The hold an explicit chapter selection keeps on the displayed chapter
 //  until the seek it started produces a position for that chapter.
 //
 //  `ChapterNavigationPolicyTests` asserts the decision table; this asserts the

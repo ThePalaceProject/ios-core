@@ -184,7 +184,7 @@ actor OPDSFeedService: OPDSFeedFetching {
     /// Bridging a Swift enum error to `NSError` keeps only the top-level case
     /// index, so the inner case does not survive on its own and
     /// `PalaceError.from` can only guess it back from a fixed table. The error
-    /// therefore travels in `userInfo` as well (PP-5397).
+    /// therefore travels in `userInfo` as well.
     static func attachingProblemDocument(_ problemDoc: TPPProblemDocument,
                                          to error: PalaceError) -> NSError {
         let nsError = error as NSError
@@ -275,7 +275,7 @@ actor OPDSFeedService: OPDSFeedFetching {
         switch type {
         case TPPProblemDocument.TypeNoActiveLoan:
             // The loan ended; the book itself is present and borrowable, so the
-            // patron is told that rather than that the book is missing (PP-5397).
+            // patron is told that rather than that the book is missing.
             return .bookRegistry(.loanEnded)
         case TPPProblemDocument.TypeLoanAlreadyExists:
             return .bookRegistry(.alreadyBorrowed)
@@ -347,37 +347,6 @@ actor OPDSFeedService: OPDSFeedFetching {
 // MARK: - Convenience Extensions
 
 extension OPDSFeedService {
-    /// Fetches the user's loans feed.
-    ///
-    /// Awaits the account's readiness gate before reading `loansUrl`: a
-    /// synchronous read could run before `loadCatalogs` populated `details`,
-    /// return nil, and take the no-loans path. The gate waits for a terminal
-    /// state (.detailsLoaded or .detailsFailed).
-    ///
-    /// No `withTimeout` around `awaitReady()`; the caller's pipeline owns the
-    /// timeout.
-    func fetchLoans(
-        accountsManager: TPPCurrentLibraryAccountProvider = AppContainer.production().accountsManager
-    ) async throws -> TPPOPDSFeed {
-        guard let currentAccount = accountsManager.currentAccount else {
-            throw PalaceError.authentication(.accountNotFound)
-        }
-
-        let details: AccountDetails
-        do {
-            details = try await currentAccount.awaitReady()
-        } catch {
-            Log.warn(#file, "fetchLoans: awaitReady failed for account \(currentAccount.uuid): \(error)")
-            throw error
-        }
-
-        guard let loansURL = details.loansUrl else {
-            throw PalaceError.authentication(.accountNotFound)
-        }
-
-        return try await fetchFeed(from: loansURL, resetCache: true, useToken: true)
-    }
-
     /// Fetches the catalog root
     func fetchCatalogRoot(accountsManager: AccountsManager = AppContainer.production().accountsManager) async throws -> TPPOPDSFeed {
         guard let catalogURLString = accountsManager.currentAccount?.catalogUrl,
@@ -405,7 +374,7 @@ extension OPDSFeedService {
         // Unguarded on purpose: these bytes are produced by the
         // `JSONSerialization` call below, so the screen would be a re-parse of
         // output that parser just wrote. A Swift String key cannot hold a lone
-        // surrogate, so no key here can reach the decoder's trap (PP-5412).
+        // surrogate, so no key here can reach the decoder's trap.
         guard let data = try? JSONSerialization.data(withJSONObject: stringDict),
               let problemDoc = try? JSONDecoder().decode(TPPProblemDocument.self, from: data) else {
             return nil

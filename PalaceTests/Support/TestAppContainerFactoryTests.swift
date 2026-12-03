@@ -140,7 +140,7 @@ final class TestAppContainerFactoryTests: PalaceTestCase {
                    "the seed must not reach UserDefaults.standard")
   }
 
-  /// The decisive test for PP-5411: a caller that passes NO `defaults:` must
+  /// The decisive test: a caller that passes NO `defaults:` must
   /// still keep the seed out of `UserDefaults.standard`. Isolation used to be
   /// opt-in, and 247 call sites took the `.standard` default, so a fixture uuid
   /// that outlived its test decided which library the app opened next on that

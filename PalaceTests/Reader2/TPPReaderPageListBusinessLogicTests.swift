@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Tests the REAL TPPReaderPageListBusinessLogic — the shared print-page
-//  mapping layer behind DAISY nav-110 (PP-4529) and nav-310 (PP-4527).
+//  mapping layer behind DAISY nav-110 and nav-310.
 //
 
 import XCTest
@@ -216,7 +216,7 @@ final class TPPReaderPageListBusinessLogicTests: XCTestCase {
         XCTAssertEqual(sut.indexForPage(labeled: "ii"), 1, "exact roman match still resolves")
     }
 
-    // MARK: - nearestPrecedingIndex (PP-4527 "Where am I?" current-page selection)
+    // MARK: - nearestPrecedingIndex ("Where am I?" current-page selection)
     //
     // Pure progression-based selection: given each page entry's book
     // progression and the patron's current progression, pick the nearest

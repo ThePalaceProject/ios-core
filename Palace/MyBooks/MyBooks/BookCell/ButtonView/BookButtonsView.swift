@@ -55,7 +55,7 @@ struct BookButtonsView<T: BookButtonProvider>: View {
 
 /// Decides whether a repeat press on the same control should be delivered.
 ///
-/// PP-5063: none of the book action buttons debounced. Five quick taps on
+/// None of the book action buttons debounced. Five quick taps on
 /// Borrow started five borrows; three on Remove sent three returns. The action
 /// buttons show a spinner via `isProcessing`, but they were never disabled and
 /// `isProcessing` only flips once the action has already been dispatched — so
@@ -118,7 +118,7 @@ struct ActionButton<T: BookButtonProvider>: View {
         case .listen:
             return AccessibilityID.BookDetail.listenButton
         case .readStreaming:
-            // PP-4161: distinct identifier from `readButton` so a simdrive
+            // Distinct identifier from `readButton` so a simdrive
             // journey can disambiguate "open EPUB reader" from "open streaming
             // web reader" at the accessibility-tree level.
             return AccessibilityID.BookDetail.readStreamingButton
@@ -151,7 +151,7 @@ struct ActionButton<T: BookButtonProvider>: View {
 
     var body: some View {
         Button(action: {
-            // PP-5063: swallow repeat presses inside the debounce window.
+            // Swallow repeat presses inside the debounce window.
             let now = Date().timeIntervalSinceReferenceDate
             guard ButtonTapDebounce.shouldAccept(now: now, lastAccepted: lastAcceptedTap) else { return }
             lastAcceptedTap = now

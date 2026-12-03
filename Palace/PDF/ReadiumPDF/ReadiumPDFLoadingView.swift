@@ -90,7 +90,7 @@ struct ReadiumPDFLoadingView: View {
     }
 
     /// Asks for the cover when the view appears without one, through the book's
-    /// cover path, which reads the disk caches first (PP-5583).
+    /// cover path, which reads the disk caches first.
     static func requestCoverIfMissing(for book: TPPBook) {
         guard book.coverImage == nil else { return }
         book.fetchCoverImage(forDisplayHeight: coverHeight)

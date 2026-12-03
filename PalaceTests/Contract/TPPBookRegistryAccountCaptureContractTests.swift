@@ -2,7 +2,7 @@
 //  TPPBookRegistryAccountCaptureContractTests.swift
 //  PalaceTests
 //
-//  Pins PP-4129: every `TPPBookRegistry` mutation captures the current account uuid
+//  Pins that every `TPPBookRegistry` mutation captures the current account uuid
 //  at dispatch time, so a save that commits after a switch to account B still lands
 //  in A's registry file. Without it, a mid-flight library switch retargets the save
 //  ("books downloaded, but open to a 401 re-auth loop").

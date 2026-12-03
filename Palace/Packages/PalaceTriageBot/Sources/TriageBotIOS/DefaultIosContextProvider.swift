@@ -21,7 +21,7 @@ public final class DefaultIosContextProvider: ContextProvider {
         public let distributor: String?
         public let authType: String?
         /// Raw library card barcode. Hashed by ContextRedactor before it lands
-        /// in state and omitted from the ticket by default (PP-4807).
+        /// in state and omitted from the ticket by default.
         public let barcode: String?
 
         public init(
@@ -98,7 +98,7 @@ public final class DefaultIosContextProvider: ContextProvider {
         )
     }
 
-    /// Cheap app/OS/device-only snapshot (PP-4809). Used when the patron turns
+    /// Cheap app/OS/device-only snapshot. Used when the patron turns
     /// "Include diagnostics" OFF — no log tail, no network probe, no Palace
     /// account fields, no barcode. Just the basics support always needs.
     public func minimalSnapshot() -> ContextSnapshot {
@@ -198,7 +198,7 @@ public final class DefaultIosContextProvider: ContextProvider {
             let predicate = NSPredicate(format: "subsystem == %@", subsystem)
             let entries = try store.getEntries(at: since, matching: predicate)
             var lines: [String] = []
-            // Hoisted out of the per-entry loop (PP-4811): ISO8601DateFormatter
+            // Hoisted out of the per-entry loop: ISO8601DateFormatter
             // is expensive to allocate and configure, and the log window can be
             // hundreds of entries. One formatter for the whole tail.
             let timestampFormatter = ISO8601DateFormatter()

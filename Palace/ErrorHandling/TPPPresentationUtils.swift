@@ -61,7 +61,7 @@ class TPPPresentationUtils: NSObject {
     /// both contain a first view controller of the same type.
     ///
     /// If the topmost view controller is a `UIAlertController`, presentation
-    /// waits until that alert is dismissed (PP-5348).
+    /// waits until that alert is dismissed.
     ///
     /// - Parameters:
     ///   - vc: The view controller to be presented.
@@ -121,7 +121,7 @@ class TPPPresentationUtils: NSObject {
             // "A view controller not containing an alert controller was asked
             // for its contained alert controller" from UIKit's deferred
             // CA-commit block, where no catcher can reach it (Crashlytics
-            // fe741015, PP-5348: the sign-in sheet raised by a refused token
+            // fe741015: the sign-in sheet raised by a refused token
             // refresh at launch, over a visible alert). Wait for the alert to
             // be dismissed, then walk the hierarchy again.
             if base is UIAlertController {

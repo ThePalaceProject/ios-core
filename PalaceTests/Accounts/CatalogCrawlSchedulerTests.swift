@@ -2,7 +2,7 @@
 //  CatalogCrawlSchedulerTests.swift
 //  PalaceTests
 //
-//  Unit tests for the PP-4754 owned-crawl infrastructure split out of
+//  Unit tests for the owned-crawl infrastructure split out of
 //  AccountsManager: `OwnedTaskRegistry` (self-pruning, insert-vs-complete
 //  race guard) and `CrawlTaskScheduler` (the two-arm injectable spawn seam).
 //

@@ -1,5 +1,5 @@
 //
-//  PP-5025: the licensor arrives on the user-profile leg of sign-in, which can
+//  The licensor arrives on the user-profile leg of sign-in, which can
 //  land after the auth gate has released a queued borrow. The borrow read a nil
 //  licensor and failed with "Device not activated" seconds before the credentials
 //  arrived. The fix waits a bounded grace period for the licensor. These pin both
@@ -57,7 +57,7 @@ final class AdobeActivationLicensorGraceTests: XCTestCase {
         func setAdobeActivation(userID: String, deviceID: String, generation: Int) {
             lock.withLock { _userID = userID; _deviceID = deviceID; _generation = generation }
         }
-        // PP-3649: activation re-mints the licensor before use, so the double
+        // Activation re-mints the licensor before use, so the double
         // must accept the write.
         func setLicensor(_ licensor: [String: Any]) { lock.withLock { _licensor = licensor } }
     }
@@ -149,7 +149,7 @@ final class AdobeActivationLicensorGraceTests: XCTestCase {
     /// The grace period is opt-in: `ensureDeviceActivated` defaults to no wait,
     /// so a new caller cannot silently acquire a 15-second stall. Only the
     /// borrow path passes a budget. Without this, changing the default in the
-    /// signature would revert PP-5025 (or re-introduce the read-path stall)
+    /// signature would drop the borrow path's licensor wait (or re-introduce the read-path stall)
     /// with the whole suite still green.
     func test_ensureDeviceActivated_byDefault_doesNotWaitForALateLicensor() async {
         let account = LateLicensorAccount(appearsAfterReads: 2)
@@ -203,7 +203,7 @@ final class AdobeActivationLicensorGraceTests: XCTestCase {
         let account = LateLicensorAccount(appearsAfterReads: Int.max,
                                           userID: "user-1",
                                           deviceID: "device-1",
-                                          // PP-5251: "already authorized" now also
+                                          // "already authorized" now also
                                           // requires the recorded connector to match,
                                           // so a record stamped with an older
                                           // generation re-activates and this

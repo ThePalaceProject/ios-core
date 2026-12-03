@@ -86,7 +86,7 @@ public nonisolated class ImageLoader: ImageLoading, @unchecked Sendable {
     /// height is honored without re-fetch.
     public func coverImage(for book: TPPBook, displayPoints: CGFloat) async -> UIImage? {
         // A non-finite / non-positive display size (a view mid-layout) would trap at
-        // `Int(neededPixels)` below. Fall back to the unsized cover. PP-4772 / 077218fc.
+        // `Int(neededPixels)` below. Fall back to the unsized cover (077218fc).
         guard let displayPoints = displayPoints.finitePositiveDimension else {
             return await coverImage(for: book)
         }

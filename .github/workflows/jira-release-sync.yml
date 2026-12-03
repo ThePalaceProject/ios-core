@@ -112,7 +112,7 @@ jobs:
           added=0; skipped=0; failed=0
           for KEY in $KEYS; do
             # Guard against release-notes over-inclusion (see
-            # docs/architecture/release-merge-policy.md + the wall-failure entry):
+            # docs/architecture/release-merge-policy.md):
             # ReleaseNotes.py collects every PP key mentioned in any commit since
             # the last tag, so a merge commit sweeps in tickets that already
             # shipped in an EARLIER iOS release. Stamping those with the new

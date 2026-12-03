@@ -2,7 +2,7 @@
 //  PDFAccessibilityToolbarTests.swift
 //  PalaceTests
 //
-//  PP-3838: the PDF reader's VoiceOver Previous/Next page controls must clamp
+//  The PDF reader's VoiceOver Previous/Next page controls must clamp
 //  at the document boundaries and drive `currentPage` through its binding.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.

@@ -155,7 +155,7 @@ final class DownloadAuthRetryHandlerTests: XCTestCase {
         }
     }
 
-    // MARK: - Foreign-host guard (F-006 / PP-4542): line 234 `statusCode == 401`
+    // MARK: - Foreign-host guard (F-006): line 234 `statusCode == 401`
     //         + its `return false`.
     //
     // The guard short-circuits a 401 whose originating host is OUTSIDE the
@@ -388,7 +388,7 @@ final class DownloadAuthRetryHandlerTests: XCTestCase {
         registry.addBook(book, location: nil, state: .downloading,
                          fulfillmentId: nil, readiumBookmarks: nil, genericBookmarks: nil)
 
-        // Simulate the PP-3716 case: server returns no-active-loan as a
+        // Simulate the session-expiry case: server returns no-active-loan as a
         // 400 instead of a 401. The httpResponse path doesn't fire, but
         // the no-active-loan branch does.
         let task = makeFakeTask(statusCode: 400)

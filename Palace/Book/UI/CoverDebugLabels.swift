@@ -2,7 +2,7 @@
 //  CoverDebugLabels.swift
 //  Palace
 //
-//  PP-5285: format and DRM labels drawn on covers when the Testing menu toggle
+//  Format and DRM labels drawn on covers when the Testing menu toggle
 //  is on, so testers can find a format/DRM combination without opening books.
 //
 

@@ -2,7 +2,7 @@
 //  DeferredAmbientSync.swift
 //  Palace
 //
-//  Holds a sync nobody asked for (PP-5508) until someone can see the result.
+//  Holds a sync nobody asked for until someone can see the result.
 //
 
 import Combine

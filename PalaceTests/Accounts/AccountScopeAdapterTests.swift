@@ -70,7 +70,7 @@ final class AccountScopeAdapterTests: PalaceWiringTestCase {
 
     /// `currentAccountID` is nil before a library is selected, then mirrors the
     /// manager's `currentAccount.uuid` — the exact value the facade captures
-    /// synchronously at every mutation dispatch (PP-4129).
+    /// synchronously at every mutation dispatch.
     func testCurrentAccountID_nilBeforeSelection_thenMirrorsSeededAccount() {
         let manager = makeIsolatedManager()
         let adapter = AccountsManagerAccountScopeAdapter(accountsManager: manager)
@@ -163,7 +163,7 @@ final class AccountScopeAdapterTests: PalaceWiringTestCase {
 
     /// A library with no stored credentials reports false — the gate that makes
     /// `BookRegistrySync.sync` skip the loans fetch (avoiding a guaranteed 401)
-    /// during the unhydrated window (F-007 / PP-4164).
+    /// during the unhydrated window (F-007).
     func testHasCredentials_libraryWithNoStoredCredentials_isFalse() {
         let manager = makeIsolatedManager()
         let adapter = AccountsManagerAccountScopeAdapter(accountsManager: manager)

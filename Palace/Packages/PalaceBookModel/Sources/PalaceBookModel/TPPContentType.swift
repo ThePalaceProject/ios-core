@@ -13,7 +13,7 @@ public enum TPPBookContentType: Int {
     case audiobook
     case pdf
     case unsupported
-    /// PP-4161: LibrarySimplified streaming-media. Rendered by the in-app
+    /// LibrarySimplified streaming-media. Rendered by the in-app
     /// `Palace/ReaderStreaming/` WKWebView shell. No on-device asset.
     case streamingHTML
 

@@ -4,7 +4,7 @@
 //
 //  The navigator's web view is inset inside its container by a fixed 100pt top
 //  and 50pt bottom letterbox, and the web view owns every tap gesture, so a tap
-//  in a letterbox reached no handler at all (PP-5394). These resolve each tap
+//  in a letterbox reached no handler at all. These resolve each tap
 //  through real UIKit hit-testing, so a layout where the scrubber or the web
 //  view covers the point is distinguishable from bare letterbox.
 //

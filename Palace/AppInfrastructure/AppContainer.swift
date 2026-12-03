@@ -56,6 +56,13 @@ struct AppContainer: @unchecked Sendable {
     /// dispatch. Held for app lifetime.
     let authCoordinator: AuthCoordinator
 
+    /// Whether the app's own catalog tab loads its feed, at launch and after.
+    /// That request runs a token refresh first when the token is near expiry.
+    /// `false` only in the unit-test host, whose launch would otherwise send a
+    /// signed-in simulator's library credentials to the real library while
+    /// tests run.
+    let sendsLaunchRequests: Bool
+
     /// Test-only override for `signInModalSheetPresenter`; `nil` in
     /// production. Set via `withSignInModalSheetPresenter(_:)`.
     private var _signInModalSheetPresenterOverride: SignInModalSheetPresenter?
@@ -417,8 +424,10 @@ struct AppContainer: @unchecked Sendable {
         return bootstrapper
     }
 
-    /// The rating prompt's clean-exit marker (PP-5693). One per process, so its
-    /// launch reading is taken once, before this process changes the marker.
+    /// The rating prompt's clean-exit marker: a process that ends while it is
+    /// set counts as a crash, and a crash holds the prompt back. One per
+    /// process, so its launch reading is taken once, before this process
+    /// changes the marker.
     @MainActor
     var cleanExitMarker: CleanExitMarker {
         let services = processServices
@@ -603,8 +612,10 @@ struct AppContainer: @unchecked Sendable {
         downloadNetworkLossMonitor: DownloadNetworkLossMonitor? = nil,
         processServices: ProcessServices = ProcessServices(),
         memoryRelease: MemoryReleaseCoordinator = .shared,
-        bookCoverStore: BookCoverStore = .shared
+        bookCoverStore: BookCoverStore = .shared,
+        sendsLaunchRequests: Bool = true
     ) {
+        self.sendsLaunchRequests = sendsLaunchRequests
         self.memoryRelease = memoryRelease
         self.bookCoverStore = bookCoverStore
         self.bookRegistry = bookRegistry
@@ -876,10 +887,18 @@ struct AppContainer: @unchecked Sendable {
             authCoordinator: authCoordinator,
             downloadNetworkLossMonitor: downloadNetworkLossMonitor,
             // The app's one set; every `production()` read and copy shares it.
-            processServices: ProcessServices()
+            processServices: ProcessServices(),
+            sendsLaunchRequests: sendsLaunchRequests(environment: ProcessInfo.processInfo.environment)
         )
         container.routeDownloadCenterSignIn()
         return container
+    }
+
+    /// `false` when XCTest hosts the app. The egress gate fails a credentialed
+    /// request to a library it does not know, and a launch request has no fixed
+    /// time relative to the run, so the test host's catalog tab does not send one.
+    static func sendsLaunchRequests(environment: [String: String]) -> Bool {
+        environment["XCTestConfigurationFilePath"] == nil
     }
 
     #if DEBUG

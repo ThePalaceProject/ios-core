@@ -128,7 +128,7 @@ final class AudiobookmarkTests: XCTestCase {
         // must preserve annotationId for this invariant to hold.
         XCTAssertFalse(decodedBookmark.isUnsynced, "Bookmark with annotationId should not be marked as unsynced")
     }
-    // MARK: - Annotation ID (PP-5577)
+    // MARK: - Annotation ID
 
     private let v2Locator: [String: Any] = [
         "readingOrderItem": "urn:uuid:ddf56790-60a7-413c-9771-7f7dcef2f565-0",

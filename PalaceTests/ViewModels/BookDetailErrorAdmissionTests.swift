@@ -43,10 +43,10 @@ final class BookDetailErrorAdmissionTests: XCTestCase {
         }
     }
 
-    /// `.get`/`.unregistered` is the PP-5407 case — Borrow was tapped and the
+    /// `.get`/`.unregistered` is the optimistic-download case — Borrow was tapped and the
     /// sheet sits on the optimistic `.downloading`, so the error is the only
-    /// thing that can resolve it. `.holding`/`.reserve` is PP-4178: the
-    /// Loan→Hold race registers the hold before throwing, so the state has
+    /// thing that can resolve it. `.holding`/`.reserve` is the
+    /// Loan→Hold race, which registers the hold before throwing, so the state has
     /// already moved on by the time the error lands.
     func testBorrowErrorAdmission_coversEveryCell() {
         assertTable(.borrow, [

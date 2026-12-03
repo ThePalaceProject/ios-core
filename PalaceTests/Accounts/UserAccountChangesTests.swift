@@ -9,7 +9,7 @@ import XCTest
 import Combine
 @testable import Palace
 
-/// PP-5473 — screens learn about sign-in, sign-out and token refreshes from
+/// Screens learn about sign-in, sign-out and token refreshes from
 /// the account of the library they show, not from an app-wide broadcast.
 final class UserAccountChangesTests: XCTestCase {
 

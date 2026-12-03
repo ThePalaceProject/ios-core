@@ -3,7 +3,7 @@
 //  Palace
 //
 //  The app-wide executor as sign-in uses it: the bearer-token exchange, and
-//  the cache clear on sign-out and account reset (PP-5544).
+//  the cache clear on sign-out and account reset.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

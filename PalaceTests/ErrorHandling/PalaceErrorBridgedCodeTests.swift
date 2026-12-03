@@ -27,7 +27,7 @@ final class PalaceErrorBridgedCodeTests: XCTestCase {
 
     private var domain: String { (PalaceError.network(.unknown) as NSError).domain }
 
-    /// Every top-level case keeps the bridged code it shipped with; the PP-5453 case is appended.
+    /// Every top-level case keeps the bridged code it shipped with; the `holdRequeued` case is appended.
     func testBridgedCode_EveryTopLevelCase_KeepsItsIndex() {
         for sample in samples {
             XCTAssertEqual((sample.error as NSError).code, sample.code, "\(sample.error)")

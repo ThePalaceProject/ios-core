@@ -4,7 +4,7 @@
 //
 //  A return arms the `.returning` override; the registry's `.unregistered` and
 //  the return completion then arrive in either order. Whichever order they
-//  take, a later re-borrow must reach the sheet as a loan (PP-5493).
+//  take, a later re-borrow must reach the sheet as a loan.
 //
 
 import XCTest

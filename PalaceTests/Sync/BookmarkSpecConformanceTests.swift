@@ -1,9 +1,9 @@
 //  BookmarkSpecConformanceTests.swift
 //
 //  Runs the `ThePalaceProject/mobile-specs` locator corpus (the fixtures Android
-//  runs) against this client's parser and serializer. PP-5138: no test loaded
-//  the spec, and reading positions went out in the Readium `Locator` shape,
-//  which matches no spec variant, so Android discarded them. The corpus is read
+//  runs) against this client's parser and serializer. Reading positions must
+//  match a spec variant: the Readium `Locator` shape matches none, and other
+//  clients discard it. The corpus is read
 //  from the working tree so it is always the submodule's current content, and a
 //  missing corpus fails rather than skips, since a suite that runs zero cases
 //  would hide the same drift.

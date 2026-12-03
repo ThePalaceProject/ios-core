@@ -2,7 +2,7 @@
 //  DownloadCenterSignInRoute.swift
 //  Palace
 //
-//  Where `MyBooksDownloadCenter` sends its sign-in prompts (PP-5545).
+//  Where `MyBooksDownloadCenter` sends its sign-in prompts.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

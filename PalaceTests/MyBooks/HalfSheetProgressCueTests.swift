@@ -1,7 +1,7 @@
 //
 //  The half-sheet progress cue answers "is the patron waiting on a transfer", not
-//  "is one running". With LCP streaming on (PP-4957) and the `.lcpa` fetch running
-//  alongside it (PP-5135), a playable book's archive download is a background
+//  "is one running". With LCP streaming on and the `.lcpa` fetch running
+//  alongside it, a playable book's archive download is a background
 //  prefetch, so a download bar next to a working Listen button is `.idle`. While
 //  content is required before playback, the bar stays. The decision is extracted
 //  from the SwiftUI body so it can be pinned here.
@@ -78,7 +78,7 @@ final class HalfSheetProgressCueTests: XCTestCase {
     // missing, so a background content re-download is running against a book
     // that is not, by registry state, downloading.
 
-    /// REVERSED by PP-4957 + PP-5135. `.downloadSuccessful` is the state that
+    /// `.downloadSuccessful` is the state that
     /// renders the Listen button, and with streaming on the book plays without
     /// its archive — so the transfer running behind it is a prefetch, not a
     /// wait. A determinate bar next to a working Listen button asks the patron

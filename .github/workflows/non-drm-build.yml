@@ -90,8 +90,42 @@ jobs:
               out.write(f"run={'true' if hits else 'false'}\n")
           PY
 
+  # Wait for the cheap Ubuntu checks on the same commit before any macOS job
+  # starts: a red tooling-integrity, flake-lint or pr-text never starts macOS.
+  # `needs` cannot cross workflows, so this polls the commit's check runs
+  # (scripts/ci-preflight-wait.py). An API error, or a check still absent or
+  # running at the deadline, starts macOS. The merge queue, a dispatch and a
+  # Dependabot pull request (no pr-text run) pass at once. After a red
+  # preflight with no new push, "Re-run failed jobs" on both macOS workflows
+  # (Unit Tests and NonDRM Build) starts their builds.
+  # On a red preflight, build-nodrm runs on Ubuntu and fails (see the build
+  # job), so its required check is red too, not skipped.
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      checks: read
+      contents: read
+    # Both steps skip outside a human pull request, so the job passes at once.
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-preflight-wait.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Wait for tooling-integrity, flake-lint and pr-text
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci-preflight-wait.py --repo "${{ github.repository }}" --sha "$SHA" \
+            --check tooling-integrity --check flake-lint --check pr-text
+
   build:
-    needs: changes
+    needs: [changes, preflight]
     # A failed `changes` job builds rather than skips: a skipped job reports as
     # passed, so skipping on an error would pass the check without a build.
     # Not in the merge queue: a pull request enters it only with this check
@@ -105,11 +139,23 @@ jobs:
     # The check name differs from Unit Tests' `build`: required checks match by
     # name alone, so a shared name would let either job satisfy both.
     name: build-nodrm
-    runs-on: macos-26
+    # A red cheap check never starts macOS. The job still runs, on Ubuntu, and
+    # fails in its first step: a skipped required check reports as passed, and
+    # it would stay passed if only Unit Tests were re-run after the fix, or if
+    # the two workflows' preflight jobs saw different results.
+    runs-on: ${{ needs.preflight.result == 'success' && 'macos-26' || 'ubuntu-latest' }}
     env:
       # The build writes here; the product check below reads from here.
       NODRM_DERIVED_DATA_PATH: ${{ github.workspace }}/nodrm-derived-data
     steps:
+      - name: Stop when a cheap check is red
+        if: needs.preflight.result != 'success'
+        env:
+          PREFLIGHT: ${{ needs.preflight.result }}
+        run: |
+          echo "::error::preflight: $PREFLIGHT; a cheap check (tooling-integrity, flake-lint or pr-text) is red, so the noDRM build did not run. After the fix, re-run this workflow's failed jobs."
+          exit 1
+
       - name: Set up Xcode 26
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:

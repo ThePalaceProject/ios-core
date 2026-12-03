@@ -206,7 +206,7 @@ final class GeneralCacheTests: XCTestCase {
         XCTAssertEqual(result, "Fresh", "noCache should always use fetcher")
     }
 
-    // MARK: - Thread-pool saturation (PP-5134)
+    // MARK: - Thread-pool saturation
 
     /// Cover loads call `get` from Swift-concurrency tasks, so on a busy catalog
     /// every thread in the shared pool can be inside `get` at once while
@@ -327,7 +327,7 @@ final class GeneralCacheTests: XCTestCase {
         // Poll the written FILE, not just the directory. Writes used to be
         // async barrier blocks, and waiting on directory-existence alone
         // returned while the file write was still queued, racing the
-        // `removeItem` below. `set` now writes synchronously (PP-5134), so this
+        // `removeItem` below. `set` now writes synchronously, so this
         // returns at once, but the poll stays correct if writes move off the
         // caller's thread again.
         awaitCondition(timeout: 5.0) {

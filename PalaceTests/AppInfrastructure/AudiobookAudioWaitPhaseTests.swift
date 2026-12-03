@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  When the audiobook player shows that it is waiting for audio after playback
-//  has begun (PP-5399).
+//  has begun.
 //
 
 import XCTest

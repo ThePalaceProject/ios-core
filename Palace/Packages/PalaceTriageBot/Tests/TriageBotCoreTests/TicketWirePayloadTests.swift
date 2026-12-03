@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4883: the ticket the patron reviews field-by-field must go on the wire
+/// The ticket the patron reviews field-by-field must go on the wire
 /// exactly as previewed — every "don't include this" choice honored — on EVERY
 /// send path, not just email. `TicketWirePayload` is the single owner of ticket
 /// serialization; both `ClipboardTicketGateway` and the email diagnostics

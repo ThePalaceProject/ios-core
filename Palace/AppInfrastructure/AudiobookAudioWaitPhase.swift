@@ -3,7 +3,7 @@
 //  Palace
 //
 //  What the player shows while a patron waits for audio after playback has
-//  begun: a chapter change, a skip into another chapter, or a scrub. PP-5399.
+//  begun: a chapter change, a skip into another chapter, or a scrub.
 //
 //  Copyright (c) 2026 The Palace Project. All rights reserved.
 //

@@ -1,9 +1,9 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4806 — the standing redaction regression guard.
+/// The standing redaction regression guard.
 ///
-/// PR #1278 (PP-4805) landed `ContextRedactor`; this test proves that redactor
+/// PR #1278 landed `ContextRedactor`; this test proves that redactor
 /// against a realistic, sensitive-flow *corpus* (`Fixtures/*.txt`) rather than a
 /// handful of inline strings, and — crucially — is designed to be rebuilt each
 /// release so a newly-introduced log line that leaks a secret FAILS the release
@@ -11,7 +11,7 @@ import XCTest
 ///
 /// The corpus is currently SYNTHETIC (hand-authored, fake values). Capturing
 /// real device payloads from the sensitive flows on a running sim is deferred to
-/// the simdrive / chaos QA runs (PP-4813 / PP-4817) — when those land, the real
+/// the simdrive / chaos QA runs — when those land, the real
 /// captures drop into `Fixtures/` and this same guard covers them unchanged.
 ///
 /// Design: a credential **deny-list** of secret *shapes*. Each pattern is

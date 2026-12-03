@@ -2,7 +2,7 @@
 //  PDFSearchEmptyStateTests.swift
 //  PalaceTests
 //
-//  PP-4747: pins when the PDF search screen shows its ContentUnavailableView
+//  Pins when the PDF search screen shows its ContentUnavailableView
 //  "no results" state. It must only appear for a committed query (>= 3 chars,
 //  matching SearchDelegate's own search threshold) that returned nothing — so
 //  the screen never flashes "No Results" before the patron has typed enough.

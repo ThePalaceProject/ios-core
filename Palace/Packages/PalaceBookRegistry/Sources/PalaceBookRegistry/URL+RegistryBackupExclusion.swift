@@ -10,7 +10,7 @@ import PalaceLogging
 
 extension URL {
     /// Sets `isExcludedFromBackup = true` on the receiver so the registry files the
-    /// engine writes don't replicate into the patron's iCloud quota (PP-4179).
+    /// engine writes don't replicate into the patron's iCloud quota.
     ///
     /// Package-INTERNAL twin of the app-target `URL.excludeFromBackup()` (in
     /// `URL+BackupExclusion.swift`, used by ~12 app sites + its own tests). The app

@@ -101,7 +101,7 @@ final class SignInModalLifecycleTests: XCTestCase {
     /// blocks so the test exercises the actual race-window the static
     /// API's `isPresenting` guard exists to handle (PR #960 / SQ-005
     /// regression class).
-    func testPresenter_singleFlight_secondPresentationBeforeFirstDismisses_isNoOp() async {
+    func testPresenter_singleFlight_secondPresentationBeforeFirstDismisses_joinsAndCompletesWithIt() async {
         let fakeDriver = FakePresentationDriver()
         fakeDriver.fireCompletionsSynchronously = false  // hold completion
         let presenter = makePresenter(driver: fakeDriver.makeDriver())
@@ -146,9 +146,9 @@ final class SignInModalLifecycleTests: XCTestCase {
         fakeDriver.capturedCompletions.first?()
 
         XCTAssertEqual(firstCompletionFires, 1, "First completion must fire exactly once")
-        XCTAssertEqual(secondCompletionFires, 0,
-                       "Suppressed second call must NOT invoke the user's completion — preserves "
-                       + "the static API's contract that a duplicate is a silent no-op")
+        XCTAssertEqual(secondCompletionFires, 1,
+                       "The second request joins the modal on screen and completes when it closes; "
+                       + "a dropped completion leaves its caller (credential refresh, borrow retry) waiting")
     }
 
     // MARK: - Test 2 — dismissAfterPresent_resetsPresentationState
@@ -505,7 +505,7 @@ final class SignInModalLifecycleTests: XCTestCase {
         XCTAssertEqual(reauth.authenticateCallCount, initialCallCount + 1,
                        "TPPReauthenticator.authenticateCallCount must increment on each call")
         XCTAssertEqual(recorder.presentForCurrentAccountCallCount, 1,
-                       "Spy driver must receive exactly one present call — proves TPPReauthenticator routed through the AppContainer-injected seam (closes wall-failure cs_9a267b63)")
+                       "Spy driver must receive exactly one present call — proves TPPReauthenticator routed through the AppContainer-injected seam")
         XCTAssertEqual(recorder.capturedLibraryIDs, ["lib-wiring-test"],
                        "Spy driver must receive the libraryID resolved by the spy's currentAccountIDProvider — pinning the wiring goes end-to-end")
     }

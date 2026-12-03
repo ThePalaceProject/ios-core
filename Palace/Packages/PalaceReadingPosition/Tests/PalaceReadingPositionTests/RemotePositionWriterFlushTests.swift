@@ -3,7 +3,7 @@
 //  PalaceReadingPositionTests
 //
 //  `flush(for:)`: the reader-close path that posts the queued snapshot at once
-//  instead of when the throttle window ends (PP-5595). Uses the doubles from
+//  instead of when the throttle window ends. Uses the doubles from
 //  RemotePositionWriterOwnershipTests; every wait is bounded.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.

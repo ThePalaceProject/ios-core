@@ -482,7 +482,7 @@ final class LCPAudiobooksTests: XCTestCase {
         )
     }
 
-    // MARK: - Moving a streamed session to the stored package (PP-5532)
+    // MARK: - Moving a streamed session to the stored package
 
     /// After the package lands, new chapter loads read it instead of the server.
     func testStoredPackage_replacesTheStreamedPublication() async throws {
@@ -637,7 +637,7 @@ final class LCPAudiobooksTests: XCTestCase {
     }
 
     /// A streaming session must not decrypt whole tracks: each one would be
-    /// read from the content server by byte ranges (PP-5532). The request waits.
+    /// read from the content server by byte ranges. The request waits.
     func testDecrypt_whileStreaming_waitsInsteadOfReading() async throws {
         let (audiobook, _) = try makeStreamingAudiobook(opener: { _ in Self.storedPublication() })
         let answered = expectation(description: "a held decrypt must not complete")
@@ -1354,7 +1354,7 @@ final class LCPAudiobooksTests: XCTestCase {
         throw XCTSkip("LCP is not enabled in this build")
         #endif
     }
-    // MARK: - setupStreamingFor (PP-4724)
+    // MARK: - setupStreamingFor
 
     /// Records what a `StreamingCapablePlayer` was asked to do.
     ///
@@ -1515,7 +1515,7 @@ final class LCPAudiobookURLSchemeTests: XCTestCase {
 /// The loader gives each chapter its own read-ahead buffer, and that buffer
 /// only earns anything against a remote origin. It asks this type which kind
 /// of source it was opened from, so a wrong answer here turns the buffer off
-/// for every streamed book and the egress fix does nothing (PP-5367).
+/// for every streamed book and the egress fix does nothing.
 extension LCPAudiobooksTests {
     func testArchiveIsLocalFile_whenOpenedFromALicense_isFalse() throws {
         #if !LCP

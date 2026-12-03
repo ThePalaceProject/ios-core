@@ -101,7 +101,7 @@ than a single install.
 ## 3.11.0-palace.1 — ThePalaceProject/swift-toolkit @ 58413f8680a310ed6d98278687ab711e6be639c8
 
 - Validated against: Palace 3.3.0 (494), iPhone Air simulator (iOS 26.1), A1QA Test Library
-- Validated by: engineering (agent-assisted), SoD-reviewed (architect + qa_test + blast_radius)
+- Validated by: engineering (agent-assisted), independently reviewed
 - Date: 2026-08-14 (pin re-expressed as a tag 2026-09-08, PP-5091 — **no new validation**)
 - Pin: `ThePalaceProject/swift-toolkit` fork = Readium 3.11.0 + the upstream `fix-issue-579` series (restores LCP audiobook chunked streaming-from-license). Gated behind `lcp_audiobook_streaming_enabled` (default OFF).
 

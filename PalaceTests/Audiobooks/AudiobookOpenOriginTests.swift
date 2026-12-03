@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Which opens the session admits, and what each origin means for the
-//  recovery bounds, the loader and the content gate (PP-4973).
+//  recovery bounds, the loader and the content gate.
 //
 
 import XCTest

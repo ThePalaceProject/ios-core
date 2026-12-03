@@ -6,9 +6,8 @@ import Foundation
 ///
 /// It always encodes the WIRE-READY draft (`sanitizedForSubmission()`), so a
 /// field the patron switched off in the preview is absent from the bytes on
-/// every path — not merely hidden in the UI. Before PP-4883 the clipboard
-/// gateway JSON-encoded the *raw* draft and honored no omissions (as-built gap
-/// 12); routing all paths through here is what keeps them from drifting apart.
+/// every path — not merely hidden in the UI. Routing every path, the clipboard
+/// gateway included, through here is what keeps them from drifting apart.
 ///
 /// Lives in TriageBotCore (not TriageBotIOS) so it is unit-tested under macOS
 /// `swift test` — the same fast gate that already guards the email path — even

@@ -5,7 +5,7 @@
 //  A borrow failure has to reach `downloadErrorPublisher`: that is the only
 //  signal `BookDetailViewModel` uses to resync the half-sheet out of the
 //  optimistic `.downloading` state `startDownloadAfterAuth` writes before the
-//  request runs (PP-5407).
+//  request runs.
 //
 
 import XCTest

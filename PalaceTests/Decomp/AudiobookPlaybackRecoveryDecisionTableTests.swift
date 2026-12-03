@@ -297,7 +297,7 @@ final class AudiobookPlaybackRecoveryDecisionTableTests: XCTestCase {
         XCTAssertTrue(out.keepsPlayerLoading)
     }
 
-    // MARK: OverDrive link expiry around the one re-fulfilment (PP-4967)
+    // MARK: OverDrive link expiry around the one re-fulfilment
     //
     // Re-fulfilment state × failure, for an OverDrive title. "expiry" is a 410
     // or a -1008; "other" is any other failure.
@@ -460,7 +460,7 @@ final class AudiobookPlaybackRecoveryDecisionTableTests: XCTestCase {
     /// to the `willRecover` disjunction. So a BiblioBoard / Unlimited Listens
     /// title whose entitlement expires MID-LISTEN — where no other term holds —
     /// publishes `.error` and then immediately re-opens. That is not only the
-    /// error-then-recover flicker (PP-4800): `AudiobookSessionPresenter` calls
+    /// error-then-recover flicker: `AudiobookSessionPresenter` calls
     /// `clearActiveSession()` on any `.error`, so the player UI is torn down and
     /// rebuilt under the patron.
     ///

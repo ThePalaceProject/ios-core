@@ -110,7 +110,7 @@ final class AudiobookSessionManagerFlagGatePresentationTests: XCTestCase {
     func testDismissPlayerOnPhone_flagOn_clearsPresenter_andDoesNotPopCoordinator() {
         flagEnabled = true
         let book = TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook)
-        // Pre-existing non-audio route — must survive the dismiss (PP-3783).
+        // Pre-existing non-audio route — must survive the dismiss.
         realCoordinator.path.append(AppRoute.bookDetail(BookRoute(id: "preexisting")))
 
         sessionManager.dismissPlayerOnPhone(bookId: book.identifier)
@@ -123,7 +123,7 @@ final class AudiobookSessionManagerFlagGatePresentationTests: XCTestCase {
 
     /// Flag OFF → dismiss pops the pushed `.audio` route and does NOT clear
     /// the presenter (which was never driven). The underlying non-audio
-    /// route must survive — `pop()` removes only the top route (PP-3783).
+    /// route must survive — `pop()` removes only the top route.
     ///
     /// If `dismissPlayerOnPhone` always cleared the presenter (dropping the
     /// flag gate), the stuck `.audio` route would never pop — `path.count`

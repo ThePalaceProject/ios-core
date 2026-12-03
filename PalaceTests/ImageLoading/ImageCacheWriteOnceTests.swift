@@ -2,7 +2,7 @@
 //
 //  A cover is encoded and written once: aliases share the stored file, a key
 //  that is already on disk is not encoded again, and a memory warning does not
-//  drop queued writes (PP-5499).
+//  drop queued writes.
 
 import XCTest
 import UIKit

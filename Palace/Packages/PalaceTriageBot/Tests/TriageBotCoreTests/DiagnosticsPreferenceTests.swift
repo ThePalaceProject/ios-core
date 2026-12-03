@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4809 — the "Include diagnostics" setting. When OFF, the gating provider
+/// The "Include diagnostics" setting. When OFF, the gating provider
 /// must NOT run the full capture (no logs / network / account), and the setting
 /// must persist across provider/preference instances.
 final class DiagnosticsPreferenceTests: XCTestCase {
@@ -88,7 +88,7 @@ final class DiagnosticsPreferenceTests: XCTestCase {
         XCTAssertFalse(second.includeDiagnostics, "The OFF choice must survive across instances")
     }
 
-    // MARK: - PP-4884: the Settings toggle and the provider share one key
+    // MARK: - The Settings toggle and the provider share one key
 
     /// The app-side toggle writes to `UserDefaultsDiagnosticsPreference.defaultsKey`
     /// (via @AppStorage). A default-key preference — the one the factory builds

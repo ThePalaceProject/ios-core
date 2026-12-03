@@ -185,7 +185,7 @@ final class TPPAlertUtilsTests: XCTestCase {
         XCTAssertEqual(alert.actions.count, 2, "Should have OK and View Error Details actions")
     }
 
-    // MARK: - Alert with Details + Problem Document (Regression for PP-3439)
+    // MARK: - Alert with Details + Problem Document (regression)
 
     /// Regression test: when alertWithDetails receives a problem document,
     /// its detail must appear at most once in the final alert message.

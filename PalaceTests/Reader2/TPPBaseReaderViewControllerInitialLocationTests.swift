@@ -214,7 +214,7 @@ final class TPPBaseReaderViewControllerInitialLocationTests: XCTestCase {
                       "the gate must record the page-1 degradation when go(to:) never resolves")
     }
 
-    /// PP-4652 regression: a DRM/Adobe EPUB's WebContent location-mapping table is
+    /// A DRM/Adobe EPUB's WebContent location-mapping table is
     /// not ready at `viewDidAppear`, so the first go(to:) no-ops to false; once the
     /// table populates, go(to:) succeeds. The gate MUST retry to the success rather
     /// than degrade to the cover (the 3.2.0 "last read position lost on reopen" bug),

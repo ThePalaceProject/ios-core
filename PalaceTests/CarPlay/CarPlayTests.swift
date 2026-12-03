@@ -49,7 +49,7 @@ class CarPlayTests: XCTestCase {
 
     /// Offline, a book with no cover in memory gets CarPlay artwork from the
     /// loader, which reads the disk caches, instead of a direct network fetch
-    /// that fails and leaves a placeholder (PP-5583).
+    /// that fails and leaves a placeholder.
     func testCarPlayImageProvider_offlineWithoutCoverInMemory_asksTheLoader() async throws {
         let previousLoader = TPPBookImageContext.imageLoaderProvider
         defer { TPPBookImageContext.imageLoaderProvider = previousLoader }
@@ -792,7 +792,7 @@ class CarPlayPlaybackErrorTests: XCTestCase {
         }
     }
 
-    // MARK: - PP-3679 Auto-Navigate to Now Playing
+    // MARK: - Auto-Navigate to Now Playing
 
     func testBridge_isPlaying_reflectsSessionManager() {
         let bridge = CarPlayAudiobookBridge()
@@ -808,7 +808,7 @@ class CarPlayPlaybackErrorTests: XCTestCase {
         XCTAssertNil(bridge.currentChapters, "Chapters must be nil when no book session is active")
     }
 
-    // MARK: - PP-3679 Lock Screen Position Sync
+    // MARK: - Lock Screen Position Sync
 
     func testNowPlayingInfo_isAccessible() {
         let infoCenter = MPNowPlayingInfoCenter.default()

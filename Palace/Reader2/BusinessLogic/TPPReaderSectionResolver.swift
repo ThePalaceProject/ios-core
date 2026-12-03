@@ -3,7 +3,7 @@
 //  The Palace Project
 //
 //  Resolves "which section am I in?" for the DAISY nav-310 "Where am I?"
-//  announcement (PP-4527).
+//  announcement.
 //
 //  `Locator.title` is only set when the patron arrived via a ToC link, so the
 //  section is derived from the nearest preceding ToC/nav entry instead.

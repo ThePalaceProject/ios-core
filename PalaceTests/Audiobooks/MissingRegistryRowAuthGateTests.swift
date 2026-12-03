@@ -1,11 +1,11 @@
 //  MissingRegistryRowAuthGateTests.swift
 //
-//  PP-5191: `AudiobookSessionManager.isUserAuthenticated()` and
+//  `AudiobookSessionManager.isUserAuthenticated()` and
 //  `CarPlayAuthHelper.isAuthenticated()` treated a missing registry row for the
 //  selected library as signed out, although the credentials were still in the
-//  keychain (HelpSpot 19030). PP-5135 fixed the sibling `awaitReady()` catch arm;
+//  keychain (HelpSpot 19030). The sibling `awaitReady()` catch arm is handled apart;
 //  these tests cover the nil-account arm. No seam is needed: `currentAccount`
-//  cannot resolve in this test target, which is the production state PP-5191 hits.
+//  cannot resolve in this test target, as in production when the registry is truncated.
 
 import XCTest
 @testable import Palace

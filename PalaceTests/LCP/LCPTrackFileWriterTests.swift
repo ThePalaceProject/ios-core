@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Pins the bounded-read contract for writing a decrypted LCP track to disk
-//  (PP-5347: whole-track reads ran 3.3.1 out of memory).
+//  Whole-track reads ran 3.3.1 out of memory).
 //
 
 #if LCP
@@ -103,7 +103,7 @@ final class LCPTrackFileWriterTests: XCTestCase {
 
     // MARK: - Production defaults
 
-    /// The default chunk size bounds each read at 1 MiB, the limit the PP-5347 fix depends on.
+    /// The default chunk size bounds each read at 1 MiB, the bound that keeps a whole track out of memory.
     func testWrite_DefaultChunkSize_BoundsEachReadAtOneMebibyte() async throws {
         let oneMiB = 1_048_576
         let input = bytes(oneMiB * 2 + 5)
@@ -139,7 +139,7 @@ final class LCPTrackFileWriterTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), input)
     }
 
-    // MARK: - Cancellation (PP-5532)
+    // MARK: - Cancellation
 
     /// A cancelled write stops before reading the track, so a closed session
     /// does not keep reading it from the content server.

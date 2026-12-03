@@ -36,10 +36,10 @@ struct DownloadErrorInfo {
   /// and is publishing only so subscribers can re-sync their own state.
   ///
   /// The borrow path needs this: it presents `TPPAlertUtils.alertWithDetails`,
-  /// whose "View Error Details" button (PP-3439) has no equivalent on the
+  /// whose "View Error Details" button has no equivalent on the
   /// SwiftUI `Alert` the subscribers build — that type takes two buttons and a
   /// retryable borrow failure already uses both. Publishing with `false` lets
-  /// the half-sheet leave its optimistic `.downloading` state (PP-5407) without
+  /// the half-sheet leave its optimistic `.downloading` state without
   /// stacking a second alert on the first.
   let presentsAlert: Bool
 

@@ -1,10 +1,10 @@
 //
 //  AuthTokenExpiryStateTests.swift
 //
-//  PP-5318. `setAuthToken` flipped `authState` to `.loggedIn` unconditionally,
-//  so writing a token always claimed a healthy session, even one already
-//  expired. That made the lapsed-token state unreachable and let a refresh
-//  returning a dead token report itself signed in.
+//  `setAuthToken` must not flip `authState` to `.loggedIn` unconditionally.
+//  Otherwise writing a token claims a healthy session even when it is already
+//  expired, the lapsed-token state is unreachable, and a refresh returning a
+//  dead token reports itself signed in.
 //
 //  The nil-expiry callers OIDCReauth and TokenRefreshInterceptor are pinned
 //  here too: keying the fix on "has an expiration date" rather than "is
@@ -32,7 +32,7 @@ final class AuthTokenExpiryStateTests: XCTestCase {
 
     // MARK: - An already-expired token must not claim a healthy session
 
-    /// The defect PP-5318 exists for. A tester marks credentials stale and
+    /// The central case. A tester marks credentials stale and
     /// writes an expired token; the write must not quietly undo the marking.
     func testWritingAnExpiredToken_leavesCredentialsStale() {
         account.setAuthToken("good", barcode: "b", pin: "p",

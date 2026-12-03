@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The book detail screen's sign-in sheet, end-of-book prompt and rating
-//  prompt go through the `BookDetailDependencies` it was built with (PP-5544).
+//  prompt go through the `BookDetailDependencies` it was built with.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

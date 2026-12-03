@@ -70,17 +70,16 @@ import sim_lock  # noqa: E402  (shared with verify-pr.sh)
 # Derive REPO_ROOT from this script's location (scripts/palace_mutate.py) so the
 # tool works on any host — local dev, GitHub Actions runners, contributors'
 # clones. The previous absolute path silently broke CI: palace_mutate.py would
-# try to read files at `/Users/mauricework/...`, fail with exit 2, and verify-pr's
+# try to read files under one developer's home directory, fail with exit 2, and verify-pr's
 # `|| true` masked the failure so the mutation gate "passed" with zero reports.
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # The Xcode project this script drives. Overridable via --project/--scheme/
 # --repo-root so the tool can mutate code in a SIBLING checkout — notably
 # ios-audiobooktoolkit, which is the audiobook playback/download critical
-# path and could not be mutated at all while these were literals. That gap
-# is why PP-4724 wave 3 was "verified" with hand-authored mutants, which
-# inherit the author's blind spots: a reviewer's mechanically-derived
-# mutant later survived a suite those hand-written ones had passed.
+# path and could not be mutated at all while these were literals. Hand-authored
+# mutants are a poor stand-in: they inherit the author's blind spots, and a
+# mechanically derived mutant can survive a suite they all passed.
 PROJECT = "Palace.xcodeproj"
 SCHEME = "Palace"
 

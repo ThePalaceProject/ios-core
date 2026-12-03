@@ -104,9 +104,8 @@ _INIT_RE = re.compile(r"^\s*(?:public\s+|internal\s+)?(?:convenience\s+)?init\s*
 # rationale lives in the comment + the audit trail; this check just
 # confirms the author thought about it. Pattern accepts `///` or `//`
 # style comments and any case-insensitive `PUBLIC_INTENT[:|—|-] <text>`.
-# Lineage: derived from PP-4161 swarm wall-failure entry where every
-# intentional SPM public addition forced `--no-verify` because no
-# annotation mechanism existed.
+# Without the annotation, every intentional SPM public addition would
+# need `--no-verify`.
 _PUBLIC_INTENT_RE = re.compile(
     r"//+\s*PUBLIC_INTENT\s*[:\-—]\s*\S",
     re.IGNORECASE,
@@ -288,8 +287,7 @@ def _scan(added: list[_AddedLine]) -> list[_Finding]:
 
         # BR-1 — new public/open declaration. Skipped when the preceding
         # comment block carries a `PUBLIC_INTENT:` annotation (the same
-        # opt-in the pre-public-surface-drift hook already honors —
-        # documented in reference memory + .forgeos pin from PR #1035).
+        # opt-in the pre-public-surface-drift hook already honors; PR #1035).
         if _PUBLIC_DECL_RE.match(text):
             # Honor `// PUBLIC_INTENT: <rationale>` annotation on a preceding
             # comment line. Intentional SPM-public additions and other

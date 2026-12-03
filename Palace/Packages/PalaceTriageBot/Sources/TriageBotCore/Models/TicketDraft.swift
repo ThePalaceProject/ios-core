@@ -1,7 +1,7 @@
 import Foundation
 
 /// A context field the patron can omit from the outgoing ticket via the preview
-/// editor (PP-4807). Only optional / potentially-identifying fields are listed;
+/// editor. Only optional / potentially-identifying fields are listed;
 /// the description, category, app version, and device are always sent so the
 /// ticket is actionable. Omission is enforced at serialization time
 /// (`TicketDraft.sanitizedForSubmission`), not just hidden in the UI.
@@ -36,7 +36,7 @@ public struct TicketDraft: Codable, Equatable, Sendable {
     /// don't have to ask for context that's already been collected.
     public let escalationFollowUp: EscalationFollowUpAnswer?
     /// Fields the patron chose to leave out of the ticket via the preview
-    /// editor (PP-4807). Enforced by `sanitizedForSubmission()` — an omitted
+    /// editor. Enforced by `sanitizedForSubmission()` — an omitted
     /// field is dropped from the email body AND absent from the JSON
     /// attachment, not merely hidden in the card.
     public let omittedFields: Set<TicketField>
@@ -108,7 +108,7 @@ public struct TicketDraft: Codable, Equatable, Sendable {
         omittedFields = try c.decodeIfPresent(Set<TicketField>.self, forKey: .omittedFields) ?? []
     }
 
-    // MARK: - Preview editor helpers (PP-4807)
+    // MARK: - Preview editor helpers
 
     /// A copy with the given omitted-field set. Used by the reducer as the
     /// user toggles per-row include/omit switches in the preview.
@@ -122,7 +122,7 @@ public struct TicketDraft: Codable, Equatable, Sendable {
     }
 
     /// A copy with a new context. Used to late-bind the real environment into a
-    /// draft that was assembled before context finished loading (PP-4811).
+    /// draft that was assembled before context finished loading.
     public func withContext(_ newContext: ContextSnapshot) -> TicketDraft {
         TicketDraft(
             userDescription: userDescription, category: category, matchedEntryId: matchedEntryId,
@@ -144,7 +144,7 @@ public struct TicketDraft: Codable, Equatable, Sendable {
 
     /// The draft that actually goes on the wire: every omitted field is
     /// stripped from the context so it is ABSENT from the email body and the
-    /// JSON attachment (PP-4807). The library barcode is already a hash (the
+    /// JSON attachment. The library barcode is already a hash (the
     /// redactor hashed it) — this only decides whether that hash is sent.
     public func sanitizedForSubmission() -> TicketDraft {
         let c = context

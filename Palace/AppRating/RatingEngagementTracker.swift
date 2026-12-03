@@ -2,7 +2,7 @@
 //  RatingEngagementTracker.swift
 //  Palace
 //
-//  Local, on-device engagement tracking for the app-rating prompt (PP-4087).
+//  Local, on-device engagement tracking for the app-rating prompt.
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 

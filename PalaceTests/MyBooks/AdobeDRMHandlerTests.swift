@@ -107,7 +107,7 @@ final class AdobeDRMHandlerTests: XCTestCase {
 
     // MARK: - Failure Branches
 
-    /// PP-5541: the alert names Adobe's own error instead of "check your connection".
+    /// The alert names Adobe's own error instead of "check your connection".
     func testHandleFulfillment_didFinishDownloadFalse_passesAdobeErrorToAlert() {
         let adeptError = NSError(domain: "org.nypl.labs.ADEPTErrorDomain", code: 5,
                                  userInfo: ["originalCode": "E_ADEPT_REQUEST_EXPIRED"])
@@ -126,7 +126,7 @@ final class AdobeDRMHandlerTests: XCTestCase {
                        ["Error: E_ADEPT_REQUEST_EXPIRED (org.nypl.labs.ADEPTErrorDomain 5)"])
     }
 
-    /// PP-5541: a failed copy into the book's location shows the file error.
+    /// A failed copy into the book's location shows the file error.
     func testHandleFulfillment_copyFailure_passesCopyErrorToAlert() throws {
         try FileManager.default.removeItem(at: sourceFileURL)
 
@@ -145,7 +145,7 @@ final class AdobeDRMHandlerTests: XCTestCase {
         XCTAssertTrue(message.hasSuffix("(\(NSCocoaErrorDomain) \(NSFileReadNoSuchFileError))"), message)
     }
 
-    /// PP-5541: no downloaded file, but Adobe reported why; the alert names it.
+    /// No downloaded file, but Adobe reported why; the alert names it.
     func testHandleFulfillment_missingDownloadedFileWithAdobeError_passesAdobeErrorToAlert() {
         let adeptError = NSError(domain: "org.nypl.labs.ADEPTErrorDomain", code: 5,
                                  userInfo: ["originalCode": "E_ADEPT_IO"])

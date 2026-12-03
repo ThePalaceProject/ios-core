@@ -3,7 +3,7 @@
 //  Palace
 //
 //  One line of text that marquee-scrolls when too wide for its space and
-//  sits still when it fits. Built for the audiobook mini-player (PP-4910).
+//  sits still when it fits. Built for the audiobook mini-player.
 //  The scroll is suppressed under Reduce Motion (the text truncates), and the
 //  view is one VoiceOver element labelled with the full string.
 //

@@ -14,9 +14,9 @@ import PalaceCatalog
 /// notifications so that VoiceOver announces status changes without
 /// moving focus. The center includes deduplication: if the same message
 /// is posted within `deduplicationInterval` seconds it is suppressed to
-/// avoid flooding the user with repeated announcements (PP-3673).
+/// avoid flooding the user with repeated announcements.
 ///
-/// **Transition-aware queuing (PP-3839):**
+/// **Transition-aware queuing:**
 /// When a screen calls `notifyScreenTransition()` on the app's shared center
 /// (`AppContainer.accessibilityAnnouncer`), announcements are queued
 /// and delivered sequentially after the transition settles, so they don't get

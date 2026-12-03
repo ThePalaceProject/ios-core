@@ -9,7 +9,7 @@ import XCTest
 @testable import Palace
 import PalaceBookModel
 
-/// PP-5473 — a list cell clears its own spinner when connectivity comes back,
+/// A list cell clears its own spinner when connectivity comes back,
 /// following the reachability it was built with.
 @MainActor
 final class BookCellModelConnectivityTests: XCTestCase {

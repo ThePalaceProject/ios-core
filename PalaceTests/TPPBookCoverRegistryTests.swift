@@ -2,7 +2,7 @@
 //  TPPBookCoverRegistryTests.swift
 //  PalaceTests
 //
-//  Regression tests for PP-3682: Stanislaus County Library crashes when opening a swimlane.
+//  Regression tests for a crash when opening a swimlane.
 //  The crash was caused by full-resolution image decoding triggering an iOS 26 JPEG color
 //  space bug (rdar://143602439) and excessive memory pressure from concurrent image loads.
 //
@@ -16,7 +16,7 @@ final class TPPBookCoverRegistryTests: XCTestCase {
 
     // MARK: - Downsample Decode Tests
 
-    /// Regression test for PP-3682: Verify that JPEG images are decoded at a bounded size
+    /// Verify that JPEG images are decoded at a bounded size
     /// instead of full resolution. The original code used UIImage(data:) + byPreparingForDisplay()
     /// which decoded at full resolution, triggering iOS 26's kCGImageBlockFormatBGRx8 bug
     /// on 24-bpp JFIF images and causing OOM crashes.
@@ -143,7 +143,7 @@ final class TPPBookCoverRegistryTests: XCTestCase {
         XCTAssertNil(result, "Empty data should return nil, not crash")
     }
 
-    /// Regression test for PP-3682: Verify memory efficiency of the downsample path.
+    /// Verify memory efficiency of the downsample path.
     /// The original code created 2 full-resolution copies (UIImage + byPreparingForDisplay)
     /// before resizing. The CGImageSource path should only create 1 image at target size.
     func testDownsampleImage_MemoryEfficiency_LargeImage() {
@@ -171,7 +171,7 @@ final class TPPBookCoverRegistryTests: XCTestCase {
 
     // MARK: - Host Failure Tracker (Circuit Breaker) Tests
 
-    /// Regression test for PP-3682: When a host is failing (e.g., palace-bookshelf-downloads.dp.la
+    /// When a host is failing (e.g., palace-bookshelf-downloads.dp.la
     /// returning DNS errors), it should be marked as failing so subsequent requests skip immediately
     /// instead of waiting for DNS timeouts.
     func testHostFailureTracker_RecordsFailureAndSkips() async {
@@ -296,7 +296,7 @@ final class TPPBookCoverRegistryTests: XCTestCase {
                        "Image fetches should fail immediately without connectivity, not wait")
     }
 
-    // MARK: - PP-4772 / 077218fc — non-finite decode dimension
+    // MARK: - / 077218fc — non-finite decode dimension
 
     /// The shared decode chokepoint must reject a NaN / infinite / non-positive
     /// `maxDimension` (which would otherwise feed a bogus

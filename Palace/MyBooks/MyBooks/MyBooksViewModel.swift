@@ -70,7 +70,7 @@ enum Group: Int {
     /// Replays the current state first, which the observer drops.
     private let authStateChanges: AnyPublisher<TPPAccountAuthState, Never>
     private let activityPolicy: ActivityPolicy?
-    /// The sign-in change sync waits while the app is not visible (PP-5508).
+    /// The sign-in change sync waits while the app is not visible.
     /// Credentials are checked again when it runs: a sign-out while it waits
     /// would otherwise make `reloadData()` present a sign-in sheet.
     private lazy var signInSync = DeferredAmbientSync(policy: activityPolicy) { [weak self] in
@@ -224,7 +224,7 @@ enum Group: Int {
 
         // Skip re-publish when nothing visible changed. Every sync builds new
         // TPPBook instances, so a republish swaps every cell's model and reloads
-        // its cover even when the response is identical (PP-5497). Compare
+        // its cover even when the response is identical. Compare
         // against the signature captured at the last publish; `isLoading` is
         // always true here, so it cannot take part in this check.
         let signature = Self.contentSignature(for: newBooks, registry: bookRegistry)
@@ -241,7 +241,7 @@ enum Group: Int {
         self.showInstructionsLabel = showInstructions
         self.sortData()
         // A sync can land while the search field still holds text; show only
-        // the loans that match it, not the whole shelf (PP-5491).
+        // the loans that match it, not the whole shelf.
         let query = FoldedSearchQuery(searchQuery)
         if !query.isEmpty {
             self.books = Self.books(in: allBooks, matching: query)
@@ -300,7 +300,7 @@ enum Group: Int {
 
     @MainActor
     func filterBooks(query: String) async {
-        // PP-5021: fold both sides. The keyboard substitutes a curly apostrophe
+        // Fold both sides. The keyboard substitutes a curly apostrophe
         // as the patron types, so `Alice's` arrives as `Alice\u{2019}s` while the
         // title holds whichever form the catalogue used;
         // `localizedCaseInsensitiveContains` treats those as different characters

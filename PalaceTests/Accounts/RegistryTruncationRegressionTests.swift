@@ -1,7 +1,7 @@
 //
 //  RegistryTruncationRegressionTests.swift
 //
-//  PP-5191 (HelpSpot 19030, 19012). Drives the real first-page fast path via
+//  HelpSpot 19030 and 19012. Drives the real first-page fast path via
 //  `crawlerFetcher` with no usable disk cache, so `loadCatalogs` commits the
 //  bundled snapshot and then fetches: page 1 carries part of the registry plus
 //  the true total, and later pages fail. Previously page 1 overwrote the whole

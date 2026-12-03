@@ -148,7 +148,7 @@ final class BorrowOperationCleverReauthTests: XCTestCase {
     /// alert with no re-auth attempt.
     ///
     /// Post-Module-B, the predicate broadens to `isBrowserBased` — Clever
-    /// users get the PP-3716 auto-re-auth treatment for the same edge
+    /// users get the no-active-loan auto-re-auth treatment for the same edge
     /// case (server says "no active loan" while the bearer is valid; we
     /// suspect IdP-side session drift; recovery is a fresh sign-in).
     ///
@@ -159,7 +159,7 @@ final class BorrowOperationCleverReauthTests: XCTestCase {
         userAccount._credentials = .barcodeAndPin(barcode: "clever-user", pin: "x")
         userAccount.setAuthState(.loggedIn)
 
-        // Synthesize the PP-3716 edge case: no-active-loan + creds.
+        // Synthesize the edge case: no-active-loan + creds.
         let problemDoc = try Self.makeProblemDoc(type: TPPProblemDocument.TypeNoActiveLoan)
         // Wrap the NSError so the BorrowOperation `originalError`
         // problemDocument extraction path fires (matches BorrowOperation's

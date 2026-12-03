@@ -155,7 +155,7 @@ final class BookReturnServiceTests: XCTestCase {
     /// not actor-isolated, so under load the body ran to completion first. An
     /// unconditional insert then put a finished Task back into the set it had
     /// already left, nothing ever removed it again, and the drain helpers above
-    /// reported work that would never settle (PP-5408).
+    /// reported work that would never settle.
     func test_whenABodyFinishesBeforeItsHandleIsStored_theTaskIsNotRetained() {
         let id = service.claimTrackedSlot()
         service.releaseTracked(id)
@@ -850,7 +850,7 @@ final class BookReturnServiceTests: XCTestCase {
         await blocker.unblock(throwing: NSError(domain: "test", code: -1))
     }
 
-    // MARK: - F-008 / PP-4542 — browser-vs-basic markCredentialsStale branch (line 476)
+    // MARK: - F-008 — browser-vs-basic markCredentialsStale branch (line 476)
     //
     // Legacy (no-coordinator) return-auth-error path:
     //   `needsBrowserReauth = (authDef?.isBrowserBased == true) && hasCredentials`

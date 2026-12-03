@@ -28,8 +28,8 @@ import PalaceLogging
 ///   re-entrant (a barrier block that calls back into `performSync` runs
 ///   inline instead of deadlocking) without ever escaping the serialized
 ///   write window. A synchronous write runs inline only inside a write of this
-///   store (`barrierOwnerKey`); started inside a read it is reported and skipped
-///   (PP-5274). No property is read or written outside these helpers.
+///   store (`barrierOwnerKey`); started inside a read it is reported and skipped.
+/// No property is read or written outside these helpers.
 ///   The Combine subjects (`registrySubject`, `bookStateSubject`,
 ///   `registryDidChangeSubject`) are `let`
 ///   and thread-safe by construction. Therefore instances are safe to share
@@ -66,7 +66,7 @@ final class BookRegistryStore: @unchecked Sendable {
 
   /// Advances after every write, so a reader can tell whether the shelf it read
   /// is still current. A loans sync compares the feed off the main thread and
-  /// applies that result only when no write came between (PP-5503).
+  /// applies that result only when no write came between.
   private var writeGeneration: UInt64 = 0
 
   // MARK: - Combine subjects
@@ -244,7 +244,7 @@ final class BookRegistryStore: @unchecked Sendable {
   /// `onComplete`. Use `onComplete` for snapshot-and-save work (reading the
   /// registry) that cannot be done inside the mutation block itself without
   /// triggering "Simultaneous accesses to registry, but modification requires
-  /// exclusive access" (PP-4129 crash fix).
+  /// exclusive access".
   func mutateRegistrySync(
     _ block: (_ registry: inout [String: TPPBookRegistryRecord]) -> Void,
     onComplete: (() -> Void)? = nil
@@ -277,7 +277,7 @@ final class BookRegistryStore: @unchecked Sendable {
   /// - Parameter announce: `false` withholds the `registrySubject` and
   ///   `registryDidChangeSubject` emissions for this one mutation. Only for
   ///   changes no observer renders — a reading position, saved every few seconds
-  ///   of playback (PP-5268). The withheld state is not lost: the next announced
+  ///   of playback. The withheld state is not lost: the next announced
   ///   mutation publishes a snapshot that includes it.
   func mutateRegistry(
     _ block: @escaping (_ registry: inout [String: TPPBookRegistryRecord]) -> Void,
@@ -439,8 +439,8 @@ final class BookRegistryStore: @unchecked Sendable {
       // advertises a borrow link while the loans feed supplied the fulfillment
       // links the app needs. Taking the catalog's set dropped them, and for an
       // LCP audiobook that erased the license MIME the shelf uses to tell it is
-      // a streamable audiobook, so it offered Download instead of Listen
-      // (PP-5400). The loans sync remains authoritative for acquisitions.
+      // a streamable audiobook, so it offered Download instead of Listen.
+      // The loans sync remains authoritative for acquisitions.
       let updatedBook = bookRecord.book.mergingMetadataOnly(from: book)
       self.registry[book.identifier]?.book = updatedBook
       result = updatedBook

@@ -130,8 +130,8 @@ final class SEMigrationsTests: XCTestCase {
 
     /// Verifies the version-gate dispatch wires migrate3_1_0 → BackupExclusionMigration.run().
     /// A refactor that drops the `< [3, 1, 0]` gate or wires the wrong function
-    /// would silently regress PP-4179 without any helper-class test failing.
-    /// PP-4179 / HelpSpot 17517.
+    /// would drop the backup exclusion without any helper-class test failing.
+    /// HelpSpot 17517.
     func testMigrate3_1_0_backupExclusion_isDispatchedForOldVersion() throws {
         let appSupport = try FileManager.default.url(
             for: .applicationSupportDirectory,

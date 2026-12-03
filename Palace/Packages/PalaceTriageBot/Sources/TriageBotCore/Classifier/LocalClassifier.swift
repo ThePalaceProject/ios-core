@@ -164,7 +164,7 @@ public struct LocalClassifier: Sendable {
         // catalog, 17 of 21 realistic patron phrasings escalated, including ones
         // where the classifier had already identified the right entry — a patron
         // typing "my book won't download" was told "I haven't seen exactly that
-        // before" (PP-4865).
+        // before".
         //
         // Gating on strength instead of count keeps F-002 closed — a weak word
         // alone still cannot suggest, which is what that defect actually was —

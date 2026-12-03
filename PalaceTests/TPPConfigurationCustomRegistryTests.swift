@@ -103,7 +103,7 @@ final class TPPConfigurationCustomRegistryTests: XCTestCase {
     XCTAssertEqual(TPPConfiguration.customUrlHash(settings: settings), expected)
   }
 
-  // MARK: - availability=all (Enable Hidden Libraries, PP-4698)
+  // MARK: - availability=all (Enable Hidden Libraries)
 
   /// Returns the `availability` query values present on the custom URL, in order.
   private func availabilityValues() -> [String] {
@@ -195,7 +195,7 @@ final class TPPConfigurationCustomRegistryTests: XCTestCase {
                       "Toggling Hidden Libraries must change the cache key so the availability=all feed is fetched, not served from the production-feed cache")
   }
 
-  // MARK: - explicit-URL predicate parse fidelity (SoD deferred item #1)
+  // MARK: - explicit-URL predicate parse fidelity (deferred review item)
 
   func test_customRegistryIsExplicitURL_unparseableExplicitInput_isFalse() {
     // Has an http(s):// prefix but does not parse to a URL (unclosed IPv6

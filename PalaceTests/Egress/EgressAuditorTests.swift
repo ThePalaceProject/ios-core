@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The runtime egress auditor: what it counts, keeps and logs, how it learns
-//  library hosts, and the gate that reads it at the end of the run (PP-5639).
+//  library hosts, and the gate that reads it at the end of the run.
 //
 
 import XCTest

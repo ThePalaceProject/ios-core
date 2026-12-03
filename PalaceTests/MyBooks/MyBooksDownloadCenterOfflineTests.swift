@@ -1,5 +1,5 @@
 //
-//  PP-4114 follow-up to PR #901 (which fixed the borrow path in BookCellModel).
+//  The download-path counterpart of PR #901 (the borrow path in BookCellModel).
 //  An in-progress download could sit in flight for the 60s request timeout when
 //  reachability dropped, with the spinner stuck and no alert. The app container's
 //  DownloadNetworkLossMonitor subscribes to `connectivityPublisher.dropFirst().filter { !$0 }` and, on a
@@ -94,7 +94,7 @@ final class MyBooksDownloadCenterOfflineTests: XCTestCase {
 
     // MARK: - Mid-flight drop
 
-    /// PP-4114 mid-flight regression: with a download in progress, a
+    /// Mid-flight regression: with a download in progress, a
     /// reachability transition to offline must mark the book .downloadFailed
     /// within a deterministic window — not wait on iOS's URLSession defaults
     /// (60s per-request, 7 days per-resource).
@@ -166,7 +166,7 @@ final class MyBooksDownloadCenterOfflineTests: XCTestCase {
 
     // MARK: - Retry-while-offline pre-flight
 
-    /// PP-4114 follow-up: tapping Retry on the failure alert while still
+    /// Tapping Retry on the failure alert while still
     /// offline must error out IMMEDIATELY, not start a fresh URLSession task
     /// that spins until iOS surfaces a timeout. The Retry button routes
     /// through DownloadAlertPresenter.makeRetryAction → MBDC.startDownload,
@@ -223,7 +223,7 @@ final class MyBooksDownloadCenterOfflineTests: XCTestCase {
 
     // MARK: - Stale-entry regression (airplane-mode flips downloaded books)
 
-    /// Regression of PP-4114's airplane-mode handler.
+    /// Regression of the airplane-mode handler.
     ///
     /// Reproduces the user-visible iPad bug: previously-downloaded books
     /// show "The download could not be completed." and the Read button
@@ -268,7 +268,7 @@ final class MyBooksDownloadCenterOfflineTests: XCTestCase {
     }
 
     /// Coexistence: a stale-entry book AND a genuinely-downloading book.
-    /// The handler must fail the latter (PP-4114's intent) but leave the
+    /// The handler must fail the latter (the handler's intent) but leave the
     /// former alone (this hotfix's intent).
     func testReachabilityDrop_StaleAndActive_FailsOnlyTheActiveDownload() async {
         let downloadedBook = makeBook(id: "previously-downloaded-mix")

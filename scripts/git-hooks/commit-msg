@@ -8,9 +8,8 @@
 #   than burying loose ends in a one-line subject. Outside contributors
 #   and small commits pass through unchanged.
 #
-#   If the maintainer's local agent harness is installed
-#   (~/harness/core/hooks/commit-msg-stanza.sh), exec to it instead —
-#   that version has richer behavior tied to ForgeOS changesets.
+#   If a maintainer-local replacement hook is installed (HARNESS_HOOK
+#   below), exec to it instead.
 #
 # Install:
 #   git config core.hooksPath scripts/git-hooks

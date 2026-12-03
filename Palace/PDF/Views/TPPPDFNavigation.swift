@@ -53,7 +53,7 @@ struct TPPPDFNavigation<Content>: View where Content: View {
     /// Table of Contents label and announces it to VoiceOver, so reading
     /// `pickerSelection` sent the patron to page previews whenever that was the
     /// last segment chosen — including every first tap, since that state starts
-    /// at the first case (PP-5404).
+    /// at the first case.
     static var tableOfContentsButtonDestination: TPPPDFReaderMode { .toc }
 
     @EnvironmentObject var metadata: TPPPDFDocumentMetadata

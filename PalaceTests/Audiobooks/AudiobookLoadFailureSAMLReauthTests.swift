@@ -3,7 +3,7 @@
 //  Pins `AudiobookPlaybackRecoveryReducer.shouldTriggerSAMLReauthForLoadFailure`
 //  (HelpSpot 17727). A 401 on audiobook open for a SAML library with stale
 //  credentials routes through `TPPReauthenticator` instead of a "Try Again" alert
-//  that repeats the same 401 — the open-time counterpart of the PP-3703
+//  that repeats the same 401 — the open-time counterpart of the
 //  playback-time re-auth.
 
 import XCTest
@@ -140,7 +140,7 @@ final class AudiobookLoadFailureSAMLReauthTests: XCTestCase {
     }
 
     /// OAuth accounts use the token-refresh path, not the SAML re-auth path.
-    /// The PP-3703 playback predicate makes the same distinction.
+    /// The playback-time predicate makes the same distinction.
     func testShouldNotTrigger_forOAuthAccount() {
         userAccountMock._authDefinition = libraryMock.oauthAuthentication
         userAccountMock._credentials = .barcodeAndPin(barcode: "user", pin: "1234")

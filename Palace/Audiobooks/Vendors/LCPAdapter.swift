@@ -4,7 +4,7 @@
 //
 //  LCP `AudiobookVendorAdapter`: source load plus license re-download.
 //  `canHandle` delegates to `LCPAudiobooks.hasLCPAcquisition(_:)`, the recursive
-//  predicate that handles the Marketplace OPDS shape (PP-4407). The file is
+//  predicate that handles the Marketplace OPDS shape. The file is
 //  `#if LCP`-gated so Palace-noDRM excludes it.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
@@ -31,7 +31,7 @@ protocol LCPAdapterDownloadCenter: AnyObject {
 }
 
 /// `@MainActor` and `async` for the reason recorded on
-/// `AudiobookVendorAdapter` (PP-5301): the license re-download used to deliver
+/// `AudiobookVendorAdapter`: the license re-download used to deliver
 /// on URLSession's queue into a main-actor adapter.
 @MainActor
 protocol LCPAdapterNetworkExecutor: AnyObject {
@@ -98,7 +98,7 @@ final class LCPAdapter: AudiobookVendorAdapter {
     private func prepareLCPSource(for book: TPPBook) async -> Result<URL, AudiobookLoadError> {
         // Licences on disk can belong to a loan that ended without an in-app
         // Return: nothing replaces them when the title is borrowed again, and
-        // they open on that loan's returned or expired status (PP-5440). One
+        // they open on that loan's returned or expired status. One
         // issued before the current loan began is checked against the loan's
         // own licence; nothing is removed unless that check shows another ID.
         let loanStart = LCPLoanLicense.loanStart(of: book)
@@ -337,7 +337,7 @@ final class LCPAdapter: AudiobookVendorAdapter {
     }
 }
 
-/// Whether a licence on disk belongs to the book's current loan (PP-5440).
+/// Whether a licence on disk belongs to the book's current loan.
 enum LCPLoanLicense {
 
     /// Allowance for the CM's loan start and the licence server's issue time
@@ -363,7 +363,7 @@ enum LCPLoanLicense {
     }
 
     /// True only when both dates are known and the licence was issued before
-    /// the loan began. Unknown keeps the licence, as before PP-5440.
+    /// the loan began. Unknown keeps the licence.
     static func predatesLoan(_ license: TPPLCPLicense?, loanStart: Date?) -> Bool {
         guard let issued = license?.issued, let loanStart else { return false }
         return issued < loanStart.addingTimeInterval(-issueSkew)

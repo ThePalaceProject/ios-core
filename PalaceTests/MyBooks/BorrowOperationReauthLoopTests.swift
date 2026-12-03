@@ -2,7 +2,7 @@
 //  BorrowOperationReauthLoopTests.swift
 //  PalaceTests
 //
-//  PP-5359: a borrow that keeps failing must re-authenticate at most once
+//  A borrow that keeps failing must re-authenticate at most once
 //  and then show an error, and a failure that is not about credentials must
 //  not touch the patron's sign-in state at all.
 //
