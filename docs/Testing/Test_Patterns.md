@@ -80,6 +80,7 @@ Critical-path state lives in pure reducers: `reduce(state, action)` returns the 
 
 - Label and announcement tests sit beside the screen's other tests in `PalaceTests/Accessibility/`, for example `TPPBookAccessibilityLabelTests` and `StatusAnnouncementTests`.
 - `AccessibilityTraversalAudit` (in `Runtime/`) walks a live view hierarchy as VoiceOver does. It activates every element that can take an action and checks that the activation reaches the element's own control. `CriticalScreensVoiceOverAuditTests` runs it on the critical screens. It does not model swipe order, rotors, focus or web content. Coverage is listed in [`accessibility-audit-coverage.md`](./accessibility-audit-coverage.md).
+- An audit witness reads a lasting record of what the double-tap asked for, such as the EPUB reader's `requestPageTurn` calls. A flag that a later callback clears (for example `manualNavigationPending`, which the first page load resets) makes the witness depend on WebKit timing.
 
 ## Fixtures
 
@@ -91,6 +92,6 @@ The rules in `CLAUDE.md` ("TDD & Test Quality") apply. In short: test behavior a
 
 <!-- anchors
 type: AppContainer AccountsManager CatalogRepository TokenRefreshInterceptor Store HoldsReducer BorrowReducer AuthReducer ReturnReducer DownloadStartReducer
-member: AppContainer.production AccountsManager._awaitAllCrawlTasksForTesting AccountsManager._awaitCatalogLoadForTesting AccountsManager.deferInitialLoadCatalogsForTesting CatalogRepository._awaitAllBackgroundRefreshesForTesting TokenRefreshInterceptor._awaitAuthDispatchForTesting
+member: TPPBaseReaderViewController.requestPageTurn AppContainer.production AccountsManager._awaitAllCrawlTasksForTesting AccountsManager._awaitCatalogLoadForTesting AccountsManager.deferInitialLoadCatalogsForTesting CatalogRepository._awaitAllBackgroundRefreshesForTesting TokenRefreshInterceptor._awaitAuthDispatchForTesting
 test: HoldsReducerTests StoreTests TestAppContainerFactoryTests AccountsManagerCatalogLoadJoinTests BorrowOperationContractTests TPPBookRegistryMutationContractTests CriticalScreensVoiceOverAuditTests TPPBookAccessibilityLabelTests StatusAnnouncementTests
 -->
