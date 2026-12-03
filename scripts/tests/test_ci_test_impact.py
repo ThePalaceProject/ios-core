@@ -450,3 +450,61 @@ def test_package_selection_AnExtensionOnlyAppFileSelectsTestsOfTheExtendedType(t
         "import PalaceCatalog\nextension Book {\n    func catalogEntry() {}\n}\n")
     classes, _, _ = _sel(tree, {"PalaceCatalog"})
     assert "BookTests" in classes
+
+
+# --------------------------------------------------------------------------
+# The static reference map
+# --------------------------------------------------------------------------
+
+def _refs(tree):
+    return imp.build_reference_map(tree)
+
+
+def test_reference_map_ListsTheTestsThatNameEachFilesTypes(tree):
+    refs = _refs(tree)
+    assert set(refs["Palace/Book/Book.swift"]) == {"BookTests"}
+    assert set(refs["Palace/Catalog/CatalogStore.swift"]) == {"UsesStoreTests"}
+    assert refs["Palace/Book/Book.swift"]["BookTests"] == "names Book, declared in Palace/Book/Book.swift"
+
+
+def test_reference_map_ANestedTypeNameDoesNotSelect(tree):
+    """BookTests names `Error`, which CatalogStore.swift declares only inside CatalogStore."""
+    assert "BookTests" not in _refs(tree)["Palace/Catalog/CatalogStore.swift"]
+
+
+def test_reference_map_ATopLevelFunctionNamedByATestSelectsIt(tree):
+    _write(tree, "Palace/Utilities/Format.swift", "import Foundation\n\nfunc formatDuration(_ s: Int) -> String { \"\" }\n")
+    _write(tree, "PalaceTests/FormatTests.swift",
+           "import XCTest\nfinal class FormatTests: XCTestCase {\n    func testA() { _ = formatDuration(1) }\n}\n")
+    assert set(_refs(tree)["Palace/Utilities/Format.swift"]) == {"FormatTests"}
+
+
+def test_reference_map_AFileThatDeclaresNoNameIsLeftOut(tree):
+    _write(tree, "Palace/Utilities/Empty.swift", "import Foundation\n// nothing here yet\n")
+    assert "Palace/Utilities/Empty.swift" not in _refs(tree)
+
+
+def test_reference_map_AFileNoTestNamesIsListedWithNoClasses(tree):
+    _write(tree, "Palace/Utilities/Lonely.swift", "struct Lonely {}\n")
+    assert _refs(tree)["Palace/Utilities/Lonely.swift"] == {}
+
+
+def test_reference_map_ATestSupportFileNamingATypeSelectsNothing(tree):
+    _write(tree, "Palace/Utilities/Lonely.swift", "struct Lonely {}\n")
+    _write(tree, "PalaceTests/Support/LonelyFactory.swift", "@testable import Palace\nfunc makeLonely() -> Lonely { Lonely() }\n")
+    assert _refs(tree)["Palace/Utilities/Lonely.swift"] == {}
+
+
+def test_reference_map_PackageSourcesAreNotAppFiles(tree):
+    _write(tree, "Palace/Packages/PalaceCatalog/Sources/PalaceCatalog/Feed.swift", "public struct Feed {}\n")
+    assert not any(f.startswith("Palace/Packages/") for f in _refs(tree))
+
+
+def test_cli_reference_map_WritesEveryAppFileThatDeclaresAName(tmp_path):
+    out = tmp_path / "refs.json"
+    r = subprocess.run([sys.executable, str(SCRIPT), "reference-map", "--out", str(out)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    doc = json.loads(out.read_text())
+    assert doc["kind"] == "reference"
+    assert doc["files"]["Palace/Accounts/Library/AccountsManager.swift"], "many tests name AccountsManager"

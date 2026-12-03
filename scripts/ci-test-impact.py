@@ -34,6 +34,7 @@ These always run the full suite (`full` kind):
 
     python3 scripts/ci-test-impact.py propose --stage package|impact \\
         --changed FILE [--pbxproj-diff FILE] --out proposal.json
+    python3 scripts/ci-test-impact.py reference-map --out reference-map.json
 """
 from __future__ import annotations
 
@@ -478,12 +479,19 @@ def read_package_graph(repo: Path = REPO) -> PackageGraph:
     return PackageGraph(deps, modules, {m.group("name") for m in _WIRED.finditer(wf)})
 
 
+# Top-level functions, constants and variables: a test can call or read them
+# by name without naming any type.
+_TOP_VALUE = re.compile(r"^(?:@[A-Za-z]+(?:\([^)]*\))?\s+)*(?:(?:public|internal|open|final|private|fileprivate|"
+                        r"nonisolated)\s+)*(?:func|let|var)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)", re.M)
+
+
 @dataclass
 class SourceFile:
     imports: set[str]
     declares: set[str]
     words: set[str]
     reads_flag: bool
+    top_values: set[str] = field(default_factory=set)
 
 
 def read_sources(root: Path, repo: Path = REPO, skip: str | None = None) -> dict[str, SourceFile]:
@@ -496,7 +504,8 @@ def read_sources(root: Path, repo: Path = REPO, skip: str | None = None) -> dict
         out[rel] = SourceFile({m.group("mod") for m in _IMPORT.finditer(text)},
                               {m.group("name") for m in _TYPE_DECL.finditer(text)}
                               | {m.group("name").split(".")[0] for m in _APP_EXT.finditer(text)},
-                              set(_WORD.findall(text)), bool(FLAG_READ.search(text)))
+                              set(_WORD.findall(text)), bool(FLAG_READ.search(text)),
+                              {m.group("name") for m in _TOP_VALUE.finditer(text)})
     return out
 
 
@@ -530,6 +539,47 @@ def package_selection(packages: set[str], graph: PackageGraph, app: dict[str, So
     if "PalaceFeatureFlags" in closure or any(s.reads_flag for s in app_users.values()):
         extras.append("streaming-on")
     return out, extras, notes
+
+
+# --------------------------------------------------------------------------
+# The static reference map (impact stage)
+# --------------------------------------------------------------------------
+
+def reference_map(app: dict[str, SourceFile], tests: dict[str, SourceFile],
+                  index: TestIndex) -> dict[str, dict[str, str]]:
+    """-> {app file: {test class: why}} for every app file that declares a name.
+
+    A test class is listed when its file names a top-level type, extension,
+    function, constant or variable the app file declares. This is the same
+    whole-word match as the package stage's step 3, one hop deep: it does not
+    follow a chain of app files, which the coverage map covers by recording
+    what ran. It finds what a run can miss: a type a test only names (a
+    protocol, a declaration with no code), code no test happened to reach.
+    A file that declares no name is left out, so the selector runs the full
+    suite for it."""
+    users: dict[str, set[str]] = {}
+    for f, src in tests.items():
+        if index.classes_by_file.get(f):
+            for w in src.words:
+                users.setdefault(w, set()).add(f)
+    out: dict[str, dict[str, str]] = {}
+    for f, src in sorted(app.items()):
+        names = src.declares | src.top_values
+        if not names:
+            continue
+        classes: dict[str, str] = {}
+        for name in sorted(names):
+            for tf in sorted(users.get(name, ())):
+                for c in index.classes_by_file[tf]:
+                    classes.setdefault(c, f"names {name}, declared in {f}")
+        out[f] = classes
+    return out
+
+
+def build_reference_map(repo: Path = REPO, index: TestIndex | None = None) -> dict[str, dict[str, str]]:
+    index = index or build_test_index(repo)
+    return reference_map(read_sources(repo / "Palace", repo, skip=PACKAGES_DIR),
+                         read_sources(repo / TEST_ROOT, repo), index)
 
 
 # --------------------------------------------------------------------------
@@ -591,7 +641,17 @@ def main(argv: list[str]) -> int:
     p.add_argument("--changed", required=True)
     p.add_argument("--pbxproj-diff", help="git diff of the project file; absent means unavailable")
     p.add_argument("--out", required=True)
+    r = sub.add_parser("reference-map", help="write the static reference map for this tree")
+    r.add_argument("--out", required=True)
     args = ap.parse_args(argv[1:])
+    if args.cmd == "reference-map":
+        refs = build_reference_map()
+        doc = {"schema": 1, "kind": "reference",
+               "files": {f: sorted(cs) for f, cs in refs.items()}}
+        Path(args.out).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        named = sum(1 for cs in refs.values() if cs)
+        print(f"reference map: {len(refs)} app files declare a name, {named} of them named by a test class")
+        return 0
     try:
         paths = Path(args.changed).read_text(encoding="utf-8").splitlines()
         diff = None
