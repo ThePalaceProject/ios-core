@@ -376,6 +376,9 @@ private final class RedirectCompletionBox: @unchecked Sendable {
         cancellationHandler: DownloadCancellationHandler? = nil,
         startCoordinator: DownloadStartCoordinator? = nil,
         borrowOperation: BorrowOperation? = nil,
+        // Presents the borrow-failed alert on the app's top view controller.
+        // Tests pass a recorder so no alert lands on the shared window.
+        presentBorrowErrorAlert: @escaping BorrowErrorAlertPresenting = BorrowErrorAlert.present,
         redirectPolicy: RedirectPolicy? = nil,
         startDispatcher: DownloadStartDispatcher? = nil,
         errorActivityTracker: ErrorActivityTracker = .shared,
@@ -861,13 +864,12 @@ private final class RedirectCompletionBox: @unchecked Sendable {
                 )
             }
         }
-        let presentBorrowErrorAlertClosure: BorrowErrorAlertPresenting = BorrowErrorAlert.present
-        // The alert above cannot tell the half-sheet that the borrow failed, so
+        // The borrow-failed alert cannot tell the half-sheet the borrow failed, so
         // a failure from the book detail page left `BookDetailViewModel`'s
         // optimistic `.downloading` state — and its Cancel-only button — in
         // place indefinitely. The publish is what unsticks it (PP-5407).
         //
-        // `send`, not `publishAndAnnounceError`: the alert path above already
+        // `send`, not `publishAndAnnounceError`: the borrow-failed alert already
         // posted this failure to VoiceOver. `presentFromViewControllerOrNil`
         // posts `[title, message].joined(separator: ". ")` and
         // `announceStatus` posts `"\(title). \(message)"` — the same string,
@@ -892,7 +894,7 @@ private final class RedirectCompletionBox: @unchecked Sendable {
             userAccountProvider: resolveAccountForBorrowOp,
             adobeDRMService: .shared,
             fetchBook: fetchBookClosure,
-            presentBorrowErrorAlert: presentBorrowErrorAlertClosure,
+            presentBorrowErrorAlert: presentBorrowErrorAlert,
             publishBorrowError: publishBorrowErrorClosure,
             presentSignInModal: presentSignInModalClosure,
             attemptOIDCReauth: attemptOIDCReauthClosure,
@@ -908,7 +910,7 @@ private final class RedirectCompletionBox: @unchecked Sendable {
             userRetryTracker: userRetryTracker,
             userAccountProvider: resolveAccountForBorrowOp,
             fetchBook: fetchBookClosure,
-            presentBorrowErrorAlert: presentBorrowErrorAlertClosure,
+            presentBorrowErrorAlert: presentBorrowErrorAlert,
             publishBorrowError: publishBorrowErrorClosure,
             presentSignInModal: presentSignInModalClosure,
             attemptOIDCReauth: attemptOIDCReauthClosure,

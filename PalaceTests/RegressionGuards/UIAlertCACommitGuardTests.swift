@@ -45,16 +45,18 @@ final class UIAlertCACommitGuardTests: XCTestCase {
         window.makeKeyAndVisible()
         trackedWindow = window
 
-        let presented = expectation(description: "alert present() completion ran")
         let alert = TPPAlertUtils.alert(title: "T", message: "M")
         TPPAlertUtils.presentFromViewControllerOrNil(
             alertController: alert,
             viewController: root,
             animated: false,
-            completion: { presented.fulfill() }
+            completion: nil
         )
 
-        wait(for: [presented], timeout: 2.0)
+        // With no transition the alert is presented in the one main-queue hop
+        // the call schedules. Waiting for UIKit's present completion instead
+        // tied the verdict to how fast a loaded main thread ran the transition.
+        drainMainQueue()
         XCTAssertTrue(root.presentedViewController === alert,
             "no-transition happy path must actually present the alert, not drop it")
     }

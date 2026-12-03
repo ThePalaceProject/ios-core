@@ -58,11 +58,8 @@ final class TPPAlertUtilsTests: XCTestCase {
 
             // 2. Synchronously dismiss anything still presented on the tracked
             //    root (covers tests that exited before their body cleanup).
-            if presentationRootVC?.presentedViewController != nil {
-                let dismissed = expectation(description: "tearDown: dismiss leaked alert")
-                presentationRootVC?.dismiss(animated: false) { dismissed.fulfill() }
-                wait(for: [dismissed], timeout: 2.0)
-            }
+            //    The window is released below, so no completion wait is needed.
+            presentationRootVC?.dismiss(animated: false)
 
             // 3. Release the window: relinquish key status and drop it from the
             //    app's window list so a later test can't resolve it as the top
@@ -339,11 +336,8 @@ final class TPPAlertUtilsTests: XCTestCase {
 
         // Present the first alert (simulating first borrow failure)
         let firstAlert = TPPAlertUtils.alert(title: "Error", message: "No licenses available")
-        let presentExpectation = expectation(description: "First alert presented")
-        rootVC.present(firstAlert, animated: false) {
-            presentExpectation.fulfill()
-        }
-        waitForExpectations(timeout: 2.0)
+        // Non-animated presentation sets `presentedViewController` synchronously.
+        rootVC.present(firstAlert, animated: false)
 
         // Verify the first alert is presented
         XCTAssertNotNil(rootVC.presentedViewController)
@@ -357,31 +351,26 @@ final class TPPAlertUtilsTests: XCTestCase {
 
         // Use presentFromViewControllerOrNil with viewController = rootVC
         // (the specific VC path, not the topMostViewController path)
-        let secondExpectation = expectation(description: "Second alert handled without crash")
+        var secondHandled = false
 
         TPPAlertUtils.presentFromViewControllerOrNil(
             alertController: secondAlert,
             viewController: rootVC,
             animated: false,
             completion: {
-                secondExpectation.fulfill()
+                secondHandled = true
             }
         )
-        waitForExpectations(timeout: 2.0)
+        // The busy-presenter guard runs in the one main-queue hop the call
+        // schedules, so draining that hop is enough; no completion deadline.
+        drainMainQueue()
+        XCTAssertTrue(secondHandled, "the skipped alert must still call its completion")
 
         // The second alert should have been skipped (first is still showing)
         // If we got here, no crash occurred
         XCTAssertTrue(rootVC.presentedViewController is UIAlertController,
                       "First alert should still be presented")
 
-        // Cleanup
-        let dismissExpectation = expectation(description: "Alert dismissed")
-        rootVC.dismiss(animated: false) {
-            dismissExpectation.fulfill()
-        }
-        waitForExpectations(timeout: 2.0)
-
-        window.isHidden = true
     }
 
     /// Tests the retry mechanism: when the first alert is dismissed after a short
@@ -397,11 +386,8 @@ final class TPPAlertUtilsTests: XCTestCase {
 
         // Present first alert
         let firstAlert = TPPAlertUtils.alert(title: "Error", message: "First error")
-        let firstPresented = expectation(description: "First alert presented")
-        rootVC.present(firstAlert, animated: false) {
-            firstPresented.fulfill()
-        }
-        waitForExpectations(timeout: 2.0)
+        // Non-animated presentation sets `presentedViewController` synchronously.
+        rootVC.present(firstAlert, animated: false)
 
         // Verify first alert is presented before attempting retry
         XCTAssertNotNil(rootVC.presentedViewController, "First alert must be presented before retry test")
@@ -430,14 +416,6 @@ final class TPPAlertUtilsTests: XCTestCase {
         // the first alert should be dismissed and the retry should succeed
         waitForExpectations(timeout: 5.0)
 
-        // Cleanup
-        let dismissExpectation = expectation(description: "Dismissed")
-        rootVC.dismiss(animated: false) {
-            dismissExpectation.fulfill()
-        }
-        waitForExpectations(timeout: 2.0)
-
-        window.isHidden = true
     }
 
     /// Verifies the retry limit: after maxAlertRetries, the alert is dropped with completion called.
@@ -450,11 +428,8 @@ final class TPPAlertUtilsTests: XCTestCase {
         trackForHermeticTeardown(window, rootVC)
 
         let blockingAlert = TPPAlertUtils.alert(title: "Blocking", message: "I stay forever")
-        let blockingPresented = expectation(description: "Blocking alert presented")
-        rootVC.present(blockingAlert, animated: false) {
-            blockingPresented.fulfill()
-        }
-        waitForExpectations(timeout: 2.0)
+        // Non-animated presentation sets `presentedViewController` synchronously.
+        rootVC.present(blockingAlert, animated: false)
 
         // Try to present a second alert — retries will all fail since blocking alert stays
         let droppedAlert = TPPAlertUtils.alert(title: "Dropped", message: "I will be dropped")
@@ -477,14 +452,6 @@ final class TPPAlertUtilsTests: XCTestCase {
         XCTAssertEqual((rootVC.presentedViewController as? UIAlertController)?.message, "I stay forever",
                        "The blocking alert should still be visible; dropped alert should not have replaced it")
 
-        // Cleanup
-        let dismissExpectation = expectation(description: "Dismissed")
-        rootVC.dismiss(animated: false) {
-            dismissExpectation.fulfill()
-        }
-        waitForExpectations(timeout: 2.0)
-
-        window.isHidden = true
     }
 
     /// Tests that presenting an alert when no alert is showing still works correctly.
@@ -747,28 +714,18 @@ final class TPPAlertUtilsTests: XCTestCase {
         let alert = TPPAlertUtils.alert(title: "Test", message: "Test Message")
 
         // Act
-        let expectation = self.expectation(description: "Alert presented")
         TPPAlertUtils.presentFromViewControllerOrNil(
             alertController: alert,
             viewController: rootVC,
             animated: false,
-            completion: {
-                expectation.fulfill()
-            }
+            completion: nil
         )
-        waitForExpectations(timeout: 2.0)
+        // Presented in the one main-queue hop the call schedules; UIKit's
+        // present completion is not needed for the verdict.
+        drainMainQueue()
 
         // Assert
-        XCTAssertNotNil(rootVC.presentedViewController)
-        XCTAssertTrue(rootVC.presentedViewController is UIAlertController)
+        XCTAssertTrue(rootVC.presentedViewController === alert)
 
-        // Cleanup
-        let dismissExpectation = self.expectation(description: "Dismissed")
-        rootVC.dismiss(animated: false) {
-            dismissExpectation.fulfill()
-        }
-        waitForExpectations(timeout: 2.0)
-
-        window.isHidden = true
     }
 }

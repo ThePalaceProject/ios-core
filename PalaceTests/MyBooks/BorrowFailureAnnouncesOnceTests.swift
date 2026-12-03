@@ -5,12 +5,14 @@
 //  The borrow-failure publish must not announce: the alert
 //  path already posts the same string to VoiceOver, and the announcer's dedup
 //  cannot see that post because it goes straight to UIAccessibility. This
-//  drives the real `MyBooksDownloadCenter` wiring rather than a stand-in, so
-//  restoring the announcing call fails here.
+//  drives the real `MyBooksDownloadCenter` publish wiring rather than a
+//  stand-in, so restoring the announcing call fails here. The alert goes to a
+//  recorder, so nothing is presented on the shared window.
 //
 
 import XCTest
 import Combine
+import UIKit
 import PalaceCatalog
 import PalaceBookModel
 import PalacePreferences
@@ -42,71 +44,31 @@ final class BorrowFailureAnnouncesOnceTests: XCTestCase {
         }
     }
 
+    /// Records each borrow-failed alert the download centre asks to present,
+    /// in place of a UIKit presentation on the shared window.
+    private final class BorrowAlertRecorder {
+        private(set) var alerts: [(title: String, message: String, bookIdentifier: String)] = []
+
+        @MainActor func present(title: String, message: String, originalError: NSError?,
+                                problemDocument: TPPProblemDocument?, book: TPPBook,
+                                retryAction: (() -> Void)?) {
+            alerts.append((title, message, book.identifier))
+        }
+    }
+
     private var recorder: AnnouncementRecorder!
+    private var alertRecorder: BorrowAlertRecorder!
 
     override func setUp() {
         super.setUp()
         recorder = AnnouncementRecorder()
+        alertRecorder = BorrowAlertRecorder()
     }
 
-    /// This is the only suite that drives `borrowAsync` on a real
-    /// `MyBooksDownloadCenter`, so it is the only one that runs the production
-    /// alert closure — `TPPAlertUtils.presentFromViewControllerOrNil` with a
-    /// nil presenter, which resolves the SHARED
-    /// `(UIApplication.shared.delegate as? TPPAppDelegate)?.topViewController()`
-    /// and presents a real `UIAlertController` there. Left presented, it makes
-    /// the next nil-presenter test fail the `!(top is UIAlertController)` guard,
-    /// exhaust its three retries and drop its own alert
-    /// (`TPPAlertUtils.swift:325-334`). The protocol is the one documented in
-    /// `TPPAlertUtilsTests`, adapted: this suite presents on the shared
-    /// hierarchy rather than a window of its own, so it dismisses what it
-    /// landed there instead of releasing a window it owns.
-    @MainActor private static func topMostController() -> UIViewController? {
-        (UIApplication.shared.delegate as? TPPAppDelegate)?.topViewController()
-    }
-
-    override func tearDown() async throws {
-        await drainMainQueueAsync()
-
-        // A presentation attempt that finds the shared top mid-transition or
-        // already alerting schedules a retry at 0.4s, then 0.8s, then 1.6s
-        // (`TPPAlertUtils.retryPresentation`). So an alert can land on the
-        // shared hierarchy well after this teardown would otherwise have
-        // returned, and present itself during a sibling suite. Sampling once is
-        // not enough: when the first attempt has not landed yet there is
-        // nothing to see, and a single check passes while a retry is still
-        // pending.
-        //
-        // So drain across the whole retry window, dismissing whatever arrives.
-        // The sleep is this loop's poll interval under a deadline, the same
-        // shape `awaitConditionAsync` uses internally, not a wait standing in
-        // for synchronisation. `awaitConditionAsync` cannot serve here because
-        // it fails the test when its predicate never becomes true, and
-        // "no alert ever arrives" is the expected case.
-        let retryWindowEnd = Date().addingTimeInterval(3.0)
-        while Date() < retryWindowEnd {
-            if let top = Self.topMostController(), top is UIAlertController {
-                top.presentingViewController?.dismiss(animated: false)
-                // Poll rather than await a completion UIKit may never call. The
-                // predicate is "this one went away", so a second alert queued
-                // behind it is handled by the next turn of the loop.
-                await awaitConditionAsync(timeout: 3.0) { Self.topMostController() !== top }
-            } else {
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                await Task.yield()
-            }
-        }
-
-        // Self-verifying, and deliberately here rather than in a test method:
-        // a tearDown assertion runs after every test in this class, so it can
-        // never be ordered before the test that presents. If the cleanup above
-        // ever goes inert, this fails in this suite instead of reddening an
-        // unrelated nil-presenter suite later.
-        XCTAssertFalse(Self.topMostController() is UIAlertController,
-                       "A leftover alert makes the next nil-presenter test exhaust its three retries and drop its own alert")
-
+    override func tearDown() {
         recorder = nil
-        try await super.tearDown()
+        alertRecorder = nil
+        super.tearDown()
     }
 
     /// A borrow failure must reach VoiceOver once. Two utterances is what the
@@ -138,13 +100,14 @@ final class BorrowFailureAnnouncesOnceTests: XCTestCase {
         debugSettings.simulatedBorrowError = .genericServerError
 
         // A mock registry, so this suite reads no production object graph it
-        // does not need. The real alert and publish closures are the point of
-        // the suite and are unaffected: both are built from the instance, not
-        // from the registry.
+        // does not need. The publish closure is the real one the download
+        // center builds; the alert goes to the recorder.
+        let alertRecorder = self.alertRecorder!
         let downloadCenter = MyBooksDownloadCenter(
             bookRegistry: TPPBookRegistryMock(),
             accessibilityAnnouncements: announcer,
             downloadAnnouncementService: DownloadAnnouncementService(announcer: announcer),
+            presentBorrowErrorAlert: alertRecorder.present,
             debugSettings: debugSettings
         )
 
@@ -178,10 +141,56 @@ final class BorrowFailureAnnouncesOnceTests: XCTestCase {
             + "its own, so publishing through publishAndAnnounceError reads the failure twice."
         )
 
-        // Establish that an alert actually reached the shared hierarchy, rather
-        // than leaving teardown to infer it. Teardown's own check passes
-        // identically when nothing was ever presented, so on its own it cannot
-        // tell "dismissed it" from "there was nothing there".
-        await awaitConditionAsync(timeout: 5.0) { Self.topMostController() is UIAlertController }
+        // The failure still raises exactly one alert for this book. The
+        // presentation itself (and the VoiceOver post it makes) is covered by
+        // `TPPAlertUtilsTests`.
+        XCTAssertEqual(alertRecorder.alerts.count, 1, "one borrow failure, one alert")
+        XCTAssertEqual(alertRecorder.alerts.first?.bookIdentifier, book.identifier)
+        XCTAssertFalse(alertRecorder.alerts.first?.message.isEmpty ?? true)
+    }
+
+    /// Without an injected presenter, a borrow failure shows the borrow-failed
+    /// alert on the key window's top controller through `BorrowErrorAlert.present`.
+    func testBorrowFailure_withTheDefaultPresenter_presentsTheAlertOnTheKeyWindow() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.mainWindowScene, "the test host has no window scene")
+        let previousKeyWindow = UIApplication.shared.mainKeyWindow
+        // A key window of the test's own, so the alert never lands on the
+        // shared app window and is removed by this test.
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer {
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        let suiteName = "announceonce.default.\(UUID().uuidString)"
+        let scopedDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { scopedDefaults.removePersistentDomain(forName: suiteName) }
+        let debugSettings = DebugSettings(defaults: scopedDefaults)
+        debugSettings.simulatedBorrowError = .genericServerError
+        let downloadCenter = MyBooksDownloadCenter(
+            bookRegistry: TPPBookRegistryMock(),
+            debugSettings: debugSettings
+        )
+
+        let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+        do {
+            _ = try await downloadCenter.borrowAsync(book, attemptDownload: false)
+            XCTFail("the simulated borrow error must throw")
+        } catch {
+            // Expected.
+        }
+        // The alert is presented in the one main-queue hop the presenter schedules.
+        await drainMainQueueAsync()
+
+        let alert = try XCTUnwrap(root.presentedViewController as? UIAlertController,
+                                  "the default presenter must show the borrow-failed alert")
+        XCTAssertEqual(alert.title, Strings.MyDownloadCenter.borrowFailed)
+        // UIKit ignores a dismiss while the presentation is still animating.
+        await awaitConditionAsync(timeout: 30) { !alert.isBeingPresented }
     }
 }
