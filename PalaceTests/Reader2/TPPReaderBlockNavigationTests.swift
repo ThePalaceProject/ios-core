@@ -111,4 +111,114 @@ final class TPPReaderBlockNavigationTests: XCTestCase {
     XCTAssertTrue(fwd.contains("var FORWARD = true"))
     XCTAssertTrue(back.contains("var FORWARD = false"))
   }
+
+  // MARK: - RotorStepper
+
+  /// A rotor step must return without waiting on the web view, then report the
+  /// move once the focus walk answers on the main actor.
+  func testRotorStep_WhenWebViewAnswersWithTag_ReturnsAtOnceAndReportsMove() async {
+    var results: [(Bool, String?)] = []
+    let stepper = BN.RotorStepper(
+      evaluate: { _ in "P" },
+      completion: { forward, tag in results.append((forward, tag)) }
+    )
+
+    let start = Date()
+    let reported = stepper.step(forward: true)
+    let elapsed = Date().timeIntervalSince(start)
+    await stepper.pendingStep?.value
+
+    XCTAssertTrue(reported)
+    XCTAssertLessThan(elapsed, 0.1, "the rotor step blocked the main thread")
+    XCTAssertEqual(results.map(\.0), [true])
+    XCTAssertEqual(results.map(\.1), ["P"])
+  }
+
+  /// After the walk reports the chapter edge in one direction, the next step
+  /// that way reports no item (VoiceOver plays its boundary sound) without
+  /// running the walk again; the other direction still steps.
+  func testRotorStep_AfterEdgeReached_ReportsNoItemInThatDirectionOnly() async {
+    var answers: [Any?] = [NSNull(), "H2"]
+    var evaluated: [String] = []
+    var results: [String?] = []
+    let stepper = BN.RotorStepper(
+      evaluate: { js in evaluated.append(js); return answers.removeFirst() },
+      completion: { _, tag in results.append(tag) }
+    )
+
+    _ = stepper.step(forward: true)
+    await stepper.pendingStep?.value
+    let forwardAtEdge = stepper.step(forward: true)
+    let back = stepper.step(forward: false)
+    await stepper.pendingStep?.value
+
+    XCTAssertFalse(forwardAtEdge)
+    XCTAssertTrue(back)
+    XCTAssertEqual(evaluated.count, 2)
+    XCTAssertEqual(results, [nil, "H2"])
+  }
+
+  /// A move in the opposite direction leaves the edge, so stepping forward
+  /// runs the walk again.
+  func testRotorStep_AfterMovingAwayFromEdge_StepsTowardItAgain() async {
+    var answers: [Any?] = [NSNull(), "P", "LI"]
+    var results: [String?] = []
+    let stepper = BN.RotorStepper(
+      evaluate: { _ in answers.removeFirst() },
+      completion: { _, tag in results.append(tag) }
+    )
+
+    _ = stepper.step(forward: true)
+    await stepper.pendingStep?.value
+    _ = stepper.step(forward: false)
+    await stepper.pendingStep?.value
+    let forwardAgain = stepper.step(forward: true)
+    await stepper.pendingStep?.value
+
+    XCTAssertTrue(forwardAgain)
+    XCTAssertEqual(results, [nil, "P", "LI"])
+  }
+
+  /// A new chapter clears the edges, so a step toward a former edge runs.
+  func testRotorStep_AfterReset_StepsTowardFormerEdge() async {
+    var answers: [Any?] = [NSNull(), "P"]
+    var results: [String?] = []
+    let stepper = BN.RotorStepper(
+      evaluate: { _ in answers.removeFirst() },
+      completion: { _, tag in results.append(tag) }
+    )
+
+    _ = stepper.step(forward: true)
+    await stepper.pendingStep?.value
+    stepper.reset()
+    let afterReset = stepper.step(forward: true)
+    await stepper.pendingStep?.value
+
+    XCTAssertTrue(afterReset)
+    XCTAssertEqual(results, [nil, "P"])
+  }
+
+  /// Two quick steps report in the order they were taken, even when the first
+  /// walk answers later than the second would.
+  func testRotorStep_TwoQuickSteps_ReportInOrder() async {
+    var results: [String?] = []
+    var call = 0
+    let stepper = BN.RotorStepper(
+      evaluate: { _ in
+        call += 1
+        if call == 1 {
+          try? await Task.sleep(nanoseconds: 50_000_000)
+          return "P"
+        }
+        return "H1"
+      },
+      completion: { _, tag in results.append(tag) }
+    )
+
+    _ = stepper.step(forward: true)
+    _ = stepper.step(forward: true)
+    await stepper.pendingStep?.value
+
+    XCTAssertEqual(results, ["P", "H1"])
+  }
 }

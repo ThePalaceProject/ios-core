@@ -43,6 +43,15 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     private lazy var keyboardNavigationHandler = KeyboardNavigationHandler(navigable: self)
     private var lastChapterHREF: String?
     private(set) var footnoteLinkFocus = TPPReaderFootnoteAccessibility.LinkFocus()
+    private lazy var blockRotorStepper = TPPReaderBlockNavigation.RotorStepper(
+        evaluate: { [weak self] js in
+            guard let self else { return nil }
+            return try? await self.epubNavigator.evaluateJavaScript(js).get()
+        },
+        completion: { [weak self] forward, movedTag in
+            self?.blockRotorStepDidFinish(forward: forward, movedTag: movedTag)
+        }
+    )
     /// Read when a link is followed; tests replace it because
     /// `UIAccessibility.isVoiceOverRunning` cannot be set.
     var isVoiceOverRunningNow: () -> Bool = { UIAccessibility.isVoiceOverRunning }
@@ -472,6 +481,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
             let result = await self.epubNavigator.evaluateJavaScript(
                 TPPReaderBlockNavigation.annotationJavaScript()
             )
+            self.blockRotorStepper.reset()
             // Block-nav observability: the injected block marks live in the Readium
             // WKWebView's web-AX, which host-AX / simdrive CANNOT inspect on the
             // simulator. Emit the marked-block count + VoiceOver state so the
@@ -500,18 +510,17 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
 
     /// A VoiceOver custom rotor that walks the marked logical blocks (see
     /// `annotateBlocksForVoiceOver()`) forward / back. Each `itemSearchBlock`
-    /// invocation focuses the next / previous `[data-pp-block]` in the DOM and, on
-    /// a move, posts `.layoutChanged` so VoiceOver re-reads from the new focus.
-    /// Returns nil at the chapter's block boundary (DAISY reading-810).
+    /// invocation starts a focus walk to the next / previous `[data-pp-block]`
+    /// in the DOM; when the walk moves, `.layoutChanged` makes VoiceOver re-read
+    /// from the new focus. Returns nil once a walk has reached the chapter's
+    /// block boundary in that direction (DAISY reading-810).
     private func makeBlockRotor() -> UIAccessibilityCustomRotor {
         UIAccessibilityCustomRotor(
             name: Strings.TPPBaseReaderViewController.blockRotorTitle
         ) { [weak self] predicate in
             guard let self = self else { return nil }
             let forward = predicate.searchDirection == .next
-            let result = self.evaluateBlockMove(forward: forward)
-            guard result else { return nil }
-            UIAccessibility.post(notification: .layoutChanged, argument: self.navigator.view)
+            guard self.blockRotorStepper.step(forward: forward) else { return nil }
             return UIAccessibilityCustomRotorItemResult(
                 targetElement: self.navigator.view,
                 targetRange: nil
@@ -519,33 +528,15 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         }
     }
 
-    /// Synchronously evaluate the focus-walk JS and report whether focus moved.
-    /// The rotor's `itemSearchBlock` is synchronous, so this blocks briefly on the
-    /// WKWebView evaluation; the JS itself is a cheap DOM walk.
-    private func evaluateBlockMove(forward: Bool) -> Bool {
-        let js = TPPReaderBlockNavigation.nextBlockJavaScript(forward: forward)
-        let semaphore = DispatchSemaphore(value: 0)
-        var moved = false
-        var movedTag = ""
-        Task { @MainActor in
-            let result = await self.epubNavigator.evaluateJavaScript(js)
-            let value = try? result.get()
-            // Non-null tag name string means it focused a block.
-            if let tag = value as? String, !tag.isEmpty {
-                moved = true
-                movedTag = tag
-            }
-            semaphore.signal()
-        }
-        // Bounded wait so a stalled web view never hangs the AX thread.
-        _ = semaphore.wait(timeout: .now() + 1.0)
-        // Block-nav observability: the focus-walk happens inside the WKWebView,
-        // which host-AX/simdrive can't inspect — so log each step's outcome so
-        // the step execution is verifiable via log capture (the marking-log
-        // pattern). Fires per rotor step.
-        Log.info(#file, "PP-4533 block-nav step forward=\(forward) moved=\(moved) tag=\(movedTag)")
-        return moved
+    /// Reports each block-rotor step. The focus walk happens inside the
+    /// WKWebView, which host-AX/simdrive can't inspect, so each step's outcome
+    /// is logged to make it verifiable via log capture.
+    private func blockRotorStepDidFinish(forward: Bool, movedTag: String?) {
+        Log.info(#file, "PP-4533 block-nav step forward=\(forward) moved=\(movedTag != nil) tag=\(movedTag ?? "")")
+        guard movedTag != nil else { return }
+        UIAccessibility.post(notification: .layoutChanged, argument: navigator.view)
     }
+
     override func voiceOverStatusDidChange() {
         super.voiceOverStatusDidChange()
         configureAccessibilityActions()
