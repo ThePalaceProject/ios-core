@@ -24,6 +24,6 @@
 # REFUSES any hunk holding anything else, and refuses a result that would drop
 # a file from either side — so a build-number conflict still stops for a human.
 # The attribute is inert until the driver is registered, which
-# scripts/install-git-hooks.sh does, because .git/config is shared by neither a
-# clone nor a worktree.
+# scripts/install-git-hooks.sh does, because a clone does not copy .git/config
+# (linked worktrees share the main checkout's config).
 *.pbxproj text merge=pbxproj

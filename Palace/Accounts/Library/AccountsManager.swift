@@ -375,7 +375,9 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
             // hanging; `.detailsFailed(.accountNotFound)` would read as a real
             // 404 (PR #1022). Awaiters throw `AccountLoadError.evicted`. If the UUID
             // becomes current again, the drive below refetches it and the marker
-            // goes straight to `.detailsLoading`.
+            // goes to `.detailsLoading`, unless the cancelled fetch for it has not
+            // completed yet: then the drive is deduplicated and the marker stays
+            // until a later drive.
             if let prev = previousAccountId, prev != newAccountId {
                 switchDeps.accountStateStore.setState(.detailsEvicted(.libraryDeselected(uuid: prev)),
                                                       for: prev)
