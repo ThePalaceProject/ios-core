@@ -5,6 +5,7 @@
 //  Bookmark sync when sync is off: the sync must finish with the local list,
 //  without a request or a re-authentication attempt, and with sync on the
 //  upload-then-merge flow and the stale-credential retry are unchanged.
+//  Also: a new bookmark is saved on the device before its server post.
 //
 
 import XCTest
@@ -111,18 +112,59 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
 
     /// Rebuilds `logic` on a registry whose Readium bookmarks go through the
     /// production bookmark manager.
-    private func useProductionBookmarkStore() -> BookmarkManagerBackedRegistry {
+    private func useProductionBookmarkStore(poster: HeldBookmarkPost? = nil) -> BookmarkManagerBackedRegistry {
         let backed = BookmarkManagerBackedRegistry()
         let book = Self.makeBook(identifier: bookID, annotationsURL: annotationsURL)
         backed.addBook(book, location: nil, state: .downloadSuccessful, fulfillmentId: nil,
                        readiumBookmarks: nil, genericBookmarks: nil)
-        logic = TPPReaderBookmarksBusinessLogic(book: book,
-                                                r2Publication: Publication(manifest: Manifest(metadata: Metadata(title: "Sync gate"))),
-                                                drmDeviceID: "this-device",
-                                                bookRegistryProvider: backed,
-                                                currentLibraryAccountProvider: accounts,
-                                                reauthenticator: reauthenticator)
+        let publication = Publication(manifest: Manifest(metadata: Metadata(title: "Sync gate")))
+        if let poster {
+            logic = TPPReaderBookmarksBusinessLogic(book: book,
+                                                    r2Publication: publication,
+                                                    drmDeviceID: "this-device",
+                                                    bookRegistryProvider: backed,
+                                                    currentLibraryAccountProvider: accounts,
+                                                    reauthenticator: reauthenticator,
+                                                    readinessTimeout: 5,
+                                                    postBookmarkToServer: poster.post)
+        } else {
+            logic = TPPReaderBookmarksBusinessLogic(book: book,
+                                                    r2Publication: publication,
+                                                    drmDeviceID: "this-device",
+                                                    bookRegistryProvider: backed,
+                                                    currentLibraryAccountProvider: accounts,
+                                                    reauthenticator: reauthenticator)
+        }
         return backed
+    }
+
+    /// Adds a bookmark with sync on and waits until its server post has started.
+    private func addBookmarkAndWaitForPost(_ poster: HeldBookmarkPost) async -> TPPReadiumBookmark {
+        let bookmark = Self.makeBookmark(annotationId: nil, href: "/one.html")
+        let posted = expectation(description: "the bookmark post started")
+        poster.onPost = { posted.fulfill() }
+        logic.postBookmark(bookmark)
+        await fulfillment(of: [posted], timeout: 5)
+        return bookmark
+    }
+
+    /// Answers the held post and waits for the bookmark logic to handle the answer.
+    private func answerPost(_ poster: HeldBookmarkPost, serverId: String?) async {
+        poster.answer(serverId: serverId)
+        await joinServerSync()
+        await drainMainQueueAsync()
+    }
+
+    /// Joins the server-sync task with a deadline, so a post whose answer never
+    /// reaches the bookmark logic fails the test instead of hanging the run.
+    private func joinServerSync() async {
+        guard let task = logic.serverSyncTask else { return }
+        let finished = expectation(description: "the bookmark's server sync finished")
+        Task {
+            await task.value
+            finished.fulfill()
+        }
+        await fulfillment(of: [finished], timeout: 5)
     }
 
     private struct SyncResult {
@@ -362,6 +404,109 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
         XCTAssertTrue(MockAnnotationsURLProtocol.capturedRequests.isEmpty)
     }
 
+    // MARK: - Adding a bookmark
+
+    /// A new bookmark is on the device before the server answers, so closing the
+    /// app during the post does not lose it.
+    func testPostBookmark_WhenSyncOn_SavesBeforeServerAnswers() async {
+        configurePatron(signedIn: true, syncPermitted: true)
+        let poster = HeldBookmarkPost()
+        let backed = useProductionBookmarkStore(poster: poster)
+
+        _ = await addBookmarkAndWaitForPost(poster)
+
+        let stored = backed.readiumBookmarks(forIdentifier: bookID)
+        XCTAssertEqual(stored.count, 1, "the bookmark must be saved before the post finishes")
+        XCTAssertNil(stored.first?.annotationId)
+        await answerPost(poster, serverId: nil)
+    }
+
+    /// A successful post records the server ID on the saved bookmark, saves it,
+    /// and leaves one row, not a second copy.
+    func testPostBookmark_WhenPostSucceeds_StampsServerIDOnTheOneSavedRow() async {
+        configurePatron(signedIn: true, syncPermitted: true)
+        let poster = HeldBookmarkPost()
+        let backed = useProductionBookmarkStore(poster: poster)
+        let serverID = "https://test.library.org/annotations/new"
+
+        _ = await addBookmarkAndWaitForPost(poster)
+        XCTAssertEqual(backed.readiumBookmarks(forIdentifier: bookID).count, 1)
+        let savesBeforeAnswer = backed.readiumSaveCount
+        await answerPost(poster, serverId: serverID)
+
+        XCTAssertEqual(backed.readiumBookmarks(forIdentifier: bookID).map(\.annotationId), [serverID])
+        // The stored row is the same instance, so only the save puts the ID on disk.
+        XCTAssertEqual(backed.readiumSaveCount, savesBeforeAnswer + 1)
+    }
+
+    /// A failed post keeps the saved bookmark without a server ID, so the next
+    /// sync uploads it.
+    func testPostBookmark_WhenPostFails_KeepsOneUnsyncedRow() async {
+        configurePatron(signedIn: true, syncPermitted: true)
+        let poster = HeldBookmarkPost()
+        let backed = useProductionBookmarkStore(poster: poster)
+
+        _ = await addBookmarkAndWaitForPost(poster)
+        XCTAssertEqual(backed.readiumBookmarks(forIdentifier: bookID).count, 1)
+        await answerPost(poster, serverId: nil)
+
+        let stored = backed.readiumBookmarks(forIdentifier: bookID)
+        XCTAssertEqual(stored.count, 1)
+        XCTAssertNil(stored.first?.annotationId)
+    }
+
+    /// Without an injected poster the bookmark goes to the annotations endpoint,
+    /// and the server ID it returns is saved on the bookmark.
+    func testPostBookmark_WithDefaultPoster_PostsToAnnotationsAndSavesServerID() async throws {
+        configurePatron(signedIn: true, syncPermitted: true)
+        let backed = useProductionBookmarkStore()
+        let serverID = "https://test.library.org/annotations/new"
+        let postBody = try JSONSerialization.data(withJSONObject: [
+            TPPBookmarkSpec.Id.key: serverID,
+            TPPBookmarkSpec.Body.key: [TPPBookmarkSpec.Body.Time.key: "2026-01-01T00:00:01Z"]
+        ])
+        MockAnnotationsURLProtocol.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, postBody)
+        }
+
+        logic.postBookmark(Self.makeBookmark(annotationId: nil, href: "/one.html"))
+        await joinServerSync()
+
+        XCTAssertEqual(MockAnnotationsURLProtocol.capturedRequests.map(\.httpMethod), ["POST"])
+        XCTAssertEqual(backed.readiumBookmarks(forIdentifier: bookID).map(\.annotationId), [serverID])
+    }
+
+    /// A sync during the post must see the new bookmark as local: a same-device
+    /// server copy missing locally reads as deleted here and is deleted on the server.
+    func testPostBookmark_WhenSyncRunsDuringPost_UploadsItAndKeepsOneBookmark() async throws {
+        configurePatron(signedIn: true, syncPermitted: true)
+        let poster = HeldBookmarkPost()
+        let backed = useProductionBookmarkStore(poster: poster)
+        let serverID = "https://test.library.org/annotations/new"
+        let getBody = AnnotationsTestFixtures.serverBookmarksResponse(bookmarks: [
+            AnnotationsTestFixtures.createServerBookmark(annotationId: serverID, bookId: bookID,
+                                                         href: "/one.html", device: "this-device")
+        ])
+        let postBody = try JSONSerialization.data(withJSONObject: [
+            TPPBookmarkSpec.Id.key: serverID,
+            TPPBookmarkSpec.Body.key: [TPPBookmarkSpec.Body.Time.key: "2026-01-01T00:00:01Z"]
+        ])
+        MockAnnotationsURLProtocol.requestHandler = { request in
+            let body = request.httpMethod == "POST" ? postBody : getBody
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+        }
+
+        _ = await addBookmarkAndWaitForPost(poster)
+        let sync = await syncAndWait()
+        await answerPost(poster, serverId: serverID)
+
+        XCTAssertEqual(sync.success, true)
+        let methods = MockAnnotationsURLProtocol.capturedRequests.map(\.httpMethod)
+        XCTAssertEqual(Array(methods.prefix(2)), ["POST", "GET"], "the sync must upload the new bookmark first")
+        XCTAssertFalse(methods.contains("DELETE"), "the new bookmark's server copy must not be deleted")
+        XCTAssertEqual(backed.readiumBookmarks(forIdentifier: bookID).map(\.annotationId), [serverID])
+    }
+
     // MARK: - Fixtures
 
     private static func makeBookmark(annotationId: String?, href: String) -> TPPReadiumBookmark {
@@ -384,6 +529,31 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
                        relatedWorksURL: nil, previewLink: nil, seriesURL: nil, revokeURL: nil,
                        reportURL: nil, timeTrackingURL: nil, contributors: [:], bookDuration: nil,
                        imageCache: MockImageCache())
+    }
+}
+
+/// Stands in for the server post of a new bookmark and holds its answer until
+/// the test calls `answer`, so a test can look at the device state in between.
+private final class HeldBookmarkPost: @unchecked Sendable {
+    private let lock = NSLock()
+    private var completions: [(AnnotationResponse?) -> Void] = []
+    var onPost: (() -> Void)?
+
+    func post(_ bookmark: TPPReadiumBookmark, _ bookID: String,
+              _ completion: @escaping (AnnotationResponse?) -> Void) {
+        let started = lock.withLock { () -> (() -> Void)? in
+            completions.append(completion)
+            return onPost
+        }
+        started?()
+    }
+
+    func answer(serverId: String?) {
+        let pending = lock.withLock { () -> [(AnnotationResponse?) -> Void] in
+            defer { completions = [] }
+            return completions
+        }
+        pending.forEach { $0(AnnotationResponse(serverId: serverId, timeStamp: nil)) }
     }
 }
 
