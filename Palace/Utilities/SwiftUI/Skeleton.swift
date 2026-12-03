@@ -114,11 +114,14 @@ enum Skeleton {
     active && PalaceMotion.shouldAnimateContinuously(reduceMotion: reduceMotion, lowPower: lowPower)
   }
 
-  /// Low Power Mode changes. Foundation posts the notification on whatever
-  /// thread changed the power state.
+  /// Low Power Mode changes, delivered on the main thread. Foundation posts
+  /// the notification on whatever thread changed the power state, and
+  /// `onReceive` runs its action on the delivering thread, so without the hop
+  /// the overlay would write its `@State` off the main actor.
   static func powerStateChanges(from center: NotificationCenter = .default) -> AnyPublisher<Void, Never> {
     center.publisher(for: Notification.Name.NSProcessInfoPowerStateDidChange)
       .map { _ in () }
+      .receive(on: DispatchQueue.main)
       .eraseToAnyPublisher()
   }
 }
