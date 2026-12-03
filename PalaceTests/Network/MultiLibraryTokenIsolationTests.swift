@@ -654,6 +654,14 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
     // credentials/invalid), the request still goes out with the current token,
     // which the server accepts; a sign-in sheet then is for nothing.
 
+    /// Sends a GET for library A through the completion entry and returns when
+    /// its completion has run (the executor calls it exactly once).
+    private func getA() async {
+        await withCheckedContinuation { (finished: CheckedContinuation<Void, Never>) in
+            executor.GET(apiURL_A) { @Sendable _ in finished.resume() }
+        }
+    }
+
     /// Signs library A in with a token that expires `in` seconds from now.
     private func setTokenA(expiringIn seconds: TimeInterval) {
         libraryProvider.switchToA()
@@ -686,10 +694,8 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
         await executor.resetRefreshAttemptCount()
         let apiAuth = stubRefusedRefreshAndAcceptingAPI()
 
-        for request in 1...2 {
-            let done = expectation(description: "GET \(request) completes")
-            executor.GET(apiURL_A) { @Sendable _ in done.fulfill() }
-            await fulfillment(of: [done], timeout: 5.0)
+        for _ in 1...2 {
+            await getA()
             await drainMainQueueAsync()
         }
 
@@ -721,9 +727,7 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
         await executor.resetRefreshAttemptCount()
         _ = stubRefusedRefreshAndAcceptingAPI()
 
-        let done = expectation(description: "GET completes")
-        executor.GET(apiURL_A) { @Sendable _ in done.fulfill() }
-        await fulfillment(of: [done], timeout: 5.0)
+        await getA()
         await drainMainQueueAsync()
 
         XCTAssertEqual(signInPresentations.value, 1)
