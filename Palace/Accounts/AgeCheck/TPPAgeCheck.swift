@@ -13,12 +13,13 @@ protocol TPPAgeCheckValidationDelegate: AnyObject, Sendable {
     func didFailAgeCheck()
 }
 
-/// How an age-check request ended. `dismissed` means the sheet closed without
-/// an answer; callers that act on an under-age answer must not act on it.
+/// How an age-check request ended. `unanswered` covers a sheet closed without an
+/// answer and a check that could not run (no library, details missing or late);
+/// callers that act on an under-age answer must not act on it.
 @objc enum TPPAgeCheckOutcome: Int {
     case aboveAgeLimit
     case belowAgeLimit
-    case dismissed
+    case unanswered
 }
 
 @objc protocol TPPAgeCheckVerifying {
@@ -65,7 +66,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
     ///   - presentAgeVerification: shows the age-check screen. Tests pass a spy
     ///     so the screen never reaches the host app's window.
     ///   - readinessTimeout: bound on the account-readiness wait; on timeout
-    ///     the check completes with `false`, as for a failed load.
+    ///     the check reports `.unanswered`, as for a failed load.
     init(ageCheckChoiceStorage: TPPAgeCheckChoiceStorage,
          presentAgeVerification: @escaping @MainActor (UIViewController) -> Void = { TPPPresentationUtils.safelyPresent($0) },
          readinessTimeout: TimeInterval = Account.defaultReadinessTimeout) {
@@ -95,9 +96,9 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
         // The age check is a gate fired before catalog rendering:
         //   1. `.detailsLoaded`: queue `continueAgeRequirementCheck` on
         //      `serialQueue` directly.
-        //   2. `.detailsFailed`: complete false on `serialQueue`.
+        //   2. `.detailsFailed` / `.detailsEvicted`: report `.unanswered` on `serialQueue`.
         //   3. Otherwise: await `awaitReady(timeout:)` in a Task; a timeout
-        //      completes false, like a failed load.
+        //      reports `.unanswered`, like a failed load.
         // The fast path must enqueue immediately so `didCompleteAgeCheck`'s
         // serial-queue work sees the queued handlers (TPPAgeCheckTests.testAge*).
         // The non-Sendable provider and completion travel in one box.
@@ -105,7 +106,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
                                           completion: completion)
 
         guard let currentAccount = currentLibraryAccountProvider.currentAccount else {
-            serialQueue.async { callbacks.completion?(.belowAgeLimit) }
+            serialQueue.async { callbacks.completion?(.unanswered) }
             return
         }
 
@@ -121,12 +122,12 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
         case .detailsFailed, .detailsEvicted:
             // Treat both terminals identically here: age-check cannot
             // proceed without `AccountDetails`, so a failed load AND an
-            // evicted account both short-circuit to `completion(false)`.
+            // evicted account both short-circuit to `.unanswered`.
             // Disambiguation matters for the auth-doc driver
             // (`AccountsManager.driveCurrentAccountAuthDocIfNeeded`), but
             // for the consumer side a missing details payload is a
             // missing details payload regardless of why.
-            serialQueue.async { callbacks.completion?(.belowAgeLimit) }
+            serialQueue.async { callbacks.completion?(.unanswered) }
         case .notLoaded, .basicInfoLoaded, .detailsLoading:
             // Carry the non-Sendable `Account` across the `awaitReady()`
             // await boundary in a documented box (same posture as
@@ -139,7 +140,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
                 do {
                     accountDetails = try await accountBox.account.awaitReady(timeout: readinessTimeout)
                 } catch {
-                    self?.serialQueue.async { callbacks.completion?(.belowAgeLimit) }
+                    self?.serialQueue.async { callbacks.completion?(.unanswered) }
                     return
                 }
                 self?.serialQueue.async {
@@ -222,7 +223,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
         self.serialQueue.async { [weak self] in
             self?.isPresenting = false
             self?.ageCheckChoiceStorage.userPresentedAgeCheck = false
-            self?.completeWaitingRequests(.dismissed)
+            self?.completeWaitingRequests(.unanswered)
         }
     }
 

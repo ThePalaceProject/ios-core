@@ -306,3 +306,108 @@ final class TPPAgeCheckPresentationTests: XCTestCase {
         XCTAssertEqual(simplyeLibraryAccountProviderMock.currentAccount?.details?.userAboveAgeLimit, true)
     }
 }
+
+/// The outcome the Settings row acts on, from the real age check. A request that
+/// ends without an answer must say so, because an under-age answer removes the
+/// library's downloads and shelf.
+@MainActor
+final class TPPAgeCheckOutcomeTests: XCTestCase {
+    private var userAccountProvider: TPPUserAccountProviderMock!
+    private var libraryProvider: TPPCurrentLibraryAccountProviderMock!
+    private var presenter: AgeVerificationPresenterSpy!
+    private var savedUserAboveAgeLimit = false
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        libraryProvider = TPPCurrentLibraryAccountProviderMock()
+        userAccountProvider = TPPUserAccountProviderMock()
+        savedUserAboveAgeLimit = libraryProvider.currentAccount?.details?.userAboveAgeLimit ?? false
+        libraryProvider.currentAccount?.details?.userAboveAgeLimit = false
+        presenter = AgeVerificationPresenterSpy()
+    }
+
+    override func tearDownWithError() throws {
+        libraryProvider.currentAccount?.details?.userAboveAgeLimit = savedUserAboveAgeLimit
+        #if DEBUG
+        AccountStateStore.shared._resetAllForTesting()
+        #endif
+        try super.tearDownWithError()
+    }
+
+    func testDismissedSheet_ReportsUnanswered() throws {
+        let ageCheck = makeAgeCheck()
+        var outcomes: [TPPAgeCheckOutcome] = []
+        ageCheck.checkCurrentAccountAge(userAccountProvider: userAccountProvider,
+                                        currentLibraryAccountProvider: libraryProvider) { outcomes.append($0) }
+        ageCheck.flushPendingForTests()
+        drainMainQueue()
+
+        ageCheck.didFailAgeCheck()
+        ageCheck.flushPendingForTests()
+
+        XCTAssertEqual(outcomes, [.unanswered])
+    }
+
+    func testAnswerOfAge_ReportsAboveAgeLimit() throws {
+        XCTAssertEqual(try outcome(afterAnsweringBirthYear: Calendar.current.component(.year, from: Date()) - 30),
+                       [.aboveAgeLimit])
+    }
+
+    func testAnswerUnderAge_ReportsBelowAgeLimit() throws {
+        XCTAssertEqual(try outcome(afterAnsweringBirthYear: Calendar.current.component(.year, from: Date()) - 5),
+                       [.belowAgeLimit])
+    }
+
+    func testNoCurrentLibrary_ReportsUnanswered() async throws {
+        libraryProvider.currentAccount = nil
+        let outcomes = await outcomeWithoutSheet()
+        XCTAssertEqual(outcomes, [.unanswered])
+    }
+
+    func testLibraryDetailsFailedToLoad_ReportsUnanswered() async throws {
+        libraryProvider.currentAccount?._setState(.detailsFailed(.authDocumentFetchFailed(underlyingDescription: "test")))
+        let outcomes = await outcomeWithoutSheet()
+        XCTAssertEqual(outcomes, [.unanswered])
+    }
+
+    func testLibraryDetailsNotReadyInTime_ReportsUnanswered() async throws {
+        libraryProvider.currentAccount?._setState(.detailsLoading)
+        let outcomes = await outcomeWithoutSheet(readinessTimeout: 0.05)
+        XCTAssertEqual(outcomes, [.unanswered])
+    }
+
+    // MARK: - Helpers
+
+    private func makeAgeCheck(readinessTimeout: TimeInterval = 1) -> TPPAgeCheck {
+        TPPAgeCheck(ageCheckChoiceStorage: TPPAgeCheckChoiceStorageMock(),
+                    presentAgeVerification: presenter.present,
+                    readinessTimeout: readinessTimeout)
+    }
+
+    private func outcome(afterAnsweringBirthYear year: Int) throws -> [TPPAgeCheckOutcome] {
+        let ageCheck = makeAgeCheck()
+        var outcomes: [TPPAgeCheckOutcome] = []
+        ageCheck.checkCurrentAccountAge(userAccountProvider: userAccountProvider,
+                                        currentLibraryAccountProvider: libraryProvider) { outcomes.append($0) }
+        ageCheck.flushPendingForTests()
+        drainMainQueue()
+        ageCheck.didCompleteAgeCheck(year)
+        ageCheck.flushPendingForTests()
+        return outcomes
+    }
+
+    /// Paths that end before any sheet is shown; waits for the one outcome.
+    private func outcomeWithoutSheet(readinessTimeout: TimeInterval = 1) async -> [TPPAgeCheckOutcome] {
+        let ageCheck = makeAgeCheck(readinessTimeout: readinessTimeout)
+        let done = expectation(description: "outcome")
+        var outcomes: [TPPAgeCheckOutcome] = []
+        ageCheck.checkCurrentAccountAge(userAccountProvider: userAccountProvider,
+                                        currentLibraryAccountProvider: libraryProvider) {
+            outcomes.append($0)
+            done.fulfill()
+        }
+        await fulfillment(of: [done], timeout: 5)
+        XCTAssertEqual(presenter.presented.count, 0, "premise: no sheet on this path")
+        return outcomes
+    }
+}

@@ -571,9 +571,9 @@ class AccountDetailViewModel: NSObject, ObservableObject {
             currentLibraryAccountProvider: businessLogic,
             outcome: { [weak self] outcome in
                 Task { @MainActor in
-                    // Closing the sheet is not an answer: keep the patron's
-                    // downloads and shelf, and leave the row unverified.
-                    guard outcome != .dismissed else { return }
+                    // No answer (sheet closed, or the check could not run):
+                    // keep the patron's downloads and shelf, row unverified.
+                    guard outcome != .unanswered else { return }
                     let aboveAgeLimit = outcome == .aboveAgeLimit
                     account.details?.userAboveAgeLimit = aboveAgeLimit
                     if !aboveAgeLimit {

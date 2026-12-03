@@ -8,6 +8,7 @@
 //
 
 import XCTest
+import Combine
 import PalaceCatalog
 @testable import Palace
 
@@ -43,6 +44,9 @@ final class AccountDetailAgeCheckTests: PalaceTestCase {
         appContainer.accountsManager.account(libraryID)?.details?.userAboveAgeLimit = savedUserAboveAgeLimit
         seedCleanup?()
         seedCleanup = nil
+        #if DEBUG
+        AccountStateStore.shared._resetAllForTesting()
+        #endif
         ageCheck = nil
         appContainer = nil
         super.tearDown()
@@ -52,7 +56,7 @@ final class AccountDetailAgeCheckTests: PalaceTestCase {
         let viewModel = makeViewModel()
         viewModel.performAgeCheck()
 
-        try ageCheck.finish(with: .dismissed)
+        try ageCheck.finish(with: .unanswered)
         await drainMainActor()
 
         XCTAssertEqual(resetLibraries, [])
@@ -79,9 +83,56 @@ final class AccountDetailAgeCheckTests: PalaceTestCase {
         XCTAssertEqual(viewModel.selectedAccount?.details?.userAboveAgeLimit, true)
     }
 
+    /// With the real age check: the library's details never become ready, the
+    /// check gives up, and the shelf stays. No sheet was answered.
+    func testPerformAgeCheck_WhenLibraryDetailsTimeOut_KeepsDownloadsAndShelf() async throws {
+        let account = try XCTUnwrap(appContainer.accountsManager.account(libraryID))
+        account._setState(.detailsLoading)
+        let presenter = AgeVerificationPresenterSpy()
+        let realAgeCheck = TPPAgeCheck(ageCheckChoiceStorage: TPPAgeCheckChoiceStorageMock(),
+                                       presentAgeVerification: presenter.present,
+                                       readinessTimeout: 0.05)
+        let viewModel = makeViewModel(ageCheck: realAgeCheck)
+
+        viewModel.performAgeCheck()
+        try await Task.sleep(nanoseconds: 500_000_000)
+        realAgeCheck.flushPendingForTests()
+        await drainMainActor()
+
+        XCTAssertEqual(presenter.presented.count, 0, "premise: the check ends before any sheet")
+        XCTAssertEqual(resetLibraries, [])
+    }
+
+    /// An answer asks the current library to reload, so the catalog moves to the
+    /// feed for that answer.
+    func testPerformAgeCheck_WhenAnswered_RefreshesTheLibrary() async throws {
+        let viewModel = makeViewModel()
+        let recorder = AgeRowEventRecorder(accountsManager: appContainer.accountsManager)
+        viewModel.performAgeCheck()
+
+        try ageCheck.finish(with: .aboveAgeLimit)
+        await drainMainActor()
+        await drainMainQueueAsync()
+
+        XCTAssertTrue(recorder.libraryChanges.contains(.refreshRequested))
+    }
+
+    /// An unanswered check does not ask the library to reload.
+    func testPerformAgeCheck_WhenUnanswered_DoesNotRefreshTheLibrary() async throws {
+        let viewModel = makeViewModel()
+        let recorder = AgeRowEventRecorder(accountsManager: appContainer.accountsManager)
+        viewModel.performAgeCheck()
+
+        try ageCheck.finish(with: .unanswered)
+        await drainMainActor()
+        await drainMainQueueAsync()
+
+        XCTAssertFalse(recorder.libraryChanges.contains(.refreshRequested))
+    }
+
     // MARK: - Helpers
 
-    private func makeViewModel() -> AccountDetailViewModel {
+    private func makeViewModel(ageCheck: TPPAgeCheckVerifying? = nil) -> AccountDetailViewModel {
         let signedOut = TPPUserAccount.CredentialSnapshot(
             hasCredentials: false, hasAuthToken: false, authState: .loggedOut,
             barcode: nil, pin: nil, authToken: nil, authDefinition: nil, cookies: nil
@@ -96,7 +147,7 @@ final class AccountDetailAgeCheckTests: PalaceTestCase {
             drmAuthorizerProvider: { nil },
             credentialSnapshotProvider: { _ in signedOut },
             appNetwork: SignInAppNetworkSpy(),
-            ageCheck: ageCheck,
+            ageCheck: ageCheck ?? self.ageCheck,
             resetLibraryContent: { [weak self] in self?.resetLibraries.append($0) }
         )
     }
@@ -127,5 +178,20 @@ private final class AgeCheckOutcomeSpy: NSObject, TPPAgeCheckVerifying {
         let handler = try XCTUnwrap(pending, "premise: performAgeCheck must start an age check")
         pending = nil
         handler(outcome)
+    }
+}
+
+/// Records current-library events after it is created.
+@MainActor
+private final class AgeRowEventRecorder {
+    private(set) var libraryChanges: [CurrentLibraryChange] = []
+    private var cancellables = Set<AnyCancellable>()
+
+    init(accountsManager: AccountsManager) {
+        accountsManager.currentLibraryChangePublisher
+            .sink { [weak self] change in
+                MainActor.assumeIsolated { self?.libraryChanges.append(change) }
+            }
+            .store(in: &cancellables)
     }
 }
