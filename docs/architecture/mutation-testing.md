@@ -344,7 +344,7 @@ single-file mutation processes side by side in separate worktrees), never from
 
 **Isolation per worker** is what makes concurrency safe:
 - a dedicated **git worktree** so concurrent in-place mutate+revert edits never
-  collide (the worktree setup replicates the swarm Phase 0 Palace recipe —
+  collide (the worktree setup replicates the standard Palace worktree recipe —
   Carthage/Build *copied* not symlinked, `ios-audiobooktoolkit` a real submodule
   clone, the other submodules + adobe-rmsdk symlinked, gitignored secrets
   copied);

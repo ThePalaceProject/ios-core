@@ -120,7 +120,7 @@ Each check is recorded against the changed files only — pass/fail summary at t
 
 The mutation pass invokes `python3 scripts/palace_mutate.py` per changed Swift file, looking for ≥50% mutant kill rate (or ≥40% on legacy code with no characterization tests). Critical-path files (sign-in, borrow, download, DRM) require 100% kill rate.
 
-Maintainers additionally run through ForgeOS governance gates that hook into `git commit` / `git push` / `gh pr create` — that pipeline is local-only and outside contributors don't need it.
+Some maintainers run additional local hooks on `git commit` / `git push`. They are not part of this repository and outside contributors do not need them.
 
 ## Confidence Matrix
 

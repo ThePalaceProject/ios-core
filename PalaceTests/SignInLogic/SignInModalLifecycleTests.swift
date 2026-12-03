@@ -505,7 +505,7 @@ final class SignInModalLifecycleTests: XCTestCase {
         XCTAssertEqual(reauth.authenticateCallCount, initialCallCount + 1,
                        "TPPReauthenticator.authenticateCallCount must increment on each call")
         XCTAssertEqual(recorder.presentForCurrentAccountCallCount, 1,
-                       "Spy driver must receive exactly one present call — proves TPPReauthenticator routed through the AppContainer-injected seam (closes wall-failure cs_9a267b63)")
+                       "Spy driver must receive exactly one present call — proves TPPReauthenticator routed through the AppContainer-injected seam")
         XCTAssertEqual(recorder.capturedLibraryIDs, ["lib-wiring-test"],
                        "Spy driver must receive the libraryID resolved by the spy's currentAccountIDProvider — pinning the wiring goes end-to-end")
     }

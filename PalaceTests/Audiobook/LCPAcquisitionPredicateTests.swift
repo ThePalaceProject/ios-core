@@ -127,10 +127,10 @@ final class LCPAcquisitionPredicateTests: XCTestCase {
         // narrow + `hasLCPAcquisition` recursive — was the PP-4407 bug shape,
         // so equivalence is locked here.
         XCTAssertTrue(LCPAudiobooks.canOpenBook(book),
-                      "canOpenBook MUST agree with hasLCPAcquisition on Marketplace fixtures — swarm_162a3219 closed the PP-4407 class")
+                      "canOpenBook MUST agree with hasLCPAcquisition on Marketplace fixtures")
         XCTAssertEqual(LCPAudiobooks.canOpenBook(book),
                        LCPAudiobooks.hasLCPAcquisition(book),
-                       "canOpenBook and hasLCPAcquisition must agree on all LCP fixtures post-swarm_162a3219")
+                       "canOpenBook and hasLCPAcquisition must agree on all LCP fixtures")
     }
 
     // NOTE: there is deliberately no doubly-nested (depth-2) test. Stopping

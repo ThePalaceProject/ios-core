@@ -15,7 +15,7 @@ Usage:
   python3 scripts/fetch-crashlytics.py                  # Fetch and display
   python3 scripts/fetch-crashlytics.py --save           # Fetch, display, save baseline
   python3 scripts/fetch-crashlytics.py --compare        # Fetch and compare against last baseline
-  python3 scripts/fetch-crashlytics.py --json           # Output as JSON (for CI/ForgeOS)
+  python3 scripts/fetch-crashlytics.py --json           # Output as JSON (for CI)
   python3 scripts/fetch-crashlytics.py --days 30        # Custom lookback window (default: 90)
 
 Baseline stored at: ~/.palace/crashlytics-baseline.json

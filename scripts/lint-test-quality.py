@@ -117,8 +117,7 @@ FLAKE_PATTERNS = [
     # mocks under PalaceTests/Mocks/ (CatalogAPIMock, CatalogRepositoryMock,
     # NetworkClientMock — `try await Task.sleep(nanoseconds: UInt64(delay
     # * 1e9))`) requires a separate FLAKE-004 rule with file-scope allow-
-    # listing. Tracking as Phase 2 follow-up per cs_2e842c4e and cs_6afc8b96
-    # QA reviewer findings (rev_9cbd0540, rev_5acda1bf).
+    # listing. Not covered by this rule yet.
     (r'\b(Thread\.sleep|usleep|nanosleep)\b|(?<![\w.])sleep\(\s*\d',
      "FLAKE-001: Raw sleep in test. Replace with a deterministic Task-join seam "
      "(retain the fire-and-forget Task under an XCTest gate and await its handle — "

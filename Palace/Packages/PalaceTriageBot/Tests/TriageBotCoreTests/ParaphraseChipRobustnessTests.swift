@@ -171,7 +171,7 @@ final class ParaphraseChipRobustnessTests: XCTestCase {
     /// The floor that stops the chip-invariance test above from weakening
     /// itself. That test compares chips against each other, so a phrasing that
     /// regresses to BLIND on every chip satisfies it vacuously — the worst
-    /// outcome would have been the quietest. Raised by SoD review.
+    /// outcome would have been the quietest. Raised in review.
     ///
     /// Asserted per intent rather than per phrasing: a single phrasing may
     /// legitimately be beyond the catalog's wording (several are, and they are
@@ -223,7 +223,7 @@ final class ParaphraseChipRobustnessTests: XCTestCase {
     /// The reachability floor above only asserts ≥1 cell per intent, which is
     /// loose for the four single-chip intents the chip-invariance test skips
     /// entirely — `audiobook-hang` could fall 6/6 → 1/6 with nothing failing.
-    /// Raised by SoD review, and the objection that stopped me gating the rate
+    /// Raised in review, and the objection that stopped me gating the rate
     /// does not apply here: an authored corpus cannot support a QUALITY claim
     /// ("the bot answers 70% of real patrons"), but it can support a
     /// DON'T-REGRESS claim ("this wording answered yesterday and must today").

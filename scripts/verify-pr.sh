@@ -73,9 +73,7 @@
 #   mutant on a user-money path.
 #
 # Designed to be called by:
-#   - Claude Code agents before PR creation
-#   - forgeos-session.sh evidence (comprehensive mode; maintainer-only, now at
-#     ~/harness/stacks/ios/forgeos/)
+#   - developers and agents before PR creation
 #   - CI workflows for gating
 
 set -uo pipefail
@@ -1764,8 +1762,7 @@ else
   COV_JSON=$("$HARNESS_BIN" srd coverage --json 2>/dev/null)
   # A missing sidecar is absent infrastructure, not code drift — failing here
   # false-reds EVERY branch (incl. develop) on machines where the hand-curated
-  # matrix was never created or was orphaned by a project rename (Heka dogfood
-  # finding R8, 2026-07-05). Detect via the structured JSON error field (NOT
+  # matrix was never created or was orphaned by a project rename. Detect via the structured JSON error field (NOT
   # stderr-string matching — wording drift would route to the false-drift
   # branch below, because empty fr_gaps/missing/stale parse as all-zeros).
   COV_ERR=$(printf '%s' "$COV_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin).get('error',''))" 2>/dev/null || echo "unparseable")

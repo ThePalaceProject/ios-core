@@ -198,8 +198,7 @@ allowed_max() {  # echoes the cap for a path, or nothing
 # B2: the scan is driven by `find`, so an allowlist entry whose file has moved
 # or been deleted is simply never consulted — the cap evaporates with no signal.
 # Combined with a relocation into a package that was the whole silent-laundering
-# path. Absence must not render as success (.forgeos/wall-failures/
-# 2026-08-24-exemption-spanning-absence-categories.md).
+# path. Absence must not render as success.
 # A DUPLICATE path is a silent weakening, and it defeated the live-allowlist
 # test: `allowed_max()` is first-match-wins while the test's parser is
 # last-match-wins, so an entry with a raised cap placed ABOVE the real one gave

@@ -1,10 +1,10 @@
 # PalaceAuth
 
-Pure-Swift authentication primitives extracted from `Palace/SignInLogic/`. Hosts the auth state machine reducer (`AuthReducer`), `TokenRequest` (Basic-Auth bearer-token exchange), the SAML helper's protocol-based core (`TPPSAMLHelper`), front-end input validation (`TPPUserAccountFrontEndValidation`), the `URLResponse` re-auth classifier extension, and (3.2.0 swarm_66819d80) the input-driven `AuthErrorClassifier` + `AuthCoordinator` actor.
+Pure-Swift authentication primitives extracted from `Palace/SignInLogic/`. Hosts the auth state machine reducer (`AuthReducer`), `TokenRequest` (Basic-Auth bearer-token exchange), the SAML helper's protocol-based core (`TPPSAMLHelper`), front-end input validation (`TPPUserAccountFrontEndValidation`), the `URLResponse` re-auth classifier extension, and (3.2.0) the input-driven `AuthErrorClassifier` + `AuthCoordinator` actor.
 
 Depends on `PalaceLogging`, `PalaceNetwork`, and `PalaceCatalog`. Heavy main-target collaborators (`TPPSignInBusinessLogic`, `Account`, `AccountsManager`, `TPPUserAccount`) stay in the app target and are reached through narrow public protocols (`UniversalLinksProviding`, `TPPLibraryAccountReadable`, `TPPSignInValidationContext`, `SAMLAuthContext`, `SAMLWebViewPresenting`, plus the coordinator's `Reauthenticating`, `SignInModalPresenting`, `TPPUserAccountReading`, `TPPUserAccountWriting`, `TPPCurrentLibraryAccountProviding`) declared in this package.
 
-## 3.2.0 auth-decision surface (swarm_66819d80, Module A)
+## 3.2.0 auth-decision surface
 
 The single seam every network consumer and every re-auth caller will hit
 in 3.2.0:
