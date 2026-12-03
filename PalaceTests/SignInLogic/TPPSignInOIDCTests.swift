@@ -550,7 +550,7 @@ final class OIDCCallbackHandlingTests: XCTestCase {
                        "OIDC callback should extract patron_info")
         // The callback handler is synchronous and starts validation in a task,
         // so the hand-off is observed by joining that task and checking the
-        // request it fired, not by the in-flight validating flag (PP-5301).
+        // request it fired, not by the in-flight validating flag.
         await businessLogic._awaitSignInWorkForTesting()
         XCTAssertEqual(networkExecutor.executedRequestURLs.count, 1,
                        "the extracted token must be validated against the CM")
@@ -1369,7 +1369,7 @@ final class OAuthSAMLRedirectRegressionTests: XCTestCase {
                        "OAuth redirect through handleRedirectURL must still work")
         // The callback handler is synchronous and starts validation in a task,
         // so the hand-off is observed by joining that task and checking the
-        // request it fired, not by the in-flight validating flag (PP-5301).
+        // request it fired, not by the in-flight validating flag.
         await businessLogic._awaitSignInWorkForTesting()
         XCTAssertEqual(networkExecutor.executedRequestURLs.count, 1,
                        "the extracted token must be validated against the CM")
@@ -1388,7 +1388,7 @@ final class OAuthSAMLRedirectRegressionTests: XCTestCase {
                        "SAML redirect through handleRedirectURL must still work")
         // The callback handler is synchronous and starts validation in a task,
         // so the hand-off is observed by joining that task and checking the
-        // request it fired, not by the in-flight validating flag (PP-5301).
+        // request it fired, not by the in-flight validating flag.
         await businessLogic._awaitSignInWorkForTesting()
         XCTAssertEqual(networkExecutor.executedRequestURLs.count, 1,
                        "the extracted token must be validated against the CM")

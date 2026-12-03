@@ -2,7 +2,7 @@
 //  DeveloperSettingsViewModelTests.swift
 //  PalaceTests
 //
-//  PP-4788: covers the SwiftUI Developer Settings view model that replaced
+//  Covers the SwiftUI Developer Settings view model that replaced
 //  TPPDeveloperSettingsTableViewController. Two behavior surfaces matter:
 //  (1) the feature-flag local overrides must write THROUGH to the same
 //  UserDefaults keys RemoteFeatureFlags reads (a flip here must be
@@ -52,7 +52,7 @@ final class DeveloperSettingsEngineeringTierTests: XCTestCase {
             "A 'receipt'-named URL whose file is absent is a dev/sim build — tools must show")
     }
 
-    /// PP-5382: staff check test-mode libraries in the App Store build, so that
+    /// Staff check test-mode libraries in the App Store build, so that
     /// build keeps the hidden-libraries toggle and nothing else.
     func testLibrarySettingsRows_AppStoreBuild_ShowsOnlyHiddenLibraries() {
         XCTAssertEqual(
@@ -80,11 +80,11 @@ final class DeveloperSettingsViewModelOverrideTests: XCTestCase {
         // but `AccountsManager` can still round-trip TPPKeychain, so this guards
         // against SecItem -34018.
         //
-        // It is a safety net, NOT a CI carve-out: `b57b3af43` (PP-5058) signs
+        // It is a safety net, NOT a CI carve-out: `b57b3af43` signs
         // the test host ad-hoc and `CODE_SIGNING_ALLOWED=YES`, so the keychain
         // works on CI and these tests report real verdicts there. An earlier
         // version of this comment said they only ran locally, which would have
-        // made the PP-4963 toggle gate below look unenforced on the board.
+        // made the toggle gate below look unenforced on the board.
         try KeychainAvailability.skipIfUnavailable()
         suiteName = "test.DeveloperSettings.\(ProcessInfo.processInfo.globallyUniqueString)"
         testDefaults = UserDefaults(suiteName: suiteName)
@@ -174,11 +174,11 @@ final class DeveloperSettingsViewModelOverrideTests: XCTestCase {
             "Bypass Rating Eligibility must persist to its local-override key")
     }
 
-    // PP-2677: side loading shipped in 3.3.0 with NO writer for its local
+    // Side loading shipped in 3.3.0 with NO writer for its local
     // override outside tests, so the Settings section it gates was unreachable
     // in any build. These pin the toggle that makes it reachable.
 
-    /// PP-4963 — this `didSet` is the ONLY production writer of the flag the
+    /// This `didSet` is the ONLY production writer of the flag the
     /// position trace reads, and nulling its body left 121 tests green.
     ///
     /// Without it the instrument is unreachable in the field: the toggle moves,
@@ -246,7 +246,7 @@ final class DeveloperSettingsViewModelOverrideTests: XCTestCase {
     /// The row must show the stored state on open. Without the init read-back
     /// the switch renders OFF over a trace that is ON, and a tester toggling it
     /// to "turn it on" silently turns it off.
-    /// PP-5285: the cover-labels toggle persists to the setting the cover reads.
+    /// The cover-labels toggle persists to the setting the cover reads.
     func testCoverLabelsToggle_writesThroughToDebugSettings() {
         let scoped = DebugSettings(defaults: testDefaults)
         let vm = makeViewModel(debugSettings: scoped)

@@ -441,7 +441,7 @@ final class OverdriveFulfillmentTests: XCTestCase {
         XCTAssertFalse(AudiobookPlaybackRecoveryReducer.isResourceUnavailable(from: nil))
     }
 
-    // MARK: - PP-4800: re-fulfill poll state classification (drives re-open vs unavailable)
+    // MARK: - Re-fulfill poll state classification (drives re-open vs unavailable)
     //
     // awaitDownloadSuccessful polls the registry after triggering the download-center
     // re-fulfillment; overdriveRefulfillOutcome is the pure state→outcome mapping it

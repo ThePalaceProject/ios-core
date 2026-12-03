@@ -2,7 +2,7 @@
 //  ReaderEditingActions.swift
 //  Palace
 //
-//  PP-4297: Single decision point for the Readium editing-action list both
+//  Single decision point for the Readium editing-action list both
 //  readers (EPUB and PDF) hand to their navigator configuration. Gating on
 //  `TPPBook.isDRMProtected` here keeps the EPUB and PDF reader call sites
 //  consistent — adding a new DRM scheme only requires updating the

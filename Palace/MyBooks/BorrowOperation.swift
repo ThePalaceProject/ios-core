@@ -3,7 +3,7 @@
 //  Palace
 //
 //  The borrow lifecycle: Adobe activation, the borrow fetch, response
-//  evaluation (PP-4178 Loan→Hold race), registry update, and the failure
+//  evaluation (the Loan→Hold race), registry update, and the failure
 //  tail. `BorrowReducerCore` decides the success and failure plans; this
 //  type runs them (retries, OIDC silent reauth, coordinator, sign-in modal).
 //
@@ -69,7 +69,7 @@ final class BorrowOperation: @unchecked Sendable {
 
     /// Presents a borrow error alert. Production wraps
     /// `TPPAlertUtils.alertWithDetails(...)` + `presentFromViewControllerOrNil`,
-    /// which carries the "View Error Details" report (PP-3439).
+    /// which carries the "View Error Details" report.
     /// Tests stub to assert the path was hit without UIKit.
     private let presentBorrowErrorAlert: BorrowErrorAlertPresenting
 
@@ -77,7 +77,7 @@ final class BorrowOperation: @unchecked Sendable {
     /// `DownloadProgressReporter.publishAndAnnounceError`. A failed borrow never
     /// reaches the registry, so this is the only signal that lets
     /// `BookDetailViewModel` leave the optimistic `.downloading` state
-    /// `startDownloadAfterAuth` wrote (PP-5407). Published with
+    /// `startDownloadAfterAuth` wrote. Published with
     /// `presentsAlert: false` because the alert above is already on screen.
     private let publishBorrowError: @MainActor (DownloadErrorInfo) -> Void
 
@@ -96,7 +96,7 @@ final class BorrowOperation: @unchecked Sendable {
     /// coordinator is single-flight process-wide, not per book.
     private let authCoordinator: AuthCoordinator?
 
-    /// Run once a borrow succeeds: the app-rating secondary trigger (PP-4088).
+    /// Run once a borrow succeeds: the app-rating secondary trigger.
     /// Injected rather than reaching `AppContainer.production()`, which builds
     /// the full DI graph on the main actor and deadlocked @MainActor tests.
     private let onBorrowSucceeded: @MainActor () -> Void
@@ -211,7 +211,7 @@ final class BorrowOperation: @unchecked Sendable {
             try await BorrowAdobeActivationStep.run(
                 setProcessing: { [bookRegistry] in bookRegistry.setProcessing($0, for: bookIdentifier) },
                 activate: { [adobeDRMService] in try await adobeDRMService.ensureDeviceActivated(licensorGracePeriod: $0) },
-                // PP-3649: activation failure must show a clear error; without
+                // Activation failure must show a clear error; without
                 // this the spinner just clears and the patron sees nothing.
                 onFailure: { [weak self] error in
                     // The activation path already mapped Adobe's code to a
@@ -277,7 +277,7 @@ final class BorrowOperation: @unchecked Sendable {
             for effect in postEffects {
                 switch effect {
                 case .failWithRaceError:
-                    // PP-4178: registry is already updated to the hold state; now
+                    // Registry is already updated to the hold state; now
                     // throw so the catch block surfaces the borrow-failed alert.
                     let raceError = mapping.error ?? .bookRegistry(.holdCopyUnavailable)
                     Task { [errorActivityTracker] in await errorActivityTracker.log(
@@ -449,7 +449,7 @@ final class BorrowOperation: @unchecked Sendable {
             }
             Log.info(#file, "OIDC silent re-auth succeeded, retrying borrow for '\(book.title)'")
             // One awaited retry with the breaker still armed: a second failure
-            // shows an error rather than re-authenticating again (PP-5359).
+            // shows an error rather than re-authenticating again.
             do {
                 return try await borrowAsync(book, attemptDownload: attemptDownload)
             } catch {
@@ -563,7 +563,7 @@ final class BorrowOperation: @unchecked Sendable {
             // Retry once with the breaker still armed: if the retry fails
             // again it shows an error instead of signing in again. Clearing it
             // here let an identity provider with a live session re-prompt and
-            // retry without end (PP-5359). A successful borrow clears it.
+            // retry without end. A successful borrow clears it.
             do {
                 return try await self.borrowAsync(book, attemptDownload: attemptDownload)
             } catch {
@@ -617,7 +617,7 @@ final class BorrowOperation: @unchecked Sendable {
                 }
 
                 Log.info(#file, "\(authLabel) re-auth completed, retrying borrow for '\(book.title)'")
-                // Breaker stays armed for the retry (PP-5359).
+                // Breaker stays armed for the retry.
                 self.retainRetryForTesting(Task { [weak self] in
                     do {
                         _ = try await self?.borrowAsync(book, attemptDownload: attemptDownload)

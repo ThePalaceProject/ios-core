@@ -1,6 +1,6 @@
 //  TPPNetworkExecutorConcurrencyTests.swift
 //
-//  PP-4769 (crash abfef568, EXC_BAD_ACCESS in `objc_release` at the tail of
+//  Crash abfef568 (EXC_BAD_ACCESS in `objc_release` at the tail of
 //  `executeRequest`, driven by many concurrent calls from async continuations).
 //  Fires many concurrent requests through the production completion path
 //  (`TPPNetworkExecutor` -> `TPPNetworkResponder` -> `NYPLResult`) with

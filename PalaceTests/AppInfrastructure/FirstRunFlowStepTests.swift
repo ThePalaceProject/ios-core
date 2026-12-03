@@ -1,8 +1,8 @@
 //
 //  FirstRunFlowStepTests.swift
 //
-//  PP-5220: the decision behind "does this patron see the library picker?" It
-//  can leave a new patron with no library, or with stacked pickers (PP-4329, a
+//  The decision behind "does this patron see the library picker?" It
+//  can leave a new patron with no library, or with stacked pickers (seen on a
 //  fresh install on iOS 26.4.2). The inputs are finite, so they are asserted as
 //  a table rather than as scenarios.
 //
@@ -31,7 +31,7 @@ final class FirstRunFlowStepTests: XCTestCase {
 
     // MARK: - The picker appears once and only once
     //
-    // PP-4329: the catalog load posts up to eight notifications in worst-case
+    // The catalog load posts up to eight notifications in worst-case
     // fallback paths, and every one of them re-enters this decision.
 
     func testOncePresented_NothingElseCanPresentAgain() {

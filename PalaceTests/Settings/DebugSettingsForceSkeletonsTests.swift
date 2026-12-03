@@ -4,7 +4,7 @@
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
-//  Covers the `DebugSettings.forceSkeletons` QA/dev override (PP-4797). The
+//  Covers the `DebugSettings.forceSkeletons` QA/dev override. The
 //  flag forces every first-load skeleton gate ON so the transient loading
 //  placeholders can be inspected on the sim. Tests exercise the injectable
 //  seam so they never touch `UserDefaults.standard`.

@@ -2,7 +2,7 @@
 //  ScreenTimerVisibilityTests.swift
 //  PalaceTests
 //
-//  Screen-update timers ask ActivityPolicy (PP-5508): the player's audio-wait
+//  Screen-update timers ask ActivityPolicy: the player's audio-wait
 //  ticker and the preview countdown stop while nothing shows them and resume
 //  when the app is visible again.
 //

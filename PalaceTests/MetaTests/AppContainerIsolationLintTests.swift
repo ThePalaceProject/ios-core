@@ -328,7 +328,7 @@ final class AppContainerIsolationLintTests: XCTestCase {
       let vios = violations(in: source)
       if vios.isEmpty { continue }
       failures.append(
-        "\(relPath): \(vios.count) non-exempt `AppContainer.production()` reference\(vios.count == 1 ? "" : "s") — use `makeTestAppContainer()` from PalaceTests/Support/TestAppContainerFactory.swift, or add `// MIGRATED-DEFERRED: swarm_47883816 — <reason>` to the line if production() resolution IS the test contract"
+        "\(relPath): \(vios.count) non-exempt `AppContainer.production()` reference\(vios.count == 1 ? "" : "s") — use `makeTestAppContainer()` from PalaceTests/Support/TestAppContainerFactory.swift, or add `// MIGRATED-DEFERRED: <reason>` to the line if production() resolution IS the test contract"
       )
       // Show first few example lines so the failure is actionable.
       for (lineNo, line) in vios.prefix(3) {
@@ -338,9 +338,9 @@ final class AppContainerIsolationLintTests: XCTestCase {
 
     if !failures.isEmpty {
       XCTFail(
-        "AppContainer.production() lint violation — swarm_47883816 work package A:\n\n"
+        "AppContainer.production() lint violation:\n\n"
         + failures.joined(separator: "\n")
-        + "\n\nTo migrate: replace `AppContainer.production().X` with `appContainer.X` and add `let appContainer = makeTestAppContainer()` to setUp (or inline). For per-site exemption, add `// MIGRATED-DEFERRED: swarm_47883816 — <reason>` at end of the line."
+        + "\n\nTo migrate: replace `AppContainer.production().X` with `appContainer.X` and add `let appContainer = makeTestAppContainer()` to setUp (or inline). For per-site exemption, add `// MIGRATED-DEFERRED: <reason>` at end of the line."
       )
     }
   }
@@ -390,7 +390,7 @@ final class AppContainerIsolationLintTests: XCTestCase {
   func testLintRespectsPerLineExemptionMarker() {
     let exempted = """
     func sut() {
-        let testContainer = AppContainer.production().withSignInModalSheetPresenter(spy) // MIGRATED-DEFERRED: swarm_47883816 — withSignInModalSheetPresenter() returns a struct derived FROM the production cache; the seam itself is the SUT.
+        let testContainer = AppContainer.production().withSignInModalSheetPresenter(spy) // MIGRATED-DEFERRED: withSignInModalSheetPresenter() returns a struct derived FROM the production cache; the seam itself is the SUT.
     }
     """
     let vios = violations(in: exempted)
@@ -436,7 +436,7 @@ final class AppContainerIsolationLintTests: XCTestCase {
   /// violator — a louder failure mode than letting them pass.
   func testDeferredListFileIsLoaded() {
     XCTAssertFalse(Self.deferredFiles.isEmpty,
-                   "Expected A-deferred-files.txt to load with at least one entry. Most likely the file is not in this checkout rather than the resolver being wrong — it is a gate INPUT and must be tracked; it previously lived under gitignored `.forgeos/swarms/` and vanished for every fresh checkout.")
+                   "Expected A-deferred-files.txt to load with at least one entry. Most likely the file is not in this checkout rather than the resolver being wrong — it is a gate INPUT and must be tracked; a gitignored location would leave every fresh checkout without it.")
     // The deferred list should be a reasonable size (not 0, not the entire
     // repo). A growing-over-time deferred list is a smell, but baseline must
     // be reachable.

@@ -101,7 +101,7 @@ struct AudiobookDataManagerStore: Codable {
     }
 }
 
-/// The app's one play-time uploader (`AppContainer.playtimeUploader`, PP-5508).
+/// The app's one play-time uploader (`AppContainer.playtimeUploader`).
 /// Sends on `uploadTriggers` and on reconnect. An entry leaves the queue only
 /// when the server answers for it; while its send is in flight no other
 /// trigger sends it again.

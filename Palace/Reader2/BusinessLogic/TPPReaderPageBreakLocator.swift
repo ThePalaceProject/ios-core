@@ -3,7 +3,7 @@
 //  The Palace Project
 //
 //  Finds the print page the patron is currently on, for the DAISY nav-310
-//  "Where am I?" announcement (PP-4527).
+//  "Where am I?" announcement.
 //
 //  Reads page-break markers from the rendered DOM, because Readium's
 //  `locate(link)` sets no progression for fragmented page-list hrefs, so a
@@ -32,7 +32,7 @@ enum TPPReaderPageBreakLocator {
     /// Deliberately walks elements and reads `epub:type` with `getAttribute`
     /// rather than selecting on it. Readium's spine documents are parsed as XML,
     /// where a namespaced CSS attribute selector such as `[epub\:type]` matches
-    /// nothing (see PP-4531).
+    /// nothing.
     static func collectCandidatesJavaScript() -> String {
         """
         (function() {

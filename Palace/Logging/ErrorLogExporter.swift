@@ -27,7 +27,7 @@ actor ErrorLogExporter {
     private let accountsManager: AccountsManager
     private let bookRegistry: TPPBookRegistryProvider
     /// The library and hashed patron reference for the device-info block, the
-    /// same context the problem-report emails carry (PP-4818).
+    /// same context the problem-report emails carry.
     private let supportContext: @MainActor @Sendable () -> SupportReportContext
 
     init(

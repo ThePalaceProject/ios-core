@@ -84,7 +84,7 @@ protocol AudiobookSessionManaging: AnyObject {
     func openAudiobook(_ book: TPPBook, startPlaying: Bool) async -> Result<Void, AudiobookSessionError>
 
     /// Opens an audiobook, invoking `onLoadingShellPresented` (at most once) as
-    /// soon as the loading shell is presented, before the PP-4542 content
+    /// soon as the loading shell is presented, before the content
     /// download wait, so a presenting caller can dismiss its own UI. The
     /// protocol-extension default forwards to the 2-arg witness above.
     @discardableResult

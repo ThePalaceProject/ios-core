@@ -478,14 +478,28 @@ merge_into_results() {  # bundles... -> $OUT/TestResults.xcresult; absent paths 
 # relaunch below runs all of them again, coverage included. When it recorded a
 # test failure, or its results cannot be read, it is merged as before and the
 # shard fails, so a failure is never dropped with the bundle.
+# The same holds for a pass that was not interrupted but whose bundle xcodebuild
+# did not finish saving (exit 73, "Could not write the 1_Test action log", run
+# 46961702529), or that has no coverage report for another reason: it is set
+# aside the same way, and in its message "unsaved" replaces "interrupted".
 INTERRUPTED_FAILED=0
-set_aside_if_interrupted() {  # $1 = bundle, $2 = the log of the run that wrote it, $3 = 1 if interrupted
-    local bundle="$1" log="$2" interrupted="$3" name status=0
+set_aside_if_interrupted() {  # $1 = bundle, $2 = log, $3 = 1 if interrupted, $4 = exit code
+    local bundle="$1" log="$2" interrupted="$3" rc="${4:-0}" name status=0 unsaved=""
     name="$(basename "$bundle" .xcresult)"
-    [ "$interrupted" -eq 1 ] && [ -d "$bundle" ] || return 0
+    [ -d "$bundle" ] || return 0
+    if [ "$interrupted" -ne 1 ]; then
+        if [ "$rc" -eq 73 ]; then unsaved="xcodebuild exit 73: it did not finish saving the bundle"
+        elif ! xcrun xccov view --report --only-targets "$bundle" >/dev/null 2>&1; then unsaved="its bundle has no coverage report"
+        fi
+        [ -n "$unsaved" ] || return 0
+    fi
     if ! xcrun xcresulttool get test-results tests --path "$bundle" > "$OUT/$name-tests.json"; then
         INTERRUPTED_FAILED=1
-        echo "::error title=Interrupted pass unreadable::shard $SHARD, $name pass: xcodebuild was interrupted and its result bundle cannot be read, so whether a test failed is unknown. Failing the shard."
+        if [ -n "$unsaved" ]; then
+            echo "::error title=Unsaved pass unreadable::shard $SHARD, $name pass: ${unsaved}, and its result bundle cannot be read, so whether a test failed is unknown. Failing the shard."
+        else
+            echo "::error title=Interrupted pass unreadable::shard $SHARD, $name pass: xcodebuild was interrupted and its result bundle cannot be read, so whether a test failed is unknown. Failing the shard."
+        fi
         return 0
     fi
     local verdict in_flight failed discounted=""
@@ -493,7 +507,17 @@ set_aside_if_interrupted() {  # $1 = bundle, $2 = the log of the run that wrote 
     if [ "$status" -ne 0 ]; then
         INTERRUPTED_FAILED=1
         failed=$(printf '%s\n' "$verdict" | sed -n 's/^failed //p' | paste -sd, -)
-        echo "::error title=Interrupted pass recorded a test failure::shard $SHARD, $name pass: xcodebuild was interrupted after a test failed (${failed:-unreadable verdict, status $status}). Its bundle stays in the results, and the shard fails."
+        if [ -n "$unsaved" ]; then
+            echo "::error title=Unsaved pass recorded a test failure::shard $SHARD, $name pass: ${unsaved}, after a test failed (${failed:-unreadable verdict, status $status}). Its bundle stays in the results, so the shard's coverage is incomplete, and the shard fails."
+        else
+            echo "::error title=Interrupted pass recorded a test failure::shard $SHARD, $name pass: xcodebuild was interrupted after a test failed (${failed:-unreadable verdict, status $status}). Its bundle stays in the results, and the shard fails."
+        fi
+        return 0
+    fi
+    if [ -n "$unsaved" ]; then
+        echo "::warning title=Pass not saved; its classes run again::shard $SHARD, $name pass: ${unsaved}, with no test failure recorded. A bundle without a coverage report would leave the run's coverage unreadable, so it is kept in partial/ instead of the shard results, and every class it was given is relaunched below."
+        mv "$bundle" "$OUT/$name-unsaved.xcresult"
+        keep_partial "$OUT/$name-unsaved.xcresult" "$log"
         return 0
     fi
     in_flight=$(printf '%s\n' "$verdict" | sed -n 's/^in-flight //p' | paste -sd, -)
@@ -530,8 +554,8 @@ if [ ${#SERIAL_ARGS[@]} -gt 0 ]; then
     SERIAL_LOG="$PASS_LOG"
     SERIAL_INTERRUPTED=$PASS_INTERRUPTED
 fi
-if [ ${#PARALLEL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/parallel.xcresult" "$PARALLEL_LOG" "$PARALLEL_INTERRUPTED"; fi
-if [ ${#SERIAL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/serial.xcresult" "$SERIAL_LOG" "$SERIAL_INTERRUPTED"; fi
+if [ ${#PARALLEL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/parallel.xcresult" "$PARALLEL_LOG" "$PARALLEL_INTERRUPTED" "$PARALLEL_EXIT"; fi
+if [ ${#SERIAL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/serial.xcresult" "$SERIAL_LOG" "$SERIAL_INTERRUPTED" "$SERIAL_EXIT"; fi
 
 merge_into_results "$OUT/parallel.xcresult" "$OUT/serial.xcresult"
 if [ -d "$OUT/TestResults.xcresult" ]; then
@@ -542,6 +566,41 @@ fi
 
 TEST_EXIT=0
 if [ "$PARALLEL_EXIT" -ne 0 ] || [ "$SERIAL_EXIT" -ne 0 ]; then TEST_EXIT=1; fi
+
+# A relaunch bundle that xcodebuild did not finish saving (exit 73, "Could not
+# write the 1_Test action log", run 46961702529) has its results but no coverage
+# report, and merging it leaves the whole run's coverage unreadable. Such a
+# bundle is kept in partial/ instead of merged, so its classes stay missing from
+# the shard results and verify-shard fails the shard; this names them first,
+# with any test that failed in it.
+keep_relaunch_if_saved() {  # $1 = bundle, $2 = log, $3 = exit, rest = its -only-testing args
+    local bundle="$1" log="$2" rc="$3" pass name why="" failed=""
+    shift 3
+    [ -d "$bundle" ] || return 0
+    if [ "$rc" -eq 73 ]; then why="xcodebuild exit 73: it did not finish saving the bundle"
+    elif ! xcrun xccov view --report --only-targets "$bundle" >/dev/null 2>&1; then why="its bundle has no coverage report"
+    fi
+    if [ -z "$why" ]; then RELAUNCH_BUNDLES+=("$bundle"); return 0; fi
+    # Its own name in partial/, so it does not replace a crashed bundle of the same pass.
+    pass="$(basename "$bundle" .xcresult)"
+    name="$pass-unsaved"
+    mv "$bundle" "$OUT/$name.xcresult"
+    bundle="$OUT/$name.xcresult"
+    local results="Its test results could not be read."
+    if xcrun xcresulttool get test-results tests --path "$bundle" > "$OUT/$name-tests.json" 2>/dev/null; then
+        results=""
+        failed=$(python3 -c 'import json,sys
+def walk(n):
+    if n.get("nodeType") == "Test Case" and n.get("result") == "Failed":
+        yield n.get("nodeIdentifier") or n.get("name")
+    for c in n.get("children", []): yield from walk(c)
+d = json.load(open(sys.argv[1]))
+print(",".join(f for t in d.get("testNodes", []) for f in walk(t)))' "$OUT/$name-tests.json" 2>/dev/null)
+    fi
+    local classes="${*#-only-testing:}"
+    echo "::error title=Relaunch results not saved::shard $SHARD, $pass: ${why}. Its results are kept in partial/$name.xcresult, not merged, so these classes count as not run: ${classes// /, }.${failed:+ Tests failed in it: $failed.}${results:+ $results}"
+    keep_partial "$bundle" "$log"
+}
 
 # relaunch: a test runner that never connects or dies ("The test runner hung
 # before establishing connection", "(ipc/mig) server died") takes the classes it
@@ -582,14 +641,14 @@ if [ "$LOST_COUNT" -gt 0 ] && [ "$RELAUNCH_SKIPPED" -eq 0 ]; then
         e=$PASS_EXIT
         if [ "$e" -ne 0 ]; then RELAUNCH_EXIT=$e; fi
         if [ "$PASS_INTERRUPTED" -eq 1 ]; then RELAUNCH_INTERRUPTED=1; fi
-        if [ -d "$OUT/relaunch-parallel.xcresult" ]; then RELAUNCH_BUNDLES+=("$OUT/relaunch-parallel.xcresult"); fi
+        keep_relaunch_if_saved "$OUT/relaunch-parallel.xcresult" "$PASS_LOG" "$e" "${LOST_PARALLEL[@]}"
     fi
     if [ ${#LOST_SERIAL[@]} -gt 0 ]; then
         run_pass "$OUT/relaunch-serial.xcresult" retry -parallel-testing-enabled NO "${LOST_SERIAL[@]}"
         e=$PASS_EXIT
         if [ "$e" -ne 0 ]; then RELAUNCH_EXIT=$e; fi
         if [ "$PASS_INTERRUPTED" -eq 1 ]; then RELAUNCH_INTERRUPTED=1; fi
-        if [ -d "$OUT/relaunch-serial.xcresult" ]; then RELAUNCH_BUNDLES+=("$OUT/relaunch-serial.xcresult"); fi
+        keep_relaunch_if_saved "$OUT/relaunch-serial.xcresult" "$PASS_LOG" "$e" "${LOST_SERIAL[@]}"
     fi
     echo "Relaunch exit code: $RELAUNCH_EXIT"
     if [ ${#RELAUNCH_BUNDLES[@]} -gt 0 ]; then

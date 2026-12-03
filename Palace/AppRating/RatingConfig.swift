@@ -2,7 +2,7 @@
 //  RatingConfig.swift
 //  Palace
 //
-//  Tunable thresholds for the app-rating eligibility policy (PP-4088).
+//  Tunable thresholds for the app-rating eligibility policy.
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 
@@ -26,7 +26,7 @@ struct RatingConfig: Equatable {
   /// Maximum number of times the prompt may ever be displayed to a patron.
   let lifetimePromptCap: Int
 
-  /// Recommended defaults (PP-4088). Used whenever Remote Config has not
+  /// Recommended defaults. Used whenever Remote Config has not
   /// supplied a value.
   static let fallback = RatingConfig(
     minSessions: 5,

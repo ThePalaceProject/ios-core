@@ -2,7 +2,7 @@
 //  ChapterScrubberModelTests.swift
 //  The Palace Project
 //
-//  PP-5006: behavior spec for the EPUB chapter scrubber's pure position model.
+//  Behavior spec for the EPUB chapter scrubber's pure position model.
 //
 
 import XCTest

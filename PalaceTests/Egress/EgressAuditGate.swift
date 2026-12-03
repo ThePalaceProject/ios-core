@@ -106,6 +106,9 @@ enum EgressAuditAllowlist {
               reason: "PP-5639: AccountAwareNetworkTests' second fixture library"),
         Entry(.authorizationToThirdPartyHost, host: "example.com", path: "/\(uuid)",
               reason: "PP-5639: executor tests' fixture library"),
+        Entry(.authorizationToThirdPartyHost, host: "catalog.example", path: "/(a|b|tab|launch)/\(uuid)",
+              reason: "AppContainerOwnedServicesTests and LaunchRequestsTests' catalog fetches; on a simulator "
+                + "with a signed-in library they carry that library's token"),
 
         // Token endpoints of fixture accounts (Basic credentials by design).
         Entry(.authorizationToThirdPartyHost, host: "token.example.com", path: "/\(uuid)/oauth/token",

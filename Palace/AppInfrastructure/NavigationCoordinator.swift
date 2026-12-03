@@ -14,7 +14,7 @@ enum AppRoute: Hashable {
     case pdf(BookRoute)
     case audio(BookRoute)
     case epub(BookRoute)
-    /// PP-4161: in-app WKWebView reader for `text/html;profile=streaming-media`
+    /// In-app WKWebView reader for `text/html;profile=streaming-media`
     /// titles. Pushed (mirrors Reader2/Reader3) rather than sheet-presented
     /// so back-gesture / swipe-down dismiss behaves the same as the other
     /// readers and the route appears in NavigationPath for back-stack support.
@@ -160,7 +160,7 @@ final class NavigationCoordinator: ObservableObject {
 
     /// Pops ONLY when the audiobook player is actually the top route.
     ///
-    /// PP-4542: opening a new audiobook while a previous session is still bound
+    /// Opening a new audiobook while a previous session is still bound
     /// tears that session down via `stopPlayback(dismissPhoneUI: true)` →
     /// `dismissPlayerOnPhone` → pop. But if the previous player's screen was
     /// already gone (the user navigated back, then opened a different title),
@@ -184,9 +184,6 @@ final class NavigationCoordinator: ObservableObject {
     /// arriving from another tab, where the tab transition hides the collapse.
     /// A pop the patron can SEE happen animates: re-tapping the tab they are
     /// already on, and being sent to the root of the tab they are already on.
-    /// (Until PP-5051 this flag existed for the tab-switch reset, which ran
-    /// concurrently with SwiftUI's cross-tab transition and tore; that reset is
-    /// gone.)
     func popToRoot(animated: Bool = true) {
         guard !path.isEmpty else { return }
         isTopRouteAudio = false
@@ -218,7 +215,7 @@ final class NavigationCoordinator: ObservableObject {
 
     /// Pushes an audio route. Clears the stack only when the top is already an audio route
     /// (e.g. switching to another audiobook), so that opening from book detail keeps the stack
-    /// and "My Books" in the player returns to book detail instead of catalog (PP-3783).
+    /// and "My Books" in the player returns to book detail instead of catalog.
     func pushAudioRoute(_ route: BookRoute) {
         Log.debug(#file, "📍 NavigationCoordinator.pushAudioRoute(\(route.id)) - Current path count: \(path.count), isTopRouteAudio: \(isTopRouteAudio)")
 

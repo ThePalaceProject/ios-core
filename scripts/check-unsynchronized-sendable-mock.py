@@ -4,7 +4,7 @@ check-unsynchronized-sendable-mock.py — detector for the segv-class of
 2026-07-04: a test mock declared `@unchecked Sendable` with unsynchronized
 mutable state, driven concurrently by at least one test.
 
-The failure shape (wall entry .forgeos/wall-failures/2026-07-05-sync-mock-race.md):
+The failure shape:
   1. A mock in PalaceTests/Mocks/ conforms `@unchecked Sendable` (usually
      because the production protocol is Sendable) but guards none of its
      mutable `var` state with a lock/queue/actor.

@@ -31,12 +31,12 @@ public final class CatalogRepository: CatalogRepositoryProtocol, @unchecked Send
     private let api: CatalogAPI
 
     /// How many feeds the patron has read, and how many format-entry lists,
-    /// stay in memory; the least recently read is dropped first (PP-5585).
+    /// stay in memory; the least recently read is dropped first.
     static let readFeedLimit = 100
 
     /// How many preloaded facet feeds the patron has not opened stay in
     /// memory; the oldest is dropped first, and a preload never drops a read
-    /// feed. Each load preloads up to five facets (PP-5585).
+    /// feed. Each load preloads up to five facets.
     static let preloadedFeedLimit = 40
 
     private static let lastAppLaunchKey = "CatalogRepository.lastAppLaunch"
@@ -229,7 +229,7 @@ public final class CatalogRepository: CatalogRepositoryProtocol, @unchecked Send
 
     /// Drops the in-memory feed and format-entries maps. The app calls this
     /// from its one memory warning handler; the package does not observe the
-    /// warning itself (PP-5580).
+    /// warning itself.
     // PUBLIC_INTENT: called by the app target's memory warning handler and tests.
     public func releaseInMemoryCaches() {
         Log.info(#file, "Memory warning received — clearing in-memory catalog cache (disk cache preserved)")
@@ -581,7 +581,7 @@ public final class CatalogRepository: CatalogRepositoryProtocol, @unchecked Send
 }
 
 /// Feeds the patron has read and feeds preloaded ahead of time, kept in two
-/// tiers with separate limits (PP-5585). Read entries drop the least recently
+/// tiers with separate limits. Read entries drop the least recently
 /// read first; preloads drop the oldest first and never drop a read entry.
 /// Reading a preload moves it to the read tier. `contains` and `peek` do not
 /// count as reads. Not thread-safe: `CatalogRepository` keeps it inside its

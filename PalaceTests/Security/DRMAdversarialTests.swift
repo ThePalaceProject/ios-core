@@ -126,7 +126,7 @@ final class DRMAdversarialTests: XCTestCase {
         #endif
     }
 
-    /// PP-3649 contract: after activation moved ahead of fulfillment, an
+    /// Contract: with device activation done before fulfillment, an
     /// Adobe "no authorization present" callback must NOT reauthenticate or
     /// present anything — it only logs, because reaching it means the device
     /// was deauthorized mid-download (rare) and a modal there is confusing.

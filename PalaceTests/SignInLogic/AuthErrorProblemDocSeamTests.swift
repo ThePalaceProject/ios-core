@@ -2,7 +2,7 @@
 //  AuthErrorProblemDocSeamTests.swift
 //  PalaceTests
 //
-//  Regression guard for PP-3956. Locks in the cross-class contract that every
+//  Regression guard. Locks in the cross-class contract that every
 //  auth-path NSError constructed from an HTTP error body carries the RFC 7807
 //  problem document forward to `userFacingSignInError`, so the sign-in UI shows
 //  the server-supplied reason (e.g. "Expired Card") rather than the generic

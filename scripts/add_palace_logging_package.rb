@@ -8,7 +8,8 @@
 
 require 'xcodeproj'
 
-PROJECT_PATH = '/Users/mauricework/PalaceProject/ios-core/Palace.xcodeproj'
+PROJECT_PATH = ENV['PROJECT_PATH'] ||
+               File.expand_path('../Palace.xcodeproj', __dir__)
 PACKAGE_RELATIVE = 'Palace/Packages/PalaceLogging'
 PACKAGE_NAME = 'PalaceLogging'
 LOGGING_GROUP_PATH = 'Palace/Logging'

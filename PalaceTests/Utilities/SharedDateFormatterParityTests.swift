@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Pins the date strings and parsed dates produced through shared formatters
-//  (PP-5498) to the output of the per-call formatters they replaced.
+// to the output of the per-call formatters they replaced.
 //
 
 import XCTest
@@ -39,7 +39,7 @@ final class SharedDateFormatterParityTests: XCTestCase {
         try body()
     }
 
-    // MARK: - Reference implementations (the per-call formatters before PP-5498)
+    // MARK: - Reference implementations (the per-call formatters the shared ones replaced)
 
     private func legacyRFC3339String(_ date: Date) -> String {
         let formatter = DateFormatter()

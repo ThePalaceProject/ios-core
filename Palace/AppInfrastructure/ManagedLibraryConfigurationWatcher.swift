@@ -1,5 +1,5 @@
 //
-//  PP-5070 — notices a managed configuration that arrives or changes after
+//  Notices a managed configuration that arrives or changes after
 //  launch. Apple does not guarantee the configuration is present before first
 //  launch, and an MDM can change it while the app runs, so the first-run read
 //  alone is not enough.

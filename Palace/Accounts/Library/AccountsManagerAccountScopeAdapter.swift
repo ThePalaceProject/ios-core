@@ -22,8 +22,8 @@ final class AccountsManagerAccountScopeAdapter: AccountScopeProviding, @unchecke
         self.accountsManager = accountsManager
     }
 
-    /// Same synchronous read the facade captured at every mutation dispatch
-    /// (PP-4129 capture discipline); `currentAccount?.uuid` == `currentAccountId`.
+    /// Same synchronous read the facade captured at every mutation dispatch;
+    /// `currentAccount?.uuid` == `currentAccountId`.
     var currentAccountID: String? { accountsManager.currentAccount?.uuid }
 
     /// Both a selection and a reload request clear and reload the registry.

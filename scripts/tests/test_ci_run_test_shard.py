@@ -206,6 +206,21 @@ XCODEBUILD = textwrap.dedent("""\
         sleep 0.1
       done
     fi
+    # STUB_MAIN_SAVE_FAIL=parallel|serial: that main pass runs its classes, then
+    # cannot save its bundle, with no interrupt: no coverage report, exit 73.
+    if [ "${STUB_MAIN_SAVE_FAIL:-}" = "$kind" ] && [ -z "$stage" ] && [ ! -e "$STUB_LOG.mainsave" ]; then
+      touch "$STUB_LOG.mainsave" "$bundle/nocoverage"
+      echo "Error saving invocation record to resultBundlePath: Could not write the 1_Test action log because the log hasn't finished recording"
+      exit 73
+    fi
+    # STUB_RELAUNCH_SAVE_FAIL: a relaunch runs its classes, then cannot save its
+    # bundle: no coverage report, and exit 73 (=exit0: exits 0 regardless).
+    if [ -n "${STUB_RELAUNCH_SAVE_FAIL:-}" ] && [ "$stage" = relaunch ]; then
+      touch "$bundle/nocoverage"
+      echo "Error saving invocation record to resultBundlePath: Could not write the 1_Test action log because the log hasn't finished recording"
+      [ "$STUB_RELAUNCH_SAVE_FAIL" = "exit0" ] && exit 0
+      exit 73
+    fi
     if [ -n "${STUB_RERUN_SAVE_FAIL:-}" ] && [ -n "${any_rerun:-}" ]; then
       touch "$bundle/nocoverage"
       [ "$STUB_RERUN_SAVE_FAIL" = "nobundle" ] && rm -f "$bundle/cases"
@@ -1271,6 +1286,110 @@ def test_a_relaunch_cut_off_by_the_budget_says_so(env):
     assert r.returncode == 1
     assert "::error title=Runner failure not recovered::" in r.stdout
     assert "120s shard budget interrupted the relaunch" in r.stdout
+
+
+def _unsaved_relaunch_errors(r):
+    return [l for l in r.stdout.splitlines() if "::error title=Relaunch results not saved::" in l]
+
+
+def test_an_unsaved_relaunch_bundle_is_not_merged_and_the_shard_fails(env):
+    """Run 46961702529 shard 1: a kill and lost classes in the parallel pass, a
+    relaunch cut off by the budget (exit 73, no coverage), then a second chance
+    that passed. The relaunch bundle was merged and the shard went green while
+    the report job found no coverage."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_DROP="TenPrintCoverTests/T", STUB_KILL="PalaceTests/A",
+             STUB_INTERRUPT="relaunch", STUB_INTERRUPT_RAN="1")
+    assert r.returncode == 1, r.stdout
+    assert not _results_lack_coverage(tmp_path)
+    assert "relaunch-parallel-unsaved.xcresult" in _partial(tmp_path)
+    errors = _unsaved_relaunch_errors(r)
+    assert len(errors) == 1 and "TenPrintCoverTests/T" in errors[0] and "exit 73" in errors[0]
+    assert _report(tmp_path)["missing"] == ["TenPrintCoverTests/T"]
+    assert "Shard 0 passed" not in r.stdout
+
+
+@pytest.mark.parametrize("mode", ["73", "exit0"])
+def test_a_relaunch_that_could_not_save_its_bundle_is_not_merged(env, mode):
+    """Exit 73 after the tests ran, or a bundle without a coverage report."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_HANG="PalaceTests/A", STUB_RELAUNCH_SAVE_FAIL=mode)
+    assert r.returncode == 1, r.stdout
+    assert not _results_lack_coverage(tmp_path)
+    assert "relaunch-parallel-unsaved.xcresult" in _partial(tmp_path)
+    errors = _unsaved_relaunch_errors(r)
+    assert len(errors) == 1 and "PalaceTests/A" in errors[0]
+    assert ("exit 73" if mode == "73" else "no coverage report") in errors[0]
+    assert _report(tmp_path)["missing"] == ["PalaceTests/A"]
+
+
+def test_a_failure_in_an_unsaved_relaunch_bundle_is_named(env):
+    """The bundle is kept out of the results, so its failed tests are reported."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_HANG="PalaceTests/A", STUB_INTERRUPT="relaunch",
+             STUB_INTERRUPT_RAN="1", STUB_INTERRUPT_FAILED="1")
+    assert r.returncode == 1
+    errors = _unsaved_relaunch_errors(r)
+    assert len(errors) == 1 and "failed in it: A/t()" in errors[0]
+    assert "could not be read" not in errors[0]
+    assert "shard 0, relaunch-parallel:" in errors[0]
+
+
+def test_an_unsaved_serial_relaunch_is_kept_out_too(env):
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_HANG="PalaceTests/Iso", STUB_RELAUNCH_SAVE_FAIL="73")
+    assert r.returncode == 1, r.stdout
+    assert "relaunch-serial-unsaved.xcresult" in _partial(tmp_path)
+    assert not _results_lack_coverage(tmp_path)
+    assert _report(tmp_path)["missing"] == ["PalaceTests/Iso"]
+
+
+def test_an_unreadable_unsaved_relaunch_says_its_results_could_not_be_read(env):
+    """Without this a reader cannot tell 'no test failed' from 'unreadable'."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_HANG="PalaceTests/A", STUB_INTERRUPT="relaunch",
+             STUB_INTERRUPT_UNREADABLE="1")
+    assert r.returncode == 1
+    errors = _unsaved_relaunch_errors(r)
+    assert len(errors) == 1 and "test results could not be read" in errors[0]
+
+
+def test_an_unsaved_main_pass_is_set_aside_and_its_classes_relaunched(env):
+    """Exit 73 with no interrupt: the bundle has its results but no coverage, so
+    merging it would leave the run's coverage unreadable."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_MAIN_SAVE_FAIL="parallel")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not _results_lack_coverage(tmp_path)
+    assert "parallel-unsaved.xcresult" in _partial(tmp_path)
+    relaunch = _calls(tmp_path)[-1]
+    assert _selection(relaunch) == ["-only-testing:PalaceTests/A", "-only-testing:TenPrintCoverTests/T"]
+    assert "::warning title=Pass not saved; its classes run again::" in r.stdout
+
+
+def test_an_unsaved_main_pass_whose_relaunch_is_unsaved_too_fails(env):
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_MAIN_SAVE_FAIL="serial", STUB_RELAUNCH_SAVE_FAIL="73")
+    assert r.returncode == 1, r.stdout
+    assert not _results_lack_coverage(tmp_path)
+    assert _report(tmp_path)["missing"] == ["PalaceTests/Iso"]
+
+
+def test_a_kill_in_an_unsaved_main_pass_is_not_excused_by_the_second_chance(env):
+    """The #1964 shape on the main pass: a kill, a bundle that was not saved, then
+    a second chance that passes. The shard must not go green without coverage."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_MAIN_SAVE_FAIL="parallel", STUB_KILL="PalaceTests/A")
+    assert r.returncode == 1, r.stdout
+
+
+def test_a_relaunch_that_saved_normally_is_merged(env):
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_HANG="PalaceTests/A")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not _unsaved_relaunch_errors(r)
+    assert not _results_lack_coverage(tmp_path)
+    assert _partial(tmp_path) == []
 
 
 def test_a_relaunch_that_was_not_interrupted_does_not_blame_the_budget(env):

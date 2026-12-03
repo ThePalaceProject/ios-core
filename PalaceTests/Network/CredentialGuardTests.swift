@@ -61,7 +61,7 @@ final class TokenRequestCredentialGuardTests: XCTestCase {
         }
     }
 
-    /// Empty password is valid for pinless libraries (PP-4045).
+    /// Empty password is valid for pinless libraries.
     /// Libraries like Wolcott Public Library and Bentley Memorial Library
     /// do not require a PIN. Basic Auth sends "barcode:" with empty password.
     func testExecute_EmptyPassword_PinlessLogin_MakesNetworkCall() async {
@@ -369,7 +369,7 @@ final class TokenRequestCredentialGuardTests: XCTestCase {
 /// Stubbed-transport executor whose token reads and writes go to a
 /// keychain-free mock account. With the production accounts manager, a
 /// successful `executeTokenRefresh` stores a real token on the shared current
-/// account, and once it expires later tests that gate on it fail (PP-5295).
+/// account, and once it expires later tests that gate on it fail.
 @MainActor
 private func makeStubbedExecutorWithIsolatedAccount() -> TPPNetworkExecutor {
     let config = URLSessionConfiguration.ephemeral

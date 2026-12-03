@@ -2,7 +2,7 @@
 //  AudiobookPositionTraceRecorderTests.swift
 //  PalaceTests
 //
-//  PP-4963 — orchestration around the two pure policies. The decisions are
+//  Orchestration around the two pure policies. The decisions are
 //  tabled in `AudiobookPositionTraceTests`; what is pinned here is the wiring
 //  that makes those decisions mean anything.
 //
@@ -126,7 +126,7 @@ final class AudiobookPositionTraceRecorderTests: XCTestCase {
     ///
     /// Without this, unwiring the save hook would make the instrument report
     /// `.dry` for every healthy locked session — manufacturing the exact
-    /// finding PP-4963 exists to test for.
+    /// finding the instrument exists to test for.
     func testSaveIsRecorded_soAHealthySessionIsNotReportedDry() {
         let recorder = makeRecorder()
 
@@ -498,7 +498,7 @@ final class AudiobookPositionTraceRecorderTests: XCTestCase {
         XCTAssertEqual(store.writeCount, 1, "a tick just short of the interval is absorbed")
     }
 
-    /// The scenario PP-4963 exists to catch, in the shape where the instrument
+    /// The scenario the instrument exists to catch, in the shape where the instrument
     /// is ALSO impaired — and the one the first version of this refactor
     /// reported as healthy.
     ///

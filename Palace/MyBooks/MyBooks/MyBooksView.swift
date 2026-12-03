@@ -141,7 +141,7 @@ struct MyBooksView: View {
 
     private var searchBar: some View {
         HStack {
-            // PP-4421: explicit prompt with `.secondary` foreground overrides
+            // Explicit prompt with `.secondary` foreground overrides
             // the default `.placeholderText` (~30% gray) that reads as
             // disabled. Entered text retains its own .foregroundColor.
             TextField(DisplayStrings.searchBooks, text: $model.searchQuery,
@@ -183,12 +183,9 @@ struct MyBooksView: View {
     }
 
     private var leadingBarButton: some View {
-        // PP-4821 / PP-5066: the Palace icon is static branding only. Library
-        // switching lives solely in Settings. PP-4821 changed this on the Catalog
-        // and missed My Books and Holds, so the switcher stayed reachable on two
-        // of the three screens carrying the icon — and announced itself to
-        // VoiceOver as "Switch Library" on exactly those two. Matches
-        // CatalogView: a plain image, not a Button, hidden from VoiceOver.
+        // The Palace icon is static branding only. Library
+        // switching lives solely in Settings. Matches CatalogView and Holds: a
+        // plain image, not a Button, hidden from VoiceOver.
         ImageProviders.MyBooksView.myLibraryIcon
             .frame(minWidth: 44, minHeight: 44)
             .accessibilityHidden(true)
@@ -226,7 +223,7 @@ struct MyBooksView: View {
         VStack(spacing: 20) {
             ContentUnavailableView {
                 // Icon intentionally removed for now (was `systemImage:
-                // "books.vertical"`, added in #1203/PP-4747). Copy unchanged — a
+                // "books.vertical"`, added in #1203). Copy unchanged — a
                 // plain title `Text` renders the same words without the SF Symbol.
                 Text(DisplayStrings.emptyViewTitle)
             } description: {

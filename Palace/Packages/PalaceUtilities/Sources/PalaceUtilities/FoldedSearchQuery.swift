@@ -2,7 +2,7 @@
 //  FoldedSearchQuery.swift
 //  PalaceUtilities
 //
-//  PP-5021: match the text a patron meant, not the characters iOS substituted.
+//  Match the text a patron meant, not the characters iOS substituted.
 //
 
 import Foundation

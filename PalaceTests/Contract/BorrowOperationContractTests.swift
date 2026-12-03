@@ -103,7 +103,7 @@ final class BorrowOperationContractTests: XCTestCase {
                 callLog.record("attemptOIDCReauth", args: [:])
                 return false
             },
-            // The app-rating secondary trigger (PP-4088) is an injected seam,
+            // The app-rating secondary trigger is an injected seam,
             // default `{}` in production. The contract pins that a *successful*
             // borrow fires it (in order: after `fetchBook`, before `startDownload`),
             // so record it here — otherwise the effect runs the no-op default and
@@ -157,7 +157,7 @@ final class BorrowOperationContractTests: XCTestCase {
         ContractSnapshot.assert(log, named: "attemptDownloadFalse_onSuccessfulBorrow_doesNotCallStartDownload")
     }
 
-    /// A streaming-HTML title has no downloadable asset (PP-4161), so a
+    /// A streaming-HTML title has no downloadable asset, so a
     /// successful borrow must NOT emit startDownload even with attemptDownload:true.
     /// E2's `BorrowReducerCore` must reproduce this skip.
     func test_borrowAsync_borrowSucceeded_streamingHTML_skipsStartDownload() async throws {
@@ -221,7 +221,7 @@ final class BorrowOperationContractTests: XCTestCase {
     // MARK: - Hold response contract
 
     /// When the borrow response carries `.reserved` availability (CM
-    /// Loan→Hold race, PP-4178), BorrowOperation:
+    /// Loan→Hold race), BorrowOperation:
     ///   - registers `.holding` state
     ///   - announces start (via silent service — not in log)
     ///   - throws `.holdRequeued(position: 1)` (the reserved fixture's position)

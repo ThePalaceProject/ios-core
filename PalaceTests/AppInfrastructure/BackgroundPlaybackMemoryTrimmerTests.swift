@@ -4,7 +4,7 @@
 //
 //  A trim runs once per background period, only while the app is in the
 //  background with an audiobook playing; a return to the foreground restores
-//  what views still hold (PP-5581).
+//  what views still hold.
 //
 
 import Combine

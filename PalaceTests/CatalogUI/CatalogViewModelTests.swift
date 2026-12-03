@@ -6,7 +6,7 @@ import PalaceNetwork
 @testable import Palace
 @testable import PalaceBookModel
 
-// Offline/reconnect branching (PP-4578) is driven by the shared
+// Offline/reconnect branching is driven by the shared
 // `MockReachability` test double (PalaceTests/Mocks/MockReachability.swift).
 
 // MARK: - CatalogState Tests
@@ -176,7 +176,7 @@ final class CatalogViewModelStateMachineTests: PalaceTestCase {
     }
 
     /// Inject a deterministic reachability so the offline-vs-error decision does
-    /// not depend on the test host's live network (PP-4578). Defaults to
+    /// not depend on the test host's live network. Defaults to
     /// connected so pre-existing error-path tests keep asserting `.error`.
     private func createViewModel(reachability: Reachability = MockReachability(initiallyConnected: true)) -> CatalogViewModel {
         CatalogViewModel(
@@ -273,7 +273,7 @@ final class CatalogViewModelStateMachineTests: PalaceTestCase {
                                     "forceRefresh must invoke the repository at least once")
     }
 
-    // MARK: - Offline State (PP-4578)
+    // MARK: - Offline State
 
     func testLoad_WhenOffline_TransitionsToOffline() async {
         mockRepository.loadTopLevelCatalogError = NSError(domain: "test", code: -1009)
@@ -408,7 +408,7 @@ final class CatalogViewModelStateMachineTests: PalaceTestCase {
 
     /// Coming back to the foreground after a background trim keeps the catalog
     /// screen and fetches nothing: the trim drops the repository's in-memory
-    /// feeds, and the view model still holds the one it shows (PP-5581).
+    /// feeds, and the view model still holds the one it shows.
     func testForegroundAfterBackgroundTrim_keepsTheScreen_withoutAFetch() async throws {
         let api = CatalogAPIMock()
         api.stubbedFeeds[testURL] = Self.makeGroupedCatalogFeed()

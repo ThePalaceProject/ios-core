@@ -219,7 +219,7 @@ final class DebugSettings: @unchecked Sendable {
 
     // MARK: - Debug-simulation marker
 
-    /// Unmistakable banner stamped onto every simulated debug error. PP-4454
+    /// Unmistakable banner stamped onto every simulated debug error.
     /// follow-up: a QA tester left the "Simulate Borrow Error" toggle on and
     /// reported the resulting fake 500 as a real server bug, because the alert
     /// was indistinguishable from a genuine failure. The marker leads the alert
@@ -298,7 +298,7 @@ final class DebugSettings: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Keys.badgeLoggingEnabled) }
     }
 
-    // MARK: - Audiobook Position Trace (PP-4963)
+    // MARK: - Audiobook Position Trace
 
     /// Whether the audiobook position trace writes its per-book local log.
     ///
@@ -310,7 +310,7 @@ final class DebugSettings: @unchecked Sendable {
     ///
     /// The fleet-side Crashlytics detector is NOT gated on this — it emits at
     /// most one event per foreground return, carries no book or patron
-    /// identity, and is what actually answers PP-4963 at scale.
+    /// identity, and is what actually measures audiobook position loss at scale.
     var isAudiobookPositionTraceEnabled: Bool {
         get { defaults.bool(forKey: Keys.audiobookPositionTrace) }
         set {
@@ -324,7 +324,7 @@ final class DebugSettings: @unchecked Sendable {
         }
     }
 
-    // MARK: - Cover Format and DRM Labels (PP-5285)
+    // MARK: - Cover Format and DRM Labels
 
     /// Read directly by `BookImageView` through `@AppStorage`, so a change
     /// redraws covers already on screen.

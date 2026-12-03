@@ -1,5 +1,5 @@
 //
-//  PP-5070 — lets the Testing screen stand in for an MDM. It writes the same
+//  Lets the Testing screen stand in for an MDM. It writes the same
 //  `com.apple.configuration.managed` key an MDM writes, so everything
 //  downstream runs the production path; only the author is simulated.
 //

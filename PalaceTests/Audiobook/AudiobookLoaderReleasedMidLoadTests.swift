@@ -5,7 +5,7 @@
 //  The session manager awaits `load` with no timeout, so every open must end in
 //  a result. Closing a book mid-load cancels the loader (and drops the session
 //  manager's reference); these tests pin that a cancelled load still reports
-//  `.cancelled`, and that an uncancelled one reports its own result (PP-5302).
+//  `.cancelled`, and that an uncancelled one reports its own result.
 //
 
 import XCTest

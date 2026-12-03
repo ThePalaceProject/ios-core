@@ -144,7 +144,7 @@ struct HoldsView: View {
     private var emptyView: some View {
         ContentUnavailableView {
             // Icon intentionally removed for now (was `systemImage: "clock"`,
-            // added in #1203/PP-4747). Copy unchanged — a plain title `Text`
+            // added in #1203). Copy unchanged — a plain title `Text`
             // renders the same words without the SF Symbol above them.
             Text(DisplayStrings.emptyTitle)
         } description: {
@@ -156,7 +156,7 @@ struct HoldsView: View {
 
     /// Leading bar item: the Palace icon, branding only.
     private var leadingBarButton: some View {
-        // PP-4821 / PP-5066: library switching lives solely in Settings. PP-4821
+        // Library switching lives solely in Settings.
         // made this a plain image on the Catalog but missed Holds and My Books,
         // leaving the switcher reachable — and announced to VoiceOver as
         // "Switch Library" — on exactly the two screens it was removed from.

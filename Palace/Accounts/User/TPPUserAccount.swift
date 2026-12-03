@@ -465,7 +465,7 @@ private enum StorageKey: String {
             // self-heal block only fires when a subsequent 2xx response
             // happens to come back while this library is foregrounded.
             //
-            // Conditional on the token not being expired ALREADY (PP-5318).
+            // Conditional on the token not being expired ALREADY.
             // Unconditionally, this claimed a healthy session for a dead
             // token: it made the lapsed-token state unreachable, because
             // marking credentials stale and then writing an expired token
@@ -549,7 +549,7 @@ private enum StorageKey: String {
     /// Records a successful authentication, unless the credential now stored
     /// is a token that has already expired.
     ///
-    /// The guard matches the one in `setAuthToken` (PP-5318). Both production
+    /// The guard matches the one in `setAuthToken`. Both production
     /// writers call this immediately after writing the token —
     /// `TPPNetworkExecutor.executeTokenRefresh` and
     /// `TPPSignInBusinessLogic.updateUserAccount` — so an unconditional flip

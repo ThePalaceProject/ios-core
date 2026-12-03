@@ -187,7 +187,7 @@ final class AudiobookTrackCompletionTests: XCTestCase {
     }
 }
 
-// MARK: - PP-3596 Regression Tests
+// MARK: - Regression Tests
 
 /// The bug was that playbackStarted() was called unconditionally in setupNowPlayingInfoTimer()
 /// even when the player wasn't actually playing, causing time to be tracked incorrectly.

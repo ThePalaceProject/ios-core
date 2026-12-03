@@ -30,7 +30,7 @@ extension TPPConfiguration {
         // https://<host>/libraries/qa form.
         if isExplicitURL(raw) {
             guard let url = URL(string: raw) else { return nil }
-            // PP-4698: "Enable Hidden Libraries" (useBetaLibraries) requests the
+            // "Enable Hidden Libraries" (useBetaLibraries) requests the
             // hidden/testing libraries, expressed as availability=all. On the
             // explicit-URL branch the crawler is bypassed, so it is applied here
             // (the bare-host branch below stays on the crawler, which appends

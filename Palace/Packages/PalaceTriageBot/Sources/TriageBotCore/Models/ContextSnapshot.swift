@@ -54,7 +54,7 @@ public struct ContextSnapshot: Codable, Equatable, Sendable {
 
     /// The patron's library card barcode — captured for support to look up the
     /// account, but HASHED by the redactor before it lands here and OMITTED
-    /// from the outgoing ticket by default (PP-4807). The user opts in from the
+    /// from the outgoing ticket by default. The user opts in from the
     /// preview; even then only the hash is sent, never the raw card number.
     public let libraryBarcode: String?
 
@@ -103,7 +103,7 @@ public struct ContextSnapshot: Codable, Equatable, Sendable {
     }
 
     /// True for the all-"unknown" placeholder the reducer synthesizes when a
-    /// draft is assembled before the real context has loaded (PP-4811). Used to
+    /// draft is assembled before the real context has loaded. Used to
     /// decide whether a late-arriving `.contextLoaded` should be bound into an
     /// already-drafted ticket.
     public var isPlaceholder: Bool {

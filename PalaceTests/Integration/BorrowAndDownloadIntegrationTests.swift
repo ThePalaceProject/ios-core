@@ -231,7 +231,7 @@ class BorrowAndDownloadIntegrationTests: PalaceWiringTestCase {
     /// download state machine: starting a download while offline must
     /// short-circuit to `.downloadFailed` without spawning a hanging
     /// URLSession task. This is the integrated regression contract for
-    /// PP-4114.
+    /// starting a download offline.
     func testDownload_StartedWhileOffline_FailsImmediately_NoTaskSpawned() async {
         let offlineReach = MockReachability(initiallyConnected: false)
         let book = makeBook(identifier: "offline-start")
@@ -262,7 +262,7 @@ class BorrowAndDownloadIntegrationTests: PalaceWiringTestCase {
 
     // MARK: - SRS: REQ-INTG-BORROW-005 — Reachability drop mid-download fails active downloads
 
-    /// PP-4114 mid-flight: with downloads already in progress, a
+    /// Mid-flight: with downloads already in progress, a
     /// reachability drop must transition every active download to
     /// .downloadFailed within a deterministic window. Verifies the
     /// composition of:

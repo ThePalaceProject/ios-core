@@ -1,6 +1,6 @@
 //  LCPPDFDiskExtractTests.swift
 //
-//  PP-4454: an extract that crashed mid-write on a large LCP PDF left a partial
+//  An extract that crashed mid-write on a large LCP PDF left a partial
 //  file, and `cachedURL` checked only that the file existed, so the next open
 //  handed it to PDFKit ("Unable to load PDF file."). Pins the cache validation
 //  in `LCPPDFDiskExtract.cachedURL`: a minimum size, a `%PDF-` header, and

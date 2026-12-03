@@ -2,7 +2,7 @@
 //  AudiobookPositionRestoreTests.swift
 //  PalaceTests
 //
-//  F-007 / PP-4542 — position-validation + candidate-selection coverage for
+//  F-007 — position-validation + candidate-selection coverage for
 //  AudiobookSessionManager. PR #1028 introduced the stale-position-on-reborrow
 //  hardening (validationFailure / fallback-to-most-recent-bookmark). These
 //  tests pin the real decisions through the production seams (`validationFailure(for:in:)`,
@@ -254,7 +254,7 @@ final class AudiobookPositionRestoreTests: XCTestCase {
                      "Only candidate exceeds the duration cap → filtered out → no fallback position")
     }
 
-    // MARK: - PP-5135: a failed readiness await, offline vs library switch
+    // MARK: - A failed readiness await, offline vs library switch
 
     // These drive `offlineAuthFallback` directly rather than through a fixture.
     // `isUserAuthenticated()` returns false at its FIRST guard unless
@@ -458,7 +458,7 @@ final class AudiobookPositionRestoreTests: XCTestCase {
 
     // MARK: - preferRemotePosition (the >5s remote-vs-local rule)
     //
-    // PP-4542: the open path was reworked so remote-position resolution gates
+    // The open path was reworked so remote-position resolution gates
     // the FIRST play (was a post-play seek). The decision of whether to honor
     // the remote save over the local one funnels through the pure static
     // `AudiobookPositionResolver.preferRemotePosition(local:remote:)` — "prefer

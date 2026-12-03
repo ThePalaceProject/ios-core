@@ -13,7 +13,7 @@ import Foundation
 
 struct AudiobookRecoveryAttempts {
 
-    /// Where the OverDrive re-fulfilment (PP-4800) stands for one book.
+    /// Where the OverDrive re-fulfilment stands for one book.
     enum OverdriveRefulfill: Equatable {
         /// Not attempted since the patron last opened the book.
         case available

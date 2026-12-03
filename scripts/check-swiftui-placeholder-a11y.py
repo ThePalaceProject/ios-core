@@ -54,7 +54,6 @@ Flags:
 Lineage:
   - PP-4421 / HelpSpot 17923 (commit e761a6ed3): canonical fix wraps each
     TextField/SecureField call with `prompt: Text(label).foregroundColor(.secondary)`.
-  - Wall-failure entry: `.forgeos/wall-failures/2026-06-05-pp4421-swiftui-placeholder-a11y.md`.
 """
 
 from __future__ import annotations
@@ -134,7 +133,7 @@ _BUTTON_TRAILING_TEXT_RE = re.compile(
 # We require the opener line to ALSO contain `Button(` (or `Button ` followed
 # by `{`) so we don't flag `NavigationLink { } label: { Text(...) }` or
 # `Link(...) { Text(...) }` — those labels are semantically the navigation
-# destination name and ARE the right VoiceOver announcement; the PP-4421 bug
+# destination name and ARE the right VoiceOver announcement; the bug
 # class is specifically the gray-as-disabled placeholder rendering, which
 # doesn't apply to NavigationLink / Link / Menu chrome.
 _BUTTON_LABEL_OPENER_RE = re.compile(

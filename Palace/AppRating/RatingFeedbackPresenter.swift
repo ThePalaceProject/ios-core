@@ -2,7 +2,7 @@
 //  RatingFeedbackPresenter.swift
 //  Palace
 //
-//  Feedback path for dissatisfied patrons (PP-4091). Routes a "Not really"
+//  Feedback path for dissatisfied patrons. Routes a "Not really"
 //  response to a pre-composed support email — never to the App Store.
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

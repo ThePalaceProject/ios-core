@@ -180,7 +180,7 @@ final class DownloadStartDispatcher {
         capturedAccountId: String
     ) {
         guard let delegate else { return }
-        // PP-4161: streaming-HTML titles are online-only, with no asset to
+        // Streaming-HTML titles are online-only, with no asset to
         // download. `DownloadStartReducer.routeWithCredentials` selects the
         // branch; this runs it. `#if FEATURE_OVERDRIVE` gates only the
         // precomputed Bool and the handler call, never the route logic.

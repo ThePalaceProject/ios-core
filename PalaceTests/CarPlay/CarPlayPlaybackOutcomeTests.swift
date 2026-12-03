@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  What CarPlay tells the patron when an open from the head unit ends. An open
-//  replaced by a stop or a newer open returns `.alreadyLoading` (PP-5302) and
+//  replaced by a stop or a newer open returns `.alreadyLoading` and
 //  must not show "Playback failed"; a real failure still must.
 //
 

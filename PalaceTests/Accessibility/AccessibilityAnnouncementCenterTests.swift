@@ -82,7 +82,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         var items: [String] = []
     }
 
-    // MARK: - Download Announcements (PP-3594)
+    // MARK: - Download Announcements
 
     func testPP3594_downloadAnnouncements_respectVoiceOverDisabled() {
         let (announcer, store, neverFired) = makeNonFiringAnnouncer(
@@ -125,9 +125,9 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         )
     }
 
-    // MARK: - Search Announcements (PP-3673)
+    // MARK: - Search Announcements
 
-    /// PP-3673: When search results are found, VoiceOver announces count and query.
+    /// When search results are found, VoiceOver announces count and query.
     func testPP3673_searchResults_announcesResultCountAndQuery() {
         let expectation = expectation(description: "Search result announcement")
         var announcements: [String] = []
@@ -148,7 +148,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertTrue(announcements[0].contains("dragons"))
     }
 
-    /// PP-3673: When search returns no results, VoiceOver announces no-results message.
+    /// When search returns no results, VoiceOver announces no-results message.
     func testPP3673_searchNoResults_announcesNoResults() {
         let expectation = expectation(description: "No results announcement")
         var announcements: [String] = []
@@ -170,7 +170,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertTrue(msg.contains("xyznonexistent"))
     }
 
-    /// PP-3673: When search fails, VoiceOver announces the failure.
+    /// When search fails, VoiceOver announces the failure.
     func testPP3673_searchFailed_announcesFailure() {
         let expectation = expectation(description: "Search failed announcement")
         var announcements: [String] = []
@@ -191,7 +191,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertTrue(msg.contains("search") && msg.contains("failed"), "Should mention search failure, got: \(msg)")
     }
 
-    /// PP-3673: Updated search (re-run) produces a new announcement with new count.
+    /// Updated search (re-run) produces a new announcement with new count.
     func testPP3673_searchRerun_announcesUpdatedResults() {
         let currentTime = LockIsolated<Date>(Date(timeIntervalSince1970: 1000))
         let expectation = expectation(description: "Two search announcements")
@@ -219,7 +219,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertTrue(announcements[1].contains("10"))
     }
 
-    /// PP-3673: Additional results loaded during pagination are announced.
+    /// Additional results loaded during pagination are announced.
     func testPP3673_additionalResultsLoaded_announcesCount() {
         let expectation = expectation(description: "Additional results announcement")
         var announcements: [String] = []
@@ -239,7 +239,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertTrue(announcements[0].contains("20"))
     }
 
-    /// PP-3673: Zero additional results should not produce an announcement.
+    /// Zero additional results should not produce an announcement.
     func testPP3673_additionalResultsLoaded_zeroCount_doesNotAnnounce() {
         let (announcer, store, neverFired) = makeNonFiringAnnouncer(
             description: "Zero additional results should not announce"
@@ -251,9 +251,9 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertTrue(store.items.isEmpty)
     }
 
-    // MARK: - Error / Status Announcements (PP-3673)
+    // MARK: - Error / Status Announcements
 
-    /// PP-3673: Error messages are announced via VoiceOver.
+    /// Error messages are announced via VoiceOver.
     func testPP3673_announceError_postsMessage() {
         let expectation = expectation(description: "Error announcement")
         var announcements: [String] = []
@@ -272,7 +272,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertEqual(announcements, ["Network connection lost."])
     }
 
-    /// PP-3673: Status with title+message combines them for a clear announcement.
+    /// Status with title+message combines them for a clear announcement.
     func testPP3673_announceStatus_combinesTitleAndMessage() {
         let expectation = expectation(description: "Status announcement")
         var announcements: [String] = []
@@ -293,7 +293,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertTrue(announcements[0].contains("Could not complete borrowing."))
     }
 
-    /// PP-3673: General-purpose announceMessage works.
+    /// General-purpose announceMessage works.
     func testPP3673_announceMessage_postsArbitraryMessage() {
         let expectation = expectation(description: "General announcement")
         var announcements: [String] = []
@@ -312,9 +312,9 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertEqual(announcements, ["Catalog loaded successfully."])
     }
 
-    // MARK: - Deduplication (PP-3673)
+    // MARK: - Deduplication
 
-    /// PP-3673: Identical messages within the deduplication window are suppressed.
+    /// Identical messages within the deduplication window are suppressed.
     func testPP3673_deduplication_suppressesDuplicateWithinWindow() {
         let currentTime = LockIsolated<Date>(Date(timeIntervalSince1970: 1000))
         let (announcer, store, delivered) = makeExpectingAnnouncer(
@@ -333,7 +333,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertEqual(store.items.count, 1, "Duplicate within window should be suppressed")
     }
 
-    /// PP-3673: Same message after deduplication window passes is allowed.
+    /// Same message after deduplication window passes is allowed.
     func testPP3673_deduplication_allowsRepeatAfterWindowExpires() {
         let currentTime = LockIsolated<Date>(Date(timeIntervalSince1970: 1000))
         let (announcer, store, delivered) = makeExpectingAnnouncer(
@@ -352,7 +352,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertEqual(store.items.count, 2, "Should allow repeat after window expires")
     }
 
-    /// PP-3673: Different messages within the window are NOT suppressed.
+    /// Different messages within the window are NOT suppressed.
     func testPP3673_deduplication_allowsDifferentMessages() {
         let currentTime = LockIsolated<Date>(Date(timeIntervalSince1970: 1000))
         let (announcer, store, delivered) = makeExpectingAnnouncer(
@@ -370,7 +370,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertEqual(store.items, ["Error A", "Error B"])
     }
 
-    /// PP-3673: Rapid-fire identical messages result in only one announcement.
+    /// Rapid-fire identical messages result in only one announcement.
     func testPP3673_deduplication_rapidFireSameMessage_onlyOneAnnouncement() {
         let currentTime = LockIsolated<Date>(Date(timeIntervalSince1970: 1000))
         let (announcer, store, delivered) = makeExpectingAnnouncer(
@@ -388,7 +388,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertEqual(store.items.count, 1, "10 rapid duplicates should collapse to 1")
     }
 
-    /// PP-3673: Deduplication applies across announcement types using same message text.
+    /// Deduplication applies across announcement types using same message text.
     func testPP3673_deduplication_crossMethod_sameText() {
         let currentTime = LockIsolated<Date>(Date(timeIntervalSince1970: 1000))
         let (announcer, store, delivered) = makeExpectingAnnouncer(
@@ -405,9 +405,9 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertEqual(store.items.count, 1, "Same text across methods should deduplicate")
     }
 
-    // MARK: - VoiceOver Guard (PP-3673)
+    // MARK: - VoiceOver Guard
 
-    /// PP-3673: Search announcements are suppressed when VoiceOver is off.
+    /// Search announcements are suppressed when VoiceOver is off.
     func testPP3673_searchAnnouncements_respectVoiceOverDisabled() {
         let (announcer, store, neverFired) = makeNonFiringAnnouncer(
             voiceOverRunning: false,
@@ -422,7 +422,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertTrue(store.items.isEmpty, "No announcements when VoiceOver is off")
     }
 
-    /// PP-3673: Error announcements are suppressed when VoiceOver is off.
+    /// Error announcements are suppressed when VoiceOver is off.
     func testPP3673_errorAnnouncements_respectVoiceOverDisabled() {
         let (announcer, store, neverFired) = makeNonFiringAnnouncer(
             voiceOverRunning: false,
@@ -437,9 +437,9 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
         XCTAssertTrue(store.items.isEmpty, "No announcements when VoiceOver is off")
     }
 
-    // MARK: - Empty Message Guard (PP-3673)
+    // MARK: - Empty Message Guard
 
-    /// PP-3673: Empty messages are never posted.
+    /// Empty messages are never posted.
     func testPP3673_emptyMessage_isNotPosted() {
         let (announcer, store, neverFired) = makeNonFiringAnnouncer(
             description: "Empty messages should not be posted"
@@ -454,7 +454,7 @@ final class AccessibilityAnnouncementCenterTests: XCTestCase {
 
     // MARK: - Notification Type
 
-    /// PP-3673: All announcements use .announcement notification type (not .screenChanged or .layoutChanged).
+    /// All announcements use .announcement notification type (not .screenChanged or .layoutChanged).
     func testPP3673_allAnnouncements_useAnnouncementNotificationType() {
         var notifications: [UIAccessibility.Notification] = []
         let expectation = expectation(description: "Announcements posted")

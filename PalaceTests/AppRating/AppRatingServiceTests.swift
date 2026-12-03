@@ -2,7 +2,7 @@
 //  AppRatingServiceTests.swift
 //  PalaceTests
 //
-//  Tests for AppRatingService (Epic PP-4086, PR 1): recording delegation,
+//  Tests for AppRatingService: recording delegation,
 //  crash-free probe wiring, injected clock, and eligibility gating (master
 //  switch + policy + config).
 //

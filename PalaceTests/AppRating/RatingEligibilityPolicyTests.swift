@@ -2,7 +2,7 @@
 //  RatingEligibilityPolicyTests.swift
 //  PalaceTests
 //
-//  Exhaustive behavior tests for the app-rating eligibility policy (PP-4088).
+//  Exhaustive behavior tests for the app-rating eligibility policy.
 //  Each criterion is exercised individually + at its boundary so a flipped
 //  comparison or negated guard in the policy is caught.
 //
@@ -138,7 +138,7 @@ final class RatingEligibilityPolicyTests: XCTestCase {
     XCTAssertTrue(evaluate(eligibleState(sessionCount: 10), config: stricter))
   }
 
-  // MARK: - Zero books threshold (PP-5654)
+  // MARK: - Zero books threshold
 
   private let zeroBooks = RatingConfig(minSessions: 5, minBooksCompleted: 0, cooldownDays: 90, lifetimePromptCap: 3)
 

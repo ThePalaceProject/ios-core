@@ -19,6 +19,6 @@ public enum RegistryPositionPersistence: Sendable, Equatable {
   /// Write the registry file at most once per `BookmarkManager.coalescedPositionWriteInterval`
   /// for each book. A change inside that interval is kept as pending and written
   /// by the next due call or by `flushPendingPositions()`. Used by the EPUB
-  /// reader, which reports a position on every page turn (PP-5507).
+  /// reader, which reports a position on every page turn.
   case coalesced
 }

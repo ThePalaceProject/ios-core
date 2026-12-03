@@ -2,7 +2,7 @@
 //  ChapterScrubberModel+Publication.swift
 //  The Palace Project
 //
-//  PP-5006: builds a `ChapterScrubberModel` from a Readium `Publication`.
+//  Builds a `ChapterScrubberModel` from a Readium `Publication`.
 //
 //  Runs once per opened book, off the drag path. `publication.locate(_ link:)`
 //  carries no `totalProgression`, so a TOC entry's book-wide start is taken from

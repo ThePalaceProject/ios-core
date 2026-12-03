@@ -1,7 +1,7 @@
 #!/bin/bash
 # triage-corpus-check.sh
 #
-# Release-time credential-leak gate for the TriageBot redaction corpus (PP-4806).
+# Release-time credential-leak gate for the TriageBot redaction corpus.
 #
 # Re-runs the standing deny-list guard (RedactionCorpusTests) over the synthetic
 # captured-payload corpus in
@@ -11,7 +11,7 @@
 # ContextRedactor FAILS the release instead of shipping.
 #
 # The corpus is SYNTHETIC today; real device captures from the simdrive / chaos
-# QA runs (PP-4813 / PP-4817) drop into Fixtures/ later and this gate covers them
+# QA runs drop into Fixtures/ later and this gate covers them
 # unchanged.
 #
 # Usage:

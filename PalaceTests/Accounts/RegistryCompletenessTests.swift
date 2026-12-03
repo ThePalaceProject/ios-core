@@ -2,7 +2,7 @@
 //  RegistryCompletenessTests.swift
 //  PalaceTests
 //
-//  PP-5191. The registry's crawlable endpoint pages at 100 over ~1457 libraries.
+//  The registry's crawlable endpoint pages at 100 over ~1457 libraries.
 //  The first-page fast path wrote page 1 VERBATIM over both the on-disk cache and
 //  the whole in-memory bucket, so 93% of libraries vanished and a patron whose
 //  library sat on page 7 was left with an app that could not name it, could not

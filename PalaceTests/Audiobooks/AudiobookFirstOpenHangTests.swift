@@ -2,7 +2,7 @@
 //  AudiobookFirstOpenHangTests.swift
 //  PalaceTests
 //
-//  Audiobook first-open hang (PP-4436 / F-011). After the toolkit bump in
+//  Audiobook first-open hang (F-011). After the toolkit bump in
 //  PR #990, Palace's first `play(at:)` could issue before the toolkit's player
 //  had finished initializing, leaving NowPlaying mounted with no audio. The fix
 //  is a Palace-side `PlaybackReadinessGate` that awaits `Player.isLoaded` before
@@ -558,7 +558,7 @@ final class AudiobookFirstOpenHangTests: XCTestCase {
     //
     // On first checkout+open of an LCP audiobook, chaining the BookDetail
     // download-progress half-sheet's dismissal to the FULL open completion
-    // leaves it over the loading shell for the ENTIRE PP-4542 content-download
+    // leaves it over the loading shell for the ENTIRE content-download
     // wait (~19s in the live repro). `onLoadingShellPresented` fires the moment
     // the morphing player's loading shell is on screen, before that wait, so the
     // caller can dismiss its transient UI immediately — present first, then
@@ -586,7 +586,7 @@ final class AudiobookFirstOpenHangTests: XCTestCase {
     /// EXPECTED: `presentLoadingShellIfEligible` presents the shell (presenter
     /// adopts the book + expands) and fires `onLoadingShellPresented` exactly
     /// once, returning true. This is the seam `openAudiobook` calls after
-    /// validation and BEFORE the PP-4542 wait — firing here is what lets
+    /// validation and BEFORE the content-download wait — firing here is what lets
     /// BookDetail dismiss the half-sheet before the download instead of after.
     /// Deleting the `onLoadingShellPresented?()` call makes fireCount fail;
     /// deleting the `presentLoadingShell` call makes the presenter assertions fail.

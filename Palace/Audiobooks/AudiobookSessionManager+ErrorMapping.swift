@@ -4,7 +4,7 @@
 //
 //  Pure error mapping for the audiobook session, moved out of
 //  AudiobookSessionManager.swift unchanged to keep that file under its
-//  line-count ceiling (PP-5241).
+//  line-count ceiling.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

@@ -1,11 +1,11 @@
 //  ReaderNavBarVoiceOverTests.swift
 //
-//  PP-4326 (3.0.2): opening a book with VoiceOver running must show the reader
+//  Opening a book with VoiceOver running must show the reader
 //  navbar without a tap. `updateNavigationBar()` keeps the bar visible under VO,
 //  but its viewDidLoad-time call runs before the controller is in the navigation
 //  stack, so `setNavigationBarHidden(false,...)` has no effect; it is re-applied
 //  in `viewDidAppear`. Reader2's controller cannot be built without a Readium
-//  publication, so this is a source-level sentinel (same pattern as PP-3980 in
+//  publication, so this is a source-level sentinel (same pattern as
 //  CatalogLaneRowViewAccessibilityTests).
 
 import XCTest
@@ -57,7 +57,7 @@ final class ReaderNavBarVoiceOverTests: XCTestCase {
     /// runs, the bar stays visible whatever the tracked value says, because it
     /// carries the only reachable Back control. Asserted against the rule rather
     /// than against the text of the expression — a source match would also fail
-    /// for a rename that changed nothing (PP-4326 navbar follow-up).
+    /// for a rename that changed nothing.
     func testNavigationBarShouldHide_keepsNavBarVisibleWhenVoiceOverIsRunning() {
         for tracked in [true, false] {
             XCTAssertFalse(

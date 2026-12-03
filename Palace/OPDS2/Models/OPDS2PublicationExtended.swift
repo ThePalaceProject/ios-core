@@ -265,8 +265,8 @@ extension OPDS2Publication {
         // Drop publications whose only formats this client can't render.
         // `TPPOPDSAcquisitionPath.supportedTypes()` enumerates what we can
         // open — anything outside that set produces button-less ghosts in
-        // the catalog. Note: text/html streaming-media is supported as of
-        // PP-4161 via the in-app WKWebView reader.
+        // the catalog. Note: text/html streaming-media is supported
+        // via the in-app WKWebView reader.
         let supportedTypes = TPPOPDSAcquisitionPath.supportedTypes()
         let hasOpenablePath = acquisitions.contains { acq in
             !TPPOPDSAcquisitionPath.supportedAcquisitionPaths(
@@ -295,14 +295,14 @@ extension OPDS2Publication {
             TPPBookAuthor(authorName: $0.name, relatedBooksURL: $0.links?.first?.hrefURL)
         }
 
-        // PP-4230: surface narrator into TPPBook.contributors so audiobook
+        // Surface narrator into TPPBook.contributors so audiobook
         // details show the "Narrator" row. Mirrors OPDS2FullPublication.toBook().
         var contributors: [String: Any]?
         if let narrators = metadata.narrator, !narrators.isEmpty {
             contributors = ["nrt": narrators.map { $0.name }]
         }
 
-        // PP-4463: the lightweight `OPDS2Publication.Metadata` used here does
+        // The lightweight `OPDS2Publication.Metadata` used here does
         // not decode `belongsTo` (only the full metadata does). Lightweight
         // publications back catalog grid cells, which don't display series
         // info — the SERIES row on Book Detail is driven exclusively by the
@@ -437,7 +437,7 @@ extension OPDS2FullPublication {
         // Extract special links
         let specialLinks = OPDS2BookBridge.extractSpecialLinks(from: links)
 
-        // PP-4463: surface OPDS2 `belongsTo.series[]` into TPPBook so the Book
+        // Surface OPDS2 `belongsTo.series[]` into TPPBook so the Book
         // Detail SERIES row can render. Mirrors OPDS2BookBridge.toBook() above.
         let firstSeries = metadata.belongsTo?.series?.first
         let seriesURL = firstSeries?.links?.first?.hrefURL

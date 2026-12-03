@@ -1,6 +1,6 @@
 //  AdobeActivationDedupTests.swift
 //
-//  PP-4952: pins that the activation gate is wired into
+//  Pins that the activation gate is wired into
 //  `AdobeDRMService.ensureDeviceActivated`, the method borrows call, by counting
 //  entries into the RMSDK seam (`TPPDRMAuthorizing.authorize`).
 //  `AdobeActivationCoordinatorTests` covers the gate alone. Only the SDK seam is
@@ -40,7 +40,7 @@ final class AdobeActivationDedupTests: XCTestCase {
         func setAdobeActivation(userID: String, deviceID: String, generation: Int) {
             lock.withLock { _userID = userID; _deviceID = deviceID; _generation = generation }
         }
-        // PP-3649: activation now re-mints the licensor before use, so the
+        // Activation now re-mints the licensor before use, so the
         // double must be able to record the write.
         func setLicensor(_ licensor: [String: Any]) { lock.withLock { _licensor = licensor } }
     }
@@ -171,7 +171,7 @@ final class AdobeActivationDedupTests: XCTestCase {
         // anything outside the ADEPT domain. It used to answer
         // `.authenticationFailed`, whose recovery hint is "Please sign out and
         // sign in again" — the one piece of advice that spends ANOTHER
-        // activation, which is the resource PP-3649's patrons have run out of.
+        // activation, which is the resource patrons at the activation limit have run out of.
         // What this test is FOR is that the coalesced caller sees the failure at
         // all rather than a silent success; which DRM case it carries is pinned
         // by `AdobeDRMErrorMappingTests`.

@@ -8,7 +8,8 @@
 
 require 'xcodeproj'
 
-PROJECT_PATH = ENV['PROJECT_PATH'] || '/Users/mauricework/PalaceProject/ios-core/Palace.xcodeproj'
+PROJECT_PATH = ENV['PROJECT_PATH'] ||
+               File.expand_path('../Palace.xcodeproj', __dir__)
 PACKAGE_RELATIVE = 'Palace/Packages/PalaceCatalog'
 PACKAGE_NAME = 'PalaceCatalog'
 APP_TARGETS = %w[Palace Palace-noDRM]

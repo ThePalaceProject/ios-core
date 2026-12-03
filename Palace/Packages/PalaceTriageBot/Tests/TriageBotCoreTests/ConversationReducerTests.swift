@@ -124,7 +124,7 @@ final class ConversationReducerTests: XCTestCase {
         }
         XCTAssertNil(draft.matchedEntryId, "Novel symptom must not pin a matched entry")
 
-        // PP-4843: a reducer-driven preview arrives with the send-consent gate
+        // A reducer-driven preview arrives with the send-consent gate
         // armed. The patron seeing the card (its onAppear) dispatches
         // .ticketPreviewPresented, which releases the gate so a deliberate Send
         // is honored. Without this the confirm below would be treated as a
@@ -151,9 +151,9 @@ final class ConversationReducerTests: XCTestCase {
         XCTAssertEqual(stored.ticketId, "HS-99999")
     }
 
-    // MARK: - PP-4843 send-consent gate (chaos rapid-tap on Send)
+    // MARK: - Send-consent gate (chaos rapid-tap on Send)
 
-    /// Chaos PP-4843 (MAJOR): on a short conversation the preview's own Send
+    /// Chaos rapid-tap finding: on a short conversation the preview's own Send
     /// button renders where the message Send arrow was, so a rapid tap burst
     /// (tap #1 submits the message, tap #2 lands on the just-appeared confirm)
     /// filed a ticket the patron never saw. The reducer arms a send-consent
@@ -193,7 +193,7 @@ final class ConversationReducerTests: XCTestCase {
         )
     }
 
-    /// PP-4843 regression / positive path: once the patron has actually seen the
+    /// Positive path: once the patron has actually seen the
     /// preview (the card's onAppear dispatches .ticketPreviewPresented, clearing
     /// the gate), a deliberate Send must file the ticket normally.
     func testSubmit_thenPreviewPresented_thenDeliberateConfirm_filesTicket_PP4843() {
@@ -319,7 +319,7 @@ final class ConversationReducerTests: XCTestCase {
             action: .ticketSubmissionFailed(.transport(detail: rawDetail))
         )
 
-        // PP-4808: error step must carry the failed draft so Retry re-submits it…
+        // Error step must carry the failed draft so Retry re-submits it…
         guard case .error(let message, let failedDraft) = next.step else {
             return XCTFail("Expected .error, got \(next.step)")
         }

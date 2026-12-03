@@ -59,7 +59,7 @@ final class RegistryDownloadServicingSeamTests: XCTestCase {
     }
 
     #if LCP
-    /// PP-4957: `contentPresence` must report a license-only LCP audiobook as
+    /// `contentPresence` must report a license-only LCP audiobook as
     /// `.present` (playable) when streaming is ON, so load-time reconciliation
     /// keeps it `.downloadSuccessful` across launches instead of downgrading
     /// `.downloadSuccessful`+`.licenseOnly` → `.downloadNeeded` and re-fetching the

@@ -1,7 +1,7 @@
 //
 //  SideloadedBookManager.swift
 //
-//  Orchestrates the side-loading import flow (PP-2677): classify the file
+//  Orchestrates the side-loading import flow: classify the file
 //  (rejecting unsupported types before writing), mint a synthetic open-access
 //  `TPPBook`, copy the file to the side-load account's content path, and
 //  register it in `SideloadedBookRegistry` (the sync exemption) and in the main

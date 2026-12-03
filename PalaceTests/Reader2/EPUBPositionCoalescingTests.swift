@@ -2,7 +2,7 @@
 //  EPUBPositionCoalescingTests.swift
 //  PalaceTests
 //
-//  PP-5507: the EPUB poster keeps the registry's in-memory position current on
+//  The EPUB poster keeps the registry's in-memory position current on
 //  every page turn and writes the registry file at most once per 15 s; closing
 //  the reader writes the newest position. Runs the poster against a real
 //  registry over a temporary directory.

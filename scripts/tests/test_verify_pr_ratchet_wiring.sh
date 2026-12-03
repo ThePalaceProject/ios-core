@@ -114,7 +114,7 @@ else
 fi
 
 # 3b. VIOLATION — the same shape in a plain class inherits nothing, lands on the
-#     cooperative executor, and traps a @MainActor caller's closure (PP-4955).
+#     cooperative executor, and traps a @MainActor caller's closure.
 cat > "$TMPDIR/Violation.swift" <<'EOF'
 import Foundation
 

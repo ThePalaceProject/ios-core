@@ -2,7 +2,7 @@
 //  ManagedLibraryPreconfiguratorTests.swift
 //  PalaceTests
 //
-//  PP-5070 — the decision is a finite table over four inputs, so it is asserted
+//  The decision is a finite table over four inputs, so it is asserted
 //  as a table rather than as scenarios. The four questions the ticket asks about
 //  re-application (app update / student removal / MDM change / re-image) are
 //  cells in it, not separate features.

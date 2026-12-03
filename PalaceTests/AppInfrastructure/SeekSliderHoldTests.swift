@@ -2,7 +2,7 @@
 //  SeekSliderHoldTests.swift
 //  PalaceTests
 //
-//  The scrubber's position hold, cell by cell (PP-5293): idle, dragging and
+//  The scrubber's position hold, cell by cell: idle, dragging and
 //  holding (after a drag or a VoiceOver step) against drag start, move, lift,
 //  step, live tick and safety timer. `live` is the player's chapter progress,
 //  which a commit never writes, because the slider's binding setter is a no-op.
@@ -18,7 +18,7 @@ import XCTest
 /// zero-distance drag is the touch-down, so it is always a drag start).
 final class SeekSliderHoldTests: XCTestCase {
 
-    // MARK: - PP-5293: a drag that starts during a pending hold
+    // MARK: - A drag that starts during a pending hold
 
     /// The previous seek is still landing when the finger goes down. A live
     /// tick at the finger's position must not clear it, so lifting without

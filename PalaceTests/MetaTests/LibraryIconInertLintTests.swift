@@ -2,13 +2,13 @@
 //  LibraryIconInertLintTests.swift
 //  PalaceTests
 //
-//  PP-5066 — the guard PP-4821 needed and did not have.
+//  Guards the rule that the Palace icon is static branding.
 //
 
 import XCTest
 
-/// PP-4821 decided the Palace icon is static branding: library switching lives
-/// solely in Settings. It was applied by editing `CatalogView` — one of the
+/// The Palace icon is static branding: library switching lives solely in
+/// Settings. That rule was applied by editing `CatalogView` — one of the
 /// three screens that render the icon. `MyBooksView` and `HoldsView` kept a
 /// working `Button` + action sheet, so the removed behaviour stayed reachable
 /// on two of three screens, and VoiceOver announced "Switch Library" on exactly

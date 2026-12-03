@@ -1,7 +1,7 @@
 //
 //  ManagedLibraryMultipleTests.swift
 //
-//  PP-5070: configuring several libraries. Deliberately asymmetric: an unknown
+//  Configuring several libraries. Deliberately asymmetric: an unknown
 //  ADDITIONAL library is dropped and the device still gets the right catalog;
 //  an unknown SELECTED library is `.unresolved` and nothing is configured.
 //  Reversing either strands a device with no library or in the wrong catalog.

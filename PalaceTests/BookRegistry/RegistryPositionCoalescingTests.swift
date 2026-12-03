@@ -2,7 +2,7 @@
 //  RegistryPositionCoalescingTests.swift
 //  PalaceTests
 //
-//  PP-5507: a `.coalesced` position change updates the in-memory record at once
+//  A `.coalesced` position change updates the in-memory record at once
 //  and reaches the registry file at most once per 15 s per book, or at a flush
 //  (reader close, background, terminate, account switch). A sign-out removes the
 //  shelf files after every save already scheduled, and a save scheduled before

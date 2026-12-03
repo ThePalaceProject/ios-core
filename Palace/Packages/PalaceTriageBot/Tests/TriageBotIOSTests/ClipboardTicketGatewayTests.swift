@@ -47,7 +47,7 @@ final class ClipboardTicketGatewayTests: XCTestCase {
         )
     }
 
-    /// PP-4883: the payload the gateway writes to the pasteboard must honor the
+    /// The payload the gateway writes to the pasteboard must honor the
     /// patron's omissions — the exact bug the ticket fixes. Capturing the write
     /// via the injected sink keeps the assertion off global UIPasteboard state.
     func testSubmit_writesSanitizedPayload_honoringOmissions() async throws {

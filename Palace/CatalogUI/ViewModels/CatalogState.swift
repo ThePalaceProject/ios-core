@@ -147,7 +147,7 @@ extension CatalogSelectors {
 
 extension CatalogViewModel.MappedCatalog {
   /// Convert the mapped feed to displayable `CatalogContent`, optionally
-  /// prepending extra lanes (e.g. the "Side Loaded" lane — Module D / PP-2679).
+  /// prepending extra lanes (e.g. the "Side Loaded" lane).
   ///
   /// When `extraLanes` is non-empty the result is FORCED to `.grouped` so the
   /// injected lanes appear even when the base feed is ungrouped or empty — the

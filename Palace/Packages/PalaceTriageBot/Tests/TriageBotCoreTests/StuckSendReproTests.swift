@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4846: after Discard → pick a different category → type, the Send arrow
+/// After Discard → pick a different category → type, the Send arrow
 /// intermittently stayed disabled. The report is "repro-first" — it did not
 /// reproduce deterministically in the regression pass.
 ///

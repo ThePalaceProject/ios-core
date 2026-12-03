@@ -61,7 +61,7 @@ extension TPPSignInBusinessLogic {
 
     // ----------------------------------------------------------------------------
     /// The redirect URL as logged. Info logs reach Crashlytics on device, and
-    /// the fragment carries the access token and patron info (PP-5381).
+    /// the fragment carries the access token and patron info.
     nonisolated static func loggableRedirectURL(_ url: URL) -> String {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return "<unparseable URL>"
@@ -75,7 +75,7 @@ extension TPPSignInBusinessLogic {
 
     /// Error metadata for a sign-in redirect that could not be used. It names
     /// the payload's keys but not their values, which hold the access token
-    /// and patron info (PP-5381).
+    /// and patron info.
     nonisolated static func redirectFailureMetadata(url: URL, payloadKeys: [String]?, context: String) -> [String: Any] {
         var metadata: [String: Any] = ["redirectURL": loggableRedirectURL(url), "context": context]
         if let payloadKeys {

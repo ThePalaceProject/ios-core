@@ -47,7 +47,7 @@ struct BookButtonMapper {
             return .downloadSuccessful
         case .downloadNeeded:
             // A streamable LCP audiobook still maps here; `buttonTypes` offers
-            // Listen for it (PP-5402).
+            // Listen for it.
             return .downloadNeeded
         case .used:
             return .used
@@ -97,7 +97,7 @@ struct BookButtonMapper {
 
     /// True for a ready hold whose reservation window is still open. At or after
     /// `until` the server no longer lends the copy to this patron: a Borrow places
-    /// a new hold at the back of the queue (PP-5453). A missing `until` counts as open.
+    /// a new hold at the back of the queue. A missing `until` counts as open.
     static func isBorrowableReadyHold(_ availability: TPPOPDSAcquisitionAvailability?, now: Date) -> Bool {
         guard let ready = availability as? TPPOPDSAcquisitionAvailabilityReady else { return false }
         return isBorrowable(ready, now: now)

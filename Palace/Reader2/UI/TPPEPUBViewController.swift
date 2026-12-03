@@ -59,7 +59,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         }
     }
 
-    /// App-rating (PP-4088): guards the end-of-book completion trigger so it
+    /// App-rating: guards the end-of-book completion trigger so it
     /// fires at most once per reader session, even as locator changes keep
     /// arriving while the patron lingers on the final page.
     private var didFireRatingCompletion = false
@@ -103,7 +103,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
             .regular: (top: 0, bottom: 0)
         ]
 
-        // PP-4297: gate the system text-selection menu on the per-book
+        // Gate the system text-selection menu on the per-book
         // DRM-protected flag. DRM titles get an empty action list (no
         // long-press menu); non-DRM titles get Readium's defaults plus the
         // Palace Highlight action.
@@ -212,7 +212,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// These appear in the Tab-Z menu when Full Keyboard Access is enabled,
     /// providing an alternative to arrow keys which FKA consumes.
     private func configureAccessibilityActions() {
-        // "Where am I?" position report (DAISY nav-310, PP-4527): a VoiceOver
+        // "Where am I?" position report (DAISY nav-310): a VoiceOver
         // affordance that re-orients a non-visual reader without moving focus or
         // reading position. Exposed to both VoiceOver and FKA users; never a
         // visible control.
@@ -221,7 +221,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         if UIAccessibility.isVoiceOverRunning {
             // Let VoiceOver access the underlying WKWebView content directly. A
             // custom ACTION on this container is NOT reachable while VoiceOver
-            // focuses web content (the PP-4527 bug), but custom ROTORS on the
+            // focuses web content, but custom ROTORS on the
             // container ARE reachable — so the reader affordances are exposed as
             // rotors, not actions. The keyboard (FKA) branch below still uses
             // whereAmIAction (Tab-Z reaches container custom actions).
@@ -238,9 +238,8 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
             // answering. That ambiguity is what made this read as working in June.
             var rotors: [UIAccessibilityCustomRotor] = []
             if Self.customRotorActionsEnabled {
-                // PP-4533 block navigation keeps its rotor — stepping BY block is
-                // what a rotor is for. Its reachability has the same defect and is
-                // tracked on that ticket.
+                // Block navigation keeps its rotor — stepping BY block is what a
+                // rotor is for. Its reachability has the same defect.
                 rotors.append(makeBlockRotor())
             }
             navigator.view.accessibilityCustomRotors = rotors
@@ -462,7 +461,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// Mark the logical block elements (paragraphs, headings, list items, quotes …)
     /// in the rendered WKWebView as atomic VoiceOver stops so a non-visual reader
     /// can step through content one block at a time via the "Blocks" rotor (DAISY
-    /// reading-810, PP-4533). Additive and idempotent; runs after the chapter has
+    /// reading-810). Additive and idempotent; runs after the chapter has
     /// had a moment to render and bails if the chapter changed again in the
     /// meantime.
     private func annotateBlocksForVoiceOver() {
@@ -473,7 +472,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
             let result = await self.epubNavigator.evaluateJavaScript(
                 TPPReaderBlockNavigation.annotationJavaScript()
             )
-            // PP-4533 observability: the injected block marks live in the Readium
+            // Block-nav observability: the injected block marks live in the Readium
             // WKWebView's web-AX, which host-AX / simdrive CANNOT inspect on the
             // simulator. Emit the marked-block count + VoiceOver state so the
             // injection is verifiable end-to-end via log capture (CI / host-AX),
@@ -503,7 +502,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// `annotateBlocksForVoiceOver()`) forward / back. Each `itemSearchBlock`
     /// invocation focuses the next / previous `[data-pp-block]` in the DOM and, on
     /// a move, posts `.layoutChanged` so VoiceOver re-reads from the new focus.
-    /// Returns nil at the chapter's block boundary (DAISY reading-810, PP-4533).
+    /// Returns nil at the chapter's block boundary (DAISY reading-810).
     private func makeBlockRotor() -> UIAccessibilityCustomRotor {
         UIAccessibilityCustomRotor(
             name: Strings.TPPBaseReaderViewController.blockRotorTitle
@@ -540,7 +539,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         }
         // Bounded wait so a stalled web view never hangs the AX thread.
         _ = semaphore.wait(timeout: .now() + 1.0)
-        // PP-4533 observability: the focus-walk happens inside the WKWebView,
+        // Block-nav observability: the focus-walk happens inside the WKWebView,
         // which host-AX/simdrive can't inspect — so log each step's outcome so
         // the step execution is verifiable via log capture (the marking-log
         // pattern). Fires per rotor step.
@@ -573,7 +572,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         manualNavigationPending = false
         lastChapterHREF = newHREF
 
-        // App-rating primary trigger (PP-4088): reaching the end of the book is
+        // App-rating primary trigger: reaching the end of the book is
         // a positive moment. Fire once; the gate appears only if eligible.
         // The viewport is read after the base class's positions lookup, so it
         // can describe a later page than `locator`; it only answers "at end"
@@ -598,7 +597,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
 
         // Mark logical content blocks for VoiceOver on every chapter render —
         // manual turns AND Read-All — so the "Blocks" rotor can step through the
-        // whole chapter (DAISY reading-810, PP-4533).
+        // whole chapter (DAISY reading-810).
         annotateBlocksForVoiceOver()
 
         // For manual page turns only (toolbar buttons, keyboard, edge taps),
@@ -658,7 +657,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// Claim first responder so UIKeyCommands are matched on THIS VC before
     /// WKWebView's web-content process can consume arrow key events.
     /// Skips when a modal (e.g. search) is presented so we don't steal focus
-    /// from its text fields (PP-3715).
+    /// from its text fields.
     private func claimFirstResponder() {
         guard presentedViewController == nil else { return }
         if !isFirstResponder {
@@ -674,7 +673,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     ///
     /// Exception: allow resignation when a modal (e.g. EPUB search) is presented,
     /// otherwise SwiftUI TextFields in the modal can never become first responder
-    /// and the keyboard won't appear (PP-3715).
+    /// and the keyboard won't appear.
     @discardableResult
     override func resignFirstResponder() -> Bool {
         if presentedViewController != nil {
@@ -710,16 +709,16 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// BEFORE the focus engine consumes them. This is the only reliable path on
     /// iPadOS where the focus system eats arrow/space events.
     ///
-    /// Exposed at internal access (default) so PP-4289 regression tests can
+    /// Exposed at internal access (default) so regression tests can
     /// assert that the iPad-on-Mac escape-hatch bindings (Cmd+W, Cmd+,) are
     /// present without instantiating an EPUBNavigatorViewController.
     static let readerKeyCommands: [UIKeyCommand] = {
-        // Cmd+W: PP-4289 — single-scene iPad-on-Mac apps treat default Cmd+W as
+        // Cmd+W: single-scene iPad-on-Mac apps treat default Cmd+W as
         // close-window, which terminates Palace entirely from inside Reader2.
         // Bind it explicitly to closeEPUB so it dismisses the reader instead.
         let closeReader = UIKeyCommand(input: "w", modifierFlags: .command, action: #selector(keyCommandCloseReader))
         closeReader.discoverabilityTitle = Strings.Generic.goBack
-        // Cmd+,: PP-4289 — discoverable shortcut for reader preferences.
+        // Cmd+,: discoverable shortcut for reader preferences.
         let openSettings = UIKeyCommand(input: ",", modifierFlags: .command, action: #selector(keyCommandShowSettings))
         openSettings.discoverabilityTitle = Strings.TPPEPUBViewController.readerSettings
 

@@ -3,7 +3,7 @@ import PalaceLogging
 
 /// Decides which local records a loans-feed sync removes. `BookRegistrySync.sync`
 /// and the app's post-Return `syncAsync` both call it, so the two paths apply the
-/// same guards (PP-5452).
+/// same guards.
 // PUBLIC_INTENT: the app target's `TPPBookRegistry.syncAsync` calls it across the package boundary.
 public enum LoansFeedReconciliation {
 

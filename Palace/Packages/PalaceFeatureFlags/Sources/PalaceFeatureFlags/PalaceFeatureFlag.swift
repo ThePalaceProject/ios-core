@@ -32,7 +32,7 @@ public enum PalaceFeatureFlag: String, Sendable {
     /// rolled out independently. Default off, Firebase-gated; see
     /// `isContinuationCardsEnabled`.
     case continuationCardsEnabled = "continuation_cards_enabled"
-    /// Gates every side-loading surface (PP-2677 / PP-2678 / PP-2679): the
+    /// Gates every side-loading surface: the
     /// Settings "Side Loading" import screen and
     /// the catalog side-loaded lane. Test-only capability for exercising
     /// the real reader + DRM stack against local files with no OPDS feed.
@@ -43,7 +43,7 @@ public enum PalaceFeatureFlag: String, Sendable {
     /// toggle rather than by build configuration.
     case sideLoadingEnabled = "side_loading_enabled"
     /// Gates deploy-time library pre-selection from an MDM's Managed App
-    /// Configuration (PP-5070 / PP-5217): reading
+    /// Configuration: reading
     /// `com.apple.configuration.managed` at launch, watching it for changes,
     /// and selecting the library a school configured.
     ///
@@ -54,11 +54,11 @@ public enum PalaceFeatureFlag: String, Sendable {
     /// Precedence: UserDefaults local override (dev-menu toggle) > Firebase
     /// remote (default false).
     case managedLibraryConfigurationEnabled = "managed_library_configuration_enabled"
-    /// Master kill-switch for the app-rating prompt feature (Epic PP-4086).
+    /// Master kill-switch for the app-rating prompt feature.
     /// Default ON; set to false in Remote Config to suppress the prompt
     /// entirely regardless of engagement state.
     case appRatingPromptEnabled = "app_rating_prompt_enabled"
-    /// Gates LCP audiobook streaming-from-license (PP-4957). When ON, an LCP
+    /// Gates LCP audiobook streaming-from-license. When ON, an LCP
     /// audiobook becomes playable on the `.lcpl` license alone and the player
     /// streams the encrypted audio on demand via the pinned swift-toolkit fork
     /// (3.11.0 + fix-issue-579); when OFF, the app downloads the full `.lcpa`
@@ -69,8 +69,8 @@ public enum PalaceFeatureFlag: String, Sendable {
     /// see `isLCPAudiobookStreamingEnabled`.
     case lcpAudiobookStreamingEnabled = "lcp_audiobook_streaming_enabled"
     /// Keeps each book's shelf record and reading position in files of their
-    /// own next to `registry.json`, so a position save writes one small file
-    /// (PP-5507). Default off; rollout is beta, then on by default. Read once
+    /// own next to `registry.json`, so a position save writes one small file.
+    /// Default off; rollout is beta, then on by default. Read once
     /// per library load, so a change applies from the next load.
     case perBookRegistryStorageEnabled = "per_book_registry_storage_enabled"
 

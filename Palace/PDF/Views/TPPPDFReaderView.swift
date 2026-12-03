@@ -20,7 +20,7 @@ struct TPPPDFReaderView: View {
         readerMode == .search
     }
 
-    /// Pure seam (PP-4748): resolves the reader mode after the search sheet's
+    /// Pure seam: resolves the reader mode after the search sheet's
     /// `isPresented` flag changes. The previous `.constant(...)` binding could
     /// not write back on an interactive (swipe-down) dismiss, stranding
     /// `readerMode` in `.search` so the search sheet could never be re-opened.

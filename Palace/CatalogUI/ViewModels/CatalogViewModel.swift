@@ -23,7 +23,7 @@ final class CatalogViewModel: ObservableObject {
   private let bookRegistry: TPPBookRegistryProvider
   private let imageCache: ImageCacheType
   private let reachability: Reachability
-  /// Supplies the books for the "Side Loaded" catalog lane (Module D / PP-2679).
+  /// Supplies the books for the "Side Loaded" catalog lane.
   /// Returns `[]` when side-loading is off — the feature-flag gate lives at the
   /// construction site (`AppTabHostView`), keeping the flag out of the VM. When
   /// this returns ≥1 book, `withSideloadedLane(_:)` prepends a lane on every
@@ -81,7 +81,7 @@ final class CatalogViewModel: ObservableObject {
   private static let sideloadedLaneTitle = "Side Loaded"
 
   /// SINGLE CHOKE POINT for injecting the "Side Loaded" lane into every catalog
-  /// conversion (PP-2679). EVERY former catalog-content call site routes
+  /// conversion. EVERY former catalog-content call site routes
   /// through here so the lane can never silently vanish on one path — in
   /// particular the `applyFacet` cache-HIT fast path, which a per-site patch
   /// would miss. The lane is present iff `sideloadedLaneBooksProvider()` returns

@@ -19,7 +19,7 @@ struct TPPSettingsView: View {
 
     @AppStorage(TPPSettings.showDeveloperSettingsKey) private var showDeveloperSettings: Bool = false
     @AppStorage(TPPSettings.downloadOnlyOnWiFiKey) private var downloadOnlyOnWiFi: Bool = false
-    // PP-4712: patron-configurable audiobook skip intervals (seconds), bound to
+    // Patron-configurable audiobook skip intervals (seconds), bound to
     // the same UserDefaults keys the player reads via AudiobookSkipIntervalSettings.
     @AppStorage(AudiobookSkipIntervalSettings.forwardKey) private var skipForwardInterval: Int = AudiobookSkipIntervalSettings.defaultInterval
     @AppStorage(AudiobookSkipIntervalSettings.backKey) private var skipBackInterval: Int = AudiobookSkipIntervalSettings.defaultInterval
@@ -37,7 +37,7 @@ struct TPPSettingsView: View {
     /// `sideLoadingSection`), whose precedence is local override > Firebase
     /// remote (default off); this @AppStorage read registers the observation.
     @AppStorage(RemoteFeatureFlags.sideLoadingLocalOverrideKey) private var sideLoadingLocalOverride: Bool = false
-    /// PP-4884: the patron's "Include diagnostics" choice. Bound to the exact
+    /// The patron's "Include diagnostics" choice. Bound to the exact
     /// key the triage bot's gating context provider reads
     /// (`UserDefaultsDiagnosticsPreference.defaultsKey`), so flipping this switch
     /// changes what the bot collects with no other wiring. Default ON — the bot
@@ -50,7 +50,7 @@ struct TPPSettingsView: View {
 
     /// One push chain (Settings → Libraries → Library Details) on every idiom.
     /// `AppTabHostView` already wraps this view in a `NavigationStack`, so there
-    /// is no iPad split view here (PP-5098).
+    /// is no iPad split view here.
     var body: some View {
         listView
     }
@@ -66,11 +66,12 @@ struct TPPSettingsView: View {
             infoSection
             developerSettingsSection
         }
-        .navigationBarTitle(DisplayStrings.settings)
+        .navigationTitle(DisplayStrings.settings)
+        .navigationBarTitleDisplayMode(.inline)
         .listStyle(GroupedListStyle())
     }
 
-    /// PP-5098: the entry point to the dedicated Libraries screen, which
+    /// The entry point to the dedicated Libraries screen, which
     /// replaces the inline MY LIBRARIES list that used to sit here. First row
     /// on the tab, so the rest of Settings is visible without scrolling past a
     /// library list of any length.
@@ -126,7 +127,7 @@ struct TPPSettingsView: View {
         }
     }
 
-    // PP-4712: audiobook skip-interval controls. Each direction is independent;
+    // Audiobook skip-interval controls. Each direction is independent;
     // the pickers only offer valid options, so no out-of-range value can be set.
     @ViewBuilder private var playbackSection: some View {
         Section(header: Text(DisplayStrings.playback)) {
@@ -163,7 +164,7 @@ struct TPPSettingsView: View {
         // dependency; the effective value still folds in DEBUG-default-on
         // and Firebase via `isTriageBotEnabled`.
         let _ = triageBotLocalOverride
-        // PP-4542 / F-012: the Support section must ALWAYS render. When the
+        // F-012: the Support section must ALWAYS render. When the
         // triage bot is off (production Firebase default), fall back to the
         // legacy email report path so support stays reachable.
         let decision = SupportSectionDecision.decide(
@@ -178,11 +179,11 @@ struct TPPSettingsView: View {
                 row(title: DisplayStrings.getHelp, index: 10, selection: self.$selectedView, destination: wrapper)
                     .accessibilityIdentifier("settings.row.getHelp")
                     .accessibilityLabel("Get Help — chat with our support bot")
-                // PP-4884: give a privacy-conscious patron a way to send fewer
+                // Give a privacy-conscious patron a way to send fewer
                 // diagnostics. Only shown when the bot is active (the toggle is
                 // moot when no support ticket is ever assembled). The bot honors
                 // this via DiagnosticsGatingContextProvider — no other wiring.
-                // COPY PENDING PRODUCT SIGN-OFF (PP-4884 done-criterion).
+                // COPY PENDING PRODUCT SIGN-OFF.
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle(isOn: $includeTriageDiagnostics) {
                         Text("Include diagnostics")
@@ -234,7 +235,7 @@ struct TPPSettingsView: View {
         return current
     }
 
-    /// PP-2677 side-loading: a test-only entry to the Side Loading screen,
+    /// Side-loading: a test-only entry to the Side Loading screen,
     /// rendered ONLY when the feature flag is on. Row visibility depends on the
     /// cheap flag read; the import/manage machinery lives inside
     /// `SideLoadingView` and is resolved lazily at navigation time.
@@ -300,7 +301,7 @@ struct TPPSettingsView: View {
         return row(title: title, index: index, selection: self.$selectedView, destination: page.anyView())
     }
 
-    /// PP-4788: always-visible Advanced menu (no gesture required) hosting the
+    /// Always-visible Advanced menu (no gesture required) hosting the
     /// patron-facing support functions — Send Error Logs + Data & Reset — that
     /// previously lived only in the gesture-gated Testing menu. Support can now
     /// direct patrons here without walking them through the hidden long-press.
@@ -317,7 +318,7 @@ struct TPPSettingsView: View {
     @ViewBuilder private var developerSettingsSection: some View {
         if AppContainer.production().settings.customMainFeedURL == nil && showDeveloperSettings {
             Section(header: Text(DisplayStrings.developerSettings).accessibilityHidden(true), footer: versionInfo) {
-                // PP-4788: the Testing screen is now SwiftUI (DeveloperSettingsView),
+                // The Testing screen is now SwiftUI (DeveloperSettingsView),
                 // replacing TPPDeveloperSettingsTableViewController. Still gated on the
                 // version-number long-press unlock (showDeveloperSettings) — unchanged.
                 // Engineering-tier sections only; the patron-facing Send Error Logs +
@@ -364,7 +365,7 @@ struct TPPSettingsView: View {
 
 /// Pure decision for what the Settings "Support" section should present.
 ///
-/// PP-4542 / F-012: the section must NEVER be empty. When the triage bot is
+/// F-012: the section must NEVER be empty. When the triage bot is
 /// enabled it routes to the chat surface; otherwise it routes to the legacy
 /// email problem-report flow with a guaranteed-non-empty address (the current
 /// library's support email, or the general Palace fallback).

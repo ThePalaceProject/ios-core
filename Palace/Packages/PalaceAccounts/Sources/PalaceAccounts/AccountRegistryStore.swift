@@ -192,7 +192,7 @@ public final class AccountRegistryStore<Entry: AccountRegistryEntry>: @unchecked
         }
     }
 
-    /// PP-5191. Replace `hash`'s bucket, refusing a write that would lose
+    /// Replace `hash`'s bucket, refusing a write that would lose
     /// libraries. Returns whether it applied.
     ///
     /// > A write that removes no uuids the resident bucket holds is always applied.

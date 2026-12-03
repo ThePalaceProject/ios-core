@@ -98,7 +98,7 @@ final class CatalogLaneRowViewAccessibilityTests: XCTestCase {
         }
     }
 
-    // MARK: - PP-3968: Catalog cell accessibility label format
+    // MARK: - Catalog cell accessibility label format
 
     /// Audible/Libby-style label: "Title, by Author".
     func testAccessibilityLabel_ebook_titleByAuthor() {
@@ -122,7 +122,7 @@ final class CatalogLaneRowViewAccessibilityTests: XCTestCase {
         XCTAssertEqual(label, "Pride and Prejudice, audiobook, by Jane Austen")
     }
 
-    /// PP-3968 acceptance: the label must NEVER contain blurbs, summaries, or
+    /// Acceptance rule: the label must NEVER contain blurbs, summaries, or
     /// any free-form text that could come from a cover image OCR pass — only
     /// title, author, audiobook designation, and narrator.
     func testAccessibilityLabel_doesNotIncludeSummaryOrBlurbs() {
@@ -134,9 +134,9 @@ final class CatalogLaneRowViewAccessibilityTests: XCTestCase {
                        "Cell label leaked the book summary into VoiceOver: \(label)")
     }
 
-    // MARK: - PP-3980: Swimlane heading trait
+    // MARK: - Swimlane heading trait
 
-    /// Regression test for PP-3980. The catalog swimlane title must carry the
+    /// The catalog swimlane title must carry the
     /// `.header` accessibility trait so VoiceOver users can navigate between
     /// swimlanes via the heading rotor. SwiftUI's accessibility tree is not
     /// materialized in unit-test environments without VoiceOver running, so we

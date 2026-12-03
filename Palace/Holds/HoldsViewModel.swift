@@ -55,7 +55,7 @@ final class HoldsViewModel: ObservableObject {
     private let presentSignIn: (@escaping () -> Void) -> Void
     private let store: Store<HoldsState, HoldsAction, HoldsEnvironment>
     private let activityPolicy: ActivityPolicy?
-    /// The sign-in change refresh waits while the app is not visible (PP-5508).
+    /// The sign-in change refresh waits while the app is not visible.
     /// Credentials are checked again when it runs: a sign-out while it waits
     /// would otherwise make `refresh()` present a sign-in sheet.
     private lazy var signInSync = DeferredAmbientSync(policy: activityPolicy) { [weak self] in
@@ -137,7 +137,7 @@ final class HoldsViewModel: ObservableObject {
             // list is tiny. Hopping to `DispatchQueue.global` here made the filter
             // starve (and `sendAwait(.searchQueryChanged)` hang) whenever the
             // global pool was saturated.
-            // PP-5021: fold both sides — see FoldedSearchQuery. The query arrives
+            // Fold both sides — see FoldedSearchQuery. The query arrives
             // with whatever punctuation the input system substituted, the title
             // carries whatever the catalogue used, and comparing them raw hid
             // held titles with an apostrophe in them.
@@ -185,7 +185,7 @@ final class HoldsViewModel: ObservableObject {
         // 300 ms trailing debounce in `scheduleDebouncedRefresh`, which a test
         // can join with `_awaitRefreshForTesting()` instead of racing a timer.
         // Not `registryPublisher`: the account-change reset sends that without a
-        // sync having answered (PP-5468).
+        // sync having answered.
         bookRegistry.registryDidChangePublisher
             .sink { [weak self] in self?.scheduleDebouncedRefresh() }
             .store(in: &cancellables)
@@ -244,7 +244,7 @@ final class HoldsViewModel: ObservableObject {
         //      switch, so it catches the race window where the user-account
         //      view of credentials is briefly stale.
         //   2. The user has no credentials stored for the current library —
-        //      existing PP-3811 behaviour, kept verbatim so the auth-required
+        //      existing behaviour, kept verbatim so the auth-required
         //      code path doesn't change.
         let anonymous = !currentLibraryNeedsAuth() || !hasCredentials()
         if cached {

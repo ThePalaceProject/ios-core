@@ -2,7 +2,7 @@
 //  ClientIdentityTests.swift
 //  PalaceTests
 //
-//  The User-Agent rendering libraries and their logs see (PP-5639).
+//  The User-Agent rendering libraries and their logs see.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

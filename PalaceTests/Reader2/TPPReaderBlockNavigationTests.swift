@@ -2,7 +2,7 @@
 //  TPPReaderBlockNavigationTests.swift
 //  PalaceTests
 //
-//  PP-4533 (DAISY reading-810) — unit tests for the pure block-navigation core:
+//  DAISY reading-810 — unit tests for the pure block-navigation core:
 //  the block-element selector / tag classifier and the shape of the DOM-marking
 //  JavaScript. The WKWebView marking + focus-walk JS is a thin mirror of this
 //  spec and is verified at runtime (device VoiceOver / simdrive host-AX), not

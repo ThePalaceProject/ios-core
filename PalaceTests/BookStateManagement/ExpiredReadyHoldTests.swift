@@ -4,7 +4,7 @@
 //
 //  A ready hold can be borrowed only until its `until`. After that the server
 //  places a new hold at the back of the queue instead of a loan, so the app must
-//  not offer Borrow, and the alert must show the new queue position (PP-5453).
+//  not offer Borrow, and the alert must show the new queue position.
 //
 
 import XCTest

@@ -2,7 +2,7 @@
 //  PositionSaveDryPolicyTests.swift
 //  PalaceTests
 //
-//  PP-4963 — the instrumentation that decides whether position saves stop
+//  The instrumentation that decides whether position saves stop
 //  during long locked background playback.
 //
 //  Both policies are pure functions over a finite input space, so these are
@@ -170,7 +170,7 @@ final class PositionSaveDryPolicyTests: XCTestCase {
     /// the patron paused, or playback continued while main-queue delivery was
     /// suppressed. Resolving that toward "paused" and reporting `.saving`
     /// emits an affirmative clean bill of health for the second — which is
-    /// PP-4963's own hypothesis, the three-hour locked listen the instrument
+    /// the hypothesis under test, the three-hour locked listen the instrument
     /// exists to catch. Worse, `.saving` is not reported to the fleet at all,
     /// so the false negative would be silent: nothing to see, read as nothing
     /// wrong.

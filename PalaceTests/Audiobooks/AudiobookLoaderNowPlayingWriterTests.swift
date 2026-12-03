@@ -1,6 +1,6 @@
 //  AudiobookLoaderNowPlayingWriterTests.swift
 //
-//  PP-5504: the manager the loader builds leaves Now Playing to
+//  The manager the loader builds leaves Now Playing to
 //  `NowPlayingCoordinator`, so the coordinator is the only writer of the lock
 //  screen and CarPlay.
 

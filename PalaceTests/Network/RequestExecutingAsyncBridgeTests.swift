@@ -16,7 +16,7 @@ import PalaceCatalog
 /// style preference: a caller gets its result back on its own actor, whatever
 /// thread URLSession completed on. The callback requirements this replaced
 /// could not offer that — a completion typed `(NYPLResult<Data>) -> Void`
-/// carries no isolation, and the sessions use `delegateQueue: nil` (PP-5299).
+/// carries no isolation, and the sessions use `delegateQueue: nil`.
 @MainActor
 final class RequestExecutingAsyncBridgeTests: XCTestCase {
 
@@ -64,11 +64,11 @@ final class RequestExecutingAsyncBridgeTests: XCTestCase {
         try await super.tearDown()
     }
 
-    // MARK: - The two awaited entry points added for PP-5301
+    // MARK: - The two awaited entry points
     //
     // Both are production wiring: `fetchResult(from:)` is what
     // `Sample.fetchSample` calls and `refreshToken(accountId:)` is
-    // `AudiobookLoader`'s default refresh — the PP-5299 path. Each wraps a
+    // `AudiobookLoader`'s default refresh. Each wraps a
     // completion-handler form in a continuation, so a double resume would be a
     // hard trap rather than a failure, and neither had a test calling it.
 
@@ -491,7 +491,7 @@ final class RequestExecutingAsyncBridgeTests: XCTestCase {
 
     /// A request for a library other than the selected one is refreshed and
     /// re-authorized for that library; the selected library's token must not
-    /// reach the request (PP-4986).
+    /// reach the request.
     func testExecute_nearExpiryTokenOnANamedLibrary_sendsThatLibrarysRefreshedBearer() async {
         let otherLibraryId = "urn:uuid:other-library"
         let otherLibrary = TPPUserAccountMock()

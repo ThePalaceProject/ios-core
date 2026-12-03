@@ -223,7 +223,7 @@ final class BorrowReducerTests: XCTestCase {
         XCTAssertNil(state.localBookStateOverride)
     }
 
-    /// PP-5493: a re-borrow after the registry finished the return reaches the sheet.
+    /// A re-borrow after the registry finished the return reaches the sheet.
     func testRegistryStateChanged_reborrowAfterRegistryFinishedReturn_isApplied() {
         var state = makeState(bookState: .returning, override: .returning, processing: [.returning])
         _ = BorrowReducer.reduce(&state, .registryStateChanged(.unregistered))
@@ -295,7 +295,7 @@ final class BorrowReducerTests: XCTestCase {
         XCTAssertFalse(state.processingButtons.contains(.returning))
     }
 
-    /// PP-5493: a completion held by the post-return sync arrives after a
+    /// A completion held by the post-return sync arrives after a
     /// re-borrow and must leave the loan in place.
     func testReturnFinished_afterRegistryAlreadyShowsANewLoan_keepsTheLoan() {
         for loanState in [TPPBookState.downloadNeeded, .downloading, .downloadSuccessful, .holding] {
@@ -409,7 +409,7 @@ final class BorrowReducerTests: XCTestCase {
         XCTAssertEqual(state.downloadProgress, 0.0, accuracy: 0.0001)
     }
 
-    /// PP-5407. `startDownloadAfterAuth` writes `.downloading` optimistically
+    /// `startDownloadAfterAuth` writes `.downloading` optimistically
     /// and a borrow that fails before the registry is touched leaves it there,
     /// which pins the half-sheet to a Cancel button the cancellation handler
     /// then declines. Cancel must resolve the sheet against the registry.
@@ -515,7 +515,7 @@ final class BorrowReducerTests: XCTestCase {
     }
 
     /// An armed `.returning` override must not stop Cancel resolving, and a
-    /// cancel that lands on `.unregistered` disarms it (PP-5407, PP-5493).
+    /// cancel that lands on `.unregistered` disarms it.
     func testCancelTapped_withAStaleReturningOverride_stillResolves() {
         var state = makeState(
             bookState: .downloading,

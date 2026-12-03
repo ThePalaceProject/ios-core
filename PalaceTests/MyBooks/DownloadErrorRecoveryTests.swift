@@ -207,7 +207,7 @@ final class DownloadErrorRecoveryPolicyTests: XCTestCase {
     }
 
     /// The borrow retry is driven by whatever a `no-active-loan` failure maps to,
-    /// so changing that mapping must not quietly stop the retry (PP-5397).
+    /// so changing that mapping must not quietly stop the retry.
     func testBorrowPolicy_retriesWhateverNoActiveLoanMapsTo() async throws {
         let mapped = try await ProblemDocumentLoanExpiryTests.mapNoActiveLoanProblemDocument()
 
@@ -219,7 +219,7 @@ final class DownloadErrorRecoveryPolicyTests: XCTestCase {
     /// document, and the policy's PalaceError arm cannot see through it. That is
     /// what lets the failure reach the patron with its own text: were it
     /// retried, three attempts would end in `maxRetriesExceeded` and the patron
-    /// would read a connection message instead (PP-5397).
+    /// would read a connection message instead.
     func testBorrowPolicy_doesNotRetryTheWrappedFeedError() throws {
         let doc = try ProblemDocumentLoanExpiryTests.makeNoActiveLoanProblemDocument()
         let wrapped = OPDSFeedService.attachingProblemDocument(doc, to: .bookRegistry(.loanEnded))

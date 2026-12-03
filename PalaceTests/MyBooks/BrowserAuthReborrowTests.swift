@@ -2,14 +2,14 @@
 //  BrowserAuthReborrowTests.swift
 //  PalaceTests
 //
-//  Browser-based auth treats a `no-active-loan` 400 as a session expiry
-//  (PP-3716), so SAML and OIDC patrons re-authenticate and retry the stored
+//  Browser-based auth treats a `no-active-loan` 400 as a session expiry,
+//  so SAML and OIDC patrons re-authenticate and retry the stored
 //  book — whose links are scoped to the loan that ended. Re-auth cannot revive
-//  a dead link, so they met PP-5397 too.
+//  a dead link, so they hit the same dead-link failure.
 //
 //  The two causes are told apart by asking the server again, not by reading the
-//  catalog: a catalog entry advertises a borrow link for a book that IS on loan
-//  (PP-5400). So the first failure re-authenticates as before, and only a
+//  catalog: a catalog entry advertises a borrow link for a book that IS on loan.
+//  So the first failure re-authenticates as before, and only a
 //  second failure with fresh credentials means the loan itself ended.
 //
 
@@ -269,8 +269,8 @@ final class BrowserAuthReborrowTests: XCTestCase {
 
     /// A SAML patron's first no-active-loan is still treated as a session expiry.
     ///
-    /// PP-3716's case, and the reason the catalog cannot decide this: a catalog
-    /// entry advertises a borrow link for a book that IS on loan (PP-5400), so
+    /// The session-expiry case, and the reason the catalog cannot decide this: a catalog
+    /// entry advertises a borrow link for a book that IS on loan, so
     /// reading one here would divert every live loan into a borrow.
     func test_samlPatron_firstFailure_isStillTreatedAsASessionExpiry() throws {
         userAccount._authDefinition = makeAuth(typeRaw: Self.samlType)
@@ -540,7 +540,7 @@ final class BrowserAuthReborrowTests: XCTestCase {
     /// re-records itself on the next line, so with a single book the filter's
     /// polarity cannot be observed at all. Inverted, it would drop other books'
     /// still-open episodes and their next failure would read as a first one —
-    /// PP-5397 persisting for every book but the last one retried.
+    /// the dead-link retry persisting for every book but the last one retried.
     func test_aDispatchForOneBookKeepsAnotherBooksOpenEpisode() throws {
         userAccount._authDefinition = makeAuth(typeRaw: Self.samlType)
         let first = book(with: [deadLoanAcquisition()], identifier: "pp5397-book-a")
@@ -575,7 +575,7 @@ final class BrowserAuthReborrowTests: XCTestCase {
 
     // MARK: - The hold guard, on the browser path too
 
-    /// An unavailable entry plus a hold response still raises the PP-4178 alert.
+    /// An unavailable entry plus a hold response still raises the hold alert.
     func test_unavailableEntryAndAHoldResponse_stillRaisesTheHoldAlert() throws {
         userAccount._authDefinition = makeAuth(typeRaw: Self.samlType)
         let stored = book(with: [deadLoanAcquisition()])

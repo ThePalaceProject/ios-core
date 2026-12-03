@@ -2,7 +2,7 @@
 //  RatingEligibilityPolicy.swift
 //  Palace
 //
-//  Pure eligibility rules for the app-rating prompt (PP-4088).
+//  Pure eligibility rules for the app-rating prompt.
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 
@@ -12,7 +12,7 @@ import Foundation
 /// shown the app-rating sentiment gate. Every input is passed explicitly
 /// (state, config, clock) so the policy has no hidden dependencies and is
 /// exhaustively unit-testable. It is the single source of truth
-/// for the seven eligibility criteria in PP-4088; callers must not re-implement
+/// for the seven eligibility criteria; callers must not re-implement
 /// any of them.
 enum RatingEligibilityPolicy {
 

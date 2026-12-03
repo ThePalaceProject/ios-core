@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Support emails and exported diagnostics carry a hashed patron reference,
-//  never the raw library card barcode (PP-4818).
+//  never the raw library card barcode.
 //
 
 import TriageBotCore

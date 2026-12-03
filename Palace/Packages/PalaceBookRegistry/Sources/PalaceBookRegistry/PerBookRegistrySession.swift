@@ -3,7 +3,7 @@
 //  PalaceBookRegistry
 //
 //  Which account's per-book files this launch uses, and whether that account's
-//  `registry.json` is behind its position files (PP-5507).
+//  `registry.json` is behind its position files.
 //  See docs/architecture/per-book-registry-storage.md.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.

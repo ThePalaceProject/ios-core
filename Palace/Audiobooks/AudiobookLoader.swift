@@ -44,7 +44,7 @@ struct LoadedAudiobook {
     let audiobook: Audiobook
     let decryptor: DRMDecryptor?
     let playbackModel: AudiobookPlaybackModel
-    /// PP-4963 position instrumentation for this session.
+    /// Position instrumentation for this session.
     ///
     /// A handle, not the owner: `AudiobookBookmarkBusinessLogic` (retained by
     /// `AudiobookManager.bookmarkDelegate`) keeps it alive. `bind` destructures
@@ -52,7 +52,7 @@ struct LoadedAudiobook {
     let positionTrace: AudiobookPositionTraceRecorder
 }
 
-/// The slice of `AudiobookManager` the PP-4963 position trace joins to.
+/// The slice of `AudiobookManager` the position trace joins to.
 ///
 /// A protocol so `makePositionTrace` can be tested without
 /// `DefaultAudiobookManager`, whose `init` starts timers and remote-command
@@ -76,7 +76,7 @@ final class AudiobookLoader {
     /// the default chain via `Self.makeProductionAdapters()`.
     private let adapters: [AudiobookVendorAdapter]
 
-    /// The account whose token gates `load` (PP-5295). Called once per `load`,
+    /// The account whose token gates `load`. Called once per `load`,
     /// not at init, so the account current at open time is the one checked.
     /// Tests inject an account so the gate does not depend on whatever the
     /// shared container's current account holds.
@@ -86,7 +86,8 @@ final class AudiobookLoader {
     /// authenticates as.
     ///
     /// Injected rather than read from the shared container so a test can drive
-    /// the two exits the PP-5299 field crash walked. Those exits were
+    /// the two exits that crashed in the field when a completion ran off the
+    /// main actor. Those exits were
     /// unreachable from a test while this method resolved both dependencies
     /// itself, which is why the hop they needed was pinned only on its carrier
     /// and not here.
@@ -129,7 +130,7 @@ final class AudiobookLoader {
             ?? { !AppContainer.production().accountsManager.currentUserAccount.authTokenHasExpired }
     }
 
-    /// Re-fulfill loader (PP-4800). Bypasses `LocalFileAdapter` so an already-
+    /// Re-fulfill loader. Bypasses `LocalFileAdapter` so an already-
     /// downloaded book gets a fresh fulfillment (fresh signed URLs) instead of
     /// replaying the stale on-disk manifest.
     convenience init(forceRefulfill: Bool) {
@@ -141,10 +142,10 @@ final class AudiobookLoader {
     /// Load an audiobook end-to-end. The loader is single-use per instance;
     /// create a new loader per open.
     ///
-    /// `async` rather than callback-shaped (PP-5301). This type is
+    /// `async` rather than callback-shaped. This type is
     /// `@MainActor`, so every completion it used to hand the network layer
     /// inherited main-actor isolation while the executor delivered off it —
-    /// the PP-5299 crash class. Each `await` below resumes here, on the main
+    /// a mismatch that traps at runtime. Each `await` below resumes here, on the main
     /// actor, so none of the hops this method used to need can be forgotten.
     func load(_ book: TPPBook) async -> Result<LoadedAudiobook, AudiobookLoadError> {
         func settle(_ result: Result<LoadedAudiobook, AudiobookLoadError>) -> Result<LoadedAudiobook, AudiobookLoadError> {
@@ -224,7 +225,7 @@ final class AudiobookLoader {
         // The executor fires this outcome from inside its own `Task`, so under
         // the completion-handler form the two exits below ran off the main
         // actor and had to hop before continuing into `resolveSource`. One
-        // of them did not, and that was the 3.3.0 crash (PP-5299). Awaiting
+        // of them did not, and that was the 3.3.0 crash. Awaiting
         // resumes here instead, on this type's actor.
         switch await refreshToken(currentAccountId()) {
         case .success:
@@ -232,7 +233,7 @@ final class AudiobookLoader {
             return .success(())
 
         case .failure(let error, _):
-            // PP-4542: another refresh (usually the launch-time proactive
+            // Another refresh (usually the launch-time proactive
             // refresh) holds the single-flight slot, and the refresh fails
             // immediately rather than queueing. Opening an audiobook right
             // after launch hit this (Crashlytics 27f5746). Wait for the
@@ -353,8 +354,8 @@ final class AudiobookLoader {
         return finalizeBuild(book: book, jsonData: jsonData, decryptor: decryptor)
     }
 
-    // `internal` so tests can drive decode → factory → zero-track guard
-    // (PP-4768); the guard returns before the AppContainer.production() reads.
+    // `internal` so tests can drive decode → factory → zero-track guard;
+    // the guard returns before the AppContainer.production() reads.
     func finalizeBuild(
         book: TPPBook,
         jsonData: Data,
@@ -369,7 +370,7 @@ final class AudiobookLoader {
             // `JSONSerialization.data(withJSONObject:)` earlier in this file,
             // whose input is a `[String: Any]`. Those keys are already valid
             // Strings, so this path cannot reach the decoder's key trap. The
-            // delete path reads raw bytes from disk and is guarded (PP-5412).
+            // delete path reads raw bytes from disk and is guarded.
             manifest = try Manifest.customDecoder().decode(Manifest.self, from: jsonData)
         } catch {
             Log.error(#file, "  ❌ Failed to decode Manifest from JSON: \(error)")
@@ -393,7 +394,7 @@ final class AudiobookLoader {
             return .failure(.factoryFailed(manifestType: manifest.metadata?.type))
         }
 
-        // PP-4768: a manifest carrying only `contentlinks` can decode yet yield
+        // A manifest carrying only `contentlinks` can decode yet yield
         // no playable tracks, and `Audiobook.init?` does not fail on empty
         // tracks. The toolkit player would later trap on a `[0]` subscript, so
         // reject a trackless audiobook through `.factoryFailed`.
@@ -426,13 +427,13 @@ final class AudiobookLoader {
             playbackTrackerDelegate: timeTracker
         )
 
-        // PP-4712: apply the patron's global skip-interval choices to this
+        // Apply the patron's global skip-interval choices to this
         // manager so subsequently opened audiobooks pick up the current setting.
         let skipSettings = AudiobookSkipIntervalSettings()
         manager.skipForwardInterval = skipSettings.forwardTimeInterval
         manager.skipBackInterval = skipSettings.backTimeInterval
 
-        // PP-4963: watch the save path against the playback clock, so a locked
+        // Watch the save path against the playback clock, so a locked
         // listen that stops saving becomes an event instead of an absence.
         let positionTrace = makePositionTrace(book: book, manager: manager)
 
@@ -465,7 +466,7 @@ final class AudiobookLoader {
     }
 
     /// The book's play-time tracker, sending its entries through `uploader`,
-    /// the app's one shared uploader (PP-5508). Nil without a library or a
+    /// the app's one shared uploader. Nil without a library or a
     /// time-tracking link. `uploader` is read only when a tracker is built:
     /// the first read creates the shared uploader and starts its sync.
     static func makeTimeTracker(
@@ -482,7 +483,7 @@ final class AudiobookLoader {
         )
     }
 
-    /// Builds the PP-4963 recorder and joins it to the session graph. Separate
+    /// Builds the position-trace recorder and joins it to the session graph. Separate
     /// from `finalizeBuild` so the wiring is testable without
     /// `AppContainer.production()`.
     ///
@@ -522,7 +523,7 @@ final class AudiobookLoader {
 
     /// The only place the app builds an audiobook manager. It turns off the
     /// toolkit's Now Playing writes: `NowPlayingCoordinator` is the only
-    /// writer (PP-5504), and a second writer races it on the lock screen and
+    /// writer, and a second writer races it on the lock screen and
     /// CarPlay.
     static func makeManager(
         metadata: AudiobookMetadata,
@@ -626,7 +627,7 @@ final class AudiobookLoader {
         // OpenAccessAdapter is the fallback for books the MIME gate does not
         // claim; it is given the bearer-token second-leg fetcher so it can
         // recover OverDrive / Unlimited Listens loans whose bearer-token MIME
-        // is nested in the indirectAcquisition chain (PP-4631).
+        // is nested in the indirectAcquisition chain.
         chain.append(OpenAccessAdapter(
             network: manifestNetwork,
             bearerTokenManifestFetcher: ProductionBearerTokenManifestFetcher()

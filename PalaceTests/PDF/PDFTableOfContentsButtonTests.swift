@@ -5,7 +5,7 @@
 //  The PDF reader's list icon is labelled Table of Contents and announces that
 //  to VoiceOver, but it opened whatever the segmented picker had last selected
 //  — page previews on every first tap, since that state starts at the first
-//  case (PP-5404).
+//  case.
 //
 //  Driven through the control: the toolbar is mounted in a hosting controller
 //  and the button activated as a VoiceOver double-tap does, so the button's

@@ -151,6 +151,8 @@ enum TestContainerDefaults {
 ///   - userAccount: Optional patron account for the download center, the
 ///     center's own test override. When `nil` the center resolves the current
 ///     account through `accountsManager`, as production does.
+///   - sendsLaunchRequests: The container's launch-request switch; `false`
+///     builds the graph the unit-test host gets.
 ///   - userAccountPublisher: Optional publisher for a test that changes the
 ///     auth state views observe. When `nil` the container uses `.shared`.
 ///
@@ -170,6 +172,7 @@ func makeTestAppContainer(
   networkExecutor: TPPNetworkExecutor? = nil,
   defaults: UserDefaults = TestContainerDefaults.make(),
   userAccount: TPPUserAccount? = nil,
+  sendsLaunchRequests: Bool = true,
   userAccountPublisher: UserAccountPublisher? = nil
 ) -> AppContainer {
   // Pin the opt-out flag BEFORE constructing AccountsManager so its init
@@ -316,7 +319,8 @@ func makeTestAppContainer(
     authCoordinator: authCoordinator,
     downloadNetworkLossMonitor: downloadNetworkLossMonitor,
     // Its own audiobook session, uploader and side-load caches, wired to this graph.
-    processServices: ProcessServices()
+    processServices: ProcessServices(),
+    sendsLaunchRequests: sendsLaunchRequests
   )
   container.routeDownloadCenterSignIn()
   return container

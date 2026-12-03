@@ -78,7 +78,7 @@ scripts/__pycache__/
 palace-mutate-report.json
 scripts/tests/__pycache__/
 
-# Regression-rebuild campaign run artifacts (generated, never committed)
+# Regression run artifacts (generated, never committed)
 .regression-runs/
 
 # Code signing — provide team ID / provisioning locally, never commit (repo rule).
@@ -88,19 +88,13 @@ Signing.local.xcconfig
 *.mobileprovision
 *.p12
 
-# Maintainer governance records (intent files, wall-failures, swarm runs,
-# reviews). Written by the maintainer's local harness and kept there, not in
-# this repo; config that CI or a contributor needs lives in config/ci/. No
-# trailing slash, so a `.forgeos` symlink into the harness is ignored too. The
-# history is in git up to the commit that added this line, and the swarm
-# archive at tag archive/forgeos-swarms-2026-08-24.
+# Maintainer-local records and agent skills. They are written and kept by local
+# tooling that is not part of this repository; config that CI or a contributor
+# needs lives in config/ci/. No trailing slash, so a symlink is ignored too.
 /.forgeos
 
-# Private maintainer skills/agents. These instruct an agent to call ForgeOS MCP
-# tools, /forge-review and forge-* reviewers that DO NOT EXIST on a clean clone.
-# Unlike a shell script, a skill is markdown — it cannot check `command -v` and
-# degrade; it just runs partway and fails confusingly. They live in ~/harness and
-# ~/.claude instead. See scripts/check-contributor-surface.py CHECK C.
+# Private maintainer skills/agents that need local tooling a clean clone does
+# not have. See scripts/check-contributor-surface.py CHECK C.
 .claude/skills/swarm/
 .claude/skills/rigorous-fix/
 .claude/skills/forge-review/

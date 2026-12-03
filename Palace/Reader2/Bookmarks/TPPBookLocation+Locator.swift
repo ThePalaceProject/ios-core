@@ -104,7 +104,7 @@ extension TPPBookLocation {
             return nil
         }
 
-        // PP-5138: the bytes reaching here are the flat Palace dialect when they
+        // The bytes reaching here are the flat Palace dialect when they
         // come from the local registry, but the Readium `Locator` dialect when
         // they come from the annotation server — that is what Palace POSTs.
         // Reading only the flat keys made every server-sourced position resolve
