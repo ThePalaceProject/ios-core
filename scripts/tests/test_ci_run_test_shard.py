@@ -1295,7 +1295,7 @@ def test_an_unsaved_relaunch_bundle_is_not_merged_and_the_shard_fails(env):
              STUB_INTERRUPT="relaunch", STUB_INTERRUPT_RAN="1")
     assert r.returncode == 1, r.stdout
     assert not _results_lack_coverage(tmp_path)
-    assert "relaunch-parallel.xcresult" in _partial(tmp_path)
+    assert "relaunch-parallel-unsaved.xcresult" in _partial(tmp_path)
     errors = _unsaved_relaunch_errors(r)
     assert len(errors) == 1 and "TenPrintCoverTests/T" in errors[0] and "exit 73" in errors[0]
     assert _report(tmp_path)["missing"] == ["TenPrintCoverTests/T"]
@@ -1309,10 +1309,10 @@ def test_a_relaunch_that_could_not_save_its_bundle_is_not_merged(env, mode):
     r = _run(tmp_path, e, STUB_HANG="PalaceTests/A", STUB_RELAUNCH_SAVE_FAIL=mode)
     assert r.returncode == 1, r.stdout
     assert not _results_lack_coverage(tmp_path)
-    assert "relaunch-parallel.xcresult" in _partial(tmp_path)
+    assert "relaunch-parallel-unsaved.xcresult" in _partial(tmp_path)
     errors = _unsaved_relaunch_errors(r)
     assert len(errors) == 1 and "PalaceTests/A" in errors[0]
-    assert "no coverage report" in errors[0]
+    assert ("exit 73" if mode == "73" else "no coverage report") in errors[0]
     assert _report(tmp_path)["missing"] == ["PalaceTests/A"]
 
 
@@ -1324,6 +1324,25 @@ def test_a_failure_in_an_unsaved_relaunch_bundle_is_named(env):
     assert r.returncode == 1
     errors = _unsaved_relaunch_errors(r)
     assert len(errors) == 1 and "failed in it: A/t()" in errors[0]
+
+
+def test_an_unsaved_serial_relaunch_is_kept_out_too(env):
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_HANG="PalaceTests/Iso", STUB_RELAUNCH_SAVE_FAIL="73")
+    assert r.returncode == 1, r.stdout
+    assert "relaunch-serial-unsaved.xcresult" in _partial(tmp_path)
+    assert not _results_lack_coverage(tmp_path)
+    assert _report(tmp_path)["missing"] == ["PalaceTests/Iso"]
+
+
+def test_an_unreadable_unsaved_relaunch_says_its_results_could_not_be_read(env):
+    """Without this a reader cannot tell 'no test failed' from 'unreadable'."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_HANG="PalaceTests/A", STUB_INTERRUPT="relaunch",
+             STUB_INTERRUPT_UNREADABLE="1")
+    assert r.returncode == 1
+    errors = _unsaved_relaunch_errors(r)
+    assert len(errors) == 1 and "test results could not be read" in errors[0]
 
 
 def test_a_relaunch_that_saved_normally_is_merged(env):

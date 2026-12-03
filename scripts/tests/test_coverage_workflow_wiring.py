@@ -346,7 +346,7 @@ def test_find_results_names_the_shard_whose_bundle_has_no_coverage(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     errors = [l for l in r.stdout.splitlines() if l.startswith("::error title=Coverage missing from a shard::")]
     assert len(errors) == 1 and "shard 1" in errors[0], r.stdout
-    assert "coverage_missing=shard 1" in out
+    assert "coverage_missing=shard 1\n" in out
 
 
 def test_find_results_reports_no_missing_coverage_when_every_shard_has_it(tmp_path):

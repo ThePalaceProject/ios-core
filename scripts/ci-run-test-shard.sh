@@ -553,12 +553,17 @@ keep_relaunch_if_saved() {  # $1 = bundle, $2 = log, $3 = exit, rest = its -only
     local bundle="$1" log="$2" rc="$3" name why="" failed=""
     shift 3
     [ -d "$bundle" ] || return 0
-    if [ "$rc" -eq 73 ]; then why="xcodebuild exit 73: it did not finish saving the bundle, which has no coverage report"
+    if [ "$rc" -eq 73 ]; then why="xcodebuild exit 73: it did not finish saving the bundle"
     elif ! xcrun xccov view --report --only-targets "$bundle" >/dev/null 2>&1; then why="its bundle has no coverage report"
     fi
     if [ -z "$why" ]; then RELAUNCH_BUNDLES+=("$bundle"); return 0; fi
-    name="$(basename "$bundle" .xcresult)"
+    # Its own name in partial/, so it does not replace a crashed bundle of the same pass.
+    name="$(basename "$bundle" .xcresult)-unsaved"
+    mv "$bundle" "$OUT/$name.xcresult"
+    bundle="$OUT/$name.xcresult"
+    local results="Its test results could not be read."
     if xcrun xcresulttool get test-results tests --path "$bundle" > "$OUT/$name-tests.json" 2>/dev/null; then
+        results=""
         failed=$(python3 -c 'import json,sys
 def walk(n):
     if n.get("nodeType") == "Test Case" and n.get("result") == "Failed":
@@ -568,7 +573,7 @@ d = json.load(open(sys.argv[1]))
 print(",".join(f for t in d.get("testNodes", []) for f in walk(t)))' "$OUT/$name-tests.json" 2>/dev/null)
     fi
     local classes="${*#-only-testing:}"
-    echo "::error title=Relaunch results not saved::shard $SHARD, $name: ${why}. Its results are kept in partial/$name.xcresult, not merged, so these classes count as not run: ${classes// /, }.${failed:+ Tests failed in it: $failed.}"
+    echo "::error title=Relaunch results not saved::shard $SHARD, $name: ${why}. Its results are kept in partial/$name.xcresult, not merged, so these classes count as not run: ${classes// /, }.${failed:+ Tests failed in it: $failed.}${results:+ $results}"
     keep_partial "$bundle" "$log"
 }
 
