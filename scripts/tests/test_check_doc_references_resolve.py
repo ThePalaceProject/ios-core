@@ -1169,6 +1169,25 @@ def test_state_enum_counts_only_in_critical_path_dirs(tmp_path):
     assert "ThemeState" not in r.stdout
 
 
+def test_status_enum_in_a_critical_path_dir_needs_an_anchor(tmp_path):
+    status = "enum BorrowRetryStatus {\n    case waiting, retrying, failed\n}\n"
+    root = model_repo(tmp_path, extra={"Palace/MyBooks/BorrowRetryStatus.swift": status,
+                                       "Palace/Settings/SyncStatus.swift":
+                                           status.replace("BorrowRetryStatus", "SyncStatus")})
+    r = run(root)
+    assert r.returncode == 1
+    assert "  BorrowRetryStatus" in r.stdout
+    assert "SyncStatus" not in r.stdout
+
+
+def test_a_status_struct_or_a_name_ending_in_status_text_is_not_a_model_type(tmp_path):
+    root = model_repo(tmp_path, extra={
+        "Palace/MyBooks/LoanStatus.swift": "struct LoanStatus {\n    let due: Int\n}\n",
+        "Palace/MyBooks/Labels.swift": "enum LoanStatusText {\n    case a\n}\n"})
+    r = run(root)
+    assert r.returncode == 0, r.stdout
+
+
 def test_fix_adds_a_stub_that_ci_rejects_and_local_commits_allow(tmp_path):
     root = model_repo(tmp_path, extra={"Palace/Cart/CartReducer.swift": REDUCER})
     r = _fix(root)
