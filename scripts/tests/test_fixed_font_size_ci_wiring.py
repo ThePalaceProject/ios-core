@@ -121,3 +121,17 @@ def test_step_fails_when_the_base_ref_is_absent(tmp_path):
     result = _run_step(_pr_checkout(tmp_path, "let t = Font.title2"), "no-such-branch")
     assert result.returncode != 0
     assert "not fetched" in result.stdout
+
+
+def test_step_fails_when_the_pr_deletes_an_accessibility_label(tmp_path):
+    clone = _pr_checkout(tmp_path, "let t = Font.title2")
+    (clone / "Palace/Cover.swift").write_text(
+        'import SwiftUI\nlet c = Image("c")\n    .accessibilityLabel(Text("Cover"))\n')
+    _git(clone, "add", "-A")
+    _git(clone, "commit", "-q", "-m", "base has a labeled cover")
+    _git(clone, "update-ref", "refs/remotes/origin/labeled", "HEAD")
+    (clone / "Palace/Cover.swift").write_text('import SwiftUI\nlet c = Image("c")\n')
+    _git(clone, "commit", "-q", "-am", "pr drops the label")
+    result = _run_step(clone, "labeled")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Palace/Cover.swift:3: removed accessibility label" in result.stdout
