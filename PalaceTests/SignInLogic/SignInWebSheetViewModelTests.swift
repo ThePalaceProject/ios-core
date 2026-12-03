@@ -404,10 +404,13 @@ final class SignInWebSheetViewModelTests: XCTestCase {
         let vm = makeViewModel(cookies: [cookie1, cookie2])
 
         var loadFireCount = 0
+        var injectedAtLoad: Int?
         await vm.injectCookiesAndLoad(into: injector, loadHandler: { _ in
             loadFireCount += 1
+            injectedAtLoad = injector.injectionCount
         })
 
+        XCTAssertEqual(injectedAtLoad, 2, "Both cookies must be in the store when the load starts")
         XCTAssertEqual(injector.injectionCount, 2, "Both cookies must be injected")
         XCTAssertEqual(loadFireCount, 1, "Load handler must fire exactly once after all cookies inject")
     }

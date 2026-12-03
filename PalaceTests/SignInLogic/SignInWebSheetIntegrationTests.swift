@@ -260,9 +260,12 @@ private final class LoopbackRequestRecorder: @unchecked Sendable {
     private var recorded: Request?
     private var waiters: [CheckedContinuation<Request?, Never>] = []
 
-    /// Starts listening on a free port and returns it.
-    func start() async throws -> UInt16 {
-        let listener = try NWListener(using: .tcp, on: .any)
+    /// Starts listening on a free loopback port and returns it. Fails if the
+    /// listener is not ready within `timeout` seconds.
+    func start(timeout: TimeInterval = 10) async throws -> UInt16 {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        let listener = try NWListener(using: parameters)
         self.listener = listener
         listener.newConnectionHandler = { [weak self] connection in self?.serve(connection) }
         return try await withCheckedThrowingContinuation { continuation in
@@ -276,6 +279,11 @@ private final class LoopbackRequestRecorder: @unchecked Sendable {
                 }
                 guard let outcome, resumed.withLock({ was in defer { was = true }; return !was }) else { return }
                 continuation.resume(with: outcome)
+            }
+            queue.asyncAfter(deadline: .now() + timeout) {
+                guard resumed.withLock({ was in defer { was = true }; return !was }) else { return }
+                listener.cancel()
+                continuation.resume(throwing: URLError(.timedOut))
             }
             listener.start(queue: queue)
         }
