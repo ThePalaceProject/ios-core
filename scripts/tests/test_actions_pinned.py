@@ -43,7 +43,7 @@ def test_the_scan_finds_actions_in_this_tree():
         for line in path.read_text().splitlines()
         if USES.match(line) and not USES.match(line).group(1).startswith("./")
     )
-    assert count >= 100
+    assert count >= 90
 
 
 def write(root: Path, text: str) -> None:

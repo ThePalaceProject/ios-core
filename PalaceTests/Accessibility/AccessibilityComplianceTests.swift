@@ -1,10 +1,9 @@
 //
-//  AccessLintComplianceTests.swift
+//  AccessibilityComplianceTests.swift
 //  PalaceTests
 //
-//  Tests verifying AccessLint rule compliance for the Palace iOS app.
-//  These tests guard against regressions in accessibility patterns
-//  identified by the AccessLint WCAG AA audit.
+//  Tests that guard accessibility patterns from a WCAG AA review of
+//  the Palace iOS app against regression.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
@@ -12,10 +11,10 @@
 import XCTest
 @testable import Palace
 
-// MARK: - AccessLint Compliance Tests
+// MARK: - Accessibility Compliance Tests
 
 @MainActor
-final class AccessLintComplianceTests: XCTestCase {
+final class AccessibilityComplianceTests: XCTestCase {
 
     // MARK: - A11Y.SWIFTUI.TOUCH_TARGET — Minimum 44pt
 
