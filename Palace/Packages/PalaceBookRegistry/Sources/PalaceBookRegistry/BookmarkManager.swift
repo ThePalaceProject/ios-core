@@ -180,11 +180,31 @@ class BookmarkManager {
     }, onComplete: { [save] in if let account { save(account) } })
   }
 
+  /// Matches the stored instance first, then a record with the same server ID,
+  /// never the location: `==` falls back to location, so it also matches a
+  /// different bookmark at the same place. A missing record is not re-added,
+  /// so a bookmark deleted locally during its upload is not written back.
+  ///
+  /// Other records that carry the new record's server ID are dropped: the server
+  /// answers an upload at an already-bookmarked target with that annotation's ID.
   func replaceReadiumBookmark(_ oldBookmark: TPPReadiumBookmark, with newBookmark: TPPReadiumBookmark, forIdentifier identifier: String, account: String?) {
+    var didMutate = false
     store.mutateRegistry({ registry in
-      registry[identifier]?.readiumBookmarks?.removeAll { $0 == oldBookmark }
-      registry[identifier]?.readiumBookmarks?.append(newBookmark)
-    }, onComplete: { [save] in if let account { save(account) } })
+      guard var stored = registry[identifier]?.readiumBookmarks,
+            let index = stored.firstIndex(where: { $0 === oldBookmark })
+              ?? oldBookmark.annotationId.flatMap({ id in stored.firstIndex { $0.annotationId == id } }) else {
+        Log.info(#function, "No stored bookmark to replace for \(identifier); leaving bookmarks unchanged")
+        return
+      }
+      stored[index] = newBookmark
+      if let serverId = newBookmark.annotationId {
+        stored = stored.enumerated()
+          .filter { $0.offset == index || $0.element.annotationId != serverId }
+          .map(\.element)
+      }
+      registry[identifier]?.readiumBookmarks = stored
+      didMutate = true
+    }, onComplete: { [save] in if didMutate, let account { save(account) } })
   }
 
   // MARK: - Generic bookmarks
