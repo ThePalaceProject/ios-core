@@ -596,6 +596,83 @@ def test_after_a_rebase_the_branch_s_own_files_are_selected_not_the_rebased_onto
     assert _selected(tmp_path) == ["WidgetExtraTests", "WidgetTests"]
 
 
+# --- A sub-branch cut from a feature branch --------------------------------------
+
+def _feature_repo(tmp_path: Path) -> Path:
+    """main, then `feature/x` cut from it with a Gadget.swift change (the feature
+    branch's own work, already pushed), then checked out on `feature/x`."""
+    repo = _gate_repo(tmp_path, test_classes=("WidgetTests", "WidgetExtraTests", "GadgetTests"))
+    _git(repo, "reset", "-q", "--hard", "origin/main")
+    pbxproj = (PBXPROJ
+               .replace("children = (F2, F3, F4, F5)", "children = (F2, F3, F4, F5, F6)")
+               .replace("\t\tB1 = {", "\t\tF6 = {isa = PBXFileReference; path = GadgetTests.swift; "
+                        "sourceTree = \"<group>\";};\n\t\tB6 = {isa = PBXBuildFile; fileRef = F6;};\n\t\tB1 = {")
+               .replace("files = (B2, B3);", "files = (B2, B3, B6);"))
+    (repo / "Palace.xcodeproj" / "project.pbxproj").write_text(pbxproj)
+    (repo / "Palace" / "Gadget.swift").write_text("struct Gadget {}\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "gadget")
+    _git(repo, "push", "-q", "origin", "main")
+    _git(repo, "checkout", "-q", "-b", "feature/x")
+    _commit(repo, "Palace/Gadget.swift", "struct Gadget { let id = 2 }\n")
+    _git(repo, "push", "-q", "-u", "origin", "feature/x")
+    return repo
+
+
+def test_a_sub_branch_of_a_feature_branch_tests_only_its_own_files(tmp_path):
+    """A sub-PR targets the feature branch; diffing against main would also
+    select the feature branch's own work (Gadget) on every sub-PR push."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "sub")
+    _commit(repo, "Palace/Widget.swift", "struct Widget { let id = 1 }\n")
+    _git(repo, "push", "-q", "-u", "origin", "sub")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert _selected(tmp_path) == ["WidgetExtraTests", "WidgetTests"]
+
+
+def test_a_sub_branch_that_tracks_its_feature_branch_tests_only_its_own_files(tmp_path):
+    """`git worktree add -b sub origin/feature/x` (or `checkout -b --track`) makes
+    the feature branch the sub-branch's upstream; it is still the base."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "--track", "-b", "sub", "origin/feature/x")
+    _commit(repo, "README.md", "readme 2\n")
+    assert _git(repo, "rev-parse", "--abbrev-ref", "@{u}").strip() == "origin/feature/x"
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert result.returncode == 0, result.stderr
+    assert "Zero .swift files" in result.stderr
+    assert not (tmp_path / "xcodebuild-args").exists()
+
+
+def test_a_feature_branch_itself_is_diffed_against_its_integration_branch(tmp_path):
+    """Its own upstream is not its base: pushing feature/x tests its own work."""
+    repo = _feature_repo(tmp_path)
+    _commit(repo, "Palace/Widget.swift", "struct Widget { let id = 1 }\n")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert "GadgetTests" in _selected(tmp_path) and "WidgetTests" in _selected(tmp_path)
+
+
+def test_a_sub_branch_of_a_feature_branch_with_only_scripts_runs_no_ios_tests(tmp_path):
+    """The case that started an app build: a tooling-only sub-PR whose feature
+    branch carries Swift changes."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "sub")
+    _commit(repo, "README.md", "readme 2\n")
+    _git(repo, "push", "-q", "-u", "origin", "sub")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "xcodebuild-args").exists()
+
+
 def test_a_branch_with_no_commits_ahead_of_its_base_runs_no_ios_tests(tmp_path):
     repo = _gate_repo(tmp_path)
     _git(repo, "reset", "-q", "--hard", "origin/main")

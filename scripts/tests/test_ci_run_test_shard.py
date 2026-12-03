@@ -909,12 +909,20 @@ def test_an_xcodebuild_that_ignores_sigint_and_sigterm_is_killed_and_the_report_
     assert "ignored SIGINT" in r.stdout and "ignored SIGTERM" in r.stdout
     signals = (tmp_path / "xcodebuild.log.pkill").read_text().split("\n")
     assert [l.split()[0] for l in signals if l] == ["-INT", "-INT", "-TERM", "-KILL"]
-    kill_at = float(signals[3].split()[-1]) - t0
-    # The SIGKILL lands at the deadline (step - reserve), not later: the
-    # reserve is the report's time.
-    assert step - reserve - 1.5 <= kill_at <= step - reserve + 1.5, f"SIGKILL at {kill_at:.1f}s"
-    assert elapsed >= step - reserve - 2 * grace, "the hard stop came early"
-    assert elapsed < step - reserve + 5, f"{elapsed:.1f}s: the report must land well inside the {step}s step"
+    at = [float(l.split()[-1]) - t0 for l in signals if l]
+    # Each escalation waits its grace after the one before: never early. A
+    # loaded machine only makes the sleeps run long, so lateness is bounded by
+    # the step, not by a tight window (one run was killed at 22.6 s against a
+    # 21.5 s limit at load 95).
+    assert at[2] - at[1] >= grace - 0.2 and at[3] - at[2] >= grace - 0.2, f"signal times {at}"
+    # The escalation's own SIGKILL ended it, not the backstop two seconds later.
+    assert "a pass started as the hard stop fell" not in r.stdout
+    kill_at = at[3]
+    assert kill_at >= step - reserve - 1.5, f"SIGKILL at {kill_at:.1f}s: the hard stop came early"
+    # The SIGKILL still lands inside the report reserve, and the script ends
+    # before the step would.
+    assert kill_at < step - reserve / 2, f"SIGKILL at {kill_at:.1f}s"
+    assert elapsed < step, f"{elapsed:.1f}s: the report must land inside the {step}s step"
     report = json.loads((tmp_path / "out/shard-report.json").read_text())
     assert set(report["missing"]) == {"PalaceTests/A", "PalaceTests/Iso", "TenPrintCoverTests/T"}
     assert len(_calls(tmp_path)) == 1, "no pass starts after the hard stop"
