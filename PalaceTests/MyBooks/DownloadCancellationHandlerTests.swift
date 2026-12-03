@@ -186,9 +186,7 @@ final class DownloadCancellationHandlerTests: XCTestCase {
     /// several threads at once. Every cancel's teardown must still run.
     func testCancel_WhenCompletionsArriveOnBackgroundQueues_RunsEveryTeardown() async {
         let count = 40
-        let teardowns = expectation(description: "every cancel tore down")
-        teardowns.expectedFulfillmentCount = count
-        let counter = TeardownCounter(expectation: teardowns)
+        let counter = TeardownCounter(expected: count)
         handler.delegate = counter
         var ids: [String] = []
         for index in 0..<count {
@@ -205,7 +203,7 @@ final class DownloadCancellationHandlerTests: XCTestCase {
         }
 
         for id in ids { handler.cancelDownload(for: id) }
-        await fulfillment(of: [teardowns], timeout: 10)
+        await counter.waitForAll()
 
         XCTAssertEqual(Set(ids.map { bookRegistry.state(for: $0) }), [.downloadNeeded])
         let active = await stateManager.downloadCoordinator.activeCount
@@ -271,11 +269,36 @@ private final class StubDownloadTask: URLSessionDownloadTask, @unchecked Sendabl
     override func suspend() {}
 }
 
-/// Counts finished teardowns; the teardown calls it from the cooperative pool.
+/// Counts finished teardowns and resumes the waiting test after the last one.
+/// The teardown calls it from the cooperative pool; every access holds `lock`.
 private final class TeardownCounter: DownloadCancellationHandlerDelegate, @unchecked Sendable {
-    private let expectation: XCTestExpectation
-    init(expectation: XCTestExpectation) { self.expectation = expectation }
-    func schedulePendingStartsIfPossible() { expectation.fulfill() }
+    private let lock = NSLock()
+    private let expected: Int
+    private var finished = 0
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    init(expected: Int) { self.expected = expected }
+
+    func schedulePendingStartsIfPossible() {
+        let resume: CheckedContinuation<Void, Never>? = lock.withLock {
+            finished += 1
+            guard finished == expected else { return nil }
+            defer { waiter = nil }
+            return waiter
+        }
+        resume?.resume()
+    }
+
+    func waitForAll() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let done: Bool = lock.withLock {
+                if finished >= expected { return true }
+                waiter = continuation
+                return false
+            }
+            if done { continuation.resume() }
+        }
+    }
 }
 
 /// Calls the cancel completion on a background queue, as URLSession does.
