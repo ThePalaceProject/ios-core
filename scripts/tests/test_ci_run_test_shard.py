@@ -20,6 +20,7 @@ import re
 import stat
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -159,6 +160,18 @@ XCODEBUILD = textwrap.dedent("""\
         [ "$STUB_INTERRUPT_IN_FLIGHT" = "bundle" ] && echo "$b|$c|t|Failed|" >> "$bundle/cases"
       fi
       exit 73
+    fi
+    # STUB_RERUN_WAIT=<s>: the second chance takes s seconds before it runs its
+    # tests, and ends as interrupted if the watchdog writes the budget or the
+    # hard-stop mark meanwhile, as its SIGINT would end it.
+    if [ "$stage" = "rerun" ] && [ -n "${STUB_RERUN_WAIT:-}" ]; then
+      for _ in $(seq $(( STUB_RERUN_WAIT * 10 ))); do
+        if [ -e "$(dirname "$bundle")/budget-exceeded" ] || [ -e "$(dirname "$bundle")/hard-stop" ]; then
+          mkdir -p "$bundle"; : > "$bundle/cases"; touch "$bundle/nocoverage"
+          echo "** TEST EXECUTE INTERRUPTED **"; exit 73
+        fi
+        sleep 0.1
+      done
     fi
     mkdir -p "$bundle"; : > "$bundle/cases"
     if [ "${STUB_OUTLAST_BUDGET:-}" = "$kind" ] && [ ! -e "$interrupted" ]; then
@@ -1279,6 +1292,42 @@ def test_a_second_chance_failure_before_the_budget_fired_is_still_a_repeated_kil
     assert r.returncode == 1
     assert "Allowance kill repeated" in r.stdout
     assert "cut off by the shard budget" not in r.stdout
+
+
+def test_a_second_chance_that_started_before_the_budget_is_not_cut_off_by_it(env):
+    """Runs 38504268058 and 46477362743: the second chance was admitted against
+    the step deadline, then the budget fired before it reached a verdict. A
+    recovery pass is bounded by the hard stop, not the budget."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="8", STUB_KILL="PalaceTests/A", STUB_RERUN_WAIT="14")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "exceeded 8s; interrupting" not in r.stdout
+    assert "a recovery pass is running; leaving it to the hard stop" in r.stdout
+    assert "passed on the second chance" in r.stdout
+
+
+def test_a_budget_that_fires_during_a_main_pass_still_interrupts_it(env):
+    """The exemption covers recovery passes only."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="8", STUB_OUTLAST_BUDGET="parallel")
+    assert "exceeded 8s; interrupting" in r.stdout
+    assert "leaving it to the hard stop" not in r.stdout
+
+
+def test_a_second_chance_is_still_stopped_at_the_hard_stop(env):
+    tmp_path, e = env
+    started = time.monotonic()
+    # The budget (10 s) falls during the second chance and is ignored there; the
+    # hard stop (196 - 180 - 2 - 2 = 12 s) ends it.
+    r = _run(tmp_path, e, STUB_KILL="PalaceTests/A", STUB_RERUN_WAIT="40",
+             SHARD_BUDGET_SECONDS="10", SHARD_STEP_SECONDS="196", SHARD_REPORT_RESERVE_SECONDS="180",
+             SHARD_INT_GRACE_SECONDS="2", SHARD_TERM_GRACE_SECONDS="2",
+             SECOND_CHANCE_NEED_SECONDS="1")
+    assert time.monotonic() - started < 35, "the hard stop ended the second chance"
+    assert r.returncode == 1
+    assert "::error title=Second chance cut off at the hard stop::" in r.stdout
+    assert "hard stop before the 196s step deadline interrupted the second-chance pass" in r.stdout
+    assert "Allowance kill repeated" not in r.stdout
 
 
 def test_a_relaunch_cut_off_by_the_budget_says_so(env):
