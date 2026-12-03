@@ -11,6 +11,7 @@
 //
 
 import XCTest
+import Combine
 import SwiftUI
 @testable import Palace
 
@@ -207,4 +208,35 @@ final class SkeletonTests: XCTestCase {
     XCTAssertGreaterThan(CatalogEntryPointsSkeletonView.placeholderHeight, 0,
                          "A zero-height placeholder reserves no space — lanes would pop")
   }
+
+  // MARK: - powerStateChanges — delivered on main
+
+  /// The overlay writes `@State` from this publisher, so a power-state change
+  /// posted on a background thread must reach subscribers on the main thread.
+  func testPowerStateChanges_WhenPostedFromBackgroundQueue_DeliversOnMainThread() async {
+    let center = NotificationCenter()
+    let onMain = ThreadFlagBox()
+    var subscription: AnyCancellable?
+
+    await withCheckedContinuation { (delivered: CheckedContinuation<Void, Never>) in
+      subscription = Skeleton.powerStateChanges(from: center).sink { _ in
+        onMain.set(Thread.isMainThread)
+        delivered.resume()
+      }
+      DispatchQueue.global().async {
+        center.post(name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
+      }
+    }
+    subscription?.cancel()
+
+    XCTAssertEqual(onMain.value, true)
+  }
+}
+
+/// Every access holds `lock`: the subscriber writes it, the test reads it.
+private final class ThreadFlagBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: Bool?
+  var value: Bool? { lock.withLock { stored } }
+  func set(_ flag: Bool) { lock.withLock { stored = flag } }
 }

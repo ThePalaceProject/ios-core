@@ -10,6 +10,7 @@
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 
+import Combine
 import SwiftUI
 
 // MARK: - Design tokens
@@ -112,6 +113,17 @@ enum Skeleton {
   static func shouldAnimateSweep(active: Bool, reduceMotion: Bool, lowPower: Bool) -> Bool {
     active && PalaceMotion.shouldAnimateContinuously(reduceMotion: reduceMotion, lowPower: lowPower)
   }
+
+  /// Low Power Mode changes, delivered on the main thread. Foundation posts
+  /// the notification on whatever thread changed the power state, and
+  /// `onReceive` runs its action on the delivering thread, so without the hop
+  /// the overlay would write its `@State` off the main actor.
+  static func powerStateChanges(from center: NotificationCenter = .default) -> AnyPublisher<Void, Never> {
+    center.publisher(for: Notification.Name.NSProcessInfoPowerStateDidChange)
+      .map { _ in () }
+      .receive(on: DispatchQueue.main)
+      .eraseToAnyPublisher()
+  }
 }
 
 // MARK: - Shimmer engine (shared clock, gated once)
@@ -184,9 +196,7 @@ private struct SkeletonSweepOverlay: View {
 
   var body: some View {
     band
-      .onReceive(
-        NotificationCenter.default.publisher(for: Notification.Name.NSProcessInfoPowerStateDidChange)
-      ) { _ in
+      .onReceive(Skeleton.powerStateChanges()) { _ in
         lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
       }
   }
