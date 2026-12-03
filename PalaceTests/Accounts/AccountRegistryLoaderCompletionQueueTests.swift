@@ -296,9 +296,10 @@ final class AccountRegistryLoaderCompletionQueueTests: PalaceWiringTestCase {
         loader.loadCatalogs { @Sendable success in
             recorder.record(success: success, onMain: Thread.isMainThread)
         }
-        await fetcher.waitUntilEntered()
+        guard assertLoadStarted(loader) else { return }
+        await fetcher.gate.waitUntilEntered()
         loader.cancelBackgroundWork()
-        fetcher.open()
+        fetcher.gate.open()
         // Cancelled tasks stay in the owned registry until they finish, so this
         // joins the cancelled crawl; the drain then runs its main-queue completion.
         await loader._awaitCatalogLoadForTesting()
@@ -306,6 +307,71 @@ final class AccountRegistryLoaderCompletionQueueTests: PalaceWiringTestCase {
 
         XCTAssertEqual(recorder.success, false)
         XCTAssertEqual(recorder.onMain, true)
+    }
+
+    /// A load cancelled before its network fetch starts completes its handlers
+    /// with false and never fetches.
+    func testLoadCatalogs_WhenCancelledBeforeTheFetch_CompletesFalseWithoutFetching() async throws {
+        let gate = TestGate()
+        let loader = makeLoader(store: AccountRegistryStore<Account>())
+        loader.snapshotResourceResolver = GatedSnapshotResolver(gate: gate)
+        let recorder = CompletionRecorder()
+
+        loader.loadCatalogs { @Sendable success in
+            recorder.record(success: success, onMain: Thread.isMainThread)
+        }
+        guard assertLoadStarted(loader) else { return }
+        await gate.waitUntilEntered()
+        loader.cancelBackgroundWork()
+        gate.open()
+        await loader._awaitCatalogLoadForTesting()
+        await drainMainQueue()
+
+        XCTAssertEqual(recorder.success, false)
+        XCTAssertEqual(loader.fetchFromNetworkCountForTesting, 0)
+    }
+
+    /// A load cancelled while its fallback GET is in flight completes its
+    /// handlers with false when the GET returns bytes.
+    func testLoadCatalogs_WhenCancelledDuringFallbackGET_CompletesFalse() async throws {
+        let recorder = try await runCancelledFallbackGET(failing: false)
+        XCTAssertEqual(recorder.success, false)
+        XCTAssertEqual(recorder.onMain, true)
+    }
+
+    /// The same when the fallback GET throws.
+    func testLoadCatalogs_WhenCancelledDuringFailingFallbackGET_CompletesFalse() async throws {
+        let recorder = try await runCancelledFallbackGET(failing: true)
+        XCTAssertEqual(recorder.success, false)
+        XCTAssertEqual(recorder.onMain, true)
+    }
+
+    /// The first-page crawl fails at once, so the load falls back to a direct
+    /// GET; the GET is held until the load is cancelled.
+    private func runCancelledFallbackGET(failing: Bool) async throws -> CompletionRecorder {
+        let gate = TestGate()
+        let loader = makeLoader(store: AccountRegistryStore<Account>(),
+                                networking: GatedNetworking(gate: gate, failing: failing))
+        let recorder = CompletionRecorder()
+
+        loader.loadCatalogs { @Sendable success in
+            recorder.record(success: success, onMain: Thread.isMainThread)
+        }
+        guard assertLoadStarted(loader) else { return recorder }
+        await gate.waitUntilEntered()
+        loader.cancelBackgroundWork()
+        gate.open()
+        await loader._awaitCatalogLoadForTesting()
+        await drainMainQueue()
+        return recorder
+    }
+
+    /// A load that never starts would leave the gated waits below waiting.
+    private func assertLoadStarted(_ loader: AccountRegistryLoader,
+                                   file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let started = loader._ownedCrawlTaskCountForTesting > 0
+        XCTAssertTrue(started, "premise: the load started a crawl task", file: file, line: line)
+        return started
     }
 
     private func makeLoader(
@@ -381,22 +447,27 @@ private struct FailingFetcher: CrawlerNetworkFetching {
     }
 }
 
-/// Holds the first-page request until the test opens it, then fails it.
-/// Every access to the stored continuations holds `lock`.
-private final class GatedFetcher: CrawlerNetworkFetching, @unchecked Sendable {
+/// A one-shot gate: the code under test enters and waits; the test waits for
+/// the entry, then opens it. Every access to the stored state holds `lock`.
+private final class TestGate: @unchecked Sendable {
     private let lock = NSLock()
     private var entered = false
     private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
     private var isOpen = false
     private var gateWaiters: [CheckedContinuation<Void, Never>] = []
+    private let blocked = DispatchSemaphore(value: 0)
 
-    func fetchData(from url: URL) async throws -> (Data, HTTPURLResponse?) {
+    private func markEntered() {
         let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
             entered = true
             defer { enteredWaiters.removeAll() }
             return enteredWaiters
         }
         waiters.forEach { $0.resume() }
+    }
+
+    func pass() async {
+        markEntered()
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let resumeNow: Bool = lock.withLock {
                 if isOpen { return true }
@@ -405,7 +476,13 @@ private final class GatedFetcher: CrawlerNetworkFetching, @unchecked Sendable {
             }
             if resumeNow { continuation.resume() }
         }
-        throw URLError(.notConnectedToInternet)
+    }
+
+    /// For synchronous callers; `open()` signals the semaphore.
+    func passBlocking() {
+        markEntered()
+        let open = lock.withLock { isOpen }
+        if !open { blocked.wait() }
     }
 
     func waitUntilEntered() async {
@@ -426,6 +503,43 @@ private final class GatedFetcher: CrawlerNetworkFetching, @unchecked Sendable {
             return gateWaiters
         }
         waiters.forEach { $0.resume() }
+        blocked.signal()
+    }
+}
+
+/// Holds the first-page request until the test opens the gate, then fails it.
+private final class GatedFetcher: CrawlerNetworkFetching, @unchecked Sendable {
+    let gate = TestGate()
+
+    func fetchData(from url: URL) async throws -> (Data, HTTPURLResponse?) {
+        await gate.pass()
+        throw URLError(.notConnectedToInternet)
+    }
+}
+
+/// Holds the bundled-snapshot lookup until the test opens the gate; no snapshot.
+private struct GatedSnapshotResolver: BundleResourceResolving {
+    let gate: TestGate
+    func resourceURL(forName name: String, extension ext: String) -> URL? {
+        gate.passBlocking()
+        return nil
+    }
+}
+
+/// Holds every GET until the test opens the gate, then returns bytes or throws.
+private final class GatedNetworking: AccountNetworking, @unchecked Sendable {
+    private let gate: TestGate
+    private let failing: Bool
+    init(gate: TestGate, failing: Bool) {
+        self.gate = gate
+        self.failing = failing
+    }
+    func cancelNonEssentialTasks() {}
+    func clearCache() {}
+    func GET(_ reqURL: URL, useTokenIfAvailable: Bool) async throws -> (Data, URLResponse?) {
+        await gate.pass()
+        if failing { throw URLError(.notConnectedToInternet) }
+        return (Data("{}".utf8), nil)
     }
 }
 
