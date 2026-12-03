@@ -543,6 +543,35 @@ fi
 TEST_EXIT=0
 if [ "$PARALLEL_EXIT" -ne 0 ] || [ "$SERIAL_EXIT" -ne 0 ]; then TEST_EXIT=1; fi
 
+# A relaunch bundle that xcodebuild did not finish saving (exit 73, "Could not
+# write the 1_Test action log", run 46961702529) has its results but no coverage
+# report, and merging it leaves the whole run's coverage unreadable. Such a
+# bundle is kept in partial/ instead of merged, so its classes stay missing from
+# the shard results and verify-shard fails the shard; this names them first,
+# with any test that failed in it.
+keep_relaunch_if_saved() {  # $1 = bundle, $2 = log, $3 = exit, rest = its -only-testing args
+    local bundle="$1" log="$2" rc="$3" name why="" failed=""
+    shift 3
+    [ -d "$bundle" ] || return 0
+    if [ "$rc" -eq 73 ]; then why="xcodebuild exit 73: it did not finish saving the bundle, which has no coverage report"
+    elif ! xcrun xccov view --report --only-targets "$bundle" >/dev/null 2>&1; then why="its bundle has no coverage report"
+    fi
+    if [ -z "$why" ]; then RELAUNCH_BUNDLES+=("$bundle"); return 0; fi
+    name="$(basename "$bundle" .xcresult)"
+    if xcrun xcresulttool get test-results tests --path "$bundle" > "$OUT/$name-tests.json" 2>/dev/null; then
+        failed=$(python3 -c 'import json,sys
+def walk(n):
+    if n.get("nodeType") == "Test Case" and n.get("result") == "Failed":
+        yield n.get("nodeIdentifier") or n.get("name")
+    for c in n.get("children", []): yield from walk(c)
+d = json.load(open(sys.argv[1]))
+print(",".join(f for t in d.get("testNodes", []) for f in walk(t)))' "$OUT/$name-tests.json" 2>/dev/null)
+    fi
+    local classes="${*#-only-testing:}"
+    echo "::error title=Relaunch results not saved::shard $SHARD, $name: ${why}. Its results are kept in partial/$name.xcresult, not merged, so these classes count as not run: ${classes// /, }.${failed:+ Tests failed in it: $failed.}"
+    keep_partial "$bundle" "$log"
+}
+
 # relaunch: a test runner that never connects or dies ("The test runner hung
 # before establishing connection", "(ipc/mig) server died") takes the classes it
 # was given with it, and xcodebuild does not hand them to another runner (run
@@ -582,14 +611,14 @@ if [ "$LOST_COUNT" -gt 0 ] && [ "$RELAUNCH_SKIPPED" -eq 0 ]; then
         e=$PASS_EXIT
         if [ "$e" -ne 0 ]; then RELAUNCH_EXIT=$e; fi
         if [ "$PASS_INTERRUPTED" -eq 1 ]; then RELAUNCH_INTERRUPTED=1; fi
-        if [ -d "$OUT/relaunch-parallel.xcresult" ]; then RELAUNCH_BUNDLES+=("$OUT/relaunch-parallel.xcresult"); fi
+        keep_relaunch_if_saved "$OUT/relaunch-parallel.xcresult" "$PASS_LOG" "$e" "${LOST_PARALLEL[@]}"
     fi
     if [ ${#LOST_SERIAL[@]} -gt 0 ]; then
         run_pass "$OUT/relaunch-serial.xcresult" retry -parallel-testing-enabled NO "${LOST_SERIAL[@]}"
         e=$PASS_EXIT
         if [ "$e" -ne 0 ]; then RELAUNCH_EXIT=$e; fi
         if [ "$PASS_INTERRUPTED" -eq 1 ]; then RELAUNCH_INTERRUPTED=1; fi
-        if [ -d "$OUT/relaunch-serial.xcresult" ]; then RELAUNCH_BUNDLES+=("$OUT/relaunch-serial.xcresult"); fi
+        keep_relaunch_if_saved "$OUT/relaunch-serial.xcresult" "$PASS_LOG" "$e" "${LOST_SERIAL[@]}"
     fi
     echo "Relaunch exit code: $RELAUNCH_EXIT"
     if [ ${#RELAUNCH_BUNDLES[@]} -gt 0 ]; then
