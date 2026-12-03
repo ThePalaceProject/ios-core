@@ -1657,6 +1657,9 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
     func testIsServerOrNetworkFailure_ClassifiesTheTokenRequestErrors() {
         let domain = TokenRequest.httpErrorDomain
         XCTAssertTrue(TPPNetworkExecutor.isServerOrNetworkFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)))
+        XCTAssertTrue(TPPNetworkExecutor.isServerOrNetworkFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)))
+        XCTAssertFalse(TPPNetworkExecutor.isServerOrNetworkFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)),
+                       "a request cancelled by an account switch must not delay that library's next refresh")
         for code in [408, 429, 500, 599] {
             XCTAssertTrue(TPPNetworkExecutor.isServerOrNetworkFailure(NSError(domain: domain, code: code)), "\(code)")
         }
@@ -1666,6 +1669,25 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         XCTAssertFalse(TPPNetworkExecutor.isServerOrNetworkFailure(
             NSError(domain: TPPErrorLogger.clientDomain, code: TPPErrorCode.invalidCredentials.rawValue)),
                        "a local invalid-credentials failure (the account changed) is not a server failure")
+    }
+
+    /// A refusal is held for a while, not for good: a library server that was
+    /// down may have refused good credentials. One request tries them again
+    /// once the refusal expires, and a new refusal holds them again.
+    func testRefreshRefused_IsHeldUntilExpiry_ThenSentOnce() async throws {
+        let clock = LockIsolated(Date(timeIntervalSince1970: 1_000_000))
+        executor.now = { clock.value }
+        let tokenPosts = stubTokenEndpoint(status: 401).posts
+        await refreshOnce()
+
+        clock.withValue { $0 = $0.addingTimeInterval(TPPNetworkExecutor.tokenRefusalExpiry - 1) }
+        await refreshOnce()
+        XCTAssertEqual(tokenPosts.value, 1, "the refused credentials were sent again before the refusal expired")
+
+        clock.withValue { $0 = $0.addingTimeInterval(1) }
+        await refreshOnce()
+        await refreshOnce()
+        XCTAssertEqual(tokenPosts.value, 2, "after the expiry one request tries again, and its refusal holds the next")
     }
 
     /// A different barcode is new credentials too, not only a different PIN.

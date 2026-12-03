@@ -222,13 +222,17 @@ struct RefreshOutcomeBox: @unchecked Sendable {
 
     /// How long token requests wait after one failed without a refusal.
     static let tokenRefreshPauseAfterFailure: TimeInterval = 60
+    /// How long refused credentials are held back before one request tries
+    /// them again: about four token requests an hour at most.
+    static let tokenRefusalExpiry: TimeInterval = 15 * 60
 
     /// A token request that failed for a reason worth waiting out: a network
     /// error, or a status the token request itself retries (408, 429, 5xx).
-    /// Any other failure (another 4xx, or a local one such as the account
-    /// having changed) is not a reason to hold the next request.
+    /// Any other failure (another 4xx, a request cancelled by an account
+    /// switch, or a local one such as the account having changed) is not a
+    /// reason to hold the next request.
     static func isServerOrNetworkFailure(_ error: NSError) -> Bool {
-        if error.domain == NSURLErrorDomain { return true }
+        if error.domain == NSURLErrorDomain { return error.code != NSURLErrorCancelled }
         guard error.domain == TokenRequest.httpErrorDomain else { return false }
         return error.code == 408 || error.code == 429 || (500...599).contains(error.code)
     }
@@ -1114,7 +1118,9 @@ extension TPPNetworkExecutor {
                         let failedTasks = await self.tokenCoordinator.finish(ownedBy: refreshGeneration) ?? []
                         let refused = (error as NSError).code == 401
                         if refused {
-                            await self.tokenCoordinator.recordRefusal(account: accountKey, credentials: credentialsKey)
+                            await self.tokenCoordinator.recordRefusal(
+                                account: accountKey, credentials: credentialsKey,
+                                until: self.now().addingTimeInterval(Self.tokenRefusalExpiry))
                         } else if Self.isServerOrNetworkFailure(error as NSError) {
                             await self.tokenCoordinator.recordFailure(
                                 account: accountKey, until: self.now().addingTimeInterval(Self.tokenRefreshPauseAfterFailure))

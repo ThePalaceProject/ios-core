@@ -31,12 +31,19 @@ struct AccountDetailView: View {
 
     init(libraryAccountID: String, appContainer: AppContainer, forceReauthMode: Bool = false,
          onSignInCompleted: ((TPPAccountAuthState) -> Void)? = nil) {
-        _viewModel = StateObject(wrappedValue: AccountDetailViewModel(
-            libraryAccountID: libraryAccountID,
-            appContainer: appContainer
-        ))
+        self.init(viewModel: AccountDetailViewModel(libraryAccountID: libraryAccountID, appContainer: appContainer),
+                  settings: appContainer.settings, forceReauthMode: forceReauthMode,
+                  onSignInCompleted: onSignInCompleted)
+    }
+
+    /// With a view model from the caller, built once like any state object
+    /// (the autoclosure keeps a re-render from building another); the
+    /// sign-in sheet's tests use it to complete a sign-in on the page.
+    init(viewModel: @autoclosure @escaping () -> AccountDetailViewModel, settings: TPPSettings,
+         forceReauthMode: Bool, onSignInCompleted: ((TPPAccountAuthState) -> Void)?) {
+        _viewModel = StateObject(wrappedValue: viewModel())
         self.forceReauthMode = forceReauthMode
-        self.settings = appContainer.settings
+        self.settings = settings
         self.onSignInCompleted = onSignInCompleted
     }
 

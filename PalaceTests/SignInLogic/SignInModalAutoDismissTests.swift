@@ -141,7 +141,7 @@ final class SignInModalAutoDismissTests: XCTestCase {
         publisher.markLoggedIn()
 
         XCTAssertFalse(spin(until: { root.dismissCalls > 0 || dismissals > 0 || root.presentedViewController !== modal },
-                            timeout: 1),
+                            timeout: 3),
                        "the sheet closed although the patron did not sign in on it")
     }
 
@@ -158,8 +158,45 @@ final class SignInModalAutoDismissTests: XCTestCase {
         dismisser.signInCompleted(authState: .credentialsStale)
 
         XCTAssertFalse(spin(until: { root.dismissCalls > 0 || dismissals > 0 || root.presentedViewController !== modal },
-                            timeout: 1),
+                            timeout: 3),
                        "the sheet closed although the sign-in did not succeed")
+    }
+
+    /// A sign-in completed on the sheet's own account page closes the sheet and
+    /// then runs the caller's completion (the borrow waiting on the sign-in).
+    /// This goes through the page's view model, so both links count: the sheet
+    /// handing the page its completion, and the page handing it to the model.
+    func testSignInOnSheet_ClosesSheetAndRunsCallerCompletion() {
+        let publisher = UserAccountPublisher()
+        let root = makeRoot()
+        let container = makeTestAppContainer(userAccountPublisher: publisher)
+        let signedIn = TPPUserAccount.CredentialSnapshot(
+            hasCredentials: true, hasAuthToken: false, authState: .loggedIn,
+            barcode: "01230000000237", pin: "1234", authToken: nil, authDefinition: nil, cookies: nil)
+        let accountPage = AccountDetailViewModel(
+            libraryAccountID: "urn:uuid:not-loaded-at-launch",
+            accountsManager: container.accountsManager,
+            bookRegistry: container.bookRegistry,
+            downloadCenter: container.downloadCenter,
+            settings: container.settings,
+            userAccountPublisher: publisher,
+            drmAuthorizerProvider: { nil },
+            credentialSnapshotProvider: { _ in signedIn },
+            appNetwork: SignInAppNetworkSpy())
+        var callerCompletions = 0
+        let modal = SignInModalPresenter.makeSignInModalController(
+            libraryAccountID: "urn:uuid:not-loaded-at-launch",
+            appContainer: container,
+            accountViewModel: accountPage
+        ) { callerCompletions += 1 }
+        root.present(modal, animated: true)
+        XCTAssertTrue(spin(until: { accountPage.onSignInCompleted != nil }, timeout: 10),
+                      "the account page never received the sheet's sign-in completion")
+
+        accountPage.businessLogicDidCompleteSignIn(accountPage.businessLogic)
+
+        XCTAssertTrue(spin(until: { callerCompletions == 1 && root.presentedViewController == nil }, timeout: 10),
+                      "the sheet stayed open after a sign-in on it")
     }
 
     /// With no library account loaded the sheet raises its "connection failed"

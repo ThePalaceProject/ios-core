@@ -107,8 +107,10 @@ actor TokenRefreshCoordinator {
     }
 
     // Each token request is a sign-in against the library's catalog system.
-    // A refused barcode and PIN are not sent again until they change or a
-    // token request succeeds; after a server error the next one waits.
+    // A refused barcode and PIN are not sent again until they change, a
+    // token request succeeds, or the refusal expires (a library server that
+    // was down may have refused good credentials); after a server error the
+    // next one waits.
 
     /// Why a refresh is not sent.
     enum Hold {
@@ -116,19 +118,22 @@ actor TokenRefreshCoordinator {
         case paused
     }
 
-    /// The refused barcode and PIN, per account, as a hash.
-    private var refusedCredentials: [String: Int] = [:]
+    /// The refused barcode and PIN, per account, as a hash, and when the
+    /// refusal expires.
+    private var refusedCredentials: [String: (credentials: Int, until: Date)] = [:]
     /// Until when token requests wait after a server error, per account.
     private var pausedUntil: [String: Date] = [:]
 
     func hold(account: String, credentials: Int, now: Date) -> Hold? {
-        if refusedCredentials[account] == credentials { return .refused }
+        if let refusal = refusedCredentials[account], refusal.credentials == credentials, now < refusal.until {
+            return .refused
+        }
         if let until = pausedUntil[account], now < until { return .paused }
         return nil
     }
 
-    func recordRefusal(account: String, credentials: Int) {
-        refusedCredentials[account] = credentials
+    func recordRefusal(account: String, credentials: Int, until: Date) {
+        refusedCredentials[account] = (credentials, until)
     }
 
     func recordFailure(account: String, until: Date) {

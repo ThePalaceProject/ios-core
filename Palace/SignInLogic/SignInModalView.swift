@@ -14,13 +14,16 @@ struct SignInModalView: View {
     let completion: (() -> Void)?
     private let appContainer: AppContainer
     private let dismisser: SignInModalDismisser
+    /// The account page's view model when the caller built it; nil builds one.
+    private let accountViewModel: AccountDetailViewModel?
 
     init(libraryAccountID: String, completion: (() -> Void)?, appContainer: AppContainer,
-         dismisser: SignInModalDismisser) {
+         dismisser: SignInModalDismisser, accountViewModel: AccountDetailViewModel? = nil) {
         self.libraryAccountID = libraryAccountID
         self.completion = completion
         self.appContainer = appContainer
         self.dismisser = dismisser
+        self.accountViewModel = accountViewModel
     }
 
     var body: some View {
@@ -40,7 +43,9 @@ struct SignInModalView: View {
             // book detail view gesture-locked. The completion runs from
             // `SignInModalDismissalHosting.onDidFullyDismiss`, after the UIKit
             // transition has completed.
-            AccountDetailView(libraryAccountID: libraryAccountID, appContainer: appContainer, forceReauthMode: true,
+            AccountDetailView(viewModel: accountViewModel
+                                ?? AccountDetailViewModel(libraryAccountID: libraryAccountID, appContainer: appContainer),
+                              settings: appContainer.settings, forceReauthMode: true,
                               onSignInCompleted: { [dismisser] authState in
                                   dismisser.signInCompleted(authState: authState)
                               })
@@ -130,6 +135,7 @@ class SignInModalPresenter: NSObject {
     static func makeSignInModalController(libraryAccountID: String,
                                           appContainer: AppContainer,
                                           dismisser: SignInModalDismisser = SignInModalDismisser(),
+                                          accountViewModel: AccountDetailViewModel? = nil,
                                           onDidFullyDismiss: @escaping () -> Void) -> UIViewController {
         // SignInModalView no longer fires the completion itself (its inline
         // dismiss() is non-blocking and racing the completion against the
@@ -141,7 +147,8 @@ class SignInModalPresenter: NSObject {
             libraryAccountID: libraryAccountID,
             completion: nil,
             appContainer: appContainer,
-            dismisser: dismisser
+            dismisser: dismisser,
+            accountViewModel: accountViewModel
         )
 
         let vc = SignInModalDismissalHosting(rootView: view, onDidFullyDismiss: onDidFullyDismiss)
