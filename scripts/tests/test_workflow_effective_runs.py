@@ -390,7 +390,8 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     the changes job split listing the files from deciding and gained the step
     that runs the selector, and from 286 to 287 when the decision began
     passing the selection audit's state (the step that reads it is
-    continue-on-error and adds none). That is
+    continue-on-error and adds none), and from 287 to 299 when the
+    coverage-map job's build step joined the dispatched run on develop. That is
     the cost of the arm, and it
     is the point: a silent change to what the gate can see is exactly what the
     other two forms failed to catch.
@@ -398,8 +399,8 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     from pathlib import Path
     wf = Path(__file__).resolve().parent.parent.parent / ".github" / "workflows" / "unit-testing.yml"
     runs = effective_runs(wf.read_text())
-    assert len(runs) == 287, (
-        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 287. "
+    assert len(runs) == 299, (
+        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 299. "
         "If a step was added or removed this is correct — update the number. "
         "If nothing changed in the workflow, the extractor's view of it did."
     )
