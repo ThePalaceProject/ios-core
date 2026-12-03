@@ -49,10 +49,10 @@ final class AudiobookFirstOpenHangTests: XCTestCase {
         try await super.tearDown()
     }
 
-    // MARK: - Test 1: engine not ready at bind time, ready 50ms later
+    // MARK: - Test 1: engine not ready at bind time, ready afterwards
 
     /// PRE-CONDITION: probe is in `notReady` state at the moment the
-    /// readiness gate is awaited. 50ms after the await begins, the probe
+    /// readiness gate is awaited. Once the awaiter is parked, the probe
     /// transitions to `ready`.
     ///
     /// EXPECTED: `awaitReadinessAndPlay` waits for the ready signal,
@@ -77,40 +77,34 @@ final class AudiobookFirstOpenHangTests: XCTestCase {
         let gate = PlaybackReadinessGate()
         let position = makeFakeTrackPosition()
 
-        // Schedule the ready transition 50ms after the await begins, and record
-        // WHEN it happened. The recorded instant is what the ordering assertion
-        // below compares against — an absolute wall-clock budget would be
-        // measuring the machine (see the note above the assertions).
-        let readyAt = LockIsolated<ContinuousClock.Instant?>(nil)
-        Task {
-            try? await Task.sleep(nanoseconds: 50_000_000) // 50ms
-            readyAt.value = ContinuousClock().now
-            await gate.markReady()
-        }
-
-        let preCallCount = playbackSpy.playAtCallCount
-        XCTAssertEqual(preCallCount, 0, "PRECONDITION: spy must record zero calls before awaitReadinessAndPlay")
-
-        let started = ContinuousClock().now
-        do {
+        // Sequence the steps instead of racing a sleep against the timeout:
+        // park the awaiter, check nothing has played, then signal ready. The
+        // timeout only bounds a hang; it cannot fire before the signal.
+        let spy = playbackSpy!
+        let playTask = Task { @MainActor in
             try await PlaybackReadinessGate.awaitReadinessAndPlay(
                 at: position,
                 gate: gate,
-                timeout: 2.0,
-                command: playbackSpy
+                timeout: 60,
+                command: spy
             )
+        }
+        try await waitUntilAwaiterIsParked(on: gate)
+
+        XCTAssertEqual(playbackSpy.playAtCallCount, 0,
+                       "play(at:) must not be issued while the gate is pending: that is the F-011 hang, play against a not-yet-ready engine")
+
+        let readyInstant = ContinuousClock().now
+        await gate.markReady()
+        do {
+            try await playTask.value
         } catch {
             XCTFail("awaitReadinessAndPlay must not throw when probe transitions to ready: \(error)")
             return
         }
-        let elapsed = ContinuousClock().now - started
 
-        // The properties, none of which a busy machine can falsify. A slow
-        // runner makes each of these MORE true, never less.
         XCTAssertEqual(playbackSpy.playAtCallCount, 1,
                        "play(at:) must be called exactly once after readiness — pre-fix issued before ready, post-fix issues exactly once after ready")
-        XCTAssertGreaterThan(elapsed, .milliseconds(40),
-                             "play(at:) must be DELAYED until the ready signal — sub-40ms return means the gate did not actually block. Load-safe: contention only makes this longer")
         // THE assertion that distinguishes a correct gate from a broken one.
         // Comparing elapsed time cannot see it: with play issued BEFORE the
         // await, the function still awaits afterwards, so total elapsed is
@@ -119,11 +113,6 @@ final class AudiobookFirstOpenHangTests: XCTestCase {
         // that is true by construction whatever the code did. Only the instant
         // of the PLAY CALL, compared to the instant of the READY SIGNAL,
         // states the contract.
-        //
-        // Verified by reintroducing the defect: moving `command.play(at:)`
-        // above `gate.awaitReady` fails this assertion by name and no other.
-        let readyInstant = try XCTUnwrap(readyAt.value,
-                                         "the ready signal must actually have fired; nil means the await returned without it")
         let playInstant = try XCTUnwrap(playbackSpy.firstPlayAt,
                                         "play(at:) must have been invoked; nil means the gate never released")
         XCTAssertGreaterThan(playInstant, readyInstant,
@@ -180,6 +169,21 @@ final class AudiobookFirstOpenHangTests: XCTestCase {
 
         XCTAssertLessThan(elapsed, .milliseconds(500),
                           "on an IDLE machine, once ready, play(at:) must fire promptly — >500ms suggests the gate is polling rather than woken by signal")
+    }
+
+    /// Returns once an awaiter is suspended on `gate`. Bounded so a gate that
+    /// never parks fails the test instead of hanging it.
+    private func waitUntilAwaiterIsParked(on gate: PlaybackReadinessGate,
+                                          file: StaticString = #filePath,
+                                          line: UInt = #line) async throws {
+        let bound = ContinuousClock().now + .seconds(60)
+        while await gate._pendingWaiterCountForTesting == 0 {
+            guard ContinuousClock().now < bound else {
+                XCTFail("no awaiter parked on the gate", file: file, line: line)
+                throw PlaybackReadinessError.timeout
+            }
+            await Task.yield()
+        }
     }
 
     // MARK: - Test 2: engine never ready within timeout

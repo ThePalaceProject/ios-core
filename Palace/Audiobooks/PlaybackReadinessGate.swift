@@ -169,6 +169,10 @@ public actor PlaybackReadinessGate {
 
     private var keyedWaiters: [WaiterEntry] = []
 
+    /// Awaiters parked on the gate. Tests read it to signal ready only once an
+    /// awaiter is suspended, instead of racing a sleep against the timeout.
+    var _pendingWaiterCountForTesting: Int { keyedWaiters.count }
+
     private func suspend(waiterId: UUID) async -> PlaybackReadinessOutcome {
         if let existing = outcome {
             return existing
