@@ -424,8 +424,10 @@ struct AppContainer: @unchecked Sendable {
         return bootstrapper
     }
 
-    /// The rating prompt's clean-exit marker (PP-5693). One per process, so its
-    /// launch reading is taken once, before this process changes the marker.
+    /// The rating prompt's clean-exit marker: a process that ends while it is
+    /// set counts as a crash, and a crash holds the prompt back. One per
+    /// process, so its launch reading is taken once, before this process
+    /// changes the marker.
     @MainActor
     var cleanExitMarker: CleanExitMarker {
         let services = processServices

@@ -2,7 +2,7 @@
 //  LastSessionCrashProbeTests.swift
 //  PalaceTests
 //
-//  The rating prompt's crash check (PP-5693): a crash blocks it, a normal
+//  The rating prompt's crash check: a crash blocks it, a normal
 //  close, a force-quit or an iOS background stop never does.
 //
 
@@ -138,7 +138,7 @@ final class AppTerminationSequenceTests: XCTestCase {
 }
 
 /// The real scene callbacks drive the marker: set while active, clear on every
-/// way out of active (PP-5693).
+/// way out of active.
 @MainActor
 final class SceneDelegateCleanExitMarkerTests: XCTestCase {
 

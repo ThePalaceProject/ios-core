@@ -102,12 +102,21 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     private var continuation: CheckedContinuation<LoadOutcome, Never>?
     private var outcome: LoadOutcome?
 
+    /// Waits out the bound. The waiter's own tests replace it, so that they
+    /// set when the bound ends relative to a navigation outcome with no clock
+    /// and no web view: on a loaded runner a web view or a timer can wait
+    /// behind a main actor that WebKit holds, past the test allowance.
+    var waitOutBound: @MainActor @Sendable (Duration) async -> Void = { bound in
+      try? await Task.sleep(for: bound)
+    }
+
     /// Suspends until the navigation reports an outcome, or until `bound`
     /// passes with none. Deliberately NOT spelled like the XCTest waiter,
     /// whose name the STARVE-001 lint matches.
     func awaitLoad(within bound: Duration) async -> LoadOutcome {
+      let waitOutBound = waitOutBound
       let backstop = Task { @MainActor [weak self] in
-        try? await Task.sleep(for: bound)
+        await waitOutBound(bound)
         guard !Task.isCancelled else { return }
         self?.complete(.notFinished(within: bound))
       }
@@ -125,16 +134,29 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
       continuation = nil
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { complete(.finished) }
+    /// The outcomes the navigation delegate reports, callable without a web view.
+    func navigationDidFinish() { complete(.finished) }
+    func navigationDidFail() { complete(.failed) }
+    func webContentProcessDidTerminate() { complete(.webContentProcessTerminated) }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { navigationDidFinish() }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-      complete(.failed)
+      navigationDidFail()
     }
     func webView(_ webView: WKWebView,
                  didFailProvisionalNavigation navigation: WKNavigation!,
-                 withError error: Error) { complete(.failed) }
+                 withError error: Error) { navigationDidFail() }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-      complete(.webContentProcessTerminated)
+      webContentProcessDidTerminate()
     }
+  }
+
+  /// A stand-in bound that never ends on its own: it returns only when the
+  /// waiter cancels it, so a waiter that returns cannot have waited for it.
+  static func boundThatNeverEnds() async {
+    let (stream, continuation) = AsyncStream<Never>.makeStream()
+    defer { continuation.finish() }
+    for await _ in stream {}
   }
 
   /// Well above a loaded runner's normal load time (the class's per-test median
@@ -505,29 +527,33 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
   /// at its bound so the test fails as an ordinary (retried) failure.
   func testLoadWaiter_whenNoNavigationOutcomeArrives_returnsNotFinishedAtItsBound() async {
     let waiter = LoadWaiter()
-    let started = ContinuousClock.now
+    waiter.waitOutBound = { _ in }
 
-    let outcome = await waiter.awaitLoad(within: .milliseconds(200))
+    let outcome = await waiter.awaitLoad(within: .seconds(100))
 
-    XCTAssertEqual(outcome, .notFinished(within: .milliseconds(200)))
-    XCTAssertLessThan(ContinuousClock.now - started, .seconds(20),
-                      "the bound must end the wait, not the 120 s allowance")
+    XCTAssertEqual(outcome, .notFinished(within: .seconds(100)))
   }
 
+  /// The navigation finishes while the waiter waits, and the bound never ends:
+  /// the waiter can only return by taking the finish.
   func testLoadWaiter_whenNavigationFinishes_returnsFinishedWithoutWaitingForItsBound() async {
     let waiter = LoadWaiter()
-    let started = ContinuousClock.now
-    Task { @MainActor in waiter.webView(WKWebView(frame: .zero), didFinish: nil) }
+    waiter.waitOutBound = { _ in
+      waiter.navigationDidFinish()
+      await Self.boundThatNeverEnds()
+    }
 
     let outcome = await waiter.awaitLoad(within: .seconds(100))
 
     XCTAssertEqual(outcome, .finished)
-    XCTAssertLessThan(ContinuousClock.now - started, .seconds(20))
   }
 
   func testLoadWaiter_whenWebContentProcessTerminates_reportsItInsteadOfWaiting() async {
     let waiter = LoadWaiter()
-    Task { @MainActor in waiter.webViewWebContentProcessDidTerminate(WKWebView(frame: .zero)) }
+    waiter.waitOutBound = { _ in
+      waiter.webContentProcessDidTerminate()
+      await Self.boundThatNeverEnds()
+    }
 
     let outcome = await waiter.awaitLoad(within: .seconds(100))
 
