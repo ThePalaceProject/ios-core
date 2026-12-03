@@ -89,6 +89,8 @@ final class AudiobookFirstOpenHangTests: XCTestCase {
                 command: spy
             )
         }
+        // A failed wait below must not leave the play task parked on the gate.
+        defer { playTask.cancel() }
         try await waitUntilAwaiterIsParked(on: gate)
 
         XCTAssertEqual(playbackSpy.playAtCallCount, 0,
