@@ -137,6 +137,37 @@ if [ "$CLEAN_EXIT" -ne 0 ]; then
   exit 1
 fi
 
+# --- Assert 5b: the git pre-commit hook refuses a secret-shaped value in any ---
+# file, not only the blocklisted file names, and passes the file once the value
+# is loaded from elsewhere. The key is assembled from pieces so this file holds none.
+GIT_HOOK="$TMPDIR/scripts/git-hooks/pre-commit"
+FAKE_KEY="AI""za""SyD3k9Qx7LmN2pR8vT4wZ1bC6fH0jK5sUaE"
+printf 'enum ServiceKeys {\n    static let maps = "%s"\n}\n' "$FAKE_KEY" > Palace/ServiceKeys.swift
+git add Palace/ServiceKeys.swift
+set +e
+SECRET_OUT=$(bash "$GIT_HOOK" 2>&1)
+SECRET_EXIT=$?
+set -e
+if [ "$SECRET_EXIT" -eq 0 ] || ! echo "$SECRET_OUT" | grep -q "Palace/ServiceKeys.swift:2: google-api-key" \
+   || echo "$SECRET_OUT" | grep -qF "$FAKE_KEY"; then
+  echo "FAIL: a Google API key in ServiceKeys.swift did not block the git pre-commit hook, or the value was printed (exit $SECRET_EXIT)"
+  echo "$SECRET_OUT" | sed 's/^/    /'
+  exit 1
+fi
+printf 'enum ServiceKeys {\n    static let maps = Bundle.main.object(forInfoDictionaryKey: "MapsKey") as? String\n}\n' > Palace/ServiceKeys.swift
+git add Palace/ServiceKeys.swift
+set +e
+SECRET_CLEAN_OUT=$(bash "$GIT_HOOK" 2>&1)
+SECRET_CLEAN_EXIT=$?
+set -e
+if [ "$SECRET_CLEAN_EXIT" -ne 0 ]; then
+  echo "FAIL: the git pre-commit hook blocked a file with no secret value (exit $SECRET_CLEAN_EXIT)"
+  echo "$SECRET_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git rm -q --cached Palace/ServiceKeys.swift
+rm -f Palace/ServiceKeys.swift
+
 # --- Assert 6: UNSYNCHRONIZED_SENDABLE_MOCK detector fires on its fixture ---
 # (fix/sync-mock-race-segv-bookmark-keys) An @unchecked Sendable mock with
 # unsynchronized state + a test file driving it via DispatchQueue.global must
