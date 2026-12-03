@@ -103,7 +103,8 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     private var initialNavigatorAdapter: GoToNavigatorAdapter?
 
     /// Applies only the newest location change; see `ReaderLocationUpdates`.
-    private let locationUpdates = ReaderLocationUpdates()
+    /// Internal so tests can join the pending update.
+    let locationUpdates = ReaderLocationUpdates()
 
     /// When `true`, the legacy `VisualNavigatorDelegate.didTapAt` is skipped.
     /// Subclasses using Readium's input observer system (`.tap` observer,
