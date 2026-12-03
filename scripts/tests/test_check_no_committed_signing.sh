@@ -85,5 +85,39 @@ cat > "$TMP/quoted.diff" <<'EOF'
 EOF
 "$DET" "$TMP/quoted.diff" >/dev/null 2>&1; [ $? -eq 1 ] && ok "quoted DEVELOPMENT_TEAM blocked" || bad "quoted team id slipped through"
 
+# 11 — a named provisioning profile specifier -> BLOCK (a blank one passes, case 4)
+cat > "$TMP/spec.diff" <<'EOF'
++++ b/Palace.xcodeproj/project.pbxproj
++				PROVISIONING_PROFILE_SPECIFIER = "Palace Development";
+EOF
+"$DET" "$TMP/spec.diff" >/dev/null 2>&1; [ $? -eq 1 ] && ok "named PROVISIONING_PROFILE_SPECIFIER blocked" || bad "profile specifier slipped through"
+
+# 12 — an unquoted specifier in an xcconfig -> BLOCK
+cat > "$TMP/spec-xc.diff" <<'EOF'
++++ b/Signing.xcconfig
++PROVISIONING_PROFILE_SPECIFIER = match_Development_org.example.palace
+EOF
+"$DET" "$TMP/spec-xc.diff" >/dev/null 2>&1; [ $? -eq 1 ] && ok "xcconfig profile specifier blocked" || bad "xcconfig specifier slipped through"
+
+# 13 — SDK-conditional keys as Xcode writes them in a pbxproj -> BLOCK
+cat > "$TMP/cond.diff" <<'EOF'
++++ b/Palace.xcodeproj/project.pbxproj
++				"DEVELOPMENT_TEAM[sdk=iphoneos*]" = 88CBA74T8K;
+EOF
+"$DET" "$TMP/cond.diff" >/dev/null 2>&1; [ $? -eq 1 ] && ok "conditional DEVELOPMENT_TEAM blocked" || bad "conditional team id slipped through"
+cat > "$TMP/cond-spec.diff" <<'EOF'
++++ b/Palace.xcodeproj/project.pbxproj
++				"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "App Store";
+EOF
+"$DET" "$TMP/cond-spec.diff" >/dev/null 2>&1; [ $? -eq 1 ] && ok "conditional profile specifier blocked" || bad "conditional specifier slipped through"
+
+# 14 — blank conditional specifier and team -> PASS
+cat > "$TMP/cond-blank.diff" <<'EOF'
++++ b/Palace.xcodeproj/project.pbxproj
++				"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "";
++				"DEVELOPMENT_TEAM[sdk=iphoneos*]" = "";
+EOF
+"$DET" "$TMP/cond-blank.diff" >/dev/null 2>&1; [ $? -eq 0 ] && ok "blank conditional keys allowed" || bad "blank conditional keys wrongly blocked"
+
 echo "[test_check_no_committed_signing] $PASS passed / $FAIL failed"
 [ "$FAIL" -eq 0 ]
