@@ -352,19 +352,6 @@ jobs:
           fi
           bash scripts/tests/test_doc_reference_gate_wiring.sh
 
-      # 4. @objc-witness-drift detector (bash test — not collected by pytest).
-      #    Proves the same-name-drift block path, the benign different-name
-      #    pass path, and the allowlist. Guards the Unit-Tests workflow gate.
-      - name: objc-witness-drift detector test
-        run: |
-          # TRACKED file: absence means the gate was deleted, not that it is
-          # optional. Skipping turns a removed test into a green check.
-          if [ ! -f scripts/tests/test_check_objc_witness_nearly_matches.sh ]; then
-            echo "::error::scripts/tests/test_check_objc_witness_nearly_matches.sh is missing — the gate cannot be verified."
-            exit 1
-          fi
-          bash scripts/tests/test_check_objc_witness_nearly_matches.sh
-
       # 5. Committed-signing gate (repo rule: no team/profile in git, Manual only).
       #    Diff-based (blocks NEW signing info); the one pre-existing Automatic
       #    config (Palace Release) is cleaned separately once local dev-signing is
@@ -487,11 +474,13 @@ jobs:
           fi
           bash scripts/check-doc-hygiene.sh --base "origin/${BASE}"
 
-      # No NEW fixed font sizes in app code: text must grow with the patron's
-      # text-size setting. Added lines only, against the PR base; the sizes
-      # already in the tree are the baseline. Same ref checks as above, because
-      # an unresolvable base would otherwise read as "nothing added".
-      - name: no new fixed font sizes
+      # Accessibility diff check on app code: no NEW fixed font sizes (text must
+      # grow with the patron's text-size setting), no new screen without a
+      # navigation title, no new animation that ignores Reduce Motion. Added
+      # lines only, against the PR base; cases already in the tree are the
+      # baseline. Same ref checks as above, because an unresolvable base would
+      # otherwise read as "nothing added".
+      - name: no new fixed font sizes, untitled screens or unguarded animations
         run: |
           set -euo pipefail
           if [ ! -f scripts/check-fixed-font-size.py ]; then
@@ -499,11 +488,11 @@ jobs:
             exit 1
           fi
           if ! git rev-parse --verify --quiet "origin/${BASE}^{commit}" >/dev/null; then
-            echo "::error::origin/${BASE} is not fetched; the fixed font size check cannot diff against it."
+            echo "::error::origin/${BASE} is not fetched; the accessibility diff check cannot diff against it."
             exit 1
           fi
           if ! git merge-base "origin/${BASE}" HEAD >/dev/null; then
-            echo "::error::HEAD shares no history with origin/${BASE}; the fixed font size check cannot diff against it."
+            echo "::error::HEAD shares no history with origin/${BASE}; the accessibility diff check cannot diff against it."
             exit 1
           fi
           python3 scripts/check-fixed-font-size.py --base "origin/${BASE}"

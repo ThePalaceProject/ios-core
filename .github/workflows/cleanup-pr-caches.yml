@@ -11,9 +11,9 @@ name: Cleanup PR caches
 # 404s (already evicted) is ignored.
 #
 # It also cancels the closed PR's unfinished macOS runs (Unit Tests, Thread
-# Sanitizer, UI Journeys, NonDRM Build, Ledger Analysis, Audiobook Toolkit
-# Tests) for its head commit: they would otherwise hold runners from a pool of
-# about five for up to an hour. Palace Build and the Jira workflows are left
+# Sanitizer, UI Journeys, NonDRM Build, Audiobook Toolkit Tests) for its head
+# commit: they would otherwise hold runners from a pool of about five for up to
+# an hour. Palace Build and the Jira workflows are left
 # alone, and so are a merge's own runs, which are on the merge commit.
 
 on:

@@ -39,7 +39,7 @@ def classifier_block() -> str:
 
 
 def accessibility_leg() -> str:
-    block = _slice('echo "--- Accessibility ---"', "# 6b. Ledger PR-drift check")
+    block = _slice('echo "--- Accessibility ---"', "# 7. simdrive replay")
     assert 'record "accessibility"' in block, "extraction range has drifted"
     return block
 

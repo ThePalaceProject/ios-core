@@ -67,12 +67,10 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     // `makeNavigationBarButtons()` sets this button's `accessibilityLabel` on
     // creation and `updateBookmarkButton(withState:)` re-sets it on every
     // toggle; the declaration itself carries no title to read.
-    // accesslint:disable A11Y.UIKIT.BUTTON_MISSING_LABEL
     /// The bookmark bar button is hosted as a custom-view `UIButton` so the
     /// add-confirmation bounce can animate its view (a plain `UIBarButtonItem`
     /// exposes no animatable view). Same asset art / target-action as before.
     private var bookmarkButton: UIButton?
-    // accesslint:enable A11Y.UIKIT.BUTTON_MISSING_LABEL
     private(set) var stackView: UIStackView!
     private(set) var navigatorContainer: UIView!
     private(set) lazy var positionLabel = UILabel()
@@ -935,6 +933,14 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     /// Subclasses can override to react to page changes.
     func didChangeLocation(_ locator: Locator) {}
 
+    /// Called when the patron follows a link in the publication content,
+    /// before the navigator jumps to it.
+    func willFollowLink(_ link: ReadiumShared.Link) {}
+
+    /// Called after the navigator jumps to a location (a followed link, the
+    /// table of contents, or a restore).
+    func didJump(to locator: Locator) {}
+
     // MARK: - Keyboard Handling
 
     @MainActor
@@ -1017,6 +1023,12 @@ extension TPPBaseReaderViewController: NavigatorDelegate {
         }
     }
 
+    // Declared here, not in a subclass: the protocol conformance belongs to
+    // this class, so a subclass method would not replace the default witness.
+    func navigator(_ navigator: Navigator, didJumpTo locator: Locator) {
+        didJump(to: locator)
+    }
+
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
         // SFSafariViewController crashes when given an URL without an HTTP scheme.
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
@@ -1038,6 +1050,11 @@ extension TPPBaseReaderViewController: NavigatorDelegate {
 // MARK: - VisualNavigatorDelegate
 
 extension TPPBaseReaderViewController: VisualNavigatorDelegate {
+
+    func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
+        willFollowLink(link)
+        return true
+    }
 
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
         // Subclasses using Readium's input observer system handle taps there.

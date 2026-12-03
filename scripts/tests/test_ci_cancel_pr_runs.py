@@ -59,7 +59,7 @@ def R(i, name, status="in_progress", sha=SHA):
 
 def test_it_cancels_only_the_unfinished_macos_runs_of_the_head_commit(tmp_path):
     runs = [R(1, "Unit Tests"), R(2, "Thread Sanitizer", "queued"), R(3, "UI Journeys", "waiting"),
-            R(4, "NonDRM Build"), R(5, "Ledger Analysis", "pending"), R(6, "Audiobook Toolkit Tests"),
+            R(4, "NonDRM Build"), R(5, "UI Journeys", "pending"), R(6, "Audiobook Toolkit Tests"),
             R(7, "Palace Build"), R(8, "Update Jira on PR Open"), R(9, "PR Hygiene"),
             R(10, "Unit Tests", "completed"), R(11, "Unit Tests", sha=OTHER)]
     r, cancels = run(tmp_path, runs)
@@ -95,7 +95,7 @@ def test_the_list_names_real_macos_workflows_and_never_palace_build_or_jira():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert set(mod.CANCEL) == {"Unit Tests", "Thread Sanitizer", "UI Journeys", "NonDRM Build",
-                               "Ledger Analysis", "Audiobook Toolkit Tests"}
+                               "Audiobook Toolkit Tests"}
     names = {yaml.safe_load(p.read_text()).get("name") for p in (REPO / ".github/workflows").glob("*.yml")}
     assert set(mod.CANCEL) <= names, "every listed workflow exists under that name"
     assert not any("Jira" in n or n == "Palace Build" for n in mod.CANCEL)
