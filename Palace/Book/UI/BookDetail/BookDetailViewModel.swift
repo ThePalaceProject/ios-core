@@ -125,7 +125,7 @@ final class BookDetailViewModel: ObservableObject {
     let registry: TPPBookRegistryProvider
     let downloadCenter: MyBooksDownloadCenter
     let accountsManager: AccountsManager
-    private let settings: TPPSettings
+    let settings: TPPSettings
     private let opdsFeedService: OPDSFeedService
     private let samplePreviewManager: SamplePreviewManager
     private let readerService: ReaderService
@@ -701,6 +701,10 @@ final class BookDetailViewModel: ObservableObject {
         processingButtons.contains(button)
     }
 
+    /// Whether the half-sheet is on screen; a sign-in asked for from it
+    /// waits until it has gone.
+    let halfSheetPresence = HalfSheetPresence()
+
     // MARK: - Authentication Helper
 
     /// Routes an action through the auth gate: `ensureAuthAndExecute` in
@@ -710,64 +714,6 @@ final class BookDetailViewModel: ObservableObject {
             authGateOverride(action)
         } else {
             ensureAuthAndExecute(request: .other, action)
-        }
-    }
-
-    private func ensureAuthAndExecute(request: GatedRequest, _ action: @escaping () -> Void) {
-        let businessLogic = TPPSignInBusinessLogic(
-            libraryAccountID: accountsManager.currentAccount?.uuid ?? "",
-            libraryAccountsProvider: accountsManager,
-            urlSettingsProvider: settings,
-            bookRegistry: (registry as? TPPBookRegistrySyncing) ?? { preconditionFailure("registry must conform to TPPBookRegistrySyncing") }(),
-            bookDownloadsCenter: downloadCenter,
-            userAccountProvider: TPPUserAccount.self,
-            uiDelegate: nil,
-            drmAuthorizer: nil,
-            appNetwork: dependencies.signInNetwork
-        )
-
-        businessLogic.ensureAuthenticationDocumentIsLoaded { [weak self] (_: Bool) in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-
-                let account = self.accountsManager.currentUserAccount
-                if Self.promptsSignInBeforeAction(for: account, request: request) {
-                    Log.info(#file, "[SAML-REAUTH] ensureAuthAndExecute presenting modal: hasCredentials=\(account.hasCredentials()) authState=\(account.authState)")
-                    let halfSheetWasShowing = self.showHalfSheet
-                    self.showHalfSheet = false
-                    self.dependencies.signInPresenter
-                        .presentSignInModalForCurrentAccount { [weak self] in
-                            guard let self else { return }
-                            let post = self.accountsManager.currentUserAccount
-                            // Proceed only if the user actually re-authenticated
-                            // — they have credentials AND state is loggedIn.
-                            // Cancelling the modal leaves authState unchanged
-                            // (still .credentialsStale) and we should NOT call
-                            // the action; otherwise we'd hand the reader a stale
-                            // book and reproduce the original hang.
-                            guard post.hasCredentials() && post.authState == .loggedIn else {
-                                Log.info(#file, "[SAML-REAUTH] Sign-in cancelled or incomplete (hasCredentials=\(post.hasCredentials()) authState=\(post.authState)) — not proceeding with action")
-                                // Clear all processing state: `handleAction` ignores
-                                // taps on a button that is still marked processing.
-                                self.processingButtons.removeAll()
-                                // Re-show the half-sheet only if it was open before
-                                // the modal appeared.
-                                if halfSheetWasShowing {
-                                    self.showHalfSheet = true
-                                }
-                                return
-                            }
-                            // Restore the half-sheet on the success path too — it
-                            // was only dismissed to make room for the SAML modal.
-                            if halfSheetWasShowing {
-                                self.showHalfSheet = true
-                            }
-                            action()
-                        }
-                    return
-                }
-                action()
-            }
         }
     }
 
