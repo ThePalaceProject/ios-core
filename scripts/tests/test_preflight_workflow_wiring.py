@@ -26,7 +26,9 @@ from gh_expr import evaluate  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 WF = REPO / ".github" / "workflows"
-CHEAP = ["tooling-integrity", "flake-lint", "pr-text"]
+# tooling-quick, not tooling-integrity: the latter also runs the scripts/tests
+# pytest suite (about 10 minutes), which the macOS jobs need not wait for.
+CHEAP = ["tooling-quick", "flake-lint", "pr-text"]
 MACOS = ["unit-testing.yml", "non-drm-build.yml"]
 
 _spec = importlib.util.spec_from_file_location("ci_preflight_wait", REPO / "scripts/ci-preflight-wait.py")
@@ -221,3 +223,64 @@ def test_the_required_check_names_are_unchanged():
     assert load("non-drm-build.yml")["jobs"]["build"]["name"] == "build-nodrm"
     for wf in MACOS:
         assert "name" not in preflight(wf), "preflight must not take a required check's name"
+
+
+# --- tooling-quick is what the preflight waits for; tooling-integrity stays whole ---
+
+PYTEST_SUITE = "python3 -m pytest scripts/tests/"
+
+
+def _tooling():
+    return load("tooling-checks.yml")["jobs"]
+
+
+def _runs(job):
+    return [str(step.get("run", "")) for step in job["steps"]]
+
+
+def test_the_preflight_waits_for_no_job_that_runs_the_pytest_suite():
+    jobs = _tooling()
+    assert not any(PYTEST_SUITE in r for r in _runs(jobs["tooling-quick"]))
+    assert not any(PYTEST_SUITE in r for r in _runs(jobs["flake-lint"]))
+
+
+def test_tooling_integrity_runs_the_pytest_suite_and_only_slow_work():
+    """The quick gates live in tooling-quick; a copy here would run them twice."""
+    jobs = _tooling()
+    pytest_steps = [st for st in jobs["tooling-integrity"]["steps"] if PYTEST_SUITE in str(st.get("run", ""))]
+    assert len(pytest_steps) == 1
+    # The whole directory, not one file of it: the last command of the step.
+    last = [l.strip() for l in pytest_steps[0]["run"].splitlines() if l.strip()][-1]
+    assert last == "python3 -m pytest scripts/tests/ -q", last
+    assert not any("bash -n" in r for r in _runs(jobs["tooling-integrity"]))
+    assert any("bash -n" in r for r in _runs(jobs["tooling-quick"]))
+
+
+def test_tooling_quick_runs_on_every_event_tooling_integrity_did():
+    job = _tooling()["tooling-quick"]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert "if" not in job and "needs" not in job
+
+
+def _quick_gate_step():
+    job = _tooling()["tooling-integrity"]
+    return next(st for st in job["steps"] if "TOOLING_QUICK" in (st.get("env") or {}))
+
+
+@pytest.mark.parametrize("quick", ["success", "failure", "cancelled", "skipped"])
+def test_the_required_tooling_integrity_still_fails_when_tooling_quick_does(quick):
+    """The merge queue and branch rules require tooling-integrity by name. It
+    needs tooling-quick and runs whatever that result was, so a red quick gate
+    still turns the required check red."""
+    job = _tooling()["tooling-integrity"]
+    assert needs(job) == ["tooling-quick"]
+    # always(), not !cancelled(): a cancelled queue run would skip the required
+    # check, and a skipped check reads as passed.
+    assert job["if"] == "always()"
+    assert evaluate(job["if"], {"needs.tooling-quick.result": quick})
+    step = _quick_gate_step()
+    assert step["env"]["TOOLING_QUICK"] == "${{ needs.tooling-quick.result }}"
+    assert "if" not in step and not step.get("continue-on-error")
+    r = subprocess.run(["bash", "-c", step["run"]], capture_output=True, text=True,
+                       env={**os.environ, "TOOLING_QUICK": quick})
+    assert (r.returncode == 0) == (quick == "success"), r.stdout + r.stderr

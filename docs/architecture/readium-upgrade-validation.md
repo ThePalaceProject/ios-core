@@ -66,7 +66,7 @@ A change to the Readium pin in
 `Palace.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`
 requires an entry in `readium-money-path-validation.md` naming the new version.
 `scripts/check-dependency-money-paths.sh` enforces this and runs in the
-`tooling-integrity` CI job. A pull request that does not touch the pin is
+`flake-lint` CI job, against the pull request's base. A pull request that does not touch the pin is
 unaffected.
 
 The gate checks that validation was recorded, not that it was done well. It

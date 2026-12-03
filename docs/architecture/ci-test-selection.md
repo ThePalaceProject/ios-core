@@ -71,7 +71,7 @@ pull request saves serves only that pull request, so the `changes` job also
 builds the tool on `workflow_dispatch` (the nightly run on `develop`), and pull
 requests restore that cache. In tooling-checks the tool and its tests run in
 the `comment-only-classifier` job, not in the required `tooling-integrity`,
-which the macOS workflows wait for.
+whose pytest run skips them.
 
 `scripts/ci-comment-only-validate.py` checks the classifier offline: comments
 stripped from tracked files must be accepted, `scripts/palace_mutate.py`

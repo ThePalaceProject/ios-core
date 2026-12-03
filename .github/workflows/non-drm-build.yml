@@ -91,7 +91,10 @@ jobs:
           PY
 
   # Wait for the cheap Ubuntu checks on the same commit before any macOS job
-  # starts: a red tooling-integrity, flake-lint or pr-text never starts macOS.
+  # starts: a red tooling-quick, flake-lint or pr-text never starts macOS.
+  # tooling-quick, not tooling-integrity: the latter's pytest suite takes about
+  # ten minutes. A red pytest still turns the required tooling-integrity red;
+  # it only no longer holds the macOS jobs back.
   # `needs` cannot cross workflows, so this polls the commit's check runs
   # (scripts/ci-preflight-wait.py). An API error, or a check still absent or
   # running at the deadline, starts macOS. The merge queue, a dispatch and a
@@ -115,14 +118,14 @@ jobs:
           sparse-checkout: scripts/ci-preflight-wait.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Wait for tooling-integrity, flake-lint and pr-text
+      - name: Wait for tooling-quick, flake-lint and pr-text
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           python3 scripts/ci-preflight-wait.py --repo "${{ github.repository }}" --sha "$SHA" \
-            --check tooling-integrity --check flake-lint --check pr-text
+            --check tooling-quick --check flake-lint --check pr-text
 
   build:
     needs: [changes, preflight]
@@ -153,7 +156,7 @@ jobs:
         env:
           PREFLIGHT: ${{ needs.preflight.result }}
         run: |
-          echo "::error::preflight: $PREFLIGHT; a cheap check (tooling-integrity, flake-lint or pr-text) is red, so the noDRM build did not run. After the fix, re-run this workflow's failed jobs."
+          echo "::error::preflight: $PREFLIGHT; a cheap check (tooling-quick, flake-lint or pr-text) is red, so the noDRM build did not run. After the fix, re-run this workflow's failed jobs."
           exit 1
 
       - name: Set up Xcode 26

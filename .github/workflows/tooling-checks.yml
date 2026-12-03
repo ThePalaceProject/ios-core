@@ -2,18 +2,20 @@ name: Tooling Checks
 # Fast integrity gate for the harness/CI tooling itself — the scripts, hooks,
 # and detectors that gate everything else. CI historically only ran
 # `xcodebuild test`, so a broken verify-pr.sh (bash syntax error) or a
-# commit-blocking pre-commit hook could ship green (PR #1045). This job runs
-# on every PR in ~1 minute on an ubuntu runner (no Xcode) and closes that gap:
-#   1. bash -n on every committed shell script  (catches syntax breaks)
-#   2. pytest on the detector suite              (catches detector logic regressions)
-#   3. the pre-commit hook fixture test          (catches hook-wiring regressions)
-# A second job (flake-lint) fetches the PR's base branch and runs the diff-scoped
+# commit-blocking pre-commit hook could ship green (PR #1045). These jobs run
+# on every PR on an ubuntu runner (no Xcode) and close that gap:
+#   tooling-quick (about a minute): bash -n on every committed shell script,
+#     the pre-commit hook fixture test and the whole-tree gates.
+#   tooling-integrity (the required check, about ten minutes): pytest on the
+#     detector suite, and red whenever tooling-quick is.
+# flake-lint fetches the PR's base branch and runs the diff-scoped
 # gates against it: STARVE-001 (no NEW parallel-clone-starvation deadline-polls),
 # the Readium money-path gate, and doc-hygiene over the PR's added files.
 on:
   pull_request:
   workflow_dispatch:
-  # Both jobs are required checks in the develop merge queue.
+  # tooling-integrity and flake-lint are required checks in the develop merge
+  # queue; tooling-integrity fails when tooling-quick does.
   merge_group:
     types: [checks_requested]
 concurrency:
@@ -21,7 +23,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tooling-integrity:
+  # The quick gates, about a minute. The macOS workflows' preflight waits for
+  # this job, not for tooling-integrity, whose pytest suite takes about ten
+  # minutes and would hold every macOS build back by that much.
+  tooling-quick:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (no submodules — tooling is in-repo)
@@ -94,17 +99,6 @@ jobs:
           gem install --no-document xcodeproj \
             || gem install --no-document --user-install xcodeproj
           ruby -e "require 'xcodeproj'; puts \"xcodeproj #{Xcodeproj::VERSION}\""
-
-      # 2. Detector logic suite. These are the Phase 3.5 class-detectable
-      #    detectors + the M1 checks that have pytest coverage.
-      - name: pytest detector suite
-        run: |
-          # TRACKED directory: its absence is a deleted test suite, not an opt-out.
-          if [ ! -d scripts/tests ]; then
-            echo "::error::scripts/tests/ is missing — the detector suite cannot run."
-            exit 1
-          fi
-          python3 -m pytest scripts/tests/ -q
 
       # 2b. Localization drift. Deterministic on purpose: detection is a set
       #     difference, so it needs no translation engine and runs on ubuntu in
@@ -451,9 +445,62 @@ jobs:
           python3 scripts/check-contributor-surface.py
 
 
+
+  # The required check (branch rules and the merge queue match it by name). It
+  # runs the pytest suite and fails when tooling-quick did not pass, so it still
+  # covers every gate in both jobs. It starts after tooling-quick, which takes
+  # about a minute.
+  tooling-integrity:
+    needs: tooling-quick
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (no submodules — tooling is in-repo)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install test deps
+        run: pip install --quiet pytest PyYAML
+
+      # pbxproj_add_swift.rb's pytest drives the real script, which needs the gem;
+      # see the same step in tooling-quick.
+      - name: Install the xcodeproj gem (pbxproj_add_swift.rb and its test)
+        run: |
+          set -euo pipefail
+          gem install --no-document xcodeproj \
+            || gem install --no-document --user-install xcodeproj
+          ruby -e "require 'xcodeproj'; puts \"xcodeproj #{Xcodeproj::VERSION}\""
+
+      # 2. Detector logic suite. These are the Phase 3.5 class-detectable
+      #    detectors + the M1 checks that have pytest coverage.
+      - name: pytest detector suite
+        run: |
+          # TRACKED directory: its absence is a deleted test suite, not an opt-out.
+          if [ ! -d scripts/tests ]; then
+            echo "::error::scripts/tests/ is missing — the detector suite cannot run."
+            exit 1
+          fi
+          python3 -m pytest scripts/tests/ -q
+
+      - name: tooling-quick passed
+        env:
+          TOOLING_QUICK: ${{ needs.tooling-quick.result }}
+        run: |
+          if [ "$TOOLING_QUICK" != "success" ]; then
+            echo "::error::tooling-quick: $TOOLING_QUICK. Its gates are part of this required check; see that job's log."
+            exit 1
+          fi
+          echo "tooling-quick: success"
+
   # Diff-scoped test-flakiness gate. Separate job because it needs the PR's base
   # branch fetched (fetch-depth: 0 + an explicit base fetch) to diff against —
-  # the tooling-integrity job runs shallow. Fails the PR if a changed test file
+  # tooling-quick runs shallow. Fails the PR if a changed test file
   # ADDS a fixed-deadline wait on async work (STARVE-001 / recurrence class
   # `parallel-clone-starvation`): those starve under the 2 parallel sim clones on
   # the macOS test runner and fail all 3 `-retry-tests-on-failure` iterations.
@@ -479,7 +526,7 @@ jobs:
       - name: Fetch PR base branch
         run: git fetch --no-tags origin "+refs/heads/${BASE}:refs/remotes/origin/${BASE}"
 
-      # Doc-hygiene over the files this PR adds. The tooling-integrity job runs
+      # Doc-hygiene over the files this PR adds. The tooling-quick job runs
       # only the checker's fixture test; this runs the checker itself against
       # the PR. `--base` is required: with no flags it reads staged files, and a
       # CI checkout has none, so it would always pass. The ref checks fail the
@@ -546,7 +593,7 @@ jobs:
       # The commit hook runs these two on the staged diff, but most commits are
       # in its warn-only mode, so CI checks the PR's own lines again.
       # Comment hygiene in --base mode includes a Jira key on a changed comment
-      # line, which the whole-tree step in tooling-integrity leaves out.
+      # line, which the whole-tree step in tooling-quick leaves out.
       - name: comment hygiene on the PR's changed lines
         run: |
           set -euo pipefail
@@ -623,8 +670,8 @@ jobs:
 
   # The comment-only classifier's tests need the swift-syntax token dumper
   # (scripts/swift-token-dump). A cold build takes about 6 minutes, so it runs
-  # here, beside the required checks, and not inside tooling-integrity, which
-  # the macOS workflows wait for. In tooling-integrity those tests skip; here
+  # here, beside the required checks, and not inside tooling-integrity, whose
+  # pytest run skips those tests. Here
   # they must run (REQUIRE_SWIFT_TOKEN_DUMP). The cache key holds the Swift
   # version and the package sources, so a hit is the same binary.
   comment-only-classifier:

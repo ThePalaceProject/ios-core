@@ -1,4 +1,4 @@
-"""The tooling-integrity `bash -n` step checks every committed shell script.
+"""The tooling-quick `bash -n` step checks every committed shell script.
 
 The git hooks in scripts/git-hooks/ have no `.sh` suffix, so a step that lists
 `*.sh` files left them out. These tests run the step's own `run:` body in a
@@ -24,7 +24,9 @@ _STEP = "bash -n all shell scripts"
 
 def _step() -> dict:
     jobs = yaml.safe_load(_WORKFLOW.read_text())["jobs"]
-    steps = [s for s in jobs["tooling-integrity"]["steps"] if s.get("name") == _STEP]
+    # tooling-quick is not required by name; the required tooling-integrity needs it.
+    assert "tooling-quick" in jobs["tooling-integrity"]["needs"]
+    steps = [s for s in jobs["tooling-quick"]["steps"] if s.get("name") == _STEP]
     assert len(steps) == 1, f"expected one step named {_STEP!r}"
     assert not steps[0].get("continue-on-error")
     return steps[0]
