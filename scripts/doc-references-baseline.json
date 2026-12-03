@@ -197,11 +197,6 @@
       "target": "Palace/Utilities/FileCleanup.swift"
     },
     {
-      "doc": "docs/Testing/accessibility-audit-coverage.md",
-      "kind": "workflow",
-      "target": ".simdrive/journeys/PP-4529-print-page-navigation-voiceover.yaml"
-    },
-    {
       "doc": "docs/architecture/areas/holds/verification-checklist.md",
       "kind": "workflow",
       "target": "hold-to-loan-adobe.yaml"
