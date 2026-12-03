@@ -3,7 +3,7 @@ name: release-merge-policy
 type: evolving
 status: active
 created: 2026-05-26
-last_refresh: 2026-05-26
+last_refresh: 2026-12-03
 freshness_window: 365d
 owners: [general]
 description: Release & Hotfix Merge Policy
@@ -24,6 +24,14 @@ description: Release & Hotfix Merge Policy
 | `feature/**` branch ([why](./feature-branch-workflow.md)) | `develop` | `--merge` (no-ff) |
 
 GitHub UI: use **"Create a merge commit"**. CLI: `gh pr merge <num> --merge`.
+
+## Issues fixed on develop close with the release
+
+GitHub closes an issue from "Closes #N" only when the PR merges into the default branch (`main`). A fix PR merges into `develop` by squash, and the squash commit drops the PR body, so its issue stays open after the release ships.
+
+The `Release Closing Issues` workflow (`.github/workflows/release-closing-issues.yml`) handles this on every `release/*` or `hotfix/*` PR into `main` (opened, edited, synchronize). It runs `scripts/release-closing-issues.py`, which takes the `develop` PRs whose merge commit is on the PR head and not on `main` (`git rev-list main..head`), so a hotfix cut from `main` gets none and a fix merged after the release branch was cut waits for the release that contains it. It reads their bodies, finds each closing keyword (close, fix, resolve and their -s/-d forms, any case) with `#N`, `ThePalaceProject/ios-core#N` or the issue URL, skips closed issues and PRs, and writes one `Closes #N (from #PR)` line per open issue into a marked section at the end of the release PR body. Each run replaces the section. The PR hygiene length limit does not count its generated lines. An edit made with `GITHUB_TOKEN` starts no new workflow run.
+
+Release runbook step: after opening the release PR, check that the "Issues fixed on develop" section is there and lists what you expect. To see the list for the next release without editing anything, run `python3 scripts/release-closing-issues.py --repo ThePalaceProject/ios-core` in a full clone (it reads `origin/develop` against `origin/main`; `--head <ref>` picks another branch). To fill a PR by hand, add `--pr <number>`.
 
 GitHub branch protection on `main` should restrict the merge-method allowlist to "Create a merge commit" only. Disable "Squash and merge" and "Rebase and merge" for this branch.
 
