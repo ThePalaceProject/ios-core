@@ -64,8 +64,14 @@ final class EgressConformanceTests: XCTestCase {
         let book = Self.book(analyticsURL: url("analytics/book-1"), acquisitionURL: url("borrow"))
 
         analytics.postEvent("open_book", for: book, libraryAccountID: libraryAccount.tppAccountUUID)
+        // The send runs on a detached utility task; join it rather than poll
+        // against a deadline that a loaded runner can miss.
+        await analytics._awaitPendingSendsForTesting()
 
-        let sent = try await EgressRecorder.waitForRequest(to: url("analytics/book-1/open_book"))
+        let target = EgressRecorder.key(for: url("analytics/book-1/open_book"))
+        let sent = try XCTUnwrap(
+            EgressRecorder.recorded.first { EgressRecorder.key(for: $0.url) == target },
+            "no request to \(target); recorded: \(EgressRecorder.recorded.compactMap { $0.url?.absoluteString })")
         assertConforms(sent, operation: "open_book", authenticated: true)
         withExtendedLifetime(executor) {}
     }
