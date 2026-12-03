@@ -19,8 +19,10 @@ import PalaceBookRegistry
 /// - Note: `@unchecked Sendable` is safe here: the mutable state (`bookmarks`,
 ///   `hasAttemptedReauthDuringSync`) is confined to the main thread, where the
 ///   reader view controllers drive this class. Injected dependencies are
-///   immutable `let`s, and background `Task`s mutate the registry only via
-///   `MainActor.run`.
+///   immutable `let`s. `postBookmark` writes the new bookmark to the registry
+///   in the caller's context; `BookRegistryStore` orders registry writes on its
+///   barrier queue. Background `Task`s change the bookmark itself only on the
+///   main actor.
 class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
 
     var bookmarks: [TPPReadiumBookmark] = []
@@ -372,8 +374,11 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
             }
         }
 
-        // Add missing bookmarks from server
-        for bookmark in serverBookmarksToAdd {
+        // Add missing bookmarks from server. A bookmark whose upload failed is
+        // usually still stored (a new bookmark is saved before its post), so
+        // skip the stored instance, matched by identity as `replace` does.
+        let stored = bookRegistry.readiumBookmarks(forIdentifier: self.book.identifier)
+        for bookmark in serverBookmarksToAdd where !stored.contains(where: { $0 === bookmark }) {
             bookRegistry.add(bookmark, forIdentifier: self.book.identifier)
         }
 
@@ -443,10 +448,10 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
 /// Sendable carrier for the non-Sendable `TPPReadiumBookmark` captured by the
 /// `@Sendable` `Task` in `postBookmark`.
 ///
-/// Invariant: the boxed bookmark is only mutated on the main actor. Exactly one
-/// of `postBookmark`'s three mutually exclusive terminal paths runs, and each
-/// touches the bookmark on the main actor. This matters because the same
-/// instance is aliased in the main-confined `bookmarks` array.
+/// Invariant: the boxed bookmark is only mutated on the main actor. Only a
+/// successful post changes it (its `annotationId`, before the `replace`); the
+/// other paths leave it as saved. This matters because the same instance is
+/// aliased in the main-confined `bookmarks` array.
 private final class ReadiumBookmarkBox: @unchecked Sendable {
     let bookmark: TPPReadiumBookmark
     init(_ bookmark: TPPReadiumBookmark) { self.bookmark = bookmark }
