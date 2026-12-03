@@ -95,6 +95,10 @@ enum ManagedAppConfiguration {
         /// strings; a single string is accepted too, since an administrator
         /// adding one extra library will reasonably write one.
         static let additionalLibraryIds = "additionalLibraryIds"
+        /// When true, the Add Library list offers only the libraries this
+        /// configuration names. A boolean; "true"/"false", "yes"/"no" and 1/0
+        /// are accepted too, since some MDM forms send every value as text.
+        static let restrictToConfiguredLibraries = "restrictToConfiguredLibraries"
     }
 
     /// Reads and normalizes the library pre-selection, if any.
@@ -183,6 +187,8 @@ enum ManagedAppConfiguration {
     /// Full parse, including what could not be used.
     static func parse(managedDictionary: [String: Any]) -> ManagedLibraryParse {
         var warnings: [String] = []
+
+        _ = restrictionEnabled(managedDictionary[Key.restrictToConfiguredLibraries], warnings: &warnings)
 
         let id = canonicalSelector(
             managedDictionary[Key.libraryId], key: Key.libraryId, warnings: &warnings
@@ -350,5 +356,78 @@ enum ManagedAppConfiguration {
         var value = path
         while value.hasSuffix("/") { value.removeLast() }
         return value
+    }
+}
+
+// MARK: - Restriction
+
+/// Which libraries the Add Library list may offer.
+enum ManagedLibraryAllowlist: Equatable {
+    /// Every library in the registry, as for any unmanaged install.
+    case unrestricted
+    /// Only the libraries the managed configuration names, by canonical
+    /// registry identifier or by catalog URL.
+    case restricted(libraryIds: Set<String>, catalogURL: URL?)
+
+    func permits(uuid: String, catalogUrl: String?) -> Bool {
+        switch self {
+        case .unrestricted:
+            return true
+        case let .restricted(libraryIds, catalogURL):
+            if let canonical = ManagedAppConfiguration.canonicalLibraryId(uuid), libraryIds.contains(canonical) {
+                return true
+            }
+            guard let catalogURL else { return false }
+            return ManagedAppConfiguration.catalogURL(catalogUrl, matches: catalogURL)
+        }
+    }
+
+    func permits(_ account: Account) -> Bool {
+        permits(uuid: account.uuid, catalogUrl: account.catalogUrl)
+    }
+}
+
+extension ManagedAppConfiguration {
+
+    /// The libraries the Add Library list may offer under this configuration.
+    ///
+    /// Unrestricted unless the feature is on AND the restriction key reads as
+    /// true. Built from the same keys as the pre-selection but without its
+    /// "there must be a library to select" rule: a restriction whose libraries
+    /// are all unusable permits nothing rather than everything, so a typo does
+    /// not quietly lift a limit the school asked for.
+    static func libraryAllowlist(managedDictionary: [String: Any]?, featureEnabled: Bool) -> ManagedLibraryAllowlist {
+        guard featureEnabled, let managed = managedDictionary else { return .unrestricted }
+        // Warnings are reported once, through `parse`; these are discarded.
+        var warnings: [String] = []
+        guard restrictionEnabled(managed[Key.restrictToConfiguredLibraries], warnings: &warnings) else {
+            return .unrestricted
+        }
+        let id = canonicalSelector(managed[Key.libraryId], key: Key.libraryId, warnings: &warnings)
+        let url = normalizedSelectorURL(
+            managed[Key.libraryCatalogURL], key: Key.libraryCatalogURL, warnings: &warnings
+        )
+        let additional = canonicalAdditionalIds(managed[Key.additionalLibraryIds], warnings: &warnings)
+        return .restricted(libraryIds: Set([id].compactMap { $0 } + additional), catalogURL: url)
+    }
+
+    /// Reads the restriction value. Absent reads as false, as does a value that
+    /// is neither a boolean nor one of its usual spellings, which is reported.
+    private static func restrictionEnabled(_ raw: Any?, warnings: inout [String]) -> Bool {
+        guard let raw else { return false }
+        if let text = raw as? String {
+            switch text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "true", "yes", "1": return true
+            case "false", "no", "0": return false
+            default: break
+            }
+        } else if let number = raw as? NSNumber {
+            // A plist boolean arrives as an NSNumber, so 1/0 and true/false
+            // are the same value here.
+            if number.doubleValue == 1 { return true }
+            if number.doubleValue == 0 { return false }
+        }
+        warnings.append("'\(Key.restrictToConfiguredLibraries)' must be true or false: \(raw)")
+        return false
     }
 }

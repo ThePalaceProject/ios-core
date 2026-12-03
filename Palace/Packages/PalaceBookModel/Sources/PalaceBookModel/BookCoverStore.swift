@@ -207,15 +207,17 @@ public final class BookCoverStore: @unchecked Sendable {
         lock.withLock { entries[identifier]?.books.count ?? 0 }
     }
 
-    /// Bytes of the decoded images the store holds now (PP-5509). An entry's
-    /// image held as both cover and thumbnail counts once. Released images that
-    /// a view still holds are not the store's and do not count.
+    /// Decoded size (bytesPerRow x height) of the images the store holds now,
+    /// each CGImage counted once. An upper bound, not resident memory: an image
+    /// that was never drawn may not be decoded yet. Released images that a view
+    /// still holds are not the store's and do not count.
     // PUBLIC_INTENT: read by the app's memory event line.
     public var imageByteCount: Int {
         lock.withLock { byteTotal }
     }
 
-    /// `imageByteCount` of the default store that TPPBook uses.
+    /// `imageByteCount` of the default store that TPPBook uses: decoded size,
+    /// an upper bound, not resident memory.
     // PUBLIC_INTENT: read by the app's memory event line.
     public static var defaultStoreImageByteCount: Int { shared.imageByteCount }
 
@@ -387,12 +389,13 @@ public final class BookCoverStore: @unchecked Sendable {
         byteCount(of: [state.coverImage, state.thumbnailImage])
     }
 
-    /// Decoded bytes of `images`, each image object counted once.
+    /// Decoded bytes of `images`. Two UIImage objects can wrap one CGImage,
+    /// which holds the pixels, so each CGImage counts once.
     private static func byteCount(of images: [UIImage?]) -> Int {
         var seen = Set<ObjectIdentifier>()
         var bytes = 0
         for image in images {
-            guard let image, seen.insert(ObjectIdentifier(image)).inserted, let cgImage = image.cgImage else { continue }
+            guard let cgImage = image?.cgImage, seen.insert(ObjectIdentifier(cgImage)).inserted else { continue }
             bytes += cgImage.bytesPerRow * cgImage.height
         }
         return bytes

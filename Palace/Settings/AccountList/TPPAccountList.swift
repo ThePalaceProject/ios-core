@@ -1,4 +1,5 @@
 import Foundation
+import PalaceFeatureFlags
 import Combine
 
 /// List of available Libraries/Accounts to select as patron's primary
@@ -30,17 +31,19 @@ import Combine
             .sink { [weak self] in self?.catalogDidLoad() }
     }
 
-    /// The Add Library list, without the libraries in `addedAccountUUIDs` (PP-5591).
+    /// The Add Library list, without the libraries in `addedAccountUUIDs` and
+    /// limited by the managed configuration when it restricts them.
     convenience init(
         addedAccountUUIDs: Set<String>,
         accountsManager: AccountsManager,
+        featureFlags: FeatureFlagProviding,
         completion: @escaping (Account) -> Void
     ) {
         self.init(completion: completion, accountsManager: accountsManager)
         datasource = TPPAccountListDataSource(
-            accountsProvider: { accountsManager.accounts() },
-            nationalAccountUUIDs: AccountsManager.TPPNationalAccountUUIDs,
-            addedAccountUUIDs: { addedAccountUUIDs }
+            addLibraryListWith: { accountsManager.accounts() },
+            addedAccountUUIDs: { addedAccountUUIDs },
+            featureFlags: featureFlags
         )
     }
 
