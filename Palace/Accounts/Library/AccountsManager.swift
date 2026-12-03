@@ -169,9 +169,11 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
     }
 
     /// Test-only read of whether a UUID currently occupies the loader's single-flight map.
-    func _inflightAuthDocContainsForTesting(uuid: String) -> Bool {
-        authDocLoader._inflightAuthDocContainsForTesting(uuid: uuid)
-    }
+    func _inflightAuthDocContainsForTesting(uuid: String) -> Bool { authDocLoader._inflightAuthDocContainsForTesting(uuid: uuid) }
+
+    /// Test-only: holds the library-switch flag so callers that skip work
+    /// during a switch can be driven without running a switch.
+    func _setAccountSwitchingForTesting(_ switching: Bool) { isAccountSwitching = switching }
 
     /// The loader's `isTornDown` binding; release binds `{ false }` (the flag is DEBUG-only).
     static func tornDownProbe(_ owner: AccountsManagerOwnerRef) -> @Sendable () -> Bool {
@@ -374,10 +376,9 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
             // prior account a definitive terminal. `.notLoaded` would leave them
             // hanging; `.detailsFailed(.accountNotFound)` would read as a real
             // 404 (PR #1022). Awaiters throw `AccountLoadError.evicted`. If the UUID
-            // becomes current again, the drive below refetches it and the marker
-            // goes to `.detailsLoading`, unless the cancelled fetch for it has not
-            // completed yet: then the drive is deduplicated and the marker stays
-            // until a later drive.
+            // becomes current again, `driveCurrentAccountAuthDocIfNeeded` treats the
+            // marker as stale and re-fetches, which moves it to `.detailsLoading` and
+            // then a terminal state.
             if let prev = previousAccountId, prev != newAccountId {
                 switchDeps.accountStateStore.setState(.detailsEvicted(.libraryDeselected(uuid: prev)),
                                                       for: prev)
