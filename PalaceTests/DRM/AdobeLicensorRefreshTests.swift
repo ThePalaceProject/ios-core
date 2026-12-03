@@ -24,8 +24,8 @@ final class AdobeLicensorRefreshTests: XCTestCase {
 
     // MARK: - The fix
 
-    func test_resolve_prefersTheFreshlyMintedLicensor() async {
-        let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { self.fresh })
+    func test_resolve_prefersTheFreshlyMintedLicensor() async throws {
+        let result = try await AdobeLicensorRefresh.resolve(stored: stored, fetch: { self.fresh })
 
         XCTAssertEqual(result.licensor?["clientToken"] as? String, freshToken,
                        "activation must use the token just minted, not the one stored at sign-in — that is the whole defect")
@@ -34,8 +34,8 @@ final class AdobeLicensorRefreshTests: XCTestCase {
 
     /// The caller persists only on a real refresh; writing back a value that
     /// came from the keychain would be a pointless keychain write.
-    func test_resolve_whenFetchFails_doesNotClaimARefresh() async {
-        let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { nil })
+    func test_resolve_whenFetchFails_doesNotClaimARefresh() async throws {
+        let result = try await AdobeLicensorRefresh.resolve(stored: stored, fetch: { nil })
 
         XCTAssertFalse(result.wasRefreshed)
         XCTAssertEqual(result.licensor?["clientToken"] as? String, storedToken)
@@ -43,16 +43,16 @@ final class AdobeLicensorRefreshTests: XCTestCase {
 
     // MARK: - Fallback must not make things worse
 
-    func test_resolve_whenFetchFails_fallsBackToStored() async {
-        let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { nil })
+    func test_resolve_whenFetchFails_fallsBackToStored() async throws {
+        let result = try await AdobeLicensorRefresh.resolve(stored: stored, fetch: { nil })
 
         XCTAssertNotNil(result.licensor,
                         "an unreachable refresh must not fail a borrow that the stored token could still satisfy")
     }
 
-    func test_resolve_whenFetchReturnsUnusableLicensor_keepsStored() async {
+    func test_resolve_whenFetchReturnsUnusableLicensor_keepsStored() async throws {
         let empty: [String: Any] = ["vendor": "", "clientToken": ""]
-        let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { empty })
+        let result = try await AdobeLicensorRefresh.resolve(stored: stored, fetch: { empty })
 
         XCTAssertEqual(result.licensor?["clientToken"] as? String, storedToken,
                        "a refreshed-but-empty document must not displace a usable stored licensor")
@@ -61,10 +61,10 @@ final class AdobeLicensorRefreshTests: XCTestCase {
 
     /// A cached profile can carry a token older than the stored one; the stored
     /// licensor is kept and the fetched one is not persisted.
-    func testResolve_WhenFetchedIsExpiredAndStoredExpiresLater_UsesStoredWithoutRefresh() async {
+    func testResolve_WhenFetchedIsExpiredAndStoredExpiresLater_UsesStoredWithoutRefresh() async throws {
         let expired = Self.licensor("CACHED", expiresIn: -600)
 
-        let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { expired })
+        let result = try await AdobeLicensorRefresh.resolve(stored: stored, fetch: { expired })
 
         XCTAssertFalse(result.wasRefreshed, "an older fetched token must not be persisted as a refresh")
         XCTAssertEqual(result.licensor?["clientToken"] as? String, storedToken)
@@ -72,11 +72,11 @@ final class AdobeLicensorRefreshTests: XCTestCase {
 
     /// A device clock more than an hour fast makes both tokens read as expired.
     /// The newer fetched token is the one the CM can still accept.
-    func testResolve_WhenBothReadExpiredAndFetchedIsNewer_UsesFetchedAndReportsRefreshed() async {
+    func testResolve_WhenBothReadExpiredAndFetchedIsNewer_UsesFetchedAndReportsRefreshed() async throws {
         let olderStored = Self.licensor("STORED", expiresIn: -7200)
         let newerFetched = Self.licensor("FETCHED", expiresIn: -600)
 
-        let result = await AdobeLicensorRefresh.resolve(stored: olderStored, fetch: { newerFetched })
+        let result = try await AdobeLicensorRefresh.resolve(stored: olderStored, fetch: { newerFetched })
 
         XCTAssertTrue(result.wasRefreshed)
         XCTAssertEqual(result.licensor?["clientToken"] as? String, newerFetched["clientToken"] as? String)
@@ -84,22 +84,22 @@ final class AdobeLicensorRefreshTests: XCTestCase {
 
     /// With nothing stored, the fetched token is used even if the device clock
     /// says it has expired; skipping it would fail the borrow with no activation.
-    func testResolve_WhenFetchedReadsExpiredAndNothingStored_UsesFetched() async {
+    func testResolve_WhenFetchedReadsExpiredAndNothingStored_UsesFetched() async throws {
         let fetched = Self.licensor("FETCHED", expiresIn: -600)
 
-        let result = await AdobeLicensorRefresh.resolve(stored: nil, fetch: { fetched })
+        let result = try await AdobeLicensorRefresh.resolve(stored: nil, fetch: { fetched })
 
         XCTAssertTrue(result.wasRefreshed)
         XCTAssertEqual(result.licensor?["clientToken"] as? String, fetched["clientToken"] as? String)
     }
 
     /// Equal expiries go to the fetched token.
-    func testResolve_WhenExpiriesTie_UsesFetched() async {
+    func testResolve_WhenExpiriesTie_UsesFetched() async throws {
         let expires = Int(Date().addingTimeInterval(-600).timeIntervalSince1970)
         let storedTie: [String: Any] = ["vendor": "V", "clientToken": "STORED|\(expires)|patron|a"]
         let fetchedTie: [String: Any] = ["vendor": "V", "clientToken": "FETCHED|\(expires)|patron|b"]
 
-        let result = await AdobeLicensorRefresh.resolve(stored: storedTie, fetch: { fetchedTie })
+        let result = try await AdobeLicensorRefresh.resolve(stored: storedTie, fetch: { fetchedTie })
 
         XCTAssertTrue(result.wasRefreshed)
         XCTAssertEqual(result.licensor?["clientToken"] as? String, "FETCHED|\(expires)|patron|b")
@@ -107,35 +107,66 @@ final class AdobeLicensorRefreshTests: XCTestCase {
 
     /// A fetched token whose expiry cannot be read is used; the activation
     /// path reports a malformed token itself.
-    func testResolve_WhenFetchedExpiryIsUnreadable_UsesFetched() async {
+    func testResolve_WhenFetchedExpiryIsUnreadable_UsesFetched() async throws {
         let unreadable: [String: Any] = ["vendor": "V", "clientToken": "no-separator-at-all"]
 
-        let result = await AdobeLicensorRefresh.resolve(stored: stored, fetch: { unreadable })
+        let result = try await AdobeLicensorRefresh.resolve(stored: stored, fetch: { unreadable })
 
         XCTAssertTrue(result.wasRefreshed)
         XCTAssertEqual(result.licensor?["clientToken"] as? String, "no-separator-at-all")
     }
 
-    /// An expired stored token is still the fallback when the fetch fails.
-    func testResolve_WhenStoredIsExpiredAndFetchFails_ReturnsStored() async {
+    /// Adobe rejects an expired token, so a failed refresh with only an expired
+    /// stored token stops here with an error the patron can act on.
+    func testResolve_WhenStoredIsExpiredAndFetchFails_ThrowsLicensorRefreshFailed() async {
         let expiredStored = Self.licensor("STORED", expiresIn: -600)
 
-        let result = await AdobeLicensorRefresh.resolve(stored: expiredStored, fetch: { nil })
-
-        XCTAssertFalse(result.wasRefreshed)
-        XCTAssertEqual(result.licensor?["clientToken"] as? String, expiredStored["clientToken"] as? String)
+        do {
+            let result = try await AdobeLicensorRefresh.resolve(stored: expiredStored, fetch: { nil })
+            XCTFail("an expired stored token must not be returned for activation, got \(String(describing: result.licensor))")
+        } catch {
+            guard case .drm(.licensorRefreshFailed)? = error as? PalaceError else {
+                return XCTFail("expected PalaceError.drm(.licensorRefreshFailed), got \(error)")
+            }
+        }
     }
 
-    func test_resolve_noStoredAndNoFresh_returnsNil() async {
-        let result = await AdobeLicensorRefresh.resolve(stored: nil, fetch: { nil })
+    /// A refreshed document with no usable licensor is a failed refresh too.
+    func testResolve_WhenStoredIsExpiredAndFetchIsUnusable_ThrowsLicensorRefreshFailed() async {
+        let expiredStored = Self.licensor("STORED", expiresIn: -600)
+        let empty: [String: Any] = ["vendor": "", "clientToken": ""]
+
+        do {
+            _ = try await AdobeLicensorRefresh.resolve(stored: expiredStored, fetch: { empty })
+            XCTFail("an expired stored token must not be returned for activation")
+        } catch {
+            guard case .drm(.licensorRefreshFailed)? = error as? PalaceError else {
+                return XCTFail("expected PalaceError.drm(.licensorRefreshFailed), got \(error)")
+            }
+        }
+    }
+
+    /// A stored token whose expiry cannot be read is not known to be expired,
+    /// so it stays the fallback; the activation path reports a malformed token.
+    func testResolve_WhenStoredExpiryIsUnreadableAndFetchFails_ReturnsStored() async throws {
+        let unreadableStored: [String: Any] = ["vendor": "V", "clientToken": "no-separator-at-all"]
+
+        let result = try await AdobeLicensorRefresh.resolve(stored: unreadableStored, fetch: { nil })
+
+        XCTAssertFalse(result.wasRefreshed)
+        XCTAssertEqual(result.licensor?["clientToken"] as? String, "no-separator-at-all")
+    }
+
+    func test_resolve_noStoredAndNoFresh_returnsNil() async throws {
+        let result = try await AdobeLicensorRefresh.resolve(stored: nil, fetch: { nil })
 
         XCTAssertNil(result.licensor)
         XCTAssertFalse(result.wasRefreshed)
     }
 
     /// First sign-in: nothing stored yet, refresh supplies everything.
-    func test_resolve_noStoredButFreshAvailable_usesFresh() async {
-        let result = await AdobeLicensorRefresh.resolve(stored: nil, fetch: { self.fresh })
+    func test_resolve_noStoredButFreshAvailable_usesFresh() async throws {
+        let result = try await AdobeLicensorRefresh.resolve(stored: nil, fetch: { self.fresh })
 
         XCTAssertEqual(result.licensor?["clientToken"] as? String, freshToken)
         XCTAssertTrue(result.wasRefreshed)
@@ -155,9 +186,9 @@ final class AdobeLicensorRefreshTests: XCTestCase {
 
     /// The fetch must actually be consulted — a `resolve` that returned
     /// `stored` without calling it would pass every assertion above.
-    func test_resolve_alwaysConsultsTheFetch() async {
+    func test_resolve_alwaysConsultsTheFetch() async throws {
         let called = Counter()
-        _ = await AdobeLicensorRefresh.resolve(stored: stored, fetch: {
+        _ = try await AdobeLicensorRefresh.resolve(stored: stored, fetch: {
             called.bump()
             return nil
         })

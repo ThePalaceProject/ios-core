@@ -219,6 +219,20 @@ final class BorrowErrorMessageTests: XCTestCase {
         }
     }
 
+    /// The licensor-refresh failure tells the patron both ways out: try again
+    /// later, or sign out and back in.
+    func testLicensorRefreshFailed_MessageOffersRetryAndSignIn() {
+        let message = MyBooksDownloadCenter.buildBorrowErrorMessage(
+            for: bookTitle,
+            error: .drm(.licensorRefreshFailed),
+            problemDocument: nil
+        )
+
+        XCTAssertTrue(message.hasPrefix(expectedBaseMessage))
+        XCTAssertTrue(message.contains(Strings.Error.signInErrorDescription),
+                      "expected the localized try-again / sign-in-again copy, got \(message)")
+    }
+
     // MARK: - Problem Document Priority
 
     /// When both a problem document detail and recovery suggestion exist,
