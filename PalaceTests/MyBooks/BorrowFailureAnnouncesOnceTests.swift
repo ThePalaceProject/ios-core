@@ -12,6 +12,7 @@
 
 import XCTest
 import Combine
+import UIKit
 import PalaceCatalog
 import PalaceBookModel
 import PalacePreferences
@@ -99,9 +100,8 @@ final class BorrowFailureAnnouncesOnceTests: XCTestCase {
         debugSettings.simulatedBorrowError = .genericServerError
 
         // A mock registry, so this suite reads no production object graph it
-        // does not need. The real alert and publish closures are the point of
-        // the suite and are unaffected: both are built from the instance, not
-        // from the registry.
+        // does not need. The publish closure is the real one the download
+        // center builds; the alert goes to the recorder.
         let alertRecorder = self.alertRecorder!
         let downloadCenter = MyBooksDownloadCenter(
             bookRegistry: TPPBookRegistryMock(),
@@ -147,5 +147,50 @@ final class BorrowFailureAnnouncesOnceTests: XCTestCase {
         XCTAssertEqual(alertRecorder.alerts.count, 1, "one borrow failure, one alert")
         XCTAssertEqual(alertRecorder.alerts.first?.bookIdentifier, book.identifier)
         XCTAssertFalse(alertRecorder.alerts.first?.message.isEmpty ?? true)
+    }
+
+    /// Without an injected presenter, a borrow failure shows the borrow-failed
+    /// alert on the key window's top controller through `BorrowErrorAlert.present`.
+    func testBorrowFailure_withTheDefaultPresenter_presentsTheAlertOnTheKeyWindow() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.mainWindowScene, "the test host has no window scene")
+        let previousKeyWindow = UIApplication.shared.mainKeyWindow
+        // A key window of the test's own, so the alert never lands on the
+        // shared app window and is removed by this test.
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer {
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        let suiteName = "announceonce.default.\(UUID().uuidString)"
+        let scopedDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { scopedDefaults.removePersistentDomain(forName: suiteName) }
+        let debugSettings = DebugSettings(defaults: scopedDefaults)
+        debugSettings.simulatedBorrowError = .genericServerError
+        let downloadCenter = MyBooksDownloadCenter(
+            bookRegistry: TPPBookRegistryMock(),
+            debugSettings: debugSettings
+        )
+
+        let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+        do {
+            _ = try await downloadCenter.borrowAsync(book, attemptDownload: false)
+            XCTFail("the simulated borrow error must throw")
+        } catch {
+            // Expected.
+        }
+        // The alert is presented in the one main-queue hop the presenter schedules.
+        await drainMainQueueAsync()
+
+        let alert = try XCTUnwrap(root.presentedViewController as? UIAlertController,
+                                  "the default presenter must show the borrow-failed alert")
+        XCTAssertEqual(alert.title, Strings.MyDownloadCenter.borrowFailed)
+        // UIKit ignores a dismiss while the presentation is still animating.
+        await awaitConditionAsync(timeout: 30) { !alert.isBeingPresented }
     }
 }

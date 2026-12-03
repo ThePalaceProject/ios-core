@@ -58,11 +58,8 @@ final class TPPAlertUtilsTests: XCTestCase {
 
             // 2. Synchronously dismiss anything still presented on the tracked
             //    root (covers tests that exited before their body cleanup).
-            if presentationRootVC?.presentedViewController != nil {
-                let dismissed = expectation(description: "tearDown: dismiss leaked alert")
-                presentationRootVC?.dismiss(animated: false) { dismissed.fulfill() }
-                wait(for: [dismissed], timeout: 2.0)
-            }
+            //    The window is released below, so no completion wait is needed.
+            presentationRootVC?.dismiss(animated: false)
 
             // 3. Release the window: relinquish key status and drop it from the
             //    app's window list so a later test can't resolve it as the top
