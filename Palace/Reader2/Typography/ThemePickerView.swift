@@ -62,11 +62,10 @@ private struct ThemeSwatch: View {
                     )
 
                 // "A" letter preview showing text color.
-                // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - preview glyph
+                // Fixed size: preview glyph
                 // inside a fixed 36pt swatch; scaling it would overflow the circle.
                 Text("A")
                     .font(.system(size: 14, weight: .medium))
-                    // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
                     .foregroundStyle(theme.textSwiftUI)
             }
         }

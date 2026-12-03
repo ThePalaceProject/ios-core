@@ -23,7 +23,7 @@ import sys
 
 # The macOS lanes a pull request starts, by workflow name.
 CANCEL = ("Unit Tests", "Thread Sanitizer", "UI Journeys", "NonDRM Build",
-          "Ledger Analysis", "Audiobook Toolkit Tests")
+          "Audiobook Toolkit Tests")
 UNFINISHED = {"queued", "in_progress", "waiting", "requested", "pending"}
 
 
