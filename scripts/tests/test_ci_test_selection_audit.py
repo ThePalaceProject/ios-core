@@ -323,3 +323,32 @@ def test_decide_cli_WithoutAnAuditState_RunsTheFullSuite(tmp_path):
                     "--proposal", str(prop), "--out", str(out)], check=True, capture_output=True)
     doc = json.loads(out.read_text())
     assert doc["mode"] == "full" and "audit is unknown" in doc["reasons"][0]
+
+
+def _fake_gh(nightly, prs, prior=()):
+    def fake(args):
+        if args[:2] == ["run", "list"] and "--event" in args:
+            return [nightly, *prior]
+        if args[:2] == ["pr", "list"]:
+            return prs
+        return []          # no Unit Tests run for the head: the pull request is marked missing
+    return fake
+
+
+def test_main_collect_ExitsRedWhenThePullRequestListIsCut(tmp_path, monkeypatch):
+    """The error comes before any selection file is written; exiting 0 would
+    leave the Audit step an empty directory to pass."""
+    nightly = {"databaseId": 9, "conclusion": "success", "createdAt": NOW.isoformat()}
+    prs = [{"number": i, "mergedAt": NOW.isoformat(), "headRefOid": "x"} for i in range(aud.PR_LIMIT)]
+    monkeypatch.setattr(aud, "_gh_json", _fake_gh(nightly, prs))
+    assert aud.main(["x", "collect", "--run", "9", "--out-dir", str(tmp_path / "sel")]) == 1
+
+
+def test_collect_WithNoEarlierGreenNightly_AuditsTheLast48Hours(tmp_path, monkeypatch):
+    nightly = {"databaseId": 9, "conclusion": "success", "createdAt": NOW.isoformat()}
+    red = {"databaseId": 8, "conclusion": "failure", "createdAt": (NOW - timedelta(hours=24)).isoformat()}
+    prs = [{"number": 1, "mergedAt": (NOW - timedelta(hours=40)).isoformat(), "headRefOid": "a"},
+           {"number": 2, "mergedAt": (NOW - timedelta(hours=50)).isoformat(), "headRefOid": "b"}]
+    monkeypatch.setattr(aud, "_gh_json", _fake_gh(nightly, prs, prior=[red]))
+    assert aud.collect("o/r", 9, tmp_path / "sel") == ["1"]
+    assert (tmp_path / "sel" / "1.missing").exists()
