@@ -24,7 +24,8 @@ is compared, not counts. A reworded label shows as one new and one fixed finding
   check-a11y-audit-baseline.py --findings DIR --update [--allow-new]
 
 Exit codes: 0 pass, 1 findings, 2 input error, 3 the records come from a
-different iOS version than the baseline (no verdict).
+different iOS version or device than the baseline (no verdict). A missing or
+incomplete record is 1 on any runtime.
 """
 
 from __future__ import annotations

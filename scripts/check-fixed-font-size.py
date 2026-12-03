@@ -46,8 +46,15 @@ one), `// a11y-check: screen-title: <reason>`, or
 
 Limits: the font patterns match one line, so a call split with `size:` on the
 next line is not seen. The screen-title rule reads Swift only and does not
-follow a view pushed by a UIHostingController. One Reduce Motion read anywhere
-in a type covers every animation in it. Editing a line that holds a baseline
+follow a view pushed by a UIHostingController. It checks only the outermost
+call in a destination, so a new screen inside a container (`Group { ... }`,
+`VStack { ... }`) or inside a lowercase helper that `.navigationDestination`
+calls is not checked (`NavigationLink(destination:)` does follow a helper).
+One Reduce Motion read anywhere in a Swift type covers every animation in it;
+in Objective-C one read anywhere in the file covers the whole file. With
+unbalanced braces a Swift type runs to the end of the file, so a later guard
+can cover an animation; that code does not compile, and the CI build fails on
+it. Editing a line that holds a baseline
 case (a declaration or an animation) reports that case again. Diff mode reads the working-tree
 file, so after a partial stage the line numbers can differ from the staged text.
 
