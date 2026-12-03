@@ -4,7 +4,7 @@ Run with no flags the checker lists the tree and exits 0, so a step that drops
 `--base` passes every PR. These tests pin the step and the history it needs, then
 run the step's own `run:` body in a scratch repository shaped like a GitHub
 pull_request checkout (HEAD merges the PR into its base): red on an added fixed
-font size, green on a text style. Follows test_doc_hygiene_pr_diff_wiring.py.
+font size, unguarded animation or untitled view controller, green on a text style. Follows test_doc_hygiene_pr_diff_wiring.py.
 """
 
 from __future__ import annotations
@@ -95,6 +95,21 @@ def test_step_fails_when_the_pr_adds_a_fixed_font_size(tmp_path):
     assert result.returncode == 1, result.stdout + result.stderr
     assert "Palace/Title.swift:2: fixed font size" in result.stdout
     assert "Old.swift" not in result.stdout
+
+
+def test_step_fails_when_the_pr_adds_an_unguarded_animation(tmp_path):
+    line = ("struct Spin: View {\n    @State var on = false\n"
+            "    var body: some View { Text(\"x\").animation(.easeIn, value: on) }\n}")
+    result = _run_step(_pr_checkout(tmp_path, line), "develop")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Palace/Title.swift:4: reduce motion: .animation(_:)" in result.stdout
+
+
+def test_step_fails_when_the_pr_adds_an_untitled_view_controller(tmp_path):
+    line = "final class NewScreen: UIViewController {}"
+    result = _run_step(_pr_checkout(tmp_path, line), "develop")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Palace/Title.swift:2: screen title: view controller NewScreen" in result.stdout
 
 
 def test_step_passes_when_the_pr_uses_a_text_style(tmp_path):

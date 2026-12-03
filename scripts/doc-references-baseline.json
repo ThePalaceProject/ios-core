@@ -1,5 +1,5 @@
 {
-  "_comment": "Pre-existing dangling doc references, tolerated so the gate could land. Nothing new may be added. Fix an entry and delete its line — the gate fails on baseline entries that now resolve, so this cannot go stale.",
+  "_comment": "Pre-existing dangling doc references and line citations, tolerated so the gate could land. Nothing new may be added. Fix an entry and delete its line, or run the check with --fix; the gate fails on entries that now resolve and on counts that went down, so this cannot go stale.",
   "known_dangling": [
     {
       "doc": "docs/SystemRequirements.md",
@@ -112,21 +112,6 @@
       "target": "recording.yaml"
     },
     {
-      "doc": "docs/Testing/Test_Patterns.md",
-      "kind": "source",
-      "target": "PalaceTests/Fixtures/FixtureLoader.swift"
-    },
-    {
-      "doc": "docs/Testing/Test_Patterns.md",
-      "kind": "source",
-      "target": "PalaceTests/Snapshots/SnapshotTestConfiguration.swift"
-    },
-    {
-      "doc": "docs/Testing/Test_Patterns.md",
-      "kind": "source",
-      "target": "PalaceTests/TestSupport/TPPBookMocker.swift"
-    },
-    {
       "doc": "docs/Testing/Test_Seams_Refactor_Plan.md",
       "kind": "source",
       "target": "Palace/Accounts/User/TPPUserAccountProviding.swift"
@@ -210,31 +195,6 @@
       "doc": "docs/Testing/Traceability_Matrix.md",
       "kind": "source",
       "target": "Palace/Utilities/FileCleanup.swift"
-    },
-    {
-      "doc": "docs/architecture/areas/accounts/verification-checklist.md",
-      "kind": "source",
-      "target": "Palace/Settings/TPPSettingsAccountsList.swift"
-    },
-    {
-      "doc": "docs/architecture/areas/auth/verification-checklist.md",
-      "kind": "script",
-      "target": "scripts/find-auth-call-sites.py"
-    },
-    {
-      "doc": "docs/architecture/areas/auth/verification-checklist.md",
-      "kind": "source",
-      "target": "PalaceTests/Network/AuthErrorCategoryTests.swift"
-    },
-    {
-      "doc": "docs/architecture/areas/auth/verification-checklist.md",
-      "kind": "source",
-      "target": "PalaceTests/Network/CrossDomain401Tests.swift"
-    },
-    {
-      "doc": "docs/architecture/areas/auth/verification-checklist.md",
-      "kind": "source",
-      "target": "PalaceTests/SignInLogic/SAMLHelperTests.swift"
     },
     {
       "doc": "docs/architecture/areas/holds/verification-checklist.md",
@@ -381,5 +341,32 @@
       "kind": "workflow",
       "target": ".simdrive/journeys/ws4-ipad-on-mac-exit-adobe-drm.yaml"
     }
+  ],
+  "line_citations": {
+    "docs/3.2.0-auth-recon.md": 52,
+    "docs/Testing/REGRESSION_TEST_MATRIX.md": 3,
+    "docs/Testing/SRS_Testing.md": 2,
+    "docs/Testing/Test_Seams_Refactor_Plan.md": 2,
+    "docs/architecture/areas/audiobook/verification-checklist.md": 5,
+    "docs/architecture/areas/holds/verification-checklist.md": 1,
+    "docs/architecture/areas/mybooks/verification-checklist.md": 4,
+    "docs/architecture/areas/reader/verification-checklist.md": 2,
+    "docs/architecture/audiobook-systemic-overhaul.md": 9,
+    "docs/architecture/in-app-navigation-during-playback.md": 9,
+    "docs/architecture/reviews/2026-08-remedy-ladder-review.md": 17,
+    "docs/architecture/state-management-doctrine.md": 8,
+    "docs/architecture/swift-concurrency-doctrine.md": 1,
+    "docs/architecture/triage-bot-shared-architecture-proposal.md": 18,
+    "docs/architecture/triage-bot-v1-as-built.md": 63,
+    "docs/architecture/wave3-coupling-map.md": 20
+  },
+  "unmodelled_types": [
+    "BookButtonState",
+    "BookCellState",
+    "EPUBSearchViewModel.State",
+    "SignInPresentationState",
+    "StreamableLoanListen.Phase",
+    "TPPBookButtonsState",
+    "TPPPublicationSpeechSynthesizer.State"
   ]
 }

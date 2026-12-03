@@ -1047,17 +1047,18 @@ else
   record "comment_hygiene" "skip" "check-comment-hygiene.py not found"
 fi
 
-# 3b2-ter. Fixed font sizes — no NEW `.system(size:)`, `UIFont(name:size:)` or
-# `systemFont(ofSize:)` in Palace/ on lines changed since the merge-base with
-# $BASE. The sizes already in the tree are the baseline.
-echo "--- Fixed font sizes ---"
+# 3b2-ter. Accessibility diff check — no NEW fixed font size (`.system(size:)`,
+# `UIFont(name:size:)`, `systemFont(ofSize:)`), screen without a navigation
+# title, or animation that ignores Reduce Motion in Palace/ on lines changed
+# since the merge-base with $BASE. Cases already in the tree are the baseline.
+echo "--- Fixed font sizes, screen titles, Reduce Motion ---"
 if [ "$MUTATION_ONLY" = "true" ]; then
   record "fixed_font_size" "skip" "Skipped (--mutation-only)"
 elif [ -f scripts/check-fixed-font-size.py ]; then
   FF_OUT=$(python3 scripts/check-fixed-font-size.py --base "$BASE" --quiet 2>&1)
   FF_RC=$?
   if [ "$FF_RC" -eq 0 ]; then
-    record "fixed_font_size" "pass" "No new fixed font sizes on changed lines"
+    record "fixed_font_size" "pass" "No new fixed font sizes, untitled screens or unguarded animations on changed lines"
   else
     record "fixed_font_size" "fail" "$(printf '%s\n' "$FF_OUT" | sed -n '1p')"
   fi
@@ -1671,32 +1672,6 @@ elif [ -n "$CHANGED_UI" ]; then
   fi
 else
   record "accessibility" "skip" "No UI files changed"
-fi
-
-# 6b. Ledger PR-drift check — flags contracts whose source files changed
-#     in this PR but whose contract markdown was not updated. Catches
-#     "you edited the code, you should reflect it in the contract."
-#     Strict on critical-path contracts (Audiobooks / SignInLogic /
-#     MyBooks/Download* / DNA-marked), warns elsewhere. Honors
-#     [skip-ledger-check] in commit messages for typo/refactor PRs.
-echo "--- Ledger PR Drift ---"
-if [ "$MUTATION_ONLY" = "true" ]; then
-  record "ledger_pr_drift" "skip" "Skipped (--mutation-only)"
-elif [ ! -x scripts/ledger-pr-check.py ] || [ ! -d docs/ledger ]; then
-  record "ledger_pr_drift" "skip" "Ledger PR-drift check not available"
-else
-  LEDGER_PR_OUT=$(scripts/ledger-pr-check.py "$BASE" 2>&1 || true)
-  if echo "$LEDGER_PR_OUT" | grep -q "^✓ ledger pr-drift clean"; then
-    record "ledger_pr_drift" "pass" "No contract drift in this PR"
-  elif echo "$LEDGER_PR_OUT" | grep -q "^\[STRICT\]"; then
-    # Strict drift on a critical-path contract — record as fail.
-    STRICT_COUNT=$(echo "$LEDGER_PR_OUT" | grep -oE '\[STRICT\] [0-9]+' | grep -oE '[0-9]+' || echo "?")
-    record "ledger_pr_drift" "fail" "${STRICT_COUNT} critical-path contract(s) drifted — see scripts/ledger-pr-check.py output"
-  else
-    # Non-critical drift — warn but pass.
-    WARN_COUNT=$(echo "$LEDGER_PR_OUT" | grep -oE '\[WARN\] [0-9]+' | grep -oE '[0-9]+' || echo "?")
-    record "ledger_pr_drift" "pass" "${WARN_COUNT} non-critical contract drift finding(s) (warning)"
-  fi
 fi
 
 # 7. simdrive replay (opt-in via --simdrive). MAINTAINER-INTERNAL: the driver and

@@ -19,8 +19,6 @@ yaml = pytest.importorskip("yaml")
 
 _WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 
-# Ledger has filtered to [main, develop] since before the feature-branch rule.
-_NARROWER_BASES = {"ledger.yml"}
 _KEPT_BASES = ["develop", "main", "release/3.5.0", "hotfix/3.4.1-x", "feat/x", "fix/PP-1-y"]
 
 
@@ -82,6 +80,5 @@ def test_a_pr_into_a_feature_branch_does_not_run_it(name, pr):
 
 @pytest.mark.parametrize("name,pr", _macos_pr_workflows())
 def test_a_pr_into_any_other_base_still_runs_it(name, pr):
-    bases = ["develop", "main"] if name in _NARROWER_BASES else _KEPT_BASES
-    dropped = [b for b in bases if not _runs_for_base(pr, b)]
+    dropped = [b for b in _KEPT_BASES if not _runs_for_base(pr, b)]
     assert not dropped, f"{name}: a PR into {dropped} would not run it"

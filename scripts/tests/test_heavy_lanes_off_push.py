@@ -1,4 +1,4 @@
-"""Thread Sanitizer, UI Journeys and Ledger Analysis no longer run on every push.
+"""Thread Sanitizer and UI Journeys no longer run on every push.
 
 Each took a macOS runner, from a pool of about five, on every push to a pull
 request into develop (about 49 macOS minutes a push together). They now run on
@@ -20,7 +20,7 @@ from gh_expr import evaluate  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 WF = REPO / ".github" / "workflows"
-LANES = {"tsan.yml": "tsan", "ui-journeys.yml": "journeys", "ledger.yml": "analyze"}
+LANES = {"tsan.yml": "tsan", "ui-journeys.yml": "journeys"}
 
 
 def load(name):
@@ -87,7 +87,7 @@ def test_nightly_starts_every_full_lane_on_develop():
     job = doc["jobs"]["dispatch"]
     assert job["runs-on"] == "ubuntu-latest"
     run = job["steps"][0]["run"]
-    for wf in ("unit-testing.yml", "tsan.yml", "ui-journeys.yml", "ledger.yml"):
+    for wf in ("unit-testing.yml", "tsan.yml", "ui-journeys.yml"):
         assert wf in run and (WF / wf).exists()
         assert "workflow_dispatch" in load(wf)["on"], f"{wf} cannot be started by dispatch"
     assert "--ref develop" in run
