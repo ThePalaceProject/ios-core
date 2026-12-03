@@ -179,6 +179,37 @@ class that reaches it, so a later class that depends on it has no record of
 it. The reference map (a test that names the type) and the full nightly run
 cover that case; the injected-regression check in the design measures it.
 
+`scripts/ci-coverage-map.py build` turns the records into the map offline,
+from the same app binary: `__llvm_prf_data` gives each function's counters and
+name hash, `__llvm_covfun` and `__llvm_covmap` give the files the function's
+code is in. Paths are relative to the source root, the compilation directory
+that holds most of the files (Xcode compiles some files from the checkout and
+some from `Palace.xcodeproj`); package checkouts outside it are left out. The
+map lists every file the binary compiled, with an empty list for a file no
+class reached, plus `launch_files`, the classes, the commit, the date and
+whether the run passed. A record from another binary, an index out of range,
+a records directory without `_launch.idx` or no class record writes no map.
+One full local run gave 1,286 classes and 672 files: 532 reached by a class,
+180 run at launch.
+
+**The reference map** (`ci-test-impact.py reference-map`; the impact stage
+builds it from the pull request's own tree) lists, for each app file outside
+`Palace/Packages/`, the test classes whose file names a top-level type,
+extension, function, constant or variable the app file declares, or names a
+declaration of a test support file (a mock, a helper, a test file other tests
+depend on) that names one. It is a whole-word match: one hop through support
+files and none through app files, because a second hop by name selects a
+large part of the suite for a typical file. The coverage map, built from a
+run, covers chains of app code.
+
+Its limits: an extension of a framework type (`UILabel+...`) is keyed by that
+type's name only, and code the compiler generates (`Codable`, raw values) is
+reached only by name. A file that declares no name, or has a top-level
+declaration the patterns cannot read (an indented declaration inside `#if`,
+`nonisolated(unsafe)`, `private(set)`, `package`), is left out of the map, so a
+change to it runs the full suite. On develop at 2026-12-02, 643 of 644 app files
+are in the map, with a median of 7 classes per file; 99 are named by no test.
+
 ## The audit after each nightly
 
 `.github/workflows/test-selection-audit.yml` runs after each nightly full Unit

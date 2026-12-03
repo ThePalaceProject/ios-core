@@ -450,3 +450,151 @@ def test_package_selection_AnExtensionOnlyAppFileSelectsTestsOfTheExtendedType(t
         "import PalaceCatalog\nextension Book {\n    func catalogEntry() {}\n}\n")
     classes, _, _ = _sel(tree, {"PalaceCatalog"})
     assert "BookTests" in classes
+
+
+# --------------------------------------------------------------------------
+# The static reference map
+# --------------------------------------------------------------------------
+
+def _refs(tree):
+    return imp.build_reference_map(tree)
+
+
+def test_reference_map_ListsTheTestsThatNameEachFilesTypes(tree):
+    refs = _refs(tree)
+    assert set(refs["Palace/Book/Book.swift"]) == {"BookTests"}
+    assert set(refs["Palace/Catalog/CatalogStore.swift"]) == {"UsesStoreTests"}
+    assert refs["Palace/Book/Book.swift"]["BookTests"] == "names Book, declared in Palace/Book/Book.swift"
+
+
+def test_reference_map_ANestedTypeNameDoesNotSelect(tree):
+    """BookTests names `Error`, which CatalogStore.swift declares only inside CatalogStore."""
+    assert "BookTests" not in _refs(tree)["Palace/Catalog/CatalogStore.swift"]
+
+
+def test_reference_map_ATopLevelFunctionNamedByATestSelectsIt(tree):
+    _write(tree, "Palace/Utilities/Format.swift", "import Foundation\n\nfunc formatDuration(_ s: Int) -> String { \"\" }\n")
+    _write(tree, "PalaceTests/FormatTests.swift",
+           "import XCTest\nfinal class FormatTests: XCTestCase {\n    func testA() { _ = formatDuration(1) }\n}\n")
+    assert set(_refs(tree)["Palace/Utilities/Format.swift"]) == {"FormatTests"}
+
+
+@pytest.mark.parametrize("decl", ["let accountKeyName = \"k\"", "var accountKeyName = 0",
+                                  "public let accountKeyName = 1"])
+def test_reference_map_ATopLevelConstantOrVariableNamedByATestSelectsIt(tree, decl):
+    _write(tree, "Palace/Utilities/Keys.swift", f"import Foundation\n\n{decl}\n")
+    _write(tree, "PalaceTests/KeysTests.swift",
+           "import XCTest\nfinal class KeysTests: XCTestCase {\n    func testA() { _ = accountKeyName }\n}\n")
+    assert set(_refs(tree)["Palace/Utilities/Keys.swift"]) == {"KeysTests"}
+
+
+def test_reference_map_AMemberNameDoesNotSelect(tree):
+    """Only top-level names count: a test calling a member named like it uses the owning type's name."""
+    _write(tree, "Palace/Utilities/Shelf.swift",
+           "struct Shelf {\n    func arrange() {}\n    let width = 1\n    var height = 2\n}\n")
+    _write(tree, "PalaceTests/ArrangeTests.swift",
+           "import XCTest\nfinal class ArrangeTests: XCTestCase {\n"
+           "    func testA() { arrange(); _ = width; _ = height }\n}\n")
+    assert "ArrangeTests" not in _refs(tree)["Palace/Utilities/Shelf.swift"]
+
+
+def test_reference_map_FollowsOneHopThroughATestMock(tree):
+    """A protocol has no code to record; tests reach it through a mock."""
+    _write(tree, "Palace/Network/Executing.swift", "protocol RequestExecuting {}\n")
+    _write(tree, "PalaceTests/Mocks/ExecutorMock.swift",
+           "@testable import Palace\nfinal class ExecutorMock: RequestExecuting {}\n")
+    _write(tree, "PalaceTests/UsesMockTests.swift",
+           "import XCTest\nfinal class UsesMockTests: XCTestCase {\n    func testA() { _ = ExecutorMock() }\n}\n")
+    refs = _refs(tree)["Palace/Network/Executing.swift"]
+    assert refs == {"UsesMockTests": "names ExecutorMock from PalaceTests/Mocks/ExecutorMock.swift, "
+                                     "which names RequestExecuting from Palace/Network/Executing.swift"}
+
+
+def test_reference_map_FollowsAHelperInATestFileWithTestClasses(tree):
+    _write(tree, "Palace/Network/Executing.swift", "protocol RequestExecuting {}\n")
+    _write(tree, "PalaceTests/HelperOwnerTests.swift",
+           "import XCTest\nfinal class StubExecutor: RequestExecuting {}\n"
+           "final class HelperOwnerTests: XCTestCase {\n    func testA() {}\n}\n")
+    _write(tree, "PalaceTests/UsesStubTests.swift",
+           "import XCTest\nfinal class UsesStubTests: XCTestCase {\n    func testA() { _ = StubExecutor() }\n}\n")
+    assert "UsesStubTests" in _refs(tree)["Palace/Network/Executing.swift"]
+
+
+def test_reference_map_FollowsAHelperFunctionInASupportFile(tree):
+    _write(tree, "Palace/Network/Executing.swift", "protocol RequestExecuting {}\n")
+    _write(tree, "PalaceTests/Mocks/Factory.swift", "func makeExecutor() -> RequestExecuting? { nil }\n")
+    _write(tree, "PalaceTests/UsesFactoryFuncTests.swift",
+           "import XCTest\nfinal class UsesFactoryFuncTests: XCTestCase {\n    func testA() { _ = makeExecutor() }\n}\n")
+    assert "UsesFactoryFuncTests" in _refs(tree)["Palace/Network/Executing.swift"]
+
+
+def test_reference_map_DoesNotFollowASecondHop(tree):
+    _write(tree, "Palace/Network/Executing.swift", "protocol RequestExecuting {}\n")
+    _write(tree, "PalaceTests/Mocks/ExecutorMock.swift", "final class ExecutorMock: RequestExecuting {}\n")
+    _write(tree, "PalaceTests/Mocks/Factory.swift", "func makeFactory() -> ExecutorMock { ExecutorMock() }\n")
+    _write(tree, "PalaceTests/UsesFactoryTests.swift",
+           "import XCTest\nfinal class UsesFactoryTests: XCTestCase {\n    func testA() { _ = makeFactory() }\n}\n")
+    assert "UsesFactoryTests" not in _refs(tree)["Palace/Network/Executing.swift"]
+
+
+@pytest.mark.parametrize("decl", [
+    "nonisolated(unsafe) var sharedCounter = 0",
+    "private(set) var sharedCounter = 0",
+    "package let sharedCounter = 0",
+    "#if DEBUG\n    func sharedCounter() {}\n#endif",
+    "distributed actor SharedCounter {}",
+])
+def test_reference_map_AFileWithATopLevelDeclarationItCannotReadIsLeftOut(tree, decl):
+    _write(tree, "Palace/Utilities/Odd.swift", f"struct Readable {{}}\n{decl}\n")
+    assert "Palace/Utilities/Odd.swift" not in _refs(tree)
+
+
+def test_reference_map_ABraceInATopLevelStringDoesNotHideAnUnreadDeclaration(tree):
+    _write(tree, "Palace/Utilities/Odd.swift",
+           'struct Readable {}\nlet template = "{name"\nprivate(set) var sharedCounter = 0\n')
+    assert "Palace/Utilities/Odd.swift" not in _refs(tree)
+
+
+def test_reference_map_AKeywordInATopLevelStringIsNotADeclaration(tree):
+    _write(tree, "Palace/Utilities/Words.swift",
+           'struct Words {}\nlet phrase = Words.self; let label = "var class func"\n')
+    assert "Palace/Utilities/Words.swift" in _refs(tree)
+
+
+def test_reference_map_MembersStringsAndCommentsAreNotUnreadDeclarations(tree):
+    _write(tree, "Palace/Utilities/Fine.swift",
+           "/* let commented = 1\n var block = 2 */\n"
+           "struct Fine {\n    let width = 1\n    func f() { let s = \"//{\"; _ = s }\n}\n"
+           "// var trailing = 3\nextension Fine {\n    var height: Int { 2 }\n}\n")
+    assert "Palace/Utilities/Fine.swift" in _refs(tree)
+
+
+def test_reference_map_AFileThatDeclaresNoNameIsLeftOut(tree):
+    _write(tree, "Palace/Utilities/Empty.swift", "import Foundation\n// nothing here yet\n")
+    assert "Palace/Utilities/Empty.swift" not in _refs(tree)
+
+
+def test_reference_map_AFileNoTestNamesIsListedWithNoClasses(tree):
+    _write(tree, "Palace/Utilities/Lonely.swift", "struct Lonely {}\n")
+    assert _refs(tree)["Palace/Utilities/Lonely.swift"] == {}
+
+
+def test_reference_map_ATestSupportFileNamingATypeSelectsNothing(tree):
+    _write(tree, "Palace/Utilities/Lonely.swift", "struct Lonely {}\n")
+    _write(tree, "PalaceTests/Support/LonelyFactory.swift", "@testable import Palace\nfunc makeLonely() -> Lonely { Lonely() }\n")
+    assert _refs(tree)["Palace/Utilities/Lonely.swift"] == {}
+
+
+def test_reference_map_PackageSourcesAreNotAppFiles(tree):
+    _write(tree, "Palace/Packages/PalaceCatalog/Sources/PalaceCatalog/Feed.swift", "public struct Feed {}\n")
+    assert not any(f.startswith("Palace/Packages/") for f in _refs(tree))
+
+
+def test_cli_reference_map_WritesTheMapForTheTree(tmp_path):
+    out = tmp_path / "refs.json"
+    r = subprocess.run([sys.executable, str(SCRIPT), "reference-map", "--out", str(out)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    doc = json.loads(out.read_text())
+    assert doc["kind"] == "reference"
+    assert doc["files"]["Palace/Accounts/Library/AccountsManager.swift"], "many tests name AccountsManager"
