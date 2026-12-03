@@ -1071,7 +1071,10 @@ extension TPPNetworkExecutor {
                 await self.tokenCoordinator.appendToRetryQueue(ownTask, accountIdAtRefreshStart: capturedAccountId)
             }
 
-            self.executeTokenRefresh(username: username, password: password, tokenURL: tokenURL, accountId: capturedAccountId) { [weak self] result in
+            // Stored only if the account still holds this card when the token
+            // arrives: the patron may have signed out meanwhile.
+            self.requestToken(username: username, password: password, tokenURL: tokenURL,
+                              accountId: capturedAccountId, onlyIfStoredBarcodeMatches: true) { [weak self] result in
                 guard let self else { return }
                 // Box the non-`Sendable` `Result<TokenResponse, Error>` before the
                 // `sending` `Task` closure below. `TokenResponse` is not yet
@@ -1217,6 +1220,18 @@ extension TPPNetworkExecutor {
     }
 
     func executeTokenRefresh(username: String, password: String, tokenURL: URL, accountId: String? = nil, completion: @escaping (Result<TokenResponse, Error>) -> Void) {
+        // The sign-in token exchange: the account may hold no card yet, so the
+        // token is stored unconditionally.
+        requestToken(username: username, password: password, tokenURL: tokenURL,
+                     accountId: accountId, onlyIfStoredBarcodeMatches: false, completion: completion)
+    }
+
+    private func requestToken(username: String,
+                              password: String,
+                              tokenURL: URL,
+                              accountId: String?,
+                              onlyIfStoredBarcodeMatches: Bool,
+                              completion: @escaping (Result<TokenResponse, Error>) -> Void) {
         guard !username.isEmpty else {
             // Note: empty password is valid for pinless libraries (PP-4045).
             // Only guard against empty username.
@@ -1239,12 +1254,31 @@ extension TPPNetworkExecutor {
             switch result {
             case .success(let tokenResponse):
                 let targetAccount = self.accountsManager.userAccount(for: accountId ?? self.accountsManager.currentAccountId ?? "")
-                targetAccount.setAuthToken(
-                    tokenResponse.accessToken,
-                    barcode: username,
-                    pin: password,
-                    expirationDate: tokenResponse.expirationDate
-                )
+                let stored: Bool
+                if onlyIfStoredBarcodeMatches {
+                    stored = targetAccount.setRefreshedAuthToken(
+                        tokenResponse.accessToken,
+                        barcode: username,
+                        pin: password,
+                        expirationDate: tokenResponse.expirationDate
+                    )
+                } else {
+                    targetAccount.setAuthToken(
+                        tokenResponse.accessToken,
+                        barcode: username,
+                        pin: password,
+                        expirationDate: tokenResponse.expirationDate
+                    )
+                    stored = true
+                }
+                guard stored else {
+                    Log.info(#file, "Token refresh answered after the account's credentials changed; not storing it")
+                    completionBox.call(.failure(NSError(
+                        domain: TPPErrorLogger.clientDomain,
+                        code: TPPErrorCode.invalidCredentials.rawValue,
+                        userInfo: [NSLocalizedDescriptionKey: "Credentials changed during token refresh"])))
+                    return
+                }
                 targetAccount.markLoggedIn()
                 completionBox.call(.success(tokenResponse))
             case .failure(let error):

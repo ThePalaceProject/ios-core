@@ -485,6 +485,36 @@ private enum StorageKey: String {
         notifyAccountDidChange()
     }
 
+    /// Stores a refreshed token only if the stored credentials still belong to
+    /// `barcode`, checked and written in one keychain transaction.
+    ///
+    /// A token refresh reads the card and PIN when it starts and answers later.
+    /// If the patron signed out (or another patron signed in) meanwhile, an
+    /// unconditional write would store the old card and PIN again.
+    ///
+    /// - Returns: false when nothing was written.
+    func setRefreshedAuthToken(_ token: String, barcode: String, pin: String, expirationDate: Date?) -> Bool {
+        let written = TPPCredentials.token(authToken: token,
+                                           barcode: barcode,
+                                           pin: pin,
+                                           expirationDate: expirationDate)
+        var stored = false
+        keychainTransaction.perform {
+            guard UserAccountAuthHelper.barcode(from: credentials) == barcode else { return }
+            _credentials.write(written)
+            // Same rule as `setAuthToken`: an already-expired token does not
+            // mark the account signed in.
+            if !UserAccountAuthHelper.isTokenExpired(credentials: written) {
+                _authState.write(.loggedIn)
+            }
+            stored = true
+        }
+        guard stored else { return false }
+        sessionIdentifier = UUID().uuidString
+        notifyAccountDidChange()
+        return true
+    }
+
     @objc(setCookies:)
     func setCookies(_ cookies: [HTTPCookie]) {
         _cookies.write(cookies)

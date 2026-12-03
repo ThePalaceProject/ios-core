@@ -201,6 +201,14 @@ class TPPUserAccountMock: TPPUserAccount, @unchecked Sendable {
         mockLock.withLock { _authToken }
     }
 
+    /// Same rule as the real account: store the refreshed token only while the
+    /// mock still holds `barcode`.
+    override func setRefreshedAuthToken(_ token: String, barcode: String, pin: String, expirationDate: Date?) -> Bool {
+        guard self.barcode == barcode else { return false }
+        setAuthToken(token, barcode: barcode, pin: pin, expirationDate: expirationDate)
+        return true
+    }
+
     override func setAuthToken(_ token: String, barcode: String?, pin: String?, expirationDate: Date?) {
         mockLock.withLock {
             _authToken = token
