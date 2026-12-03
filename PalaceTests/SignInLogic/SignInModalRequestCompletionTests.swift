@@ -39,6 +39,22 @@ final class SignInModalRequestCompletionTests: XCTestCase {
         XCTAssertEqual(completions, 1)
     }
 
+    /// A request that arrives while a modal is up waits for it and completes when it closes.
+    func testPresentSignInModal_whileAModalIsUp_completesWhenItCloses() {
+        let gate = SignInModalPresenter.gate
+        XCTAssertTrue(gate.admit(nil), "precondition: no modal is up")
+        defer { if gate.isPresenting { gate.close(running: nil) } }
+        var completions = 0
+
+        SignInModalPresenter.presentSignInModal(libraryAccountID: "joined-library",
+                                                appContainer: container) { completions += 1 }
+        let beforeClose = completions
+        gate.close(running: nil)
+
+        XCTAssertEqual(beforeClose, 0, "the request waits for the modal on screen")
+        XCTAssertEqual(completions, 1, "a dropped request never completes")
+    }
+
     /// The sheet presenter, driving the real presenter during a switch, completes each request and does not stay busy.
     func testSheetPresenter_withProductionDriverDuringAccountSwitch_completesEveryRequest() {
         let presenter = SignInModalSheetPresenter(

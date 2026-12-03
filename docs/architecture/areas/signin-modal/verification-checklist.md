@@ -156,7 +156,7 @@ A problem document served during SAML sign-in reaches the user through `SignInWe
 - **`SignInWebSheetPresenter` is static.** `LegacySAMLWebViewPresenter` and the two `Palace/MyBooks/` callers use it. Do not add new static-API callers; an instance-based presenter would need the same treatment `CoordinatorSignInModalPresenter` gives the sign-in modal.
 - **The modal is still presented imperatively.** `SignInModalSheetPresenter` publishes `presentationState` for SwiftUI observers, but the presentation itself goes through `SignInModalPresenter.presentSignInModal` and `TPPPresentationUtils.safelyPresent` into a `UIHostingController`. A caller that presents another sheet synchronously in the completion is exposed to the PP-4114 race; drive the next sheet from published state instead.
 - **A full-SwiftUI modal would need to buffer early requests.** `DLNavigator.login` can ask for the modal from a deep link; a `.sheet`-based modal would have to hold that request until its root view appears.
-- **Fire-and-forget callers** — `TPPNetworkExecutor.presentSignInAfterRefusedRefresh` and `MyBooksViewModel.reloadData` pass `completion: nil`. Every request with a completion gets it: when its modal closes, when the modal it joined closes, or at once when no modal is shown.
+- **Fire-and-forget callers** — `TPPNetworkExecutor.presentSignInAfterRefusedRefresh` and `MyBooksViewModel.reloadData` pass `completion: nil`. A request with a completion gets it when its modal closes, when the modal it joined closes, or at once during a library switch. One case is not bounded: if `TPPPresentationUtils.safelyPresent` cannot present (no root view controller), the modal never shows, the gate stays closed, and joined requests keep waiting.
 
 ---
 

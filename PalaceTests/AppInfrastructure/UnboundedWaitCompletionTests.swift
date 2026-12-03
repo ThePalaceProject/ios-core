@@ -69,7 +69,7 @@ final class LCPContentDictionaryCompletionTests: XCTestCase {
     func testRelease_withoutFire_deliversCancellationOnce() {
         let recorder = DeliveryRecorder()
         var completion: LCPContentDictionaryCompletion? = LCPContentDictionaryCompletion { json, error in recorder.record(json, error) }
-        XCTAssertNotNil(completion)
+        withExtendedLifetime(completion) {}
 
         completion = nil
 

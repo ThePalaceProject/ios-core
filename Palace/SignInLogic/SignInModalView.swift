@@ -99,7 +99,9 @@ class SignInModalPresenter: NSObject {
     /// Without this, each 401 response from concurrent network requests
     /// (catalog refresh, bookmark sync, user profile fetch) would stack
     /// another modal, trapping the user in an infinite loop.
-    private static let gate = SignInModalRequestGate()
+    /// One modal at a time for the static API; internal so a test can hold a
+    /// modal open without UIKit.
+    static let gate = SignInModalRequestGate()
 
     /// Presents the SwiftUI sign-in modal
     /// - Parameters:

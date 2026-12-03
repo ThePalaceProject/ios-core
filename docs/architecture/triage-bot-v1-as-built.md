@@ -379,7 +379,7 @@ sequenceDiagram
     end
 ```
 
-When `canSendMail()` is false or no presenter exists, `EmailTicketGateway` falls back to `ClipboardTicketGateway`, which copies the JSON payload to the pasteboard and returns a `DEMO-CLIPBOARD-<epoch>` receipt.[^clipboard-fallback] With the submission flag off (the production default), the clipboard gateway is the only gateway.
+When `canSendMail()` is false, no presenter exists, or the presenter is already showing a view controller (it could not present the composer, and the composer's delegate callback would never come), `EmailTicketGateway` falls back to `ClipboardTicketGateway`. A second submit while a composer is open throws `EmailGatewayError.composerFailed` instead of replacing the first submit's wait. The fallback is `ClipboardTicketGateway`, which copies the JSON payload to the pasteboard and returns a `DEMO-CLIPBOARD-<epoch>` receipt.[^clipboard-fallback] With the submission flag off (the production default), the clipboard gateway is the only gateway.
 
 **The clipboard path skips omission sanitization.** The reducer emits the raw draft (`ConversationReducer.swift:516, 633`), the ViewModel forwards it untouched (`TriageBotViewModel.swift:62-64`), and `sanitizedForSubmission()` runs only inside `TicketEmailComposition.body/attachments` (`TicketEmailComposition.swift:31, 105`). `ClipboardTicketGateway.submit` (`ClipboardTicketGateway.swift:17-30`) JSON-encodes the draft it receives directly, so on the production-default path and on the `canSendMail()` fallback, patron field omissions (including the omit-by-default barcode hash and toggled-off logs) are present in the pasteboard payload. Content-level redaction has already run, so no raw secret leaks; the omission consent is what goes unhonored. Tracked as [section 12](#12-known-gaps-and-open-questions), item 12.
 
@@ -845,7 +845,7 @@ V1's shape diverges in places from its May 2026 pre-implementation sketch (`pala
 [^howto-multiword]: `CatalogSchemaLintTests.testHowToKeywordsAreMultiWord`.
 [^below-guards]: `LocalClassifier.swift:142-150` (escalate_anyway), `:160-168` (disambiguate), `:174-180` (escalate with recognition); canned disambiguation question at `ConversationReducer.swift:148-156`; `.userAnsweredFollowUp` no-op at `:662-666`.
 [^notify-stub]: `ConversationReducer.swift:246-260`.
-[^clipboard-fallback]: `PKG/Sources/TriageBotIOS/EmailTicketGateway.swift:58-70`; the HelpSpot successor marker at `PKG/Sources/TriageBotIOS/ClipboardTicketGateway.swift:12-13`.
+[^clipboard-fallback]: `EmailTicketGateway.submit` in `PKG/Sources/TriageBotIOS/EmailTicketGateway.swift`; the HelpSpot successor marker at `PKG/Sources/TriageBotIOS/ClipboardTicketGateway.swift:12-13`.
 [^ai-degrade]: `ConversationReducer.swift:228-244`.
 [^kbentry-schema]: `PKG/Sources/TriageBotCore/Models/KBEntry.swift` (unused `auth_type_filter`/`ios_version_filter` at `:93-94`); `duplicateOf` filtered at query time in `entries(matchableFrom:)` only, `KnowledgeBase.swift` (`entries(matching:)` applies no status filter).
 [^trust-hedge]: `ConversationReducer.swift:133-138`.
