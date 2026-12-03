@@ -297,27 +297,41 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
             }
 
             TPPAnnotations.getServerBookmarks(forBook: self.book, atURL: self.book.annotationsURL, motivation: .bookmark) { serverBookmarks in
-
-                guard let serverBookmarks = serverBookmarks as? [TPPReadiumBookmark] else {
-                    self.handleBookmarksSyncFail(message: "Ending sync without running completion. Returning original list of bookmarks.",
-                                                 completion: completion,
-                                                 shouldAttemptReauth: true)
-                    return
+                // This completion runs on the network session's queue, and
+                // everything after it writes the main-confined `bookmarks`.
+                let resume = MainThreadContinuation {
+                    self.finishSync(serverBookmarks: serverBookmarks,
+                                    localBookmarks: localBookmarks,
+                                    bookmarksFailedToUpload: bookmarksFailedToUpload,
+                                    completion: completion)
                 }
-
-                Log.debug(#file, serverBookmarks.count == 0 ? "No server bookmarks" : "Server bookmarks count: \(serverBookmarks.count)")
-
-                self.updateLocalBookmarks(serverBookmarks: serverBookmarks,
-                                          localBookmarks: localBookmarks,
-                                          bookmarksFailedToUpload: bookmarksFailedToUpload) { [weak self] in
-                    guard let self = self else {
-                        completion(false, localBookmarks)
-                        return
-                    }
-                    self.bookmarks = self.bookRegistry.readiumBookmarks(forIdentifier: self.book.identifier)
-                    completion(true, self.bookmarks)
-                }
+                DispatchQueue.main.async { resume.run() }
             }
+        }
+    }
+
+    private func finishSync(serverBookmarks: [Bookmark]?,
+                            localBookmarks: [TPPReadiumBookmark],
+                            bookmarksFailedToUpload: [TPPReadiumBookmark],
+                            completion: @escaping (Bool, [TPPReadiumBookmark]) -> Void) {
+        guard let serverBookmarks = serverBookmarks as? [TPPReadiumBookmark] else {
+            self.handleBookmarksSyncFail(message: "Ending sync without running completion. Returning original list of bookmarks.",
+                                         completion: completion,
+                                         shouldAttemptReauth: true)
+            return
+        }
+
+        Log.debug(#file, serverBookmarks.count == 0 ? "No server bookmarks" : "Server bookmarks count: \(serverBookmarks.count)")
+
+        self.updateLocalBookmarks(serverBookmarks: serverBookmarks,
+                                  localBookmarks: localBookmarks,
+                                  bookmarksFailedToUpload: bookmarksFailedToUpload) { [weak self] in
+            guard let self = self else {
+                completion(false, localBookmarks)
+                return
+            }
+            self.bookmarks = self.bookRegistry.readiumBookmarks(forIdentifier: self.book.identifier)
+            completion(true, self.bookmarks)
         }
     }
 
@@ -453,3 +467,16 @@ private final class BookmarkSyncCompletionBox: @unchecked Sendable {
     let call: (Bool, [TPPReadiumBookmark]) -> Void
     init(_ call: @escaping (Bool, [TPPReadiumBookmark]) -> Void) { self.call = call }
 }
+
+/// Carries the rest of a bookmark sync from the network session's queue to
+/// the main thread.
+///
+/// Invariant: created in the network completion and run once on the main
+/// queue; the creating closure touches none of the captured state after
+/// handing it over.
+private final class MainThreadContinuation: @unchecked Sendable {
+    private let work: () -> Void
+    init(_ work: @escaping () -> Void) { self.work = work }
+    func run() { work() }
+}
+

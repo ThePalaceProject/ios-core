@@ -330,6 +330,71 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
         XCTAssertEqual(MockAnnotationsURLProtocol.capturedRequests.map(\.httpMethod), ["GET"])
     }
 
+    // MARK: - Main-thread confinement
+
+    /// Rebuilds `logic` as a subclass that records the thread of every
+    /// `bookmarks` write, so a test can drive the network completions.
+    private func useThreadRecordingLogic() -> MainThreadRecordingBookmarksLogic {
+        let book = Self.makeBook(identifier: bookID, annotationsURL: annotationsURL)
+        let recording = MainThreadRecordingBookmarksLogic(book: book,
+                                                          r2Publication: Publication(manifest: Manifest(metadata: Metadata(title: "Sync gate"))),
+                                                          drmDeviceID: "this-device",
+                                                          bookRegistryProvider: registry,
+                                                          currentLibraryAccountProvider: accounts,
+                                                          reauthenticator: reauthenticator)
+        recording.writes.reset()
+        logic = recording
+        return recording
+    }
+
+    /// The page-turn path reads `bookmarks` on main, so a failed fetch, which
+    /// completes on the network session's queue, must write it on main.
+    func testSyncBookmarks_WhenFetchFails_WritesBookmarksAndCompletesOnMain() async {
+        configurePatron(signedIn: true, syncPermitted: true)
+        MockAnnotationsURLProtocol.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!, nil)
+        }
+        let recording = useThreadRecordingLogic()
+        let completedOnMain = MainThreadFlag()
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            recording.syncBookmarks { _, _ in
+                completedOnMain.record()
+                continuation.resume()
+            }
+        }
+
+        XCTAssertFalse(recording.writes.values.isEmpty)
+        XCTAssertEqual(recording.writes.values.filter { !$0 }.count, 0, "bookmarks written off the main thread")
+        XCTAssertEqual(completedOnMain.values, [true])
+    }
+
+    /// The merge after a successful fetch writes `bookmarks` on main too.
+    func testSyncBookmarks_WhenFetchSucceeds_WritesBookmarksAndCompletesOnMain() async {
+        configurePatron(signedIn: true, syncPermitted: true)
+        let getBody = AnnotationsTestFixtures.serverBookmarksResponse(bookmarks: [
+            AnnotationsTestFixtures.createServerBookmark(annotationId: "https://test.library.org/annotations/a",
+                                                         bookId: bookID, href: "/two.html", device: "another-device")
+        ])
+        MockAnnotationsURLProtocol.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, getBody)
+        }
+        let recording = useThreadRecordingLogic()
+        let completedOnMain = MainThreadFlag()
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            recording.syncBookmarks { _, _ in
+                completedOnMain.record()
+                continuation.resume()
+            }
+        }
+
+        XCTAssertEqual(recording.bookmarks.count, 1)
+        XCTAssertFalse(recording.writes.values.isEmpty)
+        XCTAssertEqual(recording.writes.values.filter { !$0 }.count, 0, "bookmarks written off the main thread")
+        XCTAssertEqual(completedOnMain.values, [true])
+    }
+
     // MARK: - Pull to refresh
 
     /// If sync stops being possible after the refresh control was installed,
@@ -422,3 +487,21 @@ private final class SyncForwardingDelegate: TPPReaderPositionsDelegate {
     }
     func positionsVC(_ positionsVC: TPPReaderPositionsVC, didSelectPageLocation location: Any, pageLabel: String) {}
 }
+
+/// Records whether each call ran on the main thread. Every access holds `lock`.
+private final class MainThreadFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [Bool] = []
+    var values: [Bool] { lock.withLock { recorded } }
+    func record() { lock.withLock { recorded.append(Thread.isMainThread) } }
+    func reset() { lock.withLock { recorded.removeAll() } }
+}
+
+/// Business logic whose `bookmarks` writes are recorded with their thread.
+private final class MainThreadRecordingBookmarksLogic: TPPReaderBookmarksBusinessLogic {
+    let writes = MainThreadFlag()
+    override var bookmarks: [TPPReadiumBookmark] {
+        didSet { writes.record() }
+    }
+}
+
