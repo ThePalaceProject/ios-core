@@ -12,10 +12,12 @@ Usage:
 
     --fix      Show suggested replacements (does not auto-apply)
     --file     Lint a single file instead of all PalaceTests/
-    --changed  DIFF-SCOPED STARVE-001 gate: flag NEW parallel-clone-starvation
-               deadline-poll waits on lines this PR ADDS vs BASE (default
-               origin/develop). Scoped to added lines so it never chokes on the
-               ~675 legacy occurrences. Wired into tooling-checks.yml.
+    --changed  DIFF-SCOPED gate: flag NEW parallel-clone-starvation
+               deadline-poll waits (STARVE-001), raw sleeps (FLAKE-001),
+               assertions on a literal or self-comparisons (FLUFF-005/006) and
+               XCTSkip built without `throw` (SKIP-001) on lines this PR ADDS
+               vs BASE (default origin/develop). Scoped to added lines so it
+               never chokes on legacy occurrences. Wired into tooling-checks.yml.
     --diff     Same gate, reading a pre-computed unified diff (file path or `-`
                for stdin) instead of shelling out to git.
     --quiet    Suppress the "no violations" success line (diff modes only).
@@ -85,6 +87,7 @@ ASSERTION_EQUIVALENT_PATTERN = re.compile(
     r'|XCTFail\b'                      # Direct fail
     r'|wait\(for:'                     # Expectation wait (fails on timeout)
     r'|fulfillment\(of:'               # async-aware expectation wait
+    r'|waitForExpectations\('          # fails on timeout like wait(for:)
     r'|ContractSnapshot\.assert'       # CallLog + JSON snapshot (Contract/)
     r'|drainMainQueue\b'               # XCTestCase+drainMainQueue helper
     r'|awaitCondition\b'               # Sync-predicate poll helper
@@ -405,6 +408,88 @@ def _parse_hunks(diff_text: str):
         yield out
 
 
+# ---------------------------------------------------------------------------
+# Added-line rules for the diff gate. The whole-tree scan below knows FLAKE-001,
+# FLUFF-005 and FLUFF-006 too, but only verify-pr.sh runs it; the diff gate is
+# what CI runs (flake-lint), so these rules apply there to ADDED lines of test
+# files, with the same escapes: `// FLAKE-001-OK: <reason>` on the line, and
+# `// lint-ignore: <RULE>` on the line or the line above.
+#
+# SKIP-001: `XCTSkip(...)` is an Error. Built without `throw`, it is discarded
+# and the test runs on and passes, so a "skip" reads as green coverage.
+SKIP_001_CALL_RE = re.compile(r'(?<![\w.])XCTSkip\(')
+SKIP_001_THROWN_RE = re.compile(r'\bthrow\s+$')
+SKIP_001_DETAIL = (
+    "SKIP-001: `XCTSkip(...)` built without `throw`. The error is discarded and the "
+    "test runs on and passes. Write `throw XCTSkip(...)`, or `try XCTSkipIf(...)`."
+)
+
+
+def _rule_pattern(table, rule_id: str):
+    for entry in table:
+        if entry[1].startswith(rule_id + ':'):
+            return re.compile(entry[0]), entry[1]
+    raise KeyError(rule_id)
+
+
+_ADDED_LINE_RULES = [
+    ('FLAKE-001',) + _rule_pattern(FLAKE_PATTERNS, 'FLAKE-001'),
+    ('FLUFF-005',) + _rule_pattern(FLUFF_PATTERNS, 'FLUFF-005'),
+    ('FLUFF-006',) + _rule_pattern(FLUFF_PATTERNS, 'FLUFF-006'),
+]
+
+
+def _added_lines_with_previous(diff_text: str):
+    """Yield `(path, post-image line number, text, previous line text)` for each
+    added line. The previous line is the one above it in the new file (added or
+    context), which is where a `// lint-ignore:` marker may sit."""
+    hunk_re = re.compile(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@')
+    path, line_no, previous = None, 0, ''
+    for raw in diff_text.split('\n'):
+        if raw.startswith('+++ '):
+            p = raw[4:].strip()
+            path = None if p == '/dev/null' else (p[2:] if p.startswith('b/') else p)
+            previous = ''
+            continue
+        if raw.startswith('--- '):
+            continue
+        m = hunk_re.match(raw)
+        if m:
+            line_no, previous = int(m.group(1)), ''
+            continue
+        if raw.startswith('+'):
+            if path is not None:
+                yield path, line_no, raw[1:], previous
+            previous, line_no = raw[1:], line_no + 1
+        elif raw.startswith(' '):
+            previous, line_no = raw[1:], line_no + 1
+
+
+def lint_added_line_rules(diff_text: str) -> List[Violation]:
+    """FLAKE-001, FLUFF-005, FLUFF-006 and SKIP-001 on added test-file lines."""
+    findings: List[Violation] = []
+    for path, line_no, text, previous in _added_lines_with_previous(diff_text):
+        if not _is_test_swift(path) or text.strip().startswith('//'):
+            continue
+        code = text.split('//', 1)[0]
+        hits = []
+        for rule_id, rx, detail in _ADDED_LINE_RULES:
+            if rx.search(code):
+                hits.append((rule_id, detail))
+        for m in SKIP_001_CALL_RE.finditer(code):
+            if not SKIP_001_THROWN_RE.search(code[:m.start()]):
+                hits.append(('SKIP-001', SKIP_001_DETAIL))
+                break
+        for rule_id, detail in hits:
+            if rule_id in ALLOWLIST_COMMENT_RE and ALLOWLIST_COMMENT_RE[rule_id].search(text):
+                continue
+            if line_has_lint_ignore([previous, text], 2, rule_id):
+                continue
+            findings.append(Violation(file=path, line=line_no, method='<added line>',
+                                      rule=rule_id, detail=detail))
+    return findings
+
+
 def _git_diff(base: str) -> str:
     """Compute the unified diff of the current checkout vs `base`, scoped to the
     test target. Tries three-dot (merge-base, correct for PRs) first, falling
@@ -476,15 +561,17 @@ _UNCOMMITTED_SENTINEL_CHECKED = False
 
 def run_diff_gate(diff_text: str, quiet: bool = False,
                   uncommitted=None) -> int:
-    """Run the diff-scoped STARVE-001 gate over `diff_text`; print findings and
-    return the process exit code (1 on any hit, else 0)."""
+    """Run the diff-scoped gate (STARVE-001 plus the added-line rules) over
+    `diff_text`; print findings and return the process exit code (1 on any hit,
+    else 0)."""
     findings = lint_starvation_diff(diff_text)
+    other = lint_added_line_rules(diff_text)
     # Three states, deliberately distinct: a list of names (dirty), an empty
     # list (clean), and None (could not determine). Rendering the third as the
     # second is the failure this gate is about.
     undetermined = uncommitted is None and _UNCOMMITTED_SENTINEL_CHECKED
     pending = list(uncommitted) if uncommitted else []
-    if not findings:
+    if not findings and not other:
         if not quiet:
             if pending:
                 print("STARVE-001: no new deadline-poll waits in COMMITTED test "
@@ -501,6 +588,8 @@ def run_diff_gate(diff_text: str, quiet: bool = False,
                 print("  This is not a clean tree; it is an unanswered question.")
             else:
                 print("STARVE-001: no new deadline-poll waits in changed test files.")
+            print("FLAKE-001, FLUFF-005, FLUFF-006, SKIP-001: no new findings on "
+                  "added test lines.")
         return 0
     if pending:
         print(f"  NOTE: {len(pending)} uncommitted test file(s) were NOT scanned; "
@@ -508,12 +597,21 @@ def run_diff_gate(diff_text: str, quiet: bool = False,
     elif undetermined:
         print("  NOTE: could NOT determine whether uncommitted test files exist "
               "(`git status` failed); the lines below are HEAD's.")
-    print(f"STARVE-001: {len(findings)} new deadline-poll wait(s) in changed test files:")
-    print("=" * 70)
-    for v in findings:
-        print(f"  {v.file}:{v.line} — {v.rule}")
-    print()
-    print(findings[0].detail)
+    if findings:
+        print(f"STARVE-001: {len(findings)} new deadline-poll wait(s) in changed test files:")
+        print("=" * 70)
+        for v in findings:
+            print(f"  {v.file}:{v.line} — {v.rule}")
+        print()
+        print(findings[0].detail)
+    by_rule = {}
+    for v in other:
+        by_rule.setdefault(v.rule, []).append(v)
+    for rule, hits in by_rule.items():
+        print(f"{rule}: {len(hits)} new finding(s) on added test lines:")
+        for v in hits:
+            print(f"  {v.file}:{v.line} — {v.rule}")
+        print(f"  {hits[0].detail}")
     return 1
 
 # Generic line-level lint-ignore marker. A line carrying
@@ -763,8 +861,9 @@ def lint_file(filepath: str) -> List[Violation]:
         # `// MISSING-001-OK: <reason>` comment in the test body for
         # legitimate crash-guard tests (where the assertion IS "did not
         # crash"). Forces the reason to be documented inline rather than
-        # silently allowed.
-        if method['assert_count'] == 0 and 'XCTSkip' not in body:
+        # silently allowed. Only a THROWN XCTSkip exempts the test: a bare
+        # `XCTSkip(...)` is discarded and the test passes (SKIP-001).
+        if method['assert_count'] == 0 and not re.search(r'\bthrow\s+XCTSkip\(', body):
             if not ALLOWLIST_COMMENT_RE['MISSING-001'].search(body):
                 violations.append(Violation(
                     file=filepath,

@@ -512,10 +512,12 @@ jobs:
             echo >> "$GITHUB_STEP_SUMMARY"
           done
 
-      # Flag NEW deadline-poll waits on lines this PR adds vs its base. The
-      # linter's --changed mode is diff-scoped (added lines of PalaceTests/*.swift
-      # only) and exits 1 on a hit. No Xcode/simulator needed.
-      - name: STARVE-001 — no new deadline-poll waits in changed tests
+      # Flag, on lines this PR adds vs its base: new deadline-poll waits
+      # (STARVE-001), raw sleeps (FLAKE-001), assertions on a literal or on the
+      # same operand twice (FLUFF-005, FLUFF-006) and XCTSkip built without
+      # `throw` (SKIP-001). The linter's --changed mode is diff-scoped (added
+      # lines of PalaceTests/*.swift only) and exits 1 on a hit. No Xcode needed.
+      - name: test-quality rules on added test lines (STARVE, FLAKE, FLUFF, SKIP)
         run: python3 scripts/lint-test-quality.py --changed "origin/${BASE}"
 
       # 8. Dependency money-path gate. Readium renders and decrypts borrowed

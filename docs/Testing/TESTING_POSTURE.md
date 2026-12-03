@@ -48,7 +48,7 @@ Last updated: 2026-07-08
 - **Entry point**: `xcodebuild -project Palace.xcodeproj -scheme Palace test`
 
 ### Test Quality Enforcement
-- **Linter**: `scripts/lint-test-quality.py` — detects fluff (set-then-assert), shallow (no real logic), missing asserts
+- **Linter**: `scripts/lint-test-quality.py` — detects fluff (set-then-assert), shallow (no real logic), missing asserts. The whole-tree scan runs in `verify-pr.sh`. Its `--changed` mode is the `flake-lint` CI check: on added test lines it fails new deadline-poll waits (STARVE-001), raw sleeps (FLAKE-001), assertions on a literal or self-comparisons (FLUFF-005/006) and `XCTSkip(...)` without `throw` (SKIP-001)
 - **Mutation testing**: `scripts/palace_mutate.py` — comparison, boolean, boundary, return-value operators; 10 mutants/file default
 - **Coverage floors**: `scripts/enforce_coverage_floors.py` + `scripts/coverage-floors.json` — app overall, per-module and per-package floors. Checked on every PR that can affect the unit tests. An app floor (overall, per-module) more than 1.5 points below its value, or incomplete coverage data, fails the required `build-and-test` check; package floors are advisory because their measurements vary between runs of identical code (see `scripts/README_coverage_floors.md`)
 - **Rule**: Every test must kill at least one mutant. Tautology and coverage-only tests are banned.

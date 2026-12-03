@@ -694,3 +694,210 @@ def test_a_wait_removed_in_another_hunk_does_not_excuse_an_addition():
         "+        await fulfillment(of: [exp], timeout: 5.0)\n"
     )
     assert len(_LTQ.lint_starvation_diff(diff)) == 1
+
+
+# ---------------------------------------------------------------------------
+# The diff gate (`--changed`, the flake-lint check) also applies FLAKE-001,
+# FLUFF-005, FLUFF-006 and SKIP-001 to added lines of test files. Before this
+# a raw sleep, an assertion on a literal and a bare `XCTSkip(...)` reached the
+# base branch: the per-file scan that knows these rules runs only locally.
+
+def _added_rules(lines: list[str], path: str = "PalaceTests/Foo/BarTests.swift") -> list:
+    return [v.rule for v in _LTQ.lint_added_line_rules(_new_file_diff(path, lines))]
+
+
+@pytest.mark.parametrize("line,rule", [
+    ("        Thread.sleep(forTimeInterval: 0.5)", "FLAKE-001"),
+    ("        usleep(50_000)", "FLAKE-001"),
+    ("        XCTAssertTrue(true, \"skipped\")", "FLUFF-005"),
+    ("        XCTAssertFalse(false)", "FLUFF-005"),
+    ("        XCTAssertEqual(total, total)", "FLUFF-006"),
+    ("        XCTSkip(\"LCP is off in this build\")", "SKIP-001"),
+    ("        _ = XCTSkip(\"not applicable\")", "SKIP-001"),
+])
+def test_diff_gate_flags_each_new_rule_on_an_added_line(line, rule):
+    assert _added_rules(["    func testThing() throws {", line, "    }"]) == [rule]
+
+
+@pytest.mark.parametrize("line", [
+    "        throw XCTSkip(\"LCP is off in this build\")",
+    "        try XCTSkipIf(isNoDRM, \"needs DRM\")",
+    "        try XCTSkipUnless(hasNetwork)",
+    "        XCTAssertTrue(cart.isEmpty)",
+    "        XCTAssertEqual(cart.total, 15.99)",
+    "        await viewModel._awaitTrackedWorkForTesting()",
+    "        // Thread.sleep here would race the parser; join the Task instead.",
+    "        Thread.sleep(forTimeInterval: 0.05) // FLAKE-001-OK: measures real backoff",
+    "        XCTAssertTrue(true) // lint-ignore: FLUFF-005 documents the no-op arm",
+])
+def test_diff_gate_passes_clean_and_escaped_lines(line):
+    assert _added_rules(["    func testThing() throws {", line, "    }"]) == []
+
+
+def test_diff_gate_honours_a_lint_ignore_on_the_line_above():
+    assert _added_rules([
+        "    func testThing() {",
+        "        // lint-ignore: FLUFF-006 pins Equatable reflexivity for the model",
+        "        XCTAssertEqual(model, model)",
+        "    }",
+    ]) == []
+
+
+def test_diff_gate_new_rules_skip_production_files():
+    assert _added_rules(["Thread.sleep(forTimeInterval: 1)"], path="Palace/Foo/Bar.swift") == []
+
+
+def test_diff_gate_new_rules_ignore_context_and_removed_lines():
+    path = "PalaceTests/Foo/BarTests.swift"
+    diff = (
+        f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
+        "@@ -10,2 +10,2 @@\n"
+        "         Thread.sleep(forTimeInterval: 0.5)\n"
+        "-        XCTAssertTrue(true)\n"
+        "+        XCTAssertTrue(parser.didFinish)\n"
+    )
+    assert _LTQ.lint_added_line_rules(diff) == []
+
+
+def test_diff_gate_reports_the_post_image_line_number():
+    path = "PalaceTests/Foo/BarTests.swift"
+    diff = (
+        f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
+        "@@ -40,1 +40,2 @@\n"
+        "     func testThing() throws {\n"
+        "+        XCTSkip(\"off\")\n"
+    )
+    (v,) = _LTQ.lint_added_line_rules(diff)
+    assert (v.file, v.line, v.rule) == (path, 41, "SKIP-001")
+
+
+def test_run_diff_gate_fails_and_names_a_new_rule(capsys):
+    diff = _new_file_diff("PalaceTests/X.swift",
+                          ["func testX() {", "    Thread.sleep(forTimeInterval: 1)", "}"])
+    rc = _LTQ.run_diff_gate(diff, quiet=False, uncommitted=[])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "PalaceTests/X.swift:2 — FLAKE-001" in out
+    assert "STARVE-001" not in out.split("PalaceTests/X.swift:2")[0]
+
+
+def test_changed_mode_end_to_end_flags_a_bare_xctskip(tmp_path):
+    repo = _seed_repo(tmp_path)
+    (repo / "PalaceTests" / "SkipTests.swift").write_text(
+        "import XCTest\nfinal class SkipTests: XCTestCase {\n"
+        "    func testOff() throws {\n        XCTSkip(\"off\")\n    }\n}\n")
+    import os
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env)
+    subprocess.run(["git", "commit", "-qm", "skip"], cwd=repo, check=True, env=env)
+    r = _run_changed(repo)
+    assert r.returncode == 1, r.stdout
+    assert "PalaceTests/SkipTests.swift:4 — SKIP-001" in r.stdout
+
+
+# MISSING-001 exempts a test only when it actually throws XCTSkip. A bare
+# `XCTSkip(...)` builds the error and drops it, so the test runs on and passes.
+
+def test_missing001_flags_a_test_whose_only_skip_is_not_thrown(tmp_path):
+    v = _lint_source(tmp_path, """
+import XCTest
+final class SomeTests: XCTestCase {
+    func testThing() throws {
+        XCTSkip("LCP not enabled in this configuration")
+    }
+}
+""")
+    assert "MISSING-001" in [x.rule for x in v]
+
+
+def test_missing001_still_exempts_a_thrown_skip(tmp_path):
+    v = _lint_source(tmp_path, """
+import XCTest
+final class SomeTests: XCTestCase {
+    func testThing() throws {
+        throw XCTSkip("LCP not enabled in this configuration")
+    }
+}
+""")
+    assert "MISSING-001" not in [x.rule for x in v]
+
+
+def test_missing001_counts_wait_for_expectations_as_an_assertion(tmp_path):
+    """`waitForExpectations(timeout:)` fails the test on timeout, like `wait(for:)`;
+    a test guarded by `try XCTSkipUnless` that ends in it is not assertion-free."""
+    v = _lint_source(tmp_path, """
+import XCTest
+final class SomeTests: XCTestCase {
+    func testThing() throws {
+        try XCTSkipUnless(manager.hasLoaded)
+        let e = expectation(description: "done")
+        manager.reload { e.fulfill() }
+        waitForExpectations(timeout: 5.0)
+    }
+}
+""")
+    assert "MISSING-001" not in [x.rule for x in v]
+
+
+# The flake-lint step itself, run from its own `run:` body in a clone shaped
+# like a GitHub pull_request checkout (HEAD merges the PR into a moved base).
+
+def _flake_lint_step():
+    yaml = pytest.importorskip("yaml")
+    wf = yaml.safe_load((_REPO / ".github/workflows/tooling-checks.yml").read_text())
+    steps = [s for s in wf["jobs"]["flake-lint"]["steps"]
+             if "scripts/lint-test-quality.py --changed" in str(s.get("run", ""))]
+    assert len(steps) == 1, steps
+    assert not steps[0].get("continue-on-error")
+    return steps[0]
+
+
+def _pr_clone(tmp_path, test_body: str):
+    import shutil
+    seed = tmp_path / "seed"
+    (seed / "scripts").mkdir(parents=True)
+    (seed / "PalaceTests").mkdir()
+    shutil.copy(_SCRIPT, seed / "scripts/lint-test-quality.py")
+    (seed / "PalaceTests/OldTests.swift").write_text("func testOld() { Thread.sleep(forTimeInterval: 1) }\n")
+    _git(tmp_path, "init", "-q", "-b", "develop", str(seed))
+    _git(seed, "config", "user.email", "t@t.io")
+    _git(seed, "config", "user.name", "t")
+    _git(seed, "add", "-A")
+    _git(seed, "commit", "-qm", "base")
+    _git(seed, "checkout", "-q", "-b", "feature")
+    (seed / "PalaceTests/NewTests.swift").write_text(test_body)
+    _git(seed, "add", "-A")
+    _git(seed, "commit", "-qm", "pr")
+    _git(seed, "checkout", "-q", "develop")
+    (seed / "later.md").write_text("base moved\n")
+    _git(seed, "add", "later.md")
+    _git(seed, "commit", "-qm", "base moves on")
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "-q", f"file://{seed}", str(clone))
+    _git(clone, "config", "user.email", "t@t.io")
+    _git(clone, "config", "user.name", "t")
+    _git(clone, "fetch", "-q", "origin", "+refs/heads/feature:refs/remotes/origin/feature")
+    _git(clone, "checkout", "-q", "--detach", "origin/develop")
+    _git(clone, "merge", "-q", "--no-ff", "-m", "merge pr", "origin/feature")
+    return clone
+
+
+def _run_flake_lint_step(clone):
+    import os
+    return subprocess.run(["bash", "-c", _flake_lint_step()["run"]], cwd=clone,
+                          env={**os.environ, "BASE": "develop"}, capture_output=True, text=True)
+
+
+def test_flake_lint_step_fails_on_a_new_raw_sleep(tmp_path):
+    clone = _pr_clone(tmp_path, "func testNew() {\n    usleep(1000)\n}\n")
+    r = _run_flake_lint_step(clone)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "PalaceTests/NewTests.swift:2 — FLAKE-001" in r.stdout
+    assert "OldTests.swift" not in r.stdout
+
+
+def test_flake_lint_step_passes_a_clean_test(tmp_path):
+    clone = _pr_clone(tmp_path, "func testNew() throws {\n    throw XCTSkip(\"off\")\n}\n")
+    r = _run_flake_lint_step(clone)
+    assert r.returncode == 0, r.stdout + r.stderr
