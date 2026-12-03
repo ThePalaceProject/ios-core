@@ -215,28 +215,31 @@ change the union of: the classes the coverage map lists for each changed app
 file, the classes the reference map lists for it, every test class the
 coverage map does not hold (new since it was built), the classes of changed
 test files, the package selection for changed packages, and the safety set.
-The flag-ON leg runs when a changed app file reads the streaming flag. Every
-stage 1 trigger still runs the full suite, and so does any of these:
+The flag-ON leg runs when a changed app file reads the streaming flag, or an
+app file that reads it names a declaration of a changed file (the map is
+recorded with the flag off). Every stage 1 trigger still runs the full suite,
+and so does any of these:
 
 - the coverage map is absent or unreadable, is not a schema-1 coverage map,
   holds no files or no classes, was built from a run that did not pass, names
   no commit, has no readable date with a time zone, is older than 72 hours or
   dated in the future, or is more than 150 commits behind the base. The
-  `changes` job downloads the newest `test-coverage-map` artifact and asks the
-  compare API how far the base is ahead of the map's commit; a map commit that
-  is not an ancestor of the base gives no distance, which runs full;
+  `changes` job takes the map from the newest completed dispatched Unit Tests
+  run on develop in this repository, requires the map's commit to equal that
+  run's head, and asks the compare API how far the base is ahead of it; a map
+  commit that is not an ancestor of the base gives no distance, which runs
+  full. A map up to 150 commits old does not know calls added since;
 - a changed app file is missing from the coverage map (a new file, or one with
-  no compiled code) or from the reference map.
-
-A file that runs at app launch is selected like any other, with a note: every
-selected run launches the app, so launch code runs in it.
+  no compiled code) or from the reference map;
+- a changed app file ran at app launch (`launch_files`): launch code sets the
+  state every test starts from, and the map credits it to no class.
 
 Replayed over the 200 pull requests merged into develop from 2026-10-14 to
 2026-12-02 with one map from 2026-12-02 (age and distance set to pass): 108
-changed an app file. Of those, 20 were selected (485 to 696 classes of 1,122
-to 1,281, median 537), 29 selected more than 60% and ran full, 24 were
-feature-branch heads, and 35 ran full for a stage 1 trigger. The safety set
-(553 classes) is most of each selection.
+changed an app file. Of those, 15 were selected (485 to 696 classes of 1,122
+to 1,281, median 535), 8 selected more than 60%, 26 changed only launch files
+besides allowed paths, 24 were feature-branch heads, and 35 ran full for a
+stage 1 trigger. The safety set (553 classes) is most of each selection.
 
 ## The audit after each nightly
 

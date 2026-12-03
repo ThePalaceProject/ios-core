@@ -701,7 +701,14 @@ def propose(stage: str, changes: list[Change], repo: Path = REPO,
     (coverage_map_problem), or when a changed app file is missing from either
     map: missing from the coverage map means the run that built it compiled
     no code from the file (a new file, or declarations only); missing from the
-    reference map means it declares no name a test could use."""
+    reference map means it declares no name a test could use. It also runs
+    full when a changed app file ran at app launch: launch code sets state
+    every test starts from, and the map credits it to no class.
+
+    The flag-ON leg runs when a changed app file reads the streaming flag, or
+    when an app file that reads it names a declaration of a changed file: the
+    map was recorded with the flag off, so code reached only with it on is
+    credited to no class."""
     reasons = [f"{c.path}: {c.detail}" for c in changes if c.kind == "full"]
     app_changes = [c for c in changes if c.kind == "app"]
     if stage == "package":
@@ -726,14 +733,17 @@ def propose(stage: str, changes: list[Change], repo: Path = REPO,
         tests = read_sources(repo / TEST_ROOT, repo)
         refs = reference_map(app, tests, index)
         missing = []
+        launch = set(coverage.get("launch_files") or [])
         for c in app_changes:
+            if c.path in launch:
+                missing.append(f"{c.path}: runs at app launch, before any test class; "
+                               "launch state is credited to no class")
             if c.path not in coverage["files"]:
                 missing.append(f"{c.path}: not in the coverage map (a new file, or no compiled code)")
             if c.path not in refs:
                 missing.append(f"{c.path}: declares no name the reference map can follow")
         if missing:
             return full_proposal(stage, missing)
-        launch = set(coverage.get("launch_files") or [])
         notes.append(f"coverage map at {coverage['commit'][:12]} ({coverage['date']}), "
                      f"{map_behind} commit(s) behind the base")
         for c in app_changes:
@@ -741,9 +751,9 @@ def propose(stage: str, changes: list[Change], repo: Path = REPO,
                 classes.setdefault(cls, f"ran code in {c.path}")
             for cls, why in refs[c.path].items():
                 classes.setdefault(cls, why)
-            if c.path in launch:
-                notes.append(f"{c.path} also runs at app launch, which every selected run repeats")
-            if app[c.path].reads_flag:
+            names = app[c.path].declares | app[c.path].top_values
+            if app[c.path].reads_flag or any(
+                    src.reads_flag and src.words & names for f, src in app.items() if f != c.path):
                 extras.append("streaming-on")
         mapped = set(coverage["classes"])
         for cs in index.classes_by_file.values():

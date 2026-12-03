@@ -306,14 +306,20 @@ def test_the_impact_stage_fetches_the_coverage_map_and_its_distance_from_the_bas
                            "vars.CI_TEST_SELECTION == 'impact' }}")
     assert fetch["continue-on-error"] is True
     run = fetch["run"]
-    assert "actions/artifacts?name=test-coverage-map&per_page=1" in run
-    assert "select(.expired == false)" in run
+    # Only a completed dispatched run on develop in this repository, newest first.
+    assert fetch["env"]["WORKFLOW_FILE"] == "unit-testing.yml"
+    assert "actions/workflows/$WORKFLOW_FILE/runs?branch=develop&event=workflow_dispatch&status=completed" in run
+    assert "sort_by(.created_at) | reverse" in run
+    assert 'select(.head_repository.full_name == "\'"$REPO"\'")' in run
+    assert 'select(.name == "test-coverage-map" and .expired == false)' in run
     assert "-n test-coverage-map -D coverage-map" in run
+    # The map must be the one that run built.
+    assert 'if [ "$MAP_COMMIT" != "$HEAD" ]; then' in run and "rm -rf coverage-map" in run
     # Only an ancestor of the base has a distance; any other status writes none.
     assert "BASE=$(git rev-parse HEAD^1)" in run
     assert 'compare/$MAP_COMMIT...$BASE' in run
     assert 'if .status == "ahead" or .status == "identical" then .ahead_by else empty end' in run
-    assert "mv map-behind.tmp map-behind.txt" in run
+    assert "&& [ -s map-behind.tmp ]; then" in run and "mv map-behind.tmp map-behind.txt" in run
     steps = [s.get("name") for s in _steps("changes")]
     assert steps.index("Fetch the coverage map") < steps.index("Propose a selection")
     propose = _changes_step("Propose a selection")["run"]

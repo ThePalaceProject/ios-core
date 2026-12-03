@@ -637,6 +637,7 @@ def test_impact_AnAppChange_SelectsCoverageAndReferenceClassesPlusTheSafetySet(t
         "PalaceTests/UsesStoreTests": "ran code in Palace/Book/Book.swift"}
     assert doc["map_commit"] == "b" * 40
     assert doc["extras"] == []
+    assert doc["reasons"] == ["coverage map at bbbbbbbbbbbb (2026-12-02T07:00:00+00:00), 3 commit(s) behind the base"]
 
 
 def test_impact_ATestClassTheMapDoesNotHold_IsSelectedAsNew(tree):
@@ -669,10 +670,22 @@ def test_impact_AFileThatReadsTheStreamingFlag_RunsTheFlagOnLeg(tree):
     assert _impact(tree, ["Palace/Settings/Prefs.swift"])["extras"] == ["streaming-on"]
 
 
-def test_impact_ALaunchFileIsSelectedNotForcedFull(tree):
+def test_impact_AFileThatRunsAtLaunch_IsFull(tree):
     doc = _impact(tree, ["Palace/Book/Book.swift"], coverage=_map(launch_files=["Palace/Book/Book.swift"]))
-    assert doc["mode"] == "selected"
-    assert any("runs at app launch" in r for r in doc["reasons"])
+    assert doc["mode"] == "full"
+    assert doc["reasons"] == ["Palace/Book/Book.swift: runs at app launch, before any test class; "
+                              "launch state is credited to no class"]
+
+
+def test_impact_AFileUsedByAFlagReader_RunsTheFlagOnLeg(tree):
+    """Prefs.swift reads the streaming flag; code it reaches only with the flag on is in no record."""
+    _write(tree, "Palace/Settings/Prefs.swift",
+           "import PalacePrefs\nstruct PrefsView { let b = Book() }\nlet x = isLCPAudiobookStreamingEnabled\n")
+    assert _impact(tree, ["Palace/Book/Book.swift"])["extras"] == ["streaming-on"]
+
+
+def test_impact_AFileNoFlagReaderUses_RunsNoFlagOnLeg(tree):
+    assert _impact(tree, ["Palace/Catalog/CatalogStore.swift"])["extras"] == []
 
 
 def test_impact_AppAndTestAndPackageChangesUnionTheirSelections(tree):
@@ -703,6 +716,10 @@ def test_impact_TheMapIsNotNeededWithoutAnAppChange(tree):
     (_map(files={"Palace/Book/Book.swift": "UsesStoreTests"}), 3, NOW, "holds no files or no classes"),
     (_map(suite_passed=False), 3, NOW, "did not pass"),
     (_map(suite_passed="true"), 3, NOW, "did not pass"),
+    (_map(suite_passed=1), 3, NOW, "did not pass"),
+    (_map(classes="BookTests"), 3, NOW, "holds no files or no classes"),
+    (_map(files=[["Palace/Book/Book.swift", ["UsesStoreTests"]]]), 3, NOW, "holds no files or no classes"),
+    (_map(date="2026-12-02T13:06:00+00:00"), 3, NOW, "in the future"),
     ({k: v for k, v in _map().items() if k != "suite_passed"}, 3, NOW, "did not pass"),
     (_map(commit="b" * 12), 3, NOW, "names no commit"),
     (_map(date="last night"), 3, NOW, "unreadable date"),
@@ -720,7 +737,7 @@ def test_impact_EachCoverageMapGuard_FailsClosed(tree, coverage, behind, now, fr
     assert len(doc["reasons"]) == 1 and fragment in doc["reasons"][0], doc["reasons"]
 
 
-@pytest.mark.parametrize("age_hours, behind", [(72, 3), (0, 150), (-0.5, 0)])
+@pytest.mark.parametrize("age_hours, behind", [(72, 3), (0, 150), (-0.5, 0), (-0.9, 0)])
 def test_impact_AMapAtEachLimit_IsUsed(tree, age_hours, behind):
     now = dt.datetime(2026, 12, 2, 7, 0, tzinfo=dt.timezone.utc) + dt.timedelta(hours=age_hours)
     assert _impact(tree, ["Palace/Book/Book.swift"], behind=behind, now=now)["mode"] == "selected"
@@ -745,3 +762,18 @@ def test_cli_impact_UsesTheMapFileAndItsDistance(tmp_path):
     assert selected["classes"]["PalaceTests/SomeTests"] == "ran code in Palace/Accounts/Library/AccountsManager.swift"
     assert run("--coverage-map", str(cov))["mode"] == "full"                         # distance unknown
     assert run("--coverage-map", str(tmp_path / "absent.json"), "--map-behind", "4")["mode"] == "full"
+
+
+def test_impact_APackageChangeBesideAnAppChange_KeepsThePackageLeg(tree):
+    doc = _impact(tree, ["Palace/Catalog/CatalogStore.swift",
+                         "Palace/Packages/PalaceLogging/Sources/PalaceLogging/L.swift"])
+    assert doc["mode"] == "selected"
+    assert "packages" in doc["extras"]
+
+
+def test_read_coverage_map_MalformedOrMissingIsNone(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json")
+    assert imp.read_coverage_map(str(bad)) is None
+    assert imp.read_coverage_map(str(tmp_path / "absent.json")) is None
+    assert imp.read_coverage_map(None) is None
