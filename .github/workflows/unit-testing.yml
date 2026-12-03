@@ -158,6 +158,36 @@ jobs:
             fi
           fi
 
+      # The impact stage reads the newest coverage map (the coverage-map job of
+      # a dispatched run on develop, scripts/ci-coverage-map.py) and how many
+      # commits the base is ahead of the map's commit. The distance is written
+      # only when the map's commit is an ancestor of the base. Any failure
+      # leaves no map or no distance, which the selector reads as `full` for
+      # an app change.
+      - name: Fetch the coverage map
+        if: ${{ github.event_name == 'pull_request' && vars.CI_TEST_SELECTION == 'impact' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          RUN=$(gh api "repos/$REPO/actions/artifacts?name=test-coverage-map&per_page=1" \
+                  --jq '.artifacts[] | select(.expired == false) | .workflow_run.id') || RUN=""
+          [ -n "$RUN" ] || { echo "no coverage map; an app change runs the full suite"; exit 0; }
+          gh run download "$RUN" --repo "$REPO" -n test-coverage-map -D coverage-map \
+            || { echo "could not download the coverage map of run $RUN"; exit 0; }
+          MAP_COMMIT=$(jq -r '.commit // empty' coverage-map/coverage-map.json) || MAP_COMMIT=""
+          BASE=$(git rev-parse HEAD^1)
+          [ -n "$MAP_COMMIT" ] || { echo "the coverage map names no commit"; exit 0; }
+          if gh api "repos/$REPO/compare/$MAP_COMMIT...$BASE" \
+                --jq 'if .status == "ahead" or .status == "identical" then .ahead_by else empty end' > map-behind.tmp \
+              && [ -s map-behind.tmp ]; then
+            mv map-behind.tmp map-behind.txt
+          fi
+          echo "coverage map of run $RUN at $MAP_COMMIT; $(cat map-behind.txt 2>/dev/null || echo 'unknown') commit(s) behind $BASE"
+
       # Writes selection/proposal-impact.json, `full` with its reasons unless
       # every changed path is understood (scripts/ci-test-impact.py). The
       # selector's file list is the files API's plus the merge commit's own
@@ -175,8 +205,11 @@ jobs:
           [ -f changed.txt ] || { echo "no changed-file list; no proposal"; exit 0; }
           git diff --name-only --no-renames HEAD^1 HEAD | cat - changed.txt | LC_ALL=C sort -u > selector-changed.txt
           git diff HEAD^1 HEAD -- Palace.xcodeproj/project.pbxproj > project.diff
+          MAP=()
+          [ -f coverage-map/coverage-map.json ] && MAP+=(--coverage-map coverage-map/coverage-map.json)
+          [ -f map-behind.txt ] && MAP+=(--map-behind "$(cat map-behind.txt)")
           python3 scripts/ci-test-impact.py propose --stage "$STAGE" --changed selector-changed.txt \
-            --pbxproj-diff project.diff --out selection/proposal-impact.json
+            --pbxproj-diff project.diff "${MAP[@]}" --out selection/proposal-impact.json
 
       # Any stage switched on needs a green, recent audit (D5 in the design):
       # red, older than 48 hours, absent or unreadable runs the full suite.

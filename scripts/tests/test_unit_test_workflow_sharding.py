@@ -296,3 +296,27 @@ def test_partial_results_of_a_crashed_shard_are_uploaded():
     assert upload["with"]["path"].rstrip("/").endswith("shard-out/partial")
     assert upload["with"]["if-no-files-found"] == "warn"
     assert upload.get("continue-on-error") is True
+
+
+def test_the_impact_stage_fetches_the_coverage_map_and_its_distance_from_the_base():
+    """A map the selector cannot read, or a distance it cannot prove, must
+    leave the flag off, so an app change runs the full suite."""
+    fetch = _changes_step("Fetch the coverage map")
+    assert fetch["if"] == ("${{ github.event_name == 'pull_request' && "
+                           "vars.CI_TEST_SELECTION == 'impact' }}")
+    assert fetch["continue-on-error"] is True
+    run = fetch["run"]
+    assert "actions/artifacts?name=test-coverage-map&per_page=1" in run
+    assert "select(.expired == false)" in run
+    assert "-n test-coverage-map -D coverage-map" in run
+    # Only an ancestor of the base has a distance; any other status writes none.
+    assert "BASE=$(git rev-parse HEAD^1)" in run
+    assert 'compare/$MAP_COMMIT...$BASE' in run
+    assert 'if .status == "ahead" or .status == "identical" then .ahead_by else empty end' in run
+    assert "mv map-behind.tmp map-behind.txt" in run
+    steps = [s.get("name") for s in _steps("changes")]
+    assert steps.index("Fetch the coverage map") < steps.index("Propose a selection")
+    propose = _changes_step("Propose a selection")["run"]
+    assert "[ -f coverage-map/coverage-map.json ] && MAP+=(--coverage-map coverage-map/coverage-map.json)" in propose
+    assert '[ -f map-behind.txt ] && MAP+=(--map-behind "$(cat map-behind.txt)")' in propose
+    assert '"${MAP[@]}"' in propose

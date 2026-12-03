@@ -6,6 +6,7 @@ line it accepts and for each way a diff can do more than add Swift files.
 """
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import json
 import subprocess
@@ -409,9 +410,11 @@ def test_propose_AnUnknownPackage_IsFull(tree):
     assert doc["mode"] == "full" and "PalaceGhost" in doc["reasons"][0]
 
 
-def test_propose_TheImpactStageDoesNotSelectAppChangesYet(tree):
+def test_propose_AnAppChangeWithoutACoverageMap_IsFull(tree):
     changes = imp.classify(["Palace/Book/Book.swift"], project_diff=None, repo=tree, relevant=set())
-    assert imp.propose("impact", changes, repo=tree)["mode"] == "full"
+    doc = imp.propose("impact", changes, repo=tree)
+    assert doc["mode"] == "full"
+    assert doc["reasons"] == ["app source change: the coverage map is absent or unreadable"]
 
 
 def test_propose_ABrokenSafetySetFailsTheSelector(tree):
@@ -598,3 +601,147 @@ def test_cli_reference_map_WritesTheMapForTheTree(tmp_path):
     doc = json.loads(out.read_text())
     assert doc["kind"] == "reference"
     assert doc["files"]["Palace/Accounts/Library/AccountsManager.swift"], "many tests name AccountsManager"
+
+
+
+# --------------------------------------------------------------------------
+# The impact stage: app changes through the coverage and reference maps
+# --------------------------------------------------------------------------
+
+NOW = dt.datetime(2026, 12, 2, 12, 0, tzinfo=dt.timezone.utc)
+MAP_CLASSES = ["BookTests", "ImportsNetworkTests", "SignInFlowTests", "UsesPrefsTests", "UsesStoreTests"]
+
+
+def _map(**over):
+    doc = {"schema": 1, "kind": "coverage", "commit": "b" * 40, "date": "2026-12-02T07:00:00+00:00",
+           "suite_passed": True, "classes": list(MAP_CLASSES), "launch_files": [],
+           "files": {"Palace/Book/Book.swift": ["UsesStoreTests"],
+                     "Palace/Catalog/CatalogStore.swift": ["UsesStoreTests"],
+                     "Palace/Settings/Prefs.swift": []}}
+    doc.update(over)
+    return doc
+
+
+def _impact(tree, paths, coverage=None, behind=3, now=NOW):
+    changes = imp.classify(paths, project_diff=None, repo=tree, relevant=set())
+    return imp.propose("impact", changes, repo=tree, coverage=_map() if coverage is None else coverage,
+                       map_behind=behind, now=now)
+
+
+def test_impact_AnAppChange_SelectsCoverageAndReferenceClassesPlusTheSafetySet(tree):
+    doc = _impact(tree, ["Palace/Book/Book.swift"])
+    assert doc["mode"] == "selected"
+    assert doc["classes"] == {
+        "PalaceTests/BookTests": "names Book, declared in Palace/Book/Book.swift",
+        "PalaceTests/SignInFlowTests": "safety set: class SignIn",
+        "PalaceTests/UsesStoreTests": "ran code in Palace/Book/Book.swift"}
+    assert doc["map_commit"] == "b" * 40
+    assert doc["extras"] == []
+
+
+def test_impact_ATestClassTheMapDoesNotHold_IsSelectedAsNew(tree):
+    doc = _impact(tree, ["Palace/Book/Book.swift"],
+                  coverage=_map(classes=[c for c in MAP_CLASSES if c != "ImportsNetworkTests"]))
+    assert doc["classes"]["PalaceTests/ImportsNetworkTests"] == "not in the coverage map at bbbbbbbbbbbb"
+
+
+def test_impact_AFileMissingFromTheCoverageMap_IsFull(tree):
+    _write(tree, "Palace/Book/Shelf.swift", "struct Shelf {}\n")
+    doc = _impact(tree, ["Palace/Book/Shelf.swift"])
+    assert doc["mode"] == "full"
+    assert doc["reasons"] == ["Palace/Book/Shelf.swift: not in the coverage map (a new file, or no compiled code)"]
+
+
+def test_impact_AFileMissingFromTheReferenceMap_IsFull(tree):
+    _write(tree, "Palace/Book/Glue.swift", "import Foundation\n")
+    doc = _impact(tree, ["Palace/Book/Glue.swift"],
+                  coverage=_map(files={**_map()["files"], "Palace/Book/Glue.swift": ["BookTests"]}))
+    assert doc["mode"] == "full"
+    assert doc["reasons"] == ["Palace/Book/Glue.swift: declares no name the reference map can follow"]
+
+
+def test_impact_AFileNoClassReached_StillSelectsItsReferencesAndTheSafetySet(tree):
+    doc = _impact(tree, ["Palace/Settings/Prefs.swift"])
+    assert set(doc["classes"]) == {"PalaceTests/UsesPrefsTests", "PalaceTests/SignInFlowTests"}
+
+
+def test_impact_AFileThatReadsTheStreamingFlag_RunsTheFlagOnLeg(tree):
+    assert _impact(tree, ["Palace/Settings/Prefs.swift"])["extras"] == ["streaming-on"]
+
+
+def test_impact_ALaunchFileIsSelectedNotForcedFull(tree):
+    doc = _impact(tree, ["Palace/Book/Book.swift"], coverage=_map(launch_files=["Palace/Book/Book.swift"]))
+    assert doc["mode"] == "selected"
+    assert any("runs at app launch" in r for r in doc["reasons"])
+
+
+def test_impact_AppAndTestAndPackageChangesUnionTheirSelections(tree):
+    doc = _impact(tree, ["Palace/Settings/Prefs.swift", "PalaceTests/BookTests.swift",
+                         "Palace/Packages/PalaceNetwork/Sources/PalaceNetwork/N.swift"])
+    assert {"PalaceTests/UsesPrefsTests", "PalaceTests/BookTests", "PalaceTests/ImportsNetworkTests",
+            "PalaceTests/SignInFlowTests"} <= set(doc["classes"])
+
+
+def test_impact_AFullTriggerBesideAnAppChange_IsFull(tree):
+    doc = _impact(tree, ["Palace/Book/Book.swift", "Palace/Info.plist"])
+    assert doc["mode"] == "full"
+
+
+def test_impact_TheMapIsNotNeededWithoutAnAppChange(tree):
+    changes = imp.classify(["PalaceTests/BookTests.swift"], project_diff=None, repo=tree, relevant=set())
+    doc = imp.propose("impact", changes, repo=tree, coverage=None, map_behind=None, now=NOW)
+    assert doc["mode"] == "selected" and "map_commit" not in doc
+
+
+@pytest.mark.parametrize("coverage, behind, now, fragment", [
+    (None, 3, NOW, "is absent or unreadable"),
+    ([], 3, NOW, "is not a schema-1 coverage map"),
+    (_map(kind="reference"), 3, NOW, "is not a schema-1 coverage map"),
+    (_map(schema=2), 3, NOW, "is not a schema-1 coverage map"),
+    (_map(files={}), 3, NOW, "holds no files or no classes"),
+    (_map(classes=[]), 3, NOW, "holds no files or no classes"),
+    (_map(files={"Palace/Book/Book.swift": "UsesStoreTests"}), 3, NOW, "holds no files or no classes"),
+    (_map(suite_passed=False), 3, NOW, "did not pass"),
+    (_map(suite_passed="true"), 3, NOW, "did not pass"),
+    ({k: v for k, v in _map().items() if k != "suite_passed"}, 3, NOW, "did not pass"),
+    (_map(commit="b" * 12), 3, NOW, "names no commit"),
+    (_map(date="last night"), 3, NOW, "unreadable date"),
+    (_map(date="2026-12-02T07:00:00"), 3, NOW, "no time zone"),
+    (_map(), 3, NOW + dt.timedelta(hours=72, minutes=1, seconds=-5 * 3600), "hours old"),
+    (_map(date="2026-12-02T14:00:00+00:00"), 3, NOW, "in the future"),
+    (_map(), None, NOW, "unknown number of commits"),
+    (_map(), -1, NOW, "unknown number of commits"),
+    (_map(), 151, NOW, "151 commits behind"),
+])
+def test_impact_EachCoverageMapGuard_FailsClosed(tree, coverage, behind, now, fragment):
+    changes = imp.classify(["Palace/Book/Book.swift"], project_diff=None, repo=tree, relevant=set())
+    doc = imp.propose("impact", changes, repo=tree, coverage=coverage, map_behind=behind, now=now)
+    assert doc["mode"] == "full"
+    assert len(doc["reasons"]) == 1 and fragment in doc["reasons"][0], doc["reasons"]
+
+
+@pytest.mark.parametrize("age_hours, behind", [(72, 3), (0, 150), (-0.5, 0)])
+def test_impact_AMapAtEachLimit_IsUsed(tree, age_hours, behind):
+    now = dt.datetime(2026, 12, 2, 7, 0, tzinfo=dt.timezone.utc) + dt.timedelta(hours=age_hours)
+    assert _impact(tree, ["Palace/Book/Book.swift"], behind=behind, now=now)["mode"] == "selected"
+
+
+def test_cli_impact_UsesTheMapFileAndItsDistance(tmp_path):
+    changed = tmp_path / "changed.txt"
+    changed.write_text("Palace/Accounts/Library/AccountsManager.swift\n")
+    cov = tmp_path / "map.json"
+    date = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+    cov.write_text(json.dumps(_map(date=date, files={"Palace/Accounts/Library/AccountsManager.swift": ["SomeTests"]})))
+
+    def run(*extra):
+        out = tmp_path / "p.json"
+        r = subprocess.run([sys.executable, str(SCRIPT), "propose", "--stage", "impact", "--changed", str(changed),
+                            "--out", str(out), *extra], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        return json.loads(out.read_text())
+
+    selected = run("--coverage-map", str(cov), "--map-behind", "4")
+    assert selected["mode"] == "selected"
+    assert selected["classes"]["PalaceTests/SomeTests"] == "ran code in Palace/Accounts/Library/AccountsManager.swift"
+    assert run("--coverage-map", str(cov))["mode"] == "full"                         # distance unknown
+    assert run("--coverage-map", str(tmp_path / "absent.json"), "--map-behind", "4")["mode"] == "full"

@@ -164,8 +164,8 @@ def translation_units(covmap: bytes) -> dict[int, list[str]]:
 def source_root(units: dict[int, list[str]]) -> str:
     """-> the compilation directory that holds the most of the units' files."""
     files = [absolute(u[0], f) for u in units.values() for f in u[1:]]
-    # An empty root ("/") or any parent of the checkout would hold every
-    # file; such a root is not a checkout.
+    # An empty root ("/") would hold every file, so it is never chosen. A
+    # parent of the checkout could still win; --source-root overrides.
     roots = {u[0].rstrip("/") for u in units.values()} - {""}
     if not roots:
         raise MapError("__llvm_covmap holds no file list")
