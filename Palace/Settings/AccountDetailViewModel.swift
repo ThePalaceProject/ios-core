@@ -146,6 +146,14 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     /// SignInModalView for re-auth flows triggered by 401 responses.
     var forceReauthMode: Bool = false
 
+    /// Called when a sign-in started on this page completes, with the
+    /// account's resulting state. The re-auth sheet closes on it.
+    var onSignInCompleted: ((TPPAccountAuthState) -> Void)?
+
+    /// Set when a sign-in made on this page completes. Until then the re-auth
+    /// sheet keeps its sign-in form (see `displaysSignedIn`).
+    private var signInCompletedOnThisPage = false
+
     convenience init(libraryAccountID: String, appContainer: AppContainer) {
         self.init(
             libraryAccountID: libraryAccountID,
@@ -629,7 +637,7 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     private func accountDidChange() {
         let snapshot = credentialSnapshotProvider(libraryAccountID)
 
-        let newSignedIn = Self.showsSignedIn(snapshot, forceReauthMode: forceReauthMode)
+        let newSignedIn = displaysSignedIn(snapshot)
 
         let stateChanged = isSignedIn != newSignedIn
         if stateChanged {
@@ -651,6 +659,18 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     static func showsSignedIn(_ snapshot: TPPUserAccount.CredentialSnapshot, forceReauthMode: Bool) -> Bool {
         guard snapshot.hasCredentials, snapshot.authState != .loggedOut else { return false }
         return !(forceReauthMode && snapshot.authState == .credentialsStale)
+    }
+
+    /// `showsSignedIn` for this page. Once the re-auth sheet offers its form,
+    /// it keeps the form until a sign-in made on it completes: another request
+    /// the server accepts can mark the refused credentials signed in again,
+    /// and the patron must still be able to enter new ones.
+    private func displaysSignedIn(_ snapshot: TPPUserAccount.CredentialSnapshot) -> Bool {
+        let signedIn = Self.showsSignedIn(snapshot, forceReauthMode: forceReauthMode)
+        if forceReauthMode, signedIn, !isSignedIn, !signInCompletedOnThisPage {
+            return false
+        }
+        return signedIn
     }
 
     private func applySignedInState(_ signedIn: Bool, snapshot: TPPUserAccount.CredentialSnapshot) {
@@ -678,7 +698,7 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     /// if the signed-in state changed; otherwise the page is left as it is.
     func refreshSignInState() {
         let snapshot = credentialSnapshotProvider(libraryAccountID)
-        let signedIn = Self.showsSignedIn(snapshot, forceReauthMode: forceReauthMode)
+        let signedIn = displaysSignedIn(snapshot)
 
         if signedIn != isSignedIn {
             applySignedInState(signedIn, snapshot: snapshot)
@@ -830,7 +850,9 @@ extension AccountDetailViewModel: @preconcurrency TPPSignInOutBusinessLogicUIDel
         signInTimeoutTask = nil
         isLoading = false
         isSigningOut = false
+        signInCompletedOnThisPage = true
         accountDidChange()
+        onSignInCompleted?(credentialSnapshotProvider(libraryAccountID).authState)
     }
 
     func businessLogic(_ logic: TPPSignInBusinessLogic, didEncounterValidationError error: Error?, userFriendlyErrorTitle title: String?, andMessage message: String?) {

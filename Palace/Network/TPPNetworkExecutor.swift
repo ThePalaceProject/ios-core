@@ -216,6 +216,31 @@ struct RefreshOutcomeBox: @unchecked Sendable {
     static let defaultTokenRefreshWatchdogSeconds: TimeInterval = 75
     var tokenRefreshWatchdogSeconds: TimeInterval = TPPNetworkExecutor.defaultTokenRefreshWatchdogSeconds
 
+    /// The clock for the pause after a failed token request. Replaceable so
+    /// tests can move time instead of waiting.
+    var now: @Sendable () -> Date = { Date() }
+
+    /// How long token requests wait after one failed without a refusal.
+    static let tokenRefreshPauseAfterFailure: TimeInterval = 60
+
+    /// A token request that failed for a reason worth waiting out: a network
+    /// error, or a status the token request itself retries (408, 429, 5xx).
+    /// Any other failure (another 4xx, or a local one such as the account
+    /// having changed) is not a reason to hold the next request.
+    static func isServerOrNetworkFailure(_ error: NSError) -> Bool {
+        if error.domain == NSURLErrorDomain { return true }
+        guard error.domain == TokenRequest.httpErrorDomain else { return false }
+        return error.code == 408 || error.code == 429 || (500...599).contains(error.code)
+    }
+
+    /// Identifies a barcode and PIN without keeping them, for the refusal memory.
+    private static func credentialsKey(username: String, password: String) -> Int {
+        var hasher = Hasher()
+        hasher.combine(username)
+        hasher.combine(password)
+        return hasher.finalize()
+    }
+
     /// Shows the sign-in sheet after the token endpoint refuses the stored
     /// credentials. Replaceable so tests can observe whether it ran; the
     /// container is read only when it is called, never during init.
@@ -964,6 +989,24 @@ extension TPPNetworkExecutor {
                 return
             }
 
+            let accountKey = capturedAccountId ?? self.accountsManager.currentAccountId ?? ""
+            let credentialsKey = Self.credentialsKey(username: username, password: password)
+            if let hold = await self.tokenCoordinator.hold(account: accountKey, credentials: credentialsKey, now: self.now()) {
+                // Nothing is sent, nothing is marked and no sheet opens: the
+                // refusal or failure this repeats already did that once.
+                Log.info(#file, "Token refresh not sent for account \(capturedAccountId ?? "current"): \(hold == .refused ? "these credentials were refused" : "waiting after a failed request")")
+                await self.tokenCoordinator.releaseSlot(ownedBy: refreshGeneration)
+                let error = NSError(domain: TPPErrorLogger.clientDomain,
+                                    code: hold == .refused ? TPPErrorCode.invalidCredentials.rawValue : TPPErrorCode.responseFail.rawValue,
+                                    userInfo: [NSLocalizedDescriptionKey: "Token refresh not sent"])
+                if let ownTask {
+                    self.failQueuedRetry(ownTask, error: error)
+                } else {
+                    completionBox?.call(NYPLResult.failure(error, nil))
+                }
+                return
+            }
+
             let authType = snapshot.authDefinition?.authType.rawValue ?? "unknown"
             Log.info(#file, "Refreshing token for auth type: \(authType), account: \(capturedAccountId ?? "current")")
 
@@ -1069,8 +1112,15 @@ extension TPPNetworkExecutor {
                         Log.error(#file, "Failed to refresh token with error: \(error.localizedDescription)")
 
                         let failedTasks = await self.tokenCoordinator.finish(ownedBy: refreshGeneration) ?? []
+                        let refused = (error as NSError).code == 401
+                        if refused {
+                            await self.tokenCoordinator.recordRefusal(account: accountKey, credentials: credentialsKey)
+                        } else if Self.isServerOrNetworkFailure(error as NSError) {
+                            await self.tokenCoordinator.recordFailure(
+                                account: accountKey, until: self.now().addingTimeInterval(Self.tokenRefreshPauseAfterFailure))
+                        }
 
-                        if let nsError = error as? NSError, nsError.code == 401 {
+                        if refused {
                             Log.info(#file, "Token refresh failed due to invalid credentials - marking credentials stale for account \(capturedAccountId ?? "current")")
                             await MainActor.run {
                                 // capturedAccountId is bound at refresh-start time by the closure
@@ -1138,6 +1188,7 @@ extension TPPNetworkExecutor {
 
             switch result {
             case .success(let tokenResponse):
+                await self.tokenCoordinator.recordSuccess(account: accountId ?? self.accountsManager.currentAccountId ?? "")
                 let targetAccount = self.accountsManager.userAccount(for: accountId ?? self.accountsManager.currentAccountId ?? "")
                 targetAccount.setAuthToken(
                     tokenResponse.accessToken,

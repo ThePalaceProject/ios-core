@@ -1571,6 +1571,219 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         return (live, liveLog, probeLog)
     }
 
+    // MARK: - Refused and failed refreshes are remembered
+    //
+    // Each token request is a sign-in against the library's catalog system.
+    // After the library refuses the stored barcode and PIN, sending them again
+    // on every request only repeats the refusal and the sign-in prompt.
+
+    /// Counts token requests and answers them with `status`, which a test
+    /// may change to switch the server's answer.
+    private func stubTokenEndpoint(status initial: Int) -> (posts: LockIsolated<Int>, status: LockIsolated<Int>) {
+        let tokenPosts = LockIsolated(0)
+        let status = LockIsolated(initial)
+        HTTPStubURLProtocol.register { @Sendable [tokenURL] request in
+            guard request.url == tokenURL else { return nil }
+            tokenPosts.withValue { $0 += 1 }
+            let code = status.value
+            let body = code == 200 ? Self.tokenResponseJSON(accessToken: "fresh") : Data("denied".utf8)
+            return .init(statusCode: code, headers: nil, body: body)
+        }
+        return (tokenPosts, status)
+    }
+
+    /// Runs one refresh with no task and returns when its completion has run
+    /// (every outcome calls it once), with the error it failed with, if any.
+    @discardableResult
+    private func refreshOnce() async -> NSError? {
+        await withCheckedContinuation { (finished: CheckedContinuation<NSError?, Never>) in
+            executor.refreshTokenAndResume(task: nil, accountId: nil) { @Sendable result in
+                if case .failure(let error, _) = result {
+                    finished.resume(returning: error as NSError)
+                } else {
+                    finished.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    /// A token request the patron's sign-in sends, with the stored barcode and PIN.
+    private func signInTokenRequest() async {
+        await withCheckedContinuation { (finished: CheckedContinuation<Void, Never>) in
+            executor.executeTokenRefresh(username: "user-12345", password: "1234", tokenURL: tokenURL) { _ in
+                finished.resume()
+            }
+        }
+    }
+
+    func testRefreshRefused_ThenTenRequests_SendsOneTokenPost() async throws {
+        let tokenPosts = stubTokenEndpoint(status: 401).posts
+
+        for _ in 1...10 { await refreshOnce() }
+        let held = await refreshOnce()
+
+        XCTAssertEqual(tokenPosts.value, 1, "the refused barcode and PIN were sent again")
+        XCTAssertEqual(userAccount.authState, .credentialsStale)
+        XCTAssertEqual(held?.code, TPPErrorCode.invalidCredentials.rawValue,
+                       "a request held for refused credentials fails as invalid credentials")
+    }
+
+    func testRefreshRefused_ThenSignIn_ClearsRefusalAndRefreshes() async throws {
+        let tokenPosts = stubTokenEndpoint(status: 401).posts
+        await refreshOnce()
+
+        // The patron signs in again with a different PIN.
+        userAccount._credentials = .token(authToken: "stale-token", barcode: "user-12345", pin: "5678",
+                                          expirationDate: Date().addingTimeInterval(3600))
+        await refreshOnce()
+
+        XCTAssertEqual(tokenPosts.value, 2, "new credentials are sent once")
+    }
+
+    /// A failure that is neither a refusal nor a server or network error (here
+    /// a 403) is not waited out: the next refresh is sent.
+    func testTokenRequestRejectedWithOtherStatus_DoesNotPause() async throws {
+        executor.now = { Date(timeIntervalSince1970: 1_000_000) }
+        let tokenPosts = stubTokenEndpoint(status: 403).posts
+        await refreshOnce()
+        let afterFirst = tokenPosts.value
+
+        await refreshOnce()
+
+        XCTAssertEqual(tokenPosts.value, afterFirst * 2, "the refresh after a 403 was held as if the server were down")
+    }
+
+    /// Only a network error or a status the token request retries is waited out.
+    func testIsServerOrNetworkFailure_ClassifiesTheTokenRequestErrors() {
+        let domain = TokenRequest.httpErrorDomain
+        XCTAssertTrue(TPPNetworkExecutor.isServerOrNetworkFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)))
+        for code in [408, 429, 500, 599] {
+            XCTAssertTrue(TPPNetworkExecutor.isServerOrNetworkFailure(NSError(domain: domain, code: code)), "\(code)")
+        }
+        for code in [400, 403, 404, 499, 600] {
+            XCTAssertFalse(TPPNetworkExecutor.isServerOrNetworkFailure(NSError(domain: domain, code: code)), "\(code)")
+        }
+        XCTAssertFalse(TPPNetworkExecutor.isServerOrNetworkFailure(
+            NSError(domain: TPPErrorLogger.clientDomain, code: TPPErrorCode.invalidCredentials.rawValue)),
+                       "a local invalid-credentials failure (the account changed) is not a server failure")
+    }
+
+    /// A different barcode is new credentials too, not only a different PIN.
+    func testRefreshRefused_ThenBarcodeChanges_Refreshes() async throws {
+        let tokenPosts = stubTokenEndpoint(status: 401).posts
+        await refreshOnce()
+
+        userAccount._credentials = .token(authToken: "stale-token", barcode: "user-67890", pin: "1234",
+                                          expirationDate: Date().addingTimeInterval(3600))
+        await refreshOnce()
+
+        XCTAssertEqual(tokenPosts.value, 2)
+    }
+
+    /// A token request that succeeds (the patron signed in again with the same
+    /// barcode and PIN, now that the library answers) ends the refusal.
+    func testTokenRequestSucceeds_AfterRefusal_RefreshesAgain() async throws {
+        let stub = stubTokenEndpoint(status: 401)
+        await refreshOnce()
+
+        stub.status.value = 200
+        await signInTokenRequest()
+        await refreshOnce()
+
+        XCTAssertEqual(stub.posts.value, 3, "the refresh after a successful sign-in was held as refused")
+    }
+
+    /// A token request that succeeds also ends the pause after a server error.
+    func testTokenRequestSucceeds_DuringPause_RefreshesAgain() async throws {
+        executor.now = { Date(timeIntervalSince1970: 1_000_000) }
+        let stub = stubTokenEndpoint(status: 500)
+        await refreshOnce()
+        let afterFailure = stub.posts.value
+
+        stub.status.value = 200
+        await signInTokenRequest()
+        await refreshOnce()
+
+        XCTAssertEqual(stub.posts.value, afterFailure + 2, "the refresh after a successful sign-in was held by the pause")
+    }
+
+    func testTransientTokenFailure_BacksOffBeforeNextPost() async throws {
+        let clock = LockIsolated(Date(timeIntervalSince1970: 1_000_000))
+        executor.now = { clock.value }
+        let tokenPosts = stubTokenEndpoint(status: 500).posts
+
+        // One refresh may send the request more than once (the token request
+        // retries a server error itself); count per refresh, not per request.
+        await refreshOnce()
+        let firstRefresh = tokenPosts.value
+        XCTAssertGreaterThan(firstRefresh, 0)
+        let held = await refreshOnce()
+        XCTAssertEqual(tokenPosts.value, firstRefresh, "a second refresh went out straight after a server error")
+        XCTAssertEqual(held?.code, TPPErrorCode.responseFail.rawValue,
+                       "a request held during the pause fails as a server failure, not as refused credentials")
+
+        clock.withValue { $0 = $0.addingTimeInterval(TPPNetworkExecutor.tokenRefreshPauseAfterFailure) }
+        await refreshOnce()
+        XCTAssertGreaterThan(tokenPosts.value, firstRefresh, "the token request is tried again once the pause is over")
+    }
+
+    /// The loop seen with a library-server outage inside the refresh window:
+    /// each request refreshes early, the refusal marks the account stale, the
+    /// request itself succeeds with the old token and marks it signed in again,
+    /// and that change starts the My Books and Holds syncs, whose requests
+    /// refresh early again. The refusal must hold across the heal.
+    func testRefusedEarlyRefresh_ThenHealAndSyncRequests_SendsOneTokenPost() async throws {
+        userAccount._credentials = .token(authToken: "stale-token", barcode: "user-12345", pin: "1234",
+                                          expirationDate: Date().addingTimeInterval(120))
+        let url = try libraryURL()
+        let tokenPosts = LockIsolated(0)
+        HTTPStubURLProtocol.register { @Sendable [tokenURL] request in
+            if request.url == tokenURL {
+                tokenPosts.withValue { $0 += 1 }
+                return .init(statusCode: 401, headers: nil, body: Data("denied".utf8))
+            }
+            guard request.url == url else { return nil }
+            return .init(statusCode: 200, headers: nil, body: Data("loans".utf8))
+        }
+
+        // The first request, then one request per sync that its heal starts.
+        for _ in 1...5 {
+            let log = CompletionLog()
+            _ = executor.executeRequest(executor.request(for: url), enableTokenRefresh: true,
+                                        accountId: nil) { @Sendable result in log.record(result) }
+            let delivered = await awaitSemaphore(log.delivered, timeout: .now() + 10.0)
+            XCTAssertEqual(delivered, .success, "the caller was never completed")
+            await drainRefreshAndDelivery()
+            XCTAssertEqual(userAccount.authState, .loggedIn, "the request with the old token marks the account signed in")
+        }
+
+        XCTAssertEqual(tokenPosts.value, 1, "each sync after the heal sent the refused barcode and PIN again")
+        XCTAssertEqual(userAccount.markCredentialsStaleCallCount, 1,
+                       "a remembered refusal marked the account stale again, so the heal starts another sync")
+    }
+
+    /// The sign-in sheet opens once for a refusal. Requests that get a 401
+    /// afterwards (after the patron closed the sheet) do not open it again.
+    func testSheetCancelled_ThenBackground401_DoesNotRepresent() async throws {
+        let sheets = LockIsolated(0)
+        executor.presentSignInAfterRefusedRefresh = { sheets.withValue { $0 += 1 } }
+        let url = try libraryURL()
+        let (_, tokenHits) = stub401ThenOK(at: url, tokenStatus: 401)
+        await refreshOnce()
+        await drainRefreshAndDelivery()
+        XCTAssertEqual(sheets.value, 1)
+
+        let log = CompletionLog()
+        _ = executor.executeRequest(executor.request(for: url), enableTokenRefresh: false,
+                                    accountId: nil) { @Sendable result in log.record(result) }
+        let delivered = await awaitSemaphore(log.delivered, timeout: .now() + 10.0)
+        XCTAssertEqual(delivered, .success, "the caller was never completed")
+        await drainRefreshAndDelivery()
+
+        XCTAssertEqual(sheets.value, 1, "a background 401 opened the sign-in sheet again")
+        XCTAssertEqual(tokenHits.value, 1, "the refused credentials were sent again")
+    }
+
     /// A refused refresh started for another session's task (the background
     /// download path) must not fail the executor's live request that happens
     /// to share its identifier. The other task is left running for its own session.

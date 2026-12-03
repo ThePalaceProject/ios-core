@@ -26,14 +26,18 @@ struct AccountDetailView: View {
     /// Used when presenting for re-authentication (e.g., from borrow flow after 401).
     private let forceReauthMode: Bool
     private let settings: TPPSettings
+    /// Called when a sign-in made on this page completes, with the account's state.
+    private let onSignInCompleted: ((TPPAccountAuthState) -> Void)?
 
-    init(libraryAccountID: String, appContainer: AppContainer, forceReauthMode: Bool = false) {
+    init(libraryAccountID: String, appContainer: AppContainer, forceReauthMode: Bool = false,
+         onSignInCompleted: ((TPPAccountAuthState) -> Void)? = nil) {
         _viewModel = StateObject(wrappedValue: AccountDetailViewModel(
             libraryAccountID: libraryAccountID,
             appContainer: appContainer
         ))
         self.forceReauthMode = forceReauthMode
         self.settings = appContainer.settings
+        self.onSignInCompleted = onSignInCompleted
     }
 
     var body: some View {
@@ -49,6 +53,7 @@ struct AccountDetailView: View {
             })
             .onAppear {
                 viewModel.forceReauthMode = forceReauthMode
+                viewModel.onSignInCompleted = onSignInCompleted
                 viewModel.refreshSignInState()
             }
             .task {
