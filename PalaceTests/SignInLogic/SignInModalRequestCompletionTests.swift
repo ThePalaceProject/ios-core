@@ -9,6 +9,7 @@
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 
+import Combine
 import XCTest
 @testable import Palace
 
@@ -70,4 +71,25 @@ final class SignInModalRequestCompletionTests: XCTestCase {
         XCTAssertEqual(completions, 2, "A request that never completes leaves the presenter busy, and it then ignores every later request")
         XCTAssertNil(presenter.presentationState)
     }
+
+    /// The presenter reports a sheet as up from the request until the sheet has
+    /// closed; the book page holds its half-sheet on this signal.
+    func testSheetPresenter_isPresentingPublisher_followsTheSheetFromRequestToClose() {
+        var closeSheet: (() -> Void)?
+        let presenter = SignInModalSheetPresenter(
+            appContainer: container,
+            currentAccountIDProvider: { "is-presenting" },
+            needsAuthProvider: { _ in true },
+            driver: { _, _, completion in closeSheet = completion })
+        var values: [Bool] = []
+        let watch = presenter.isPresentingPublisher.sink { values.append($0) }
+        defer { watch.cancel() }
+
+        presenter.presentSignInModalForCurrentAccount(completion: nil)
+        XCTAssertEqual(values, [false, true])
+
+        closeSheet?()
+        XCTAssertEqual(values, [false, true, false])
+    }
+
 }
