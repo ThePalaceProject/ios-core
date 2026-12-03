@@ -164,7 +164,9 @@ def translation_units(covmap: bytes) -> dict[int, list[str]]:
 def source_root(units: dict[int, list[str]]) -> str:
     """-> the compilation directory that holds the most of the units' files."""
     files = [absolute(u[0], f) for u in units.values() for f in u[1:]]
-    roots = {u[0].rstrip("/") for u in units.values()}
+    # An empty root ("/") or any parent of the checkout would hold every
+    # file; such a root is not a checkout.
+    roots = {u[0].rstrip("/") for u in units.values()} - {""}
     if not roots:
         raise MapError("__llvm_covmap holds no file list")
     return max(sorted(roots), key=lambda r: sum(1 for f in files if f.startswith(r + "/")))
@@ -187,13 +189,14 @@ def function_files(covfun: bytes, units: dict[int, list[str]], root: str) -> dic
         if unit is None:
             raise MapError(f"a function names a file list {files_ref:#x} that __llvm_covmap does not hold")
         n, j = _uleb(body, 0)
+        out.setdefault(name_ref, set())
         for _ in range(n):
             idx, j = _uleb(body, j)
             if not 0 < idx < len(unit):
                 raise MapError(f"a function names file {idx} of a {len(unit)}-entry list")
             rel = relative(root, absolute(unit[0], unit[idx]))
             if rel:
-                out.setdefault(name_ref, set()).add(rel)
+                out[name_ref].add(rel)
     return out
 
 
@@ -222,7 +225,9 @@ class Binary:
         for name_ref, first, count in function_counters(data_addr, data, counters_addr):
             if first < 0 or first + count > self.counter_count:
                 raise MapError(f"a function's counters {first}..{first + count} are outside the section")
-            owned = frozenset(files.get(name_ref, ()))
+            # None: the function has no coverage record, so its hits are
+            # counted as unowned. An empty set: its code is outside the root.
+            owned = frozenset(files[name_ref]) if name_ref in files else None
             for k in range(first, first + count):
                 self.owner[k] = owned
         self.all_files = sorted(set().union(*files.values())) if files else []
@@ -246,7 +251,7 @@ def read_record(path: Path, uuid: str, counter_count: int) -> set[int]:
                                f"{m.group(2)} counters, not {uuid} with {counter_count}")
             headers += 1
         elif line.strip():
-            if not line.isdigit() or int(line) >= counter_count:
+            if not re.fullmatch(r"[0-9]+", line) or int(line) >= counter_count:
                 raise MapError(f"{path.name}:{n}: {line!r} is not a counter index")
             if not headers:
                 raise MapError(f"{path.name}:{n}: an index before any header")
@@ -261,8 +266,12 @@ def build(binary: Binary, records: Path | list[Path], *, commit: str, date: str,
     """-> the map. `records` may be several directories (one per shard); a
     class or the launch record found in more than one is the union of them."""
     dirs = [records] if isinstance(records, Path) else list(records)
-    if not any((d / f"{LAUNCH}.idx").is_file() for d in dirs):
-        raise MapError(f"no {LAUNCH}.idx in {', '.join(map(str, dirs))}; the observer did not run")
+    # Every shard's test process writes a launch record first, so a directory
+    # without one is a shard whose observer did not run; its classes would be
+    # missing from the map.
+    missing = [str(d) for d in dirs if not (d / f"{LAUNCH}.idx").is_file()]
+    if not dirs or missing:
+        raise MapError(f"no {LAUNCH}.idx in {', '.join(missing) or 'any directory'}; the observer did not run")
     indices: dict[str, set[int]] = {}
     for d in dirs:
         for path in sorted(d.glob("*.idx")):

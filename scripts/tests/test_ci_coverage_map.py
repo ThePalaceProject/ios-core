@@ -316,3 +316,90 @@ def test_build_needs_a_launch_record_in_some_shard(tmp_path):
     record(a, "AlphaTests", [0])
     with pytest.raises(cmap.MapError, match="_launch.idx"):
         cmap.build(load(), [a, b], commit=COMMIT, date="d", suite_passed=True)
+
+
+def test_build_needs_a_launch_record_in_every_shard(tmp_path, records):
+    """A shard directory without one is a shard whose observer did not run."""
+    empty = tmp_path / "shard2"
+    empty.mkdir()
+    record(records, "AlphaTests", [0])
+    with pytest.raises(cmap.MapError, match="shard2"):
+        cmap.build(load(), [records, empty], commit=COMMIT, date="d", suite_passed=True)
+
+
+def test_binary_function_without_a_coverage_record_owns_none():
+    raw = bytearray(binary(FUNCS, UNITS))
+    covfun = cmap.read_macho(bytes(raw))[1][("__LLVM_COV", "__llvm_covfun")][1]
+    at = bytes(raw).find(covfun)
+    # Rename the first coverage record (alpha) so no profile record matches it.
+    struct.pack_into("<Q", raw, at, 12345)
+    b = cmap.Binary(bytes(raw))
+    assert b.owner[0] is None and b.owner[1] is None
+    assert b.owner[2] == {"Palace/B.swift"}
+
+
+def test_build_counts_hits_on_a_function_with_no_coverage_record(records):
+    raw = bytearray(binary(FUNCS, UNITS))
+    covfun = cmap.read_macho(bytes(raw))[1][("__LLVM_COV", "__llvm_covfun")][1]
+    struct.pack_into("<Q", raw, bytes(raw).find(covfun), 12345)
+    record(records, "AlphaTests", [0, 1, 5])
+
+    doc = cmap.build(cmap.Binary(bytes(raw)), records, commit=COMMIT, date="d", suite_passed=True)
+
+    assert doc["unowned_counters"] == 2
+    assert doc["files"]["Palace/C.swift"] == ["AlphaTests"]
+
+
+@pytest.mark.parametrize("ids", [[0], [3], [9]])
+def test_binary_with_a_file_index_outside_its_list_fails(ids):
+    with pytest.raises(cmap.MapError, match="names file"):
+        cmap.Binary(binary([("alpha", 1, "app", ids)], {"app": UNITS["app"]}))
+
+
+def test_binary_whose_function_names_an_absent_file_list_fails():
+    raw = bytearray(binary(FUNCS, UNITS))
+    covfun = cmap.read_macho(bytes(raw))[1][("__LLVM_COV", "__llvm_covfun")][1]
+    at = bytes(raw).find(covfun)
+    struct.pack_into("<Q", raw, at + 20, 999)   # FilenamesRef of the first record
+    with pytest.raises(cmap.MapError, match="does not hold"):
+        cmap.Binary(bytes(raw))
+
+
+def _shift_first_counter_ptr(delta):
+    raw = bytearray(binary(FUNCS, UNITS))
+    data = cmap.read_macho(bytes(raw))[1][("__DATA", "__llvm_prf_data")][1]
+    at = bytes(raw).find(data)
+    struct.pack_into("<q", raw, at + 16, struct.unpack_from("<q", raw, at + 16)[0] + delta)
+    return bytes(raw)
+
+
+def test_binary_whose_record_points_between_counters_fails():
+    with pytest.raises(cmap.MapError, match="between counters"):
+        cmap.Binary(_shift_first_counter_ptr(4))
+
+
+def test_binary_whose_record_points_before_the_counters_fails():
+    with pytest.raises(cmap.MapError, match="outside the section"):
+        cmap.Binary(_shift_first_counter_ptr(-8))
+
+
+def test_binary_with_an_old_coverage_mapping_version_fails():
+    fl = file_list(UNITS["app"])
+    raw = macho({("__DATA", "__llvm_prf_cnts"): (0x1000, b""),
+                 ("__DATA", "__llvm_prf_data"): (0x8000, b""),
+                 ("__LLVM_COV", "__llvm_covmap"): (0x20000, pad8(struct.pack("<IIII", 0, len(fl), 0, 4) + fl)),
+                 ("__LLVM_COV", "__llvm_covfun"): (0x30000, b"")})
+    with pytest.raises(cmap.MapError, match="older than 6"):
+        cmap.Binary(raw)
+
+
+def test_source_root_ignores_an_empty_compilation_directory():
+    units = {**UNITS, "slash": ["/", f"{ROOT}/Palace/A.swift", f"{ROOT}/Palace/B.swift", "/usr/x.h", "/usr/y.h"]}
+    funcs = FUNCS + [("slashy", 1, "slash", [3])]
+    assert cmap.Binary(binary(funcs, units)).root == ROOT
+
+
+def test_build_rejects_a_non_ascii_digit_index(records):
+    (records / "OddTests.idx").write_text(f"# uuid {UUID_HEX} counters 7\n²\n")
+    with pytest.raises(cmap.MapError, match="not a counter index"):
+        cmap.build(load(), records, commit=COMMIT, date="d", suite_passed=True)
