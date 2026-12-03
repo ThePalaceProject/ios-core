@@ -146,6 +146,10 @@ class PalaceTestSetup: NSObject {
         // is a plain internal seam (no #if DEBUG), reachable via @testable import.
         AppContainer._rebuildCachedForTestProtocols()
 
+        // Off unless the run asks for a test-impact map. Last, so the bundle
+        // setup above is in the launch record, not the first class's.
+        CoverageMapObserver.install()
+
         return obs
     }
 

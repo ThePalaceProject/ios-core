@@ -155,6 +155,30 @@ requests (the merge commit's tree, the pull request's file list) and, with
 `--failures`, checks every test that failed all iterations of a first attempt
 against the selection.
 
+## Stage 2: changes to app files (in progress)
+
+The impact stage selects tests for an app source change from two maps.
+
+**The coverage map** records what each test class ran.
+`PalaceTests/Coverage/CoverageMapObserver.swift` is installed by
+`PalaceTestSetup` and does nothing unless the test process has
+`PALACE_COVERAGE_MAP_DIR` (xcodebuild passes `TEST_RUNNER_PALACE_COVERAGE_MAP_DIR`
+through). When it is set, the observer finds the app image (the app's code is
+in `Palace.debug.dylib` in a debug build, and each instrumented image keeps its
+own `__llvm_prf_cnts`) and, at the end of each test class, appends to
+`<dir>/<Class>.idx` the index of every counter that changed since the previous
+class ended. `_launch.idx` holds the counters that moved before the first
+class. The counters are compared with a copy, not reset, so the run's code
+coverage report is unchanged. Each record is one append, so parallel test
+processes writing the same file keep every record.
+
+The record is not exact in two ways. Background work that runs while a class
+runs is credited to that class, which only adds classes. Code that runs once
+per process (a lazy static, a singleton's setup) is credited only to the first
+class that reaches it, so a later class that depends on it has no record of
+it. The reference map (a test that names the type) and the full nightly run
+cover that case; the injected-regression check in the design measures it.
+
 ## The audit after each nightly
 
 `.github/workflows/test-selection-audit.yml` runs after each nightly full Unit
