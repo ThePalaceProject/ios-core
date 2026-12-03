@@ -296,7 +296,8 @@ def test_a_ci_job_builds_the_dumper_and_requires_these_tests_to_run():
     env = steps[tests]["env"]
     assert env["SWIFT_TOKEN_DUMP"].endswith("scripts/swift-token-dump/.build/release/swift-token-dump")
     assert env["REQUIRE_SWIFT_TOKEN_DUMP"] == "1"
-    assert all("swift-token-dump" not in str(s) for s in jobs["tooling-integrity"]["steps"])
+    for job in ("tooling-quick", "tooling-integrity"):
+        assert all("swift-token-dump" not in str(s) for s in jobs[job]["steps"])
 
 
 def test_a_required_run_without_the_tool_fails(tmp_path):

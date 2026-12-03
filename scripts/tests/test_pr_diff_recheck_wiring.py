@@ -61,8 +61,10 @@ def test_diff_steps_run_in_flake_lint_after_a_full_base_fetch(invocation):
 
 
 def test_the_shared_read_step_is_in_a_required_job():
+    """tooling-quick is not required by name; tooling-integrity needs it and fails with it."""
     name, _, step = _job_and_step(_SHARED)
-    assert name == "tooling-integrity"
+    assert name == "tooling-quick"
+    assert "tooling-quick" in yaml.safe_load(_WORKFLOW.read_text())["jobs"]["tooling-integrity"]["needs"]
     assert not step.get("continue-on-error")
 
 
