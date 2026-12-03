@@ -48,6 +48,9 @@
 # 150 -> 146: PP-5584 injects LCPDecryptCache into TPPLCPClient (production
 #   default `.shared`, uncounted as above) instead of reading
 #   LCPDecryptCache.shared at four decrypt call sites.
-# 146 -> 141: removing the Firebase Dynamic Links navigator drops its
+# 146 -> 142: injects TPPBookmarkDeletionLog into
+#   TPPReaderBookmarksBusinessLogic (production default `.shared`, uncounted as
+#   above) instead of reading TPPBookmarkDeletionLog.shared at four call sites.
+# 142 -> 137: removing the Firebase Dynamic Links navigator drops its
 #   `.shared` reads.
-141
+137

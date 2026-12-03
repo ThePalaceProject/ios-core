@@ -69,12 +69,15 @@ enum CarPlayPlaybackError: Error {
 enum CarPlayAuthHelper {
     /// Checks if the user is authenticated with the current library.
     ///
-    /// Awaits `Account.awaitReady()` so unloaded account details during cold
-    /// launch are not read as "no auth required". On failure it reports
-    /// unauthenticated so CarPlay shows its "auth required" alert (CarPlay
-    /// cannot present sign-in). The downstream 20s session-manager timeout
-    /// bounds the wait.
-    static func isAuthenticated(accountsManager: AccountsManager = AppContainer.production().accountsManager) async -> Bool {
+    /// Awaits `Account.awaitReady(timeout:)` so unloaded account details during
+    /// cold launch are not read as "no auth required". On failure or timeout it
+    /// reports unauthenticated so CarPlay shows its "auth required" alert
+    /// (CarPlay cannot present sign-in). Nothing upstream bounds this wait: the
+    /// caller runs it in a plain `Task`, so the bound lives here.
+    static func isAuthenticated(
+        accountsManager: AccountsManager = AppContainer.production().accountsManager,
+        readinessTimeout: TimeInterval = Account.defaultReadinessTimeout
+    ) async -> Bool {
         guard let account = accountsManager.currentAccount else {
             // Shares the audiobook gate's policy rather than restating it — CarPlay
             // cannot present a sign-in UI, so a divergence here strands a signed-in
@@ -84,7 +87,7 @@ enum CarPlayAuthHelper {
 
         let details: AccountDetails
         do {
-            details = try await account.awaitReady()
+            details = try await account.awaitReady(timeout: readinessTimeout)
         } catch {
             Log.warn(#file, "CarPlayAuthHelper.isAuthenticated: awaitReady failed — surfacing as unauthenticated: \(error)")
             return false
