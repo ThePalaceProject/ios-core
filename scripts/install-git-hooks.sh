@@ -62,10 +62,23 @@ done_line() {
   [[ "$DRY_RUN" -eq 1 ]] || echo "  SET  $*"
 }
 
+# Prints the physical directory a core.hooksPath value names, or nothing when
+# it does not exist. The script runs from the work tree root, which is where
+# git resolves a relative value.
+resolve_dir() {
+  (cd "$1" 2>/dev/null && pwd -P)
+}
+
 status=0
 current="$(git config --get core.hooksPath || true)"
+same_dir=0
+if [[ -n "$current" ]]; then
+  want="$(resolve_dir "$HOOKS_PATH")"
+  have="$(resolve_dir "$current")"
+  [[ -n "$have" && "$have" == "$want" ]] && same_dir=1
+fi
 echo "Git hooks:"
-if [[ "$current" == "$HOOKS_PATH" ]]; then
+if [[ "$same_dir" -eq 1 ]]; then
   echo "  OK   core.hooksPath is already $HOOKS_PATH"
 elif [[ -n "$current" && "$FORCE" -eq 0 ]]; then
   echo "  SKIP core.hooksPath left as $current: git would stop running the hooks" >&2

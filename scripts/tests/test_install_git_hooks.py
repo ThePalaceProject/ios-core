@@ -76,6 +76,7 @@ def test_dry_run_changes_nothing(repo):
 
 
 def test_another_local_hooks_path_is_not_replaced_without_force(repo):
+    (repo / ".husky").mkdir()
     subprocess.run(["git", "-C", str(repo), "config", "--local", "core.hooksPath", ".husky"], check=True)
     r = _install(repo)
     assert r.returncode == 1
@@ -101,11 +102,22 @@ def test_a_failed_config_write_fails_the_run(repo):
     assert "SET" not in r.stdout
 
 
+@pytest.mark.parametrize("form", ["absolute", "scripts/git-hooks/", "./scripts/git-hooks"])
+def test_the_same_hooks_directory_written_another_way_is_accepted(repo, form):
+    value = str(repo / "scripts" / "git-hooks") if form == "absolute" else form
+    subprocess.run(["git", "-C", str(repo), "config", "--local", "core.hooksPath", value], check=True)
+    r = _install(repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "already" in r.stdout
+    assert _git(repo, "config", "--local", "core.hooksPath") == value
+
+
 def test_runs_from_a_subdirectory(repo):
     sub = repo / "scripts" / "git-hooks"
     r = _install(repo, cwd=sub)
     assert r.returncode == 0, r.stdout + r.stderr
     assert _git(repo, "config", "--local", "core.hooksPath") == "scripts/git-hooks"
+    assert _git(repo, "config", "--local", "merge.pbxproj.driver") == DRIVER
 
 
 def test_a_linked_worktree_sets_the_shared_config(tmp_path, repo):
@@ -117,6 +129,19 @@ def test_a_linked_worktree_sets_the_shared_config(tmp_path, repo):
     r = _install(repo, cwd=wt)
     assert r.returncode == 0, r.stdout + r.stderr
     assert _git(repo, "config", "--local", "core.hooksPath") == "scripts/git-hooks"
+
+
+def test_a_linked_worktree_finds_hooks_in_the_main_checkout(tmp_path, repo):
+    subprocess.run(["git", "-C", str(repo), "add", "scripts"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                    "commit", "-q", "--no-verify", "-m", "init"], check=True)
+    wt = tmp_path / "wt"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(wt)], check=True)
+    (repo / ".git" / "hooks" / "pre-push").write_text("#!/bin/sh\n")
+    r = _install(repo, cwd=wt)
+    assert r.returncode == 1
+    assert "pre-push" in r.stderr
+    assert _git(repo, "config", "--local", "core.hooksPath") == ""
 
 
 def test_a_second_run_is_a_no_op_success(repo):
