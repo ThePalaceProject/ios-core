@@ -101,6 +101,55 @@ enum TPPReaderBlockNavigation {
     """
   }
 
+  /// Drives one "Blocks" rotor step. UIKit calls the rotor's search block on
+  /// the main thread and wants an answer at once, while the focus walk runs in
+  /// the web view and answers asynchronously on the main actor.
+  @MainActor
+  final class RotorStepper {
+    typealias Evaluate = @MainActor (String) async -> Any?
+    typealias Completion = @MainActor (_ forward: Bool, _ movedTag: String?) -> Void
+
+    private let evaluate: Evaluate
+    private let completion: Completion
+    /// Directions in which the last walk found no further block.
+    private var edges: Set<Bool> = []
+    private(set) var pendingStep: Task<Void, Never>?
+
+    init(evaluate: @escaping Evaluate, completion: @escaping Completion) {
+      self.evaluate = evaluate
+      self.completion = completion
+    }
+
+    /// Whether the rotor should report an item for this step. Returns at once;
+    /// the walk runs afterwards and calls `completion` with the block it moved
+    /// to. Waiting here would block the main thread the walk needs.
+    func step(forward: Bool) -> Bool {
+      guard !edges.contains(forward) else { return false }
+      let js = TPPReaderBlockNavigation.nextBlockJavaScript(forward: forward)
+      let previous = pendingStep
+      pendingStep = Task { @MainActor [weak self] in
+        // Web view evaluations answer in order, but each step starts only
+        // after the one before it has reported.
+        await previous?.value
+        guard let self else { return }
+        let value = await self.evaluate(js)
+        let movedTag = (value as? String).flatMap { $0.isEmpty ? nil : $0 }
+        if movedTag == nil {
+          self.edges.insert(forward)
+        } else {
+          self.edges.remove(!forward)
+        }
+        self.completion(forward, movedTag)
+      }
+      return true
+    }
+
+    /// Forget the chapter edges seen so far; call when a chapter is re-marked.
+    func reset() {
+      edges.removeAll()
+    }
+  }
+
   /// JSON-encode a Swift string into a JS string literal (safe interpolation).
   private static func jsString(_ s: String) -> String {
     let data = (try? JSONEncoder().encode(s)) ?? Data()
