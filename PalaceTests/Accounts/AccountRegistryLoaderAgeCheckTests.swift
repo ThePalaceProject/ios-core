@@ -60,47 +60,47 @@ final class AccountRegistryLoaderAgeCheckTests: PalaceWiringTestCase {
     /// Closing the age-check sheet without answering ends the load: the
     /// completion runs and the current library is announced as refreshed.
     func testLoadAccountSets_WhenAgeCheckIsDismissed_StillCompletes() async throws {
-        let completed = expectation(description: "registry load completes")
-        let refreshed = expectation(description: "current library refresh announced")
-        let loader = try makeLoader(announceCurrentLibraryRefresh: { refreshed.fulfill() })
+        var result: Bool?
+        var refreshes = 0
+        let loader = try makeLoader(announceCurrentLibraryRefresh: { refreshes += 1 })
         let feed = try feedData(uuids: ["a"])
 
-        loader.loadAccountSetsAndAuthDoc(fromCatalogData: feed, key: "h", isCompleteFeed: true) { success in
-            XCTAssertTrue(success)
-            completed.fulfill()
-        }
-        try await waitForPresentation()
+        loader.loadAccountSetsAndAuthDoc(fromCatalogData: feed, key: "h", isCompleteFeed: true) { result = $0 }
+        await settleAgeCheck()
+        XCTAssertEqual(presenter.presented.count, 1, "premise: the age check must be presented")
+        XCTAssertNil(result, "premise: the load waits for the age check")
 
         ageCheck.didFailAgeCheck()
+        await settleAgeCheck()
 
-        await fulfillment(of: [completed, refreshed], timeout: 5)
+        XCTAssertEqual(result, true)
+        XCTAssertEqual(refreshes, 1)
     }
 
     /// An answer through the sheet ends the load as well (unchanged behavior).
     func testLoadAccountSets_WhenAgeCheckIsAnswered_Completes() async throws {
-        let completed = expectation(description: "registry load completes")
+        var result: Bool?
         let loader = try makeLoader()
         let feed = try feedData(uuids: ["a"])
 
-        loader.loadAccountSetsAndAuthDoc(fromCatalogData: feed, key: "h", isCompleteFeed: true) { _ in
-            completed.fulfill()
-        }
-        try await waitForPresentation()
+        loader.loadAccountSetsAndAuthDoc(fromCatalogData: feed, key: "h", isCompleteFeed: true) { result = $0 }
+        await settleAgeCheck()
+        XCTAssertEqual(presenter.presented.count, 1, "premise: the age check must be presented")
 
         ageCheck.didCompleteAgeCheck(Calendar.current.component(.year, from: Date()) - 30)
+        await settleAgeCheck()
 
-        await fulfillment(of: [completed], timeout: 5)
+        XCTAssertEqual(result, true)
     }
 
     // MARK: - Helpers
 
-    /// The sheet is presented on main after the serial queue queues the handler;
-    /// polling main keeps the test independent of that hop's timing.
-    private func waitForPresentation() async throws {
-        for _ in 0..<200 where presenter.presented.isEmpty {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        XCTAssertEqual(presenter.presented.count, 1, "premise: the age check must be presented")
+    /// Runs the age check's queued work, then the main-queue work it posts: the
+    /// sheet presentation, and the load's `group.notify` once the group is left.
+    /// Both queues are FIFO, so this joins every hop without a deadline.
+    private func settleAgeCheck() async {
+        ageCheck.flushPendingForTests()
+        await drainMainQueueAsync()
     }
 
     private func makeLoader(announceCurrentLibraryRefresh: @escaping () -> Void = {}) throws -> AccountRegistryLoader {

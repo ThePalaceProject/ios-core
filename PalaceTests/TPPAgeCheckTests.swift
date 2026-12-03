@@ -406,7 +406,7 @@ final class TPPAgeCheckOutcomeTests: XCTestCase {
             outcomes.append($0)
             done.fulfill()
         }
-        await fulfillment(of: [done], timeout: 5)
+        await fulfillment(of: [done], timeout: 5) // STARVE-001-OK: ends on the serial queue; the slowest path is awaitReady(timeout:) at readinessTimeout (0.05 s here)
         XCTAssertEqual(presenter.presented.count, 0, "premise: no sheet on this path")
         return outcomes
     }
