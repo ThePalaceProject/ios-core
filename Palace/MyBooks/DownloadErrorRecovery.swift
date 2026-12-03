@@ -198,6 +198,11 @@ actor DownloadErrorRecovery {
             case .authentication(.networkError):
                 return true
 
+            // The Adobe licensor refresh failed (offline or a server error);
+            // a retry refreshes again.
+            case .drm(.licensorRefreshFailed):
+                return true
+
             // Audiobook streaming issues
             case .audiobook(.streamingError):
                 return true

@@ -2,9 +2,9 @@
 //  BookmarkManagerBackedRegistry.swift
 //  PalaceTests
 //
-//  A registry mock whose generic bookmarks go through the production
-//  `BookmarkManager`, for tests whose outcome depends on how the registry
-//  matches, replaces and deletes stored bookmark records.
+//  A registry mock whose generic and Readium bookmarks go through the
+//  production `BookmarkManager`, for tests whose outcome depends on how the
+//  registry matches, replaces and deletes stored bookmark records.
 //
 
 import Foundation
@@ -15,9 +15,17 @@ import PalaceBookModel
 final class BookmarkManagerBackedRegistry: TPPBookRegistryMock, @unchecked Sendable {
     private let store = BookRegistryStore()
     private let manager: BookmarkManager
+    private let saves = LockIsolated(0)
+    /// Account passed with Readium bookmark changes, so the manager reports their saves.
+    private let readiumAccount = "urn:uuid:bookmark-backed-registry"
+
+    /// Registry saves the production manager requested for Readium bookmark changes.
+    var readiumSaveCount: Int { saves.value }
 
     override init() {
-        manager = BookmarkManager(store: store, save: { _ in }, savePosition: { _, _ in }, saveSync: { _ in })
+        let saves = self.saves
+        manager = BookmarkManager(store: store, save: { _ in saves.withValue { $0 += 1 } },
+                                  savePosition: { _, _ in }, saveSync: { _ in })
         super.init()
     }
 
@@ -26,7 +34,8 @@ final class BookmarkManagerBackedRegistry: TPPBookRegistryMock, @unchecked Senda
                       readiumBookmarks: readiumBookmarks, genericBookmarks: genericBookmarks)
         // The store reports completion on its barrier queue, never on the caller's.
         let added = DispatchSemaphore(value: 0)
-        store.addBook(book, state: state, genericBookmarks: genericBookmarks ?? []) { _ in added.signal() }
+        store.addBook(book, state: state, readiumBookmarks: readiumBookmarks ?? [],
+                      genericBookmarks: genericBookmarks ?? []) { _ in added.signal() }
         added.wait()
     }
 
@@ -52,5 +61,21 @@ final class BookmarkManagerBackedRegistry: TPPBookRegistryMock, @unchecked Senda
 
     override func replaceGenericBookmark(_ oldLocation: TPPBookLocation, with newLocation: TPPBookLocation, forIdentifier bookIdentifier: String) {
         manager.replaceGenericBookmark(oldLocation, with: newLocation, forIdentifier: bookIdentifier, account: nil)
+    }
+
+    override func readiumBookmarks(forIdentifier identifier: String) -> [TPPReadiumBookmark] {
+        manager.readiumBookmarks(forIdentifier: identifier)
+    }
+
+    override func add(_ bookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
+        manager.addReadiumBookmark(bookmark, forIdentifier: identifier, account: readiumAccount)
+    }
+
+    override func delete(_ bookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
+        manager.deleteReadiumBookmark(bookmark, forIdentifier: identifier, account: readiumAccount)
+    }
+
+    override func replace(_ oldBookmark: TPPReadiumBookmark, with newBookmark: TPPReadiumBookmark, forIdentifier identifier: String) {
+        manager.replaceReadiumBookmark(oldBookmark, with: newBookmark, forIdentifier: identifier, account: readiumAccount)
     }
 }

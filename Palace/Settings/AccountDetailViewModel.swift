@@ -33,14 +33,23 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     // MARK: - Published Properties
 
     @Published var usernameText = "" {
-        didSet { let typed = usernameText; typedCredentials.withLock { $0.username = typed } }
+        didSet {
+            let typed = usernameText.trimmingCharacters(in: .whitespacesAndNewlines)
+            typedCredentials.withLock { $0.username = typed }
+        }
     }
     @Published var pinText = "" {
-        didSet { let typed = pinText; typedCredentials.withLock { $0.pin = typed } }
+        didSet {
+            let typed = pinText.trimmingCharacters(in: .whitespacesAndNewlines)
+            typedCredentials.withLock { $0.pin = typed }
+        }
     }
 
     /// Copy of the two fields above for `NYPLBasicAuthCredentialsProvider`,
-    /// whose getters URLSession calls off the main thread.
+    /// whose getters URLSession calls off the main thread. Sign-in reads the
+    /// barcode and PIN only from here, both to send and to store, so the
+    /// surrounding whitespace a paste brings is trimmed once, here. The fields
+    /// keep the text as typed.
     private nonisolated let typedCredentials = OSAllocatedUnfairLock(
         initialState: (username: "", pin: ""))
     @Published var isLoading = false

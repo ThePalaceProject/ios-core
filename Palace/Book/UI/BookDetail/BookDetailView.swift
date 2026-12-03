@@ -145,11 +145,16 @@ struct BookDetailView: View {
             .fullScreenCover(item: $selectedBook) { book in
                 BookDetailView(book: book)
             }
-            .sheet(isPresented: $viewModel.showHalfSheet) {
+            .sheet(isPresented: Binding(get: { viewModel.halfSheetIsPresented },
+                                        set: { viewModel.showHalfSheet = $0 })) {
                 HalfSheetView(viewModel: viewModel, backgroundColor: headerColor, coverImage: $viewModel.book.coverImage)
+                    .onAppear {
+                        viewModel.halfSheetDidAppear()
+                    }
                     .onDisappear {
                         viewModel.isManagingHold = false
                         viewModel.processingButtons.removeAll()
+                        viewModel.halfSheetDidDisappear()
                     }
             }
             .alert(item: $viewModel.confirmationAlert) { alert in

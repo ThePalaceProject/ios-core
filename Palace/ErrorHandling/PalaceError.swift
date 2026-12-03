@@ -342,6 +342,8 @@ enum DRMError: Int, LocalizedError {
     case noActivation = 4
     case adobeError = 5
     case lcpError = 6
+    /// The Adobe licensor refresh failed and the stored token is expired.
+    case licensorRefreshFailed = 7
 
     var errorDescription: String? {
         switch self {
@@ -359,6 +361,8 @@ enum DRMError: Int, LocalizedError {
             return "Adobe DRM error"
         case .lcpError:
             return "LCP DRM error"
+        case .licensorRefreshFailed:
+            return "Adobe DRM licensor could not be refreshed"
         }
     }
 
@@ -376,6 +380,10 @@ enum DRMError: Int, LocalizedError {
             return "Please sign in to activate your device."
         case .adobeError, .lcpError:
             return "Please contact support if this problem persists."
+        case .licensorRefreshFailed:
+            // Localized: tells the patron to try again later, or to sign out
+            // and back in, which fetches a new licensor.
+            return Strings.Error.signInErrorDescription
         }
     }
 }
