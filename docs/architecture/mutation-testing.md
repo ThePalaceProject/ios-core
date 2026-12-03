@@ -245,6 +245,17 @@ which would make every mutant grade as a 0-tests-ran ERROR. This is a concrete
 example of the core invariant: a speed flag that would corrupt the verdict is
 rejected even though it would be faster.
 
+**Per-test timeouts are not a speed flag and are always on** (`resolve_timeout_flags`,
+outside `DEFAULT_FAST_FLAGS`, so `PALACE_MUTATE_XCB_EXTRA_FLAGS` cannot drop them).
+A mutant that leaves a continuation unresumed makes a test hang. Without
+`-test-timeouts-enabled YES` that hang ran to the run's own timeout and the
+mutant was graded errored, which the kill rate leaves out. With it, XCTest fails
+the hung test at the allowance (60 s by default, `PALACE_MUTATE_TEST_ALLOWANCE`
+to raise it; Xcode rounds up to whole minutes), and the mutant is killed with
+that test named and the reason `timeout`. The per-mutant run bound
+(`per_mutant_timeout`) is at least the baseline plus one allowance and a runner
+restart, so the run is not cut before XCTest's kill lands.
+
 ### 3.4 Diff-default — mutate only what this PR changed
 
 *(`changed_lines` + `--diff-only`, default for the PR gate in `verify-pr.sh`)*

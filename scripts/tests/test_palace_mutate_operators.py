@@ -2,18 +2,15 @@
 had to mutate by hand, and stay off strings, comments, declarations, block
 openers and multi-line expressions.
 """
-import importlib.util
 import os
 import sys
 
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SPEC = importlib.util.spec_from_file_location(
-    "palace_mutate", os.path.join(HERE, "..", "palace_mutate.py"))
-pm = importlib.util.module_from_spec(SPEC)
-sys.modules["palace_mutate"] = pm
-SPEC.loader.exec_module(pm)
+# One shared module object: another test file reloads it from sys.modules.
+sys.path.insert(0, os.path.join(HERE, ".."))
+import palace_mutate as pm  # noqa: E402
 
 
 def _ops(source: str, op: str):
