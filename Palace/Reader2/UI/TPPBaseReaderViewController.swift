@@ -1183,8 +1183,10 @@ final class ReaderLocationUpdates {
 
     func submit<Value>(_ compute: @escaping @MainActor () async -> Value,
                        apply: @escaping @MainActor (Value) -> Void) {
+        current?.cancel()
         current = Task { @MainActor in
             let value = await compute()
+            guard !Task.isCancelled else { return }
             apply(value)
         }
     }
