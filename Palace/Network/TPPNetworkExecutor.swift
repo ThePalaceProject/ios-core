@@ -569,8 +569,7 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
 
         case .refreshThenDispatch(let accountId):
             Log.info(#file, "Token near expiry - proactively refreshing before request")
-            refreshTokenAndResume(task: nil, accountId: accountId,
-                                  presentsSignInOnFailure: earlyRefreshAsksForSignIn(accountId: accountId)) { [weak self] _ in
+            refreshTokenAndResume(task: nil, accountId: accountId, presentsSignInOnFailure: storedTokenHasExpired(for: accountId)) { [weak self] _ in
                 guard let self else { return }
                 _ = self.performDataTask(with: self.withCurrentBearer(req, accountId: accountId),
                                          accountId: accountId, completion: completion)
@@ -592,14 +591,13 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
         case refreshThenDispatch(accountId: String?)
     }
 
-    /// Whether a refused early refresh asks the patron to sign in. Only for a
-    /// token that has already expired: one that is still valid goes out with
-    /// the request, and if the server rejects it the 401 path refreshes and
-    /// asks then. A library-server outage refuses the refresh while the
-    /// current token still works, which opened a sheet for nothing.
-    private func earlyRefreshAsksForSignIn(accountId: String?) -> Bool {
-        let userAccount = accountId.flatMap { accountsManager.userAccount(for: $0) }
-            ?? accountsManager.currentUserAccount
+    /// A refused early refresh asks the patron to sign in only when this is
+    /// true. A token that is still valid goes out with the request, and if the
+    /// server rejects it the 401 path refreshes and asks then. A library-server
+    /// outage refuses the refresh while the current token still works, which
+    /// opened a sheet for nothing.
+    private func storedTokenHasExpired(for accountId: String?) -> Bool {
+        let userAccount = accountId.flatMap { accountsManager.userAccount(for: $0) } ?? accountsManager.currentUserAccount
         return UserAccountAuthHelper.isTokenExpired(credentials: userAccount.credentials)
     }
 
@@ -667,8 +665,7 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
             _ = try? await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
                     refreshed.install(c)
-                    refreshTokenAndResume(task: nil, accountId: accountId,
-                                          presentsSignInOnFailure: earlyRefreshAsksForSignIn(accountId: accountId)) { _ in
+                    refreshTokenAndResume(task: nil, accountId: accountId, presentsSignInOnFailure: storedTokenHasExpired(for: accountId)) { _ in
                         refreshed.finish(.success(()))
                     }
                 }
@@ -1005,7 +1002,7 @@ extension TPPNetworkExecutor {
     /// - Parameter presentsSignInOnFailure: `false` for refreshes nobody is
     ///   looking at (the offline queue drains in the background) and for an
     ///   early refresh of a token that has not expired
-    ///   (`earlyRefreshAsksForSignIn`). A refused refresh still marks the
+    ///   (`storedTokenHasExpired(for:)`). A refused refresh still marks the
     ///   credentials stale; only the sheet is skipped.
     func refreshTokenAndResume(task: URLSessionTask?,
                                accountId: String? = nil,
