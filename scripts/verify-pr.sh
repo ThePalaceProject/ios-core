@@ -928,11 +928,11 @@ elif [ -f scripts/lint-test-quality.py ]; then
   if [ "$NEW_VIOLATIONS" -eq 0 ] && [ "$STARVE_RC" -eq 0 ]; then
     record "test_quality" "pass" "0 blocking violations in changed test files; STARVE-001 clean (SHALLOW advisory)"
   elif [ "$NEW_VIOLATIONS" -eq 0 ]; then
-    record "test_quality" "fail" "STARVE-001: new deadline-poll wait(s) in changed test files"
+    record "test_quality" "fail" "diff gate (STARVE-001, FLAKE-001, FLUFF-005/006, SKIP-001) flagged added lines in changed test files"
   elif [ "$STARVE_RC" -eq 0 ]; then
     record "test_quality" "fail" "$NEW_VIOLATIONS blocking violations in changed test files"
   else
-    record "test_quality" "fail" "$NEW_VIOLATIONS blocking violations in changed test files; STARVE-001 also flagged new deadline-poll wait(s)"
+    record "test_quality" "fail" "$NEW_VIOLATIONS blocking violations in changed test files; the diff gate (STARVE-001, FLAKE-001, FLUFF-005/006, SKIP-001) also flagged added lines"
   fi
 else
   record "test_quality" "skip" "Lint script not found"
