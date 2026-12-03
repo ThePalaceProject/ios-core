@@ -376,6 +376,9 @@ private final class RedirectCompletionBox: @unchecked Sendable {
         cancellationHandler: DownloadCancellationHandler? = nil,
         startCoordinator: DownloadStartCoordinator? = nil,
         borrowOperation: BorrowOperation? = nil,
+        // Presents the borrow-failed alert on the app's top view controller.
+        // Tests pass a recorder so no alert lands on the shared window.
+        presentBorrowErrorAlert: @escaping BorrowErrorAlertPresenting = BorrowErrorAlert.present,
         redirectPolicy: RedirectPolicy? = nil,
         startDispatcher: DownloadStartDispatcher? = nil,
         errorActivityTracker: ErrorActivityTracker = .shared,
@@ -861,7 +864,7 @@ private final class RedirectCompletionBox: @unchecked Sendable {
                 )
             }
         }
-        let presentBorrowErrorAlertClosure: BorrowErrorAlertPresenting = BorrowErrorAlert.present
+        let presentBorrowErrorAlertClosure: BorrowErrorAlertPresenting = presentBorrowErrorAlert
         // The alert above cannot tell the half-sheet that the borrow failed, so
         // a failure from the book detail page left `BookDetailViewModel`'s
         // optimistic `.downloading` state — and its Cancel-only button — in
