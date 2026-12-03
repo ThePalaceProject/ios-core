@@ -1,4 +1,5 @@
 import CryptoKit
+import MachO
 import XCTest
 @testable import Palace
 
@@ -31,6 +32,7 @@ final class CoverageMapObserverTests: XCTestCase {
     }
 
     func testInstall_WithDirectoryVariable_RegistersAndWritesTheLaunchRecord() throws {
+        _ = try instrumentedImage()
         var registered: [XCTestObservation] = []
 
         let observer = CoverageMapObserver.install(
@@ -44,8 +46,7 @@ final class CoverageMapObserverTests: XCTestCase {
     }
 
     func testClassSuiteEnd_AfterTheClassCallsAFunction_RecordsThatFunctionsCounters() throws {
-        let image = try XCTUnwrap(ProfileCounterImage.find(),
-                                  "no instrumented app image; the Palace scheme turns code coverage on")
+        let image = try instrumentedImage()
         let counters = try XCTUnwrap(image.counterRange(ofFunctionNamed: Self.catcherProfileName),
                                      "the catcher is not in the app image's profile data")
         let observer = CoverageMapObserver(directory: directory, image: image)
@@ -65,7 +66,7 @@ final class CoverageMapObserverTests: XCTestCase {
     }
 
     func testSuiteEnd_ForASuiteOfSuites_WritesNothing() throws {
-        let image = try XCTUnwrap(ProfileCounterImage.find())
+        let image = try instrumentedImage()
         let observer = CoverageMapObserver(directory: directory, image: image)
         let bundle = XCTestSuite(name: "PalaceTests.xctest")
         bundle.addTest(classSuite(named: "Inner"))
@@ -76,7 +77,7 @@ final class CoverageMapObserverTests: XCTestCase {
     }
 
     func testClassSuiteEnd_WhenTheClassFinishesTwice_KeepsBothRecords() throws {
-        let image = try XCTUnwrap(ProfileCounterImage.find())
+        let image = try instrumentedImage()
         let observer = CoverageMapObserver(directory: directory, image: image)
 
         observer.testSuiteDidFinish(classSuite(named: "Twice"))
@@ -86,7 +87,39 @@ final class CoverageMapObserverTests: XCTestCase {
         XCTAssertEqual(text.components(separatedBy: "# uuid ").count - 1, 2)
     }
 
+    func testRecord_FromTwoObserversOnOneDirectory_KeepsBoth() throws {
+        let image = try instrumentedImage()
+        let first = CoverageMapObserver(directory: directory, image: image)
+        let second = CoverageMapObserver(directory: directory, image: image)
+
+        first.recordClass(named: CoverageMapObserver.launchRecordName)
+        second.recordClass(named: CoverageMapObserver.launchRecordName)
+
+        let text = try String(contentsOf: directory.appendingPathComponent("_launch.idx"), encoding: .utf8)
+        XCTAssertEqual(text.components(separatedBy: "# uuid ").count - 1, 2)
+        XCTAssertGreaterThan(Self.indices(in: text).count, 0)
+    }
+
     // MARK: - Helpers
+
+    /// The instrumented app image. A run with code coverage off (the noDRM
+    /// scheme's test action) has no image with profile counters at all, and
+    /// skips with that reason; a run where some image has counters but the
+    /// app image is not found fails.
+    private func instrumentedImage() throws -> ProfileCounterImage {
+        if let image = ProfileCounterImage.find() { return image }
+        let anyCounters = (0..<_dyld_image_count()).contains { i in
+            guard let header = _dyld_get_image_header(i), header.pointee.magic == MH_MAGIC_64 else { return false }
+            var size: UInt = 0
+            let header64 = UnsafeRawPointer(header).assumingMemoryBound(to: mach_header_64.self)
+            return getsectiondata(header64, "__DATA", "__llvm_prf_cnts", &size) != nil && size > 0
+        }
+        if !anyCounters {
+            throw XCTSkip("code coverage is off in this run, so no image has profile counters")
+        }
+        XCTFail("coverage is on but the app image has no profile counters")
+        throw XCTSkip("no app image to test")
+    }
 
     private func classSuite(named name: String) -> XCTestSuite {
         let suite = XCTestSuite(name: name)

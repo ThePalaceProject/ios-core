@@ -3,15 +3,14 @@ import MachO
 import XCTest
 
 /// Records which app code each test class runs, for the file -> test class map
-/// that test selection reads (scripts/ci-coverage-map.py,
-/// docs/architecture/ci-test-selection.md). Inactive unless the test process
-/// has `PALACE_COVERAGE_MAP_DIR`; xcodebuild passes it from
-/// `TEST_RUNNER_PALACE_COVERAGE_MAP_DIR`.
+/// that test selection reads (docs/architecture/ci-test-selection.md).
+/// Inactive unless the test process has `PALACE_COVERAGE_MAP_DIR`; xcodebuild
+/// passes it from `TEST_RUNNER_PALACE_COVERAGE_MAP_DIR`.
 ///
-/// The counters are compared with a copy taken at the previous class end and
-/// are never reset, so the run's own code coverage report stays whole. Work
-/// that runs in the background while a class runs is credited to that class,
-/// which can only add classes to a selection.
+/// Counters are compared with a copy taken at the previous class end, never
+/// reset, so the run's code coverage report stays whole. Code that runs once
+/// per process (a lazy static, a singleton's setup) is credited only to the
+/// first class that reaches it; the doc says what covers the later ones.
 final class CoverageMapObserver: NSObject, XCTestObservation {
     static let directoryKey = "PALACE_COVERAGE_MAP_DIR"
     /// Counters that moved before the first class: app launch and bundle setup.
@@ -76,15 +75,23 @@ final class CoverageMapObserver: NSObject, XCTestObservation {
             lines += "\(index)\n"
         }
         baseline = current
-        let file = directory.appendingPathComponent("\(name).idx")
-        guard let data = lines.data(using: .utf8) else { return }
-        if let handle = try? FileHandle(forWritingTo: file) {
-            // A class can finish more than once (test iterations, retries).
-            defer { try? handle.close() }
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: data)
-        } else {
-            try? data.write(to: file)
+        append(lines, to: directory.appendingPathComponent("\(name).idx"))
+    }
+
+    /// One `write(2)` on an `O_APPEND` descriptor, so records from several
+    /// test processes (parallel clones all write `_launch.idx`) and from a
+    /// class that finishes more than once never overwrite each other.
+    private func append(_ text: String, to file: URL) {
+        let bytes = Array(text.utf8)
+        let fd = open(file.path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+        guard fd >= 0 else {
+            NSLog("CoverageMapObserver: cannot open \(file.path): errno \(errno)")
+            return
+        }
+        defer { close(fd) }
+        let written = bytes.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+        if written != bytes.count {
+            NSLog("CoverageMapObserver: wrote \(written) of \(bytes.count) bytes to \(file.path)")
         }
     }
 }

@@ -126,9 +126,6 @@ class PalaceTestSetup: NSObject {
 
         installEgressAudit()
 
-        // Off unless the run asks for a test-impact map.
-        CoverageMapObserver.install()
-
         registerBuiltInResetters()
 
         // #3 (cont.): the host Palace app has ALREADY built the cached
@@ -148,6 +145,10 @@ class PalaceTestSetup: NSObject {
         // launch-built session with no stub. `_rebuildCachedForTestProtocols()`
         // is a plain internal seam (no #if DEBUG), reachable via @testable import.
         AppContainer._rebuildCachedForTestProtocols()
+
+        // Off unless the run asks for a test-impact map. Last, so the bundle
+        // setup above is in the launch record, not the first class's.
+        CoverageMapObserver.install()
 
         return obs
     }

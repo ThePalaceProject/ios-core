@@ -169,8 +169,15 @@ own `__llvm_prf_cnts`) and, at the end of each test class, appends to
 `<dir>/<Class>.idx` the index of every counter that changed since the previous
 class ended. `_launch.idx` holds the counters that moved before the first
 class. The counters are compared with a copy, not reset, so the run's code
-coverage report is unchanged. Background work that runs while a class runs is
-credited to that class, which can only add classes.
+coverage report is unchanged. Each record is one append, so parallel test
+processes writing the same file keep every record.
+
+The record is not exact in two ways. Background work that runs while a class
+runs is credited to that class, which only adds classes. Code that runs once
+per process (a lazy static, a singleton's setup) is credited only to the first
+class that reaches it, so a later class that depends on it has no record of
+it. The reference map (a test that names the type) and the full nightly run
+cover that case; the injected-regression check in the design measures it.
 
 ## The audit after each nightly
 
