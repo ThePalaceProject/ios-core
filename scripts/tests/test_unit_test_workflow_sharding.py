@@ -379,6 +379,9 @@ def test_the_coverage_map_job_cannot_turn_the_nightly_red():
     assert job.get("continue-on-error") is True
     last = job["steps"][-1]
     assert last["name"] == "Say that no map was built"
-    assert last["if"] == "${{ failure() }}"
+    # A failed upload continues on error, so it is named here explicitly.
+    assert last["if"] == "${{ failure() || steps.upload_map.outcome == 'failure' }}"
+    upload = next(s for s in job["steps"] if s.get("name") == "Upload the coverage map")
+    assert upload["id"] == "upload_map" and upload["continue-on-error"] is True
     assert "GITHUB_STEP_SUMMARY" in last["run"] and "::warning" in last["run"]
     assert "coverage-map" not in JOBS["build-and-test"]["needs"]
