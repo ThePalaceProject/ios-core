@@ -188,7 +188,7 @@ final class NavigationCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.path.isEmpty, "Path must be non-empty with one audio route")
     }
 
-    /// PP-3783: Opening audiobook from book detail must preserve book detail in stack
+    /// Opening audiobook from book detail must preserve book detail in stack
     /// so that "My Books" in the player returns to book detail, not catalog.
     func testNavigationCoordinator_PushAudioRoute_FromBookDetail_PreservesStack() {
         // Arrange - user on book detail (e.g. tapped Listen)

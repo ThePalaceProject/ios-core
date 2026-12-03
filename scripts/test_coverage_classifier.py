@@ -29,7 +29,7 @@ import sys
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
-REPO_ROOT = "/Users/mauricework/PalaceProject/ios-core"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Coverage threshold below which we consider a file "needs more tests"
 DEFAULT_COVERAGE_THRESHOLD = 60.0  # percent

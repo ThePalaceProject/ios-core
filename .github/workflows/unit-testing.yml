@@ -42,65 +42,281 @@ env:
 
 jobs:
 
-  # Decide whether this PR can change the unit-test result at all. Everything
-  # runs unless every changed path is on the skippable list in
-  # scripts/ci-unit-test-relevance.py (other workflows, tooling pytests, docs,
-  # agent metadata). Any failure to list the changed files runs the suite.
+  # Decide how much of the suite runs: `none` when no changed path can affect
+  # the tests (scripts/ci-unit-test-relevance.py), `full` otherwise, unless the
+  # repository variable CI_TEST_SELECTION switches on a selection stage and a
+  # selector proposed one (scripts/ci-test-selection.py lists every guard).
+  # Unset, the variable is `off`. The `full-ci` label, a base other than
+  # develop, a feature branch head, the nightly and workflow_dispatch all run
+  # the full suite. Any failure to list the changed files or read the labels
+  # runs the full suite. selection.json records the mode and the reason.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # A cold build of the comment-only token dumper takes about 4 minutes.
+    timeout-minutes: 15
     outputs:
       run: ${{ steps.decide.outputs.run }}
+      mode: ${{ steps.decide.outputs.mode }}
+      selected: ${{ steps.decide.outputs.selected }}
     steps:
+      # The pull_request checkout is the merge commit; its first parent is the
+      # base, which the comment-only check compares against. PalaceTests is
+      # read for the source-reading classes a lint-only run plans.
+      # The selector reads every test and app source, and the project-file diff
+      # against the base (HEAD^1 of the pull request's merge commit), so it
+      # needs the whole tree at depth 2. Without a selection stage switched on,
+      # the scripts and the project file are enough.
       - name: Checkout
+        if: ${{ !(github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' || vars.CI_TEST_SELECTION == 'impact')) }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           sparse-checkout: |
             scripts
             .github
             Palace.xcodeproj
-      - name: Decide whether the unit tests must run
-        id: decide
+            PalaceTests
+      - name: Checkout for the selector
+        if: ${{ github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' || vars.CI_TEST_SELECTION == 'impact') }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      # Comment-only Swift changes (scripts/ci-comment-only.py) propose a
+      # lint-only run. Only on pull requests with the switch at lint-only or
+      # above; every failure leaves no proposal or a `full` one, so the full
+      # suite runs. The cache key matches tooling-checks', which builds the
+      # same tool. A dispatch (the nightly run on develop) builds the tool
+      # without classifying: a cache saved on develop is one every pull request
+      # can restore, while a cache a pull request saves serves only that one.
+      - name: Check whether a comment-only proposal can apply
+        id: comment_only
+        env:
+          EVENT: ${{ github.event_name }}
+          SWITCH: ${{ vars.CI_TEST_SELECTION }}
+        run: |
+          case "$EVENT:${SWITCH:-off}" in
+            pull_request:lint-only|pull_request:package|pull_request:impact)
+              echo "run=true" >> "$GITHUB_OUTPUT"; echo "build=true" >> "$GITHUB_OUTPUT" ;;
+            workflow_dispatch:*)
+              echo "Building the token dumper to seed its cache."; echo "build=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "No comment-only check ($EVENT, switch ${SWITCH:-off})." ;;
+          esac
+          echo "v=$(swift --version 2>&1 | head -1 | tr -cd '[:alnum:]._-')" >> "$GITHUB_OUTPUT"
+      - name: Cache the token dumper
+        if: steps.comment_only.outputs.build == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: scripts/swift-token-dump/.build
+          key: token-dump-${{ runner.os }}-${{ runner.arch }}-${{ steps.comment_only.outputs.v }}-${{ hashFiles('scripts/swift-token-dump/Package.swift', 'scripts/swift-token-dump/Package.resolved', 'scripts/swift-token-dump/Sources/**') }}
+      - name: Build the token dumper
+        id: token_dump
+        if: steps.comment_only.outputs.build == 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: swift build -c release --package-path scripts/swift-token-dump
+      - name: Classify a comment-only change
+        if: steps.comment_only.outputs.run == 'true' && steps.token_dump.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          mkdir -p selection
+          python3 scripts/ci-comment-only.py --base HEAD^1 --head HEAD \
+            --tool scripts/swift-token-dump/.build/release/swift-token-dump \
+            --proposal selection/comment-only-proposal.json
+
+      # A failed listing writes no changed.txt and a failed label read writes
+      # no labels.txt; the selection script reads either absence as "run the
+      # full suite". The files API returns at most 3000 entries; the selection
+      # script runs the full suite at that count.
+      - name: List the changed files and labels
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -uo pipefail
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "Not a pull request (${{ github.event_name }}); running."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          mkdir -p selection
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            if gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate \
+                  --jq '.[] | .filename, (.previous_filename // empty)' > changed.tmp; then
+              mv changed.tmp changed.txt
+              echo "$(wc -l < changed.txt | tr -d ' ') changed file(s)"
+            else
+              echo "::warning::could not list the PR's changed files; running the full suite"
+            fi
+            # Read live, not from the event payload, so a re-run after adding
+            # the label sees it.
+            if gh api "repos/${{ github.repository }}/issues/$PR/labels" --paginate \
+                  --jq '.[].name' > labels.tmp; then
+              mv labels.tmp labels.txt
+            else
+              echo "::warning::could not read the PR's labels; running the full suite"
+            fi
           fi
-          # The files API returns at most 3000 entries; a list that long may be
-          # truncated, and a truncated list cannot prove anything is skippable.
-          if ! gh api "repos/${{ github.repository }}/pulls/$PR/files" --paginate \
-                --jq '.[].filename' > changed.txt; then
-            echo "::warning::could not list the PR's changed files; running the unit tests"
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
+
+      # The impact stage reads the coverage map of the newest passed
+      # dispatched Unit Tests run on develop in this repository (the nightly;
+      # its coverage-map job, scripts/ci-coverage-map.py), and how many commits
+      # the base is ahead of the map's commit. The map's own commit must equal
+      # that run's head, and the distance is written only when that commit is
+      # an ancestor of the base. Any failure leaves no map or no distance,
+      # which the selector reads as `full` for an app change.
+      - name: Fetch the coverage map
+        if: ${{ github.event_name == 'pull_request' && vars.CI_TEST_SELECTION == 'impact' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          # This workflow's own file: the nightly dispatches it on develop.
+          WORKFLOW_FILE: unit-testing.yml
+        run: |
+          set -uo pipefail
+          RUNS="repos/$REPO/actions/workflows/$WORKFLOW_FILE/runs?branch=develop&event=workflow_dispatch&status=completed&per_page=20"
+          gh api "$RUNS" \
+            --jq '.workflow_runs | sort_by(.created_at) | reverse | .[]
+                  | select(.head_repository.full_name == "'"$REPO"'" and .conclusion == "success")
+                  | "\(.id) \(.head_sha)"' > map-runs.txt \
+            || { echo "could not list the dispatched runs on develop"; exit 0; }
+          RUN="" HEAD=""
+          while read -r id sha; do
+            if gh api "repos/$REPO/actions/runs/$id/artifacts" \
+                 --jq '.artifacts[] | select(.name == "test-coverage-map" and .expired == false) | .id' | grep -q .; then
+              RUN=$id HEAD=$sha; break
+            fi
+          done < map-runs.txt
+          [ -n "$RUN" ] || { echo "no coverage map; an app change runs the full suite"; exit 0; }
+          gh run download "$RUN" --repo "$REPO" -n test-coverage-map -D coverage-map \
+            || { echo "could not download the coverage map of run $RUN"; rm -rf coverage-map; exit 0; }
+          MAP_COMMIT=$(jq -r '.commit // empty' coverage-map/coverage-map.json) || MAP_COMMIT=""
+          if [ "$MAP_COMMIT" != "$HEAD" ]; then
+            echo "the map of run $RUN names commit '$MAP_COMMIT', not the run's head $HEAD"; rm -rf coverage-map; exit 0
           fi
-          COUNT=$(wc -l < changed.txt | tr -d ' ')
-          echo "$COUNT changed file(s)"
-          if [ "$COUNT" -ge 3000 ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          BASE=$(git rev-parse HEAD^1)
+          if gh api "repos/$REPO/compare/$MAP_COMMIT...$BASE" \
+                --jq 'if .status == "ahead" or .status == "identical" then .ahead_by else empty end' > map-behind.tmp \
+              && [ -s map-behind.tmp ]; then
+            mv map-behind.tmp map-behind.txt
           fi
-          python3 scripts/ci-unit-test-relevance.py --changed changed.txt --github-output
+          echo "coverage map of run $RUN at $MAP_COMMIT; $(cat map-behind.txt 2>/dev/null || echo 'unknown') commit(s) behind $BASE"
+
+      # Writes selection/proposal-impact.json, `full` with its reasons unless
+      # every changed path is understood (scripts/ci-test-impact.py). The
+      # selector's file list is the files API's plus the merge commit's own
+      # diff, so a path either source names is considered. A rename lists both
+      # paths: the API's previous_filename, and --no-renames in the diff. A failure here
+      # leaves no proposal, which the decision reads as `full`.
+      - name: Propose a selection
+        if: ${{ github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' || vars.CI_TEST_SELECTION == 'impact') }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          STAGE: ${{ vars.CI_TEST_SELECTION }}
+        run: |
+          set -euo pipefail
+          [ -f changed.txt ] || { echo "no changed-file list; no proposal"; exit 0; }
+          git diff --name-only --no-renames HEAD^1 HEAD | cat - changed.txt | LC_ALL=C sort -u > selector-changed.txt
+          git diff HEAD^1 HEAD -- Palace.xcodeproj/project.pbxproj > project.diff
+          MAP=()
+          [ -f coverage-map/coverage-map.json ] && MAP+=(--coverage-map coverage-map/coverage-map.json)
+          [ -f map-behind.txt ] && MAP+=(--map-behind "$(cat map-behind.txt)")
+          python3 scripts/ci-test-impact.py propose --stage "$STAGE" --changed selector-changed.txt \
+            --pbxproj-diff project.diff "${MAP[@]}" --out selection/proposal-impact.json
+
+      # Any stage switched on needs a green, recent audit (D5 in the design):
+      # red, older than 48 hours, absent or unreadable runs the full suite.
+      - name: Read the selection audit state
+        if: ${{ github.event_name == 'pull_request' && vars.CI_TEST_SELECTION != '' && vars.CI_TEST_SELECTION != 'off' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          gh run list --repo "${{ github.repository }}" --workflow test-selection-audit.yml --limit 1000 \
+            --json databaseId,conclusion,status,createdAt,displayTitle > audit-runs.json || rm -f audit-runs.json
+          python3 scripts/ci-test-selection-audit.py state --runs audit-runs.json --limit 1000 | tee audit-state.txt
+
+      - name: Decide which tests run
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          SWITCH: ${{ vars.CI_TEST_SELECTION }}
+        run: |
+          set -uo pipefail
+          mkdir -p selection
+          # A proposal that was not written reads as `full`.
+          ARGS=(--event "$EVENT" --base-ref "$BASE_REF" --head-ref "$HEAD_REF"
+                --switch "${SWITCH:-off}" --out selection/selection.json --github-output
+                --proposal selection/comment-only-proposal.json)
+          [ -f changed.txt ] && ARGS+=(--changed changed.txt)
+          [ -f labels.txt ] && ARGS+=(--labels labels.txt)
+          case "${SWITCH:-off}" in
+            package|impact) ARGS+=(--proposal selection/proposal-impact.json) ;;
+          esac
+          [ -f audit-state.txt ] && ARGS+=(--audit-state "$(cut -f1 audit-state.txt)")
+          python3 scripts/ci-test-selection.py decide "${ARGS[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The build plans from it and the required check compares the plan with it.
+      - name: Upload selection
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-selection
+          path: selection/selection.json
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+  # Wait for the cheap Ubuntu checks on the same commit before any macOS job
+  # starts: a red tooling-integrity, flake-lint or pr-text never starts macOS.
+  # `needs` cannot cross workflows, so this polls the commit's check runs
+  # (scripts/ci-preflight-wait.py). An API error, or a check still absent or
+  # running at the deadline, starts macOS. The merge queue, a dispatch and a
+  # Dependabot pull request (no pr-text run) pass at once. After a red
+  # preflight with no new push, "Re-run failed jobs" on both macOS workflows
+  # (Unit Tests and NonDRM Build) starts their builds.
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      checks: read
+      contents: read
+    # Both steps skip outside a human pull request, so the job passes at once.
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-preflight-wait.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Wait for tooling-integrity, flake-lint and pr-text
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci-preflight-wait.py --repo "${{ github.repository }}" --sha "$SHA" \
+            --check tooling-integrity --check flake-lint --check pr-text
 
   # Build once. The products, the .xctestrun and the shard plan go up as one
   # artifact that every shard downloads, so a re-run shard does not rebuild.
   build:
-    needs: changes
+    needs: [changes, preflight]
     # Not in the merge queue: a pull request enters it only with build-and-test
     # green, which this build and the shards already proved. A macOS job here
     # waited behind the pull request queue past the queue's 60-minute check
     # timeout and dropped pull requests with nothing red. The queue re-runs only
     # the Ubuntu checks; the nightly full run builds and tests the combined tree.
-    if: needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
+    if: needs.preflight.result == 'success' && needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
     runs-on: macos-26
     timeout-minutes: 60
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      # The plan's mode: the selection's, or `full` when the planner could not
+      # honour it. The report job and the required check read this one.
+      mode: ${{ steps.plan.outputs.mode }}
       xcode: ${{ steps.xcode.outputs.version }}
     steps:
       - name: Set up Xcode
@@ -217,10 +433,18 @@ jobs:
           retention-days: 7
           overwrite: true
 
+      - name: Download selection
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-selection
+          path: ${{ runner.temp }}/selection
+
       # The class list comes from the BUILT bundles, not from grepping source:
       # it is exactly what xcodebuild would run unsharded. The planner fails
       # if a class would land in no shard or two, or if an isolated-serial
-      # name matches nothing.
+      # name matches nothing. A `selected` or `lint-only` selection plans only
+      # its classes, on at most SHARDS shards; a selected class missing from
+      # the bundles, or more than 60% of them selected, plans the full suite.
       - name: Enumerate tests and plan the shards
         id: plan
         run: |
@@ -237,8 +461,11 @@ jobs:
             --destination "id=${{ steps.sim.outputs.id }}" \
             --enumeration "$RUNNER_TEMP/plan/enumeration.json" \
             --shards "$SHARDS" \
+            --selection "$RUNNER_TEMP/selection/selection.json" \
             --out "$RUNNER_TEMP/plan/shard-plan.json"
-          echo "shards=$(python3 -c "import json,sys; print(json.dumps(list(range(int(sys.argv[1])))))" "$SHARDS")" >> "$GITHUB_OUTPUT"
+          PLAN="$RUNNER_TEMP/plan/shard-plan.json"
+          echo "shards=$(python3 scripts/ci-test-shards.py shards --plan "$PLAN")" >> "$GITHUB_OUTPUT"
+          echo "mode=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['mode'])" "$PLAN")" >> "$GITHUB_OUTPUT"
 
       # build-for-testing records each local package framework in the
       # xctestrun's coverage metadata as static, and leaves some out, so the
@@ -357,6 +584,10 @@ jobs:
           # A shard ran 21-28 minutes on 2026-12-01, so 35 leaves headroom
           # for a slow simulator start or the serial pass's launch.
           SHARD_BUDGET_SECONDS: '2100'
+          # A dispatched run on develop (the nightly) records which app code
+          # each class ran, for the coverage map (coverage-map job below).
+          # Empty elsewhere, which leaves PalaceTests' CoverageMapObserver off.
+          TEST_RUNNER_PALACE_COVERAGE_MAP_DIR: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop') && format('{0}/coverage-records', runner.temp) || '' }}
         run: |
           set -o pipefail
           scripts/ci-run-test-shard.sh \
@@ -386,6 +617,17 @@ jobs:
               --output-path "$RUNNER_TEMP/failure-attachments" --only-failures > /dev/null || true
             python3 scripts/ci-runner-diagnostics.py spindump-summary --attachments "$RUNNER_TEMP/failure-attachments"
           fi
+
+      - name: Upload coverage records
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-records-${{ matrix.shard }}
+          path: ${{ runner.temp }}/coverage-records/
+          retention-days: 3
+          if-no-files-found: warn
+          overwrite: true
 
       # R7a: production runs `lcp_audiobook_streaming_enabled` ON, and the shard
       # passes run every test with it pinned OFF (PalaceTests/PalaceTestSetup.swift).
@@ -702,7 +944,7 @@ jobs:
   # report then report `skipped`, which this job reads as a pass only then).
   # In the merge queue it passes on a green build with test and report skipped.
   build-and-test:
-    needs: [changes, build, test, report]
+    needs: [changes, preflight, build, test, report]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -711,6 +953,7 @@ jobs:
         id: eval
         env:
           CHANGES: ${{ needs.changes.result }}
+          PREFLIGHT: ${{ needs.preflight.result }}
           RUN: ${{ needs.changes.outputs.run }}
           BUILD: ${{ needs.build.result }}
           TEST: ${{ needs.test.result }}
@@ -718,10 +961,16 @@ jobs:
           EVENT: ${{ github.event_name }}
           FLOORS: ${{ needs.report.outputs.coverage_floors }}
           FLOORS_STATUS: ${{ needs.report.outputs.coverage_floors_status }}
+          MODE: ${{ needs.build.outputs.mode }}
         run: |
-          echo "changes=$CHANGES run=$RUN build=$BUILD test=$TEST report=$REPORT floors=$FLOORS/$FLOORS_STATUS"
+          echo "changes=$CHANGES preflight=$PREFLIGHT run=$RUN mode=$MODE build=$BUILD test=$TEST report=$REPORT floors=$FLOORS/$FLOORS_STATUS"
           if [ "$CHANGES" != "success" ]; then
             echo "::error::could not decide whether the tests must run (changes job: $CHANGES)"; exit 1
+          fi
+          # A red cheap check skips the build, and a skipped build must not
+          # read as "nothing to test". The preflight job names the red check.
+          if [ "$PREFLIGHT" != "success" ]; then
+            echo "::error::preflight: $PREFLIGHT; a cheap check (tooling-integrity, flake-lint or pr-text) is red, so no macOS job ran"; exit 1
           fi
           if [ "$EVENT" = "merge_group" ]; then
             # The pull request's own build-and-test passed to enter the queue;
@@ -753,8 +1002,16 @@ jobs:
           # failed such a run; an abstain reaching here means every shard
           # passed and the floors still had nothing to compare, which is not a
           # pass — the coverage must come from a run that ran every class.
+          # A selected or lint-only run covers part of the suite, so the floors,
+          # which compare whole-suite coverage, abstain by design; only those
+          # two plan modes may pass with them abstained.
           if [ "$FLOORS_STATUS" = "abstained" ]; then
-            echo "::error::the coverage floors were not evaluated although every shard passed; the report job's Enforce Coverage Floors step names the reason"; exit 1
+            case "$MODE" in
+              selected|lint-only)
+                echo "::notice::$MODE run: the coverage floors were not evaluated; the nightly full run evaluates them" ;;
+              *)
+                echo "::error::the coverage floors were not evaluated although every shard passed; the report job's Enforce Coverage Floors step names the reason"; exit 1 ;;
+            esac
           fi
           if [ "$REPORT" != "success" ]; then echo "::error::report job: $REPORT"; exit 1; fi
           echo "verify=true" >> "$GITHUB_OUTPUT"
@@ -779,6 +1036,19 @@ jobs:
           pattern: shard-report-*
           path: reports
 
+      - name: Download selection
+        if: steps.eval.outputs.verify == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-selection
+          path: selection
+
+      # A full plan holds every enumerated class; a selected or lint-only plan
+      # holds exactly the selected classes and extras.
+      - name: The plan holds what the selection asked for
+        if: steps.eval.outputs.verify == 'true'
+        run: python3 scripts/ci-test-selection.py check-plan --selection selection/selection.json --plan plan/shard-plan.json
+
       - name: Every planned class ran in exactly one shard
         if: steps.eval.outputs.verify == 'true'
         run: |
@@ -787,6 +1057,85 @@ jobs:
           while IFS= read -r r; do REPORTS+=("$r"); done < <(find reports -name shard-report.json | sort)
           printf '%s\n' "${REPORTS[@]}"
           python3 scripts/ci-test-shards.py verify-union --plan plan/shard-plan.json "${REPORTS[@]}"
+
+  # Builds the coverage map for the impact stage of test selection
+  # (docs/architecture/ci-test-selection.md) on a dispatched run on develop,
+  # which nightly.yml (scheduled from main) starts every night with develop's
+  # copy of this workflow, so the map starts once this job is on develop; a
+  # dispatch by hand on develop builds a map too. The map joins every
+  # shard's class records with the app binary from the test products. A run
+  # that did not pass still uploads its map, marked suite_passed=false; the
+  # changes job reads maps only from passed runs. A cancelled run builds none.
+  # Not a required check, and no pull request runs it.
+  #
+  # continue-on-error at job level: a map that fails to build must not turn
+  # the run red, because the selection audit and the nightly history read the
+  # run's conclusion as the tests' result. The last step says in the run
+  # summary that no map was built. The changes job then uses the newest
+  # earlier map from a passed run while it is within its age and distance
+  # limits, and runs the full suite for app changes once none is.
+  coverage-map:
+    needs: [build, test, build-and-test]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts
+            Palace
+            PalaceTests
+            .github
+
+      - name: Download test products
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-products
+          path: ${{ runner.temp }}/plan
+
+      # One directory per shard; a class or launch record in several is joined.
+      - name: Download coverage records
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-records-*
+          path: ${{ runner.temp }}/records
+
+      - name: Build the coverage map
+        env:
+          PASSED: ${{ needs.build-and-test.result == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/Build" coverage-map
+          zstd -dc "$RUNNER_TEMP/plan/Products.tar.zst" | tar -xf - -C "$RUNNER_TEMP/Build"
+          mapfile -t BINS < <(find "$RUNNER_TEMP/Build/Products" -path '*/Palace.app/Palace.debug.dylib')
+          [ "${#BINS[@]}" -eq 1 ] || { echo "::error::expected one Palace.debug.dylib, found ${#BINS[@]}"; exit 1; }
+          RECORDS=()
+          for d in "$RUNNER_TEMP"/records/coverage-records-*/; do RECORDS+=(--records "$d"); done
+          [ "${#RECORDS[@]}" -gt 0 ] || { echo "::error::no shard uploaded coverage records"; exit 1; }
+          python3 scripts/ci-coverage-map.py build --binary "${BINS[0]}" "${RECORDS[@]}" \
+            --commit "$GITHUB_SHA" --suite-passed "$PASSED" --out coverage-map/coverage-map.json \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci-test-impact.py reference-map --out coverage-map/reference-map.json
+
+      - name: Upload the coverage map
+        id: upload_map
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-coverage-map
+          path: coverage-map/
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Say that no map was built
+        if: ${{ failure() || steps.upload_map.outcome == 'failure' }}
+        run: |
+          echo "::warning title=No coverage map::this run built or uploaded no test-coverage-map; the selector uses the newest earlier map from a passed run while it is within its age and distance limits, and otherwise runs the full suite"
+          echo "No coverage map was built or uploaded in this run; an earlier step above says why. The run's conclusion reflects the tests only." >> "$GITHUB_STEP_SUMMARY"
 
   # Merges the shard bundles and produces the same reports, PR comment and
   # artifacts the single job did, and enforces the coverage floors, which
@@ -926,6 +1275,17 @@ jobs:
             BUNDLES+=("bundles/$(basename "$d").xcresult")
           done
           echo "shard bundles: ${#BUNDLES[@]}"
+          # One bundle without a coverage report makes the merged bundle
+          # unreadable to xccov, so name the shard here (run 46961702529).
+          MISSING=()
+          for b in ${BUNDLES[@]+"${BUNDLES[@]}"}; do
+            if ! xcrun xccov view --report --only-targets "$b" >/dev/null 2>&1; then
+              n="shard ${b##*-shard-}"; n="${n%.xcresult}"
+              MISSING+=("$n")
+              echo "::error title=Coverage missing from a shard::$n uploaded a result bundle with no coverage report, so this run's coverage is incomplete. Read that shard's log for the pass whose bundle was not saved."
+            fi
+          done
+          echo "coverage_missing=$(IFS=,; echo "${MISSING[*]:-}")" >> "$GITHUB_OUTPUT"
           if [ ${#BUNDLES[@]} -eq 0 ]; then
             echo "❌ No xcresult found"
             echo "found=false" >> "$GITHUB_OUTPUT"
@@ -1013,6 +1373,7 @@ jobs:
           RESULT_PATH: ${{ steps.find_results.outputs.path }}
           COMPLETE: ${{ steps.completeness.outputs.complete }}
           REASON: ${{ steps.completeness.outputs.reason }}
+          COVERAGE_MISSING: ${{ steps.find_results.outputs.coverage_missing }}
         run: |
           set -uo pipefail
           ARGS=(--json coverage-data.json --repo-root "$GITHUB_WORKSPACE" --expect-local-packages
@@ -1023,6 +1384,9 @@ jobs:
           done
           if [ "$COMPLETE" != "true" ]; then
             ARGS+=(--incomplete-reason "not every planned test class ran: ${REASON:-unknown}")
+          fi
+          if [ -n "${COVERAGE_MISSING:-}" ]; then
+            ARGS+=(--incomplete-reason "no coverage report in the result bundle of $COVERAGE_MISSING")
           fi
           if [ "$FOUND" != "true" ] || [ ! -d "$RESULT_PATH" ]; then
             ARGS+=(--incomplete-reason "no test result bundle")
@@ -1054,6 +1418,7 @@ jobs:
         env:
           COMPLETE: ${{ steps.completeness.outputs.complete }}
           REASON: ${{ steps.completeness.outputs.reason }}
+          MODE: ${{ needs.build.outputs.mode }}
         run: |
           # steps.completeness.outputs.complete: coverage from a run that lost
           # classes is lower for that reason alone, so the floors are not
@@ -1062,6 +1427,11 @@ jobs:
           if [ "$COMPLETE" != "true" ]; then
             ARGS+=(--incomplete-reason "not every planned test class ran: ${REASON:-unknown}")
           fi
+          # The floors compare whole-suite coverage; a selected or lint-only
+          # run measures part of the suite.
+          case "${MODE:-full}" in
+            selected|lint-only) ARGS+=(--incomplete-reason "a $MODE run covers part of the suite") ;;
+          esac
           set +e
           python3 scripts/enforce_coverage_floors.py "${ARGS[@]}"
           RC=$?

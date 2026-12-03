@@ -2,7 +2,7 @@
 //  ChapterScrubberReadoutTests.swift
 //  The Palace Project
 //
-//  PP-5006: behavior spec for what the scrubber says during a drag.
+//  Behavior spec for what the scrubber says during a drag.
 //
 
 import XCTest

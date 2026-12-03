@@ -20,7 +20,7 @@ breaks one.
 | Library | An organisation a patron borrows from. | `Account`, held by `AccountsManager`; the selected one is `AccountsManager.currentAccount`. | "account" in code means a library, not a person. |
 | Library details | What the library's authentication document says: sign-in methods, loans URL, features. | `AccountDetails`, loaded through `Account.LoadState`. | "auth document". |
 | Patron | The person using the app. | Their sign-in at one library is a `TPPUserAccount`, from `AccountsManager.userAccount(for:)`. | "user" in code (`TPPUserAccount`). |
-| Credentials | Barcode and PIN, a bearer token, or SAML cookies. | Stored per library by `TPPUserAccount`, in the keychain. | |
+| Credentials | Barcode and PIN, a bearer token, or SAML cookies. | Stored per library by `TPPUserAccount`, in the keychain. A typed barcode and PIN reach sign-in through `AccountDetailViewModel`'s credentials provider, which drops leading and trailing whitespace; inner spaces are kept. | The sign-in fields use the library's own labels (`patronIDLabel`, `pinLabel`), or "Barcode or Username" and "PIN" when it sends none. |
 | Sign-in method | How a library authenticates. | `AuthMethodType`. | "auth type", "IdP" for SAML. |
 | Book | One title from a catalog feed. | `TPPBook`. | "entry", "publication". |
 | Shelf | The books a patron has on loan or on hold at one library. | `TPPBookRegistry`; one `TPPBookRegistryRecord` per book. | "registry", "My Books". |
@@ -112,7 +112,9 @@ stateDiagram-v2
 
 `Account.LoadState`, kept per library UUID by `AccountStateStore` so it
 survives `Account` objects being replaced. Readers that need `AccountDetails`
-call `Account.awaitReady`. A library switch writes `detailsEvicted` to the
+call `Account.awaitReady`, which always has a time limit
+(`Account.defaultReadinessTimeout` unless the caller passes one) and throws
+`readinessTimedOut` when the state stays non-terminal. A library switch writes `detailsEvicted` to the
 previous library. Design and history: [account-state-machine.md](./account-state-machine.md).
 Pinned by `AccountStateMachineTests` and `AccountsManagerStateMachineWiringTests`.
 

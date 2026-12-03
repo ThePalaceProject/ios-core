@@ -15,7 +15,7 @@ import PalaceUtilities
 extension TPPSignInBusinessLogic {
 
     /// Saves DRM credentials from the user profile document without performing
-    /// Adobe device activation. Activation is deferred to borrow time (PP-3649).
+    /// Adobe device activation. Activation is deferred to borrow time.
     ///
     /// Profile document parsing is best-effort: if it fails, sign-in still
     /// succeeds because the server already accepted the patron's credentials

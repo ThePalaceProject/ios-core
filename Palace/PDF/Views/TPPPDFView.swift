@@ -18,7 +18,7 @@ import SwiftUI
 struct TPPPDFView: View {
 
     let document: PDFDocument
-    // PP-4297: PalacePDFView subclass so we can gate Copy/Cut/Paste/Look
+    // PalacePDFView subclass so we can gate Copy/Cut/Paste/Look
     // Up/Share on long-press when the book is DRM-protected. The
     // `allowsCopy` flag is applied below in `onAppear`, before any user
     // interaction can reach the view.
@@ -44,7 +44,7 @@ struct TPPPDFView: View {
                 .accessibilityScrollAction { edge in
                     handleAccessibilityScroll(edge)
                 }
-                // PP-3838: Full Keyboard Access (the Tab-Z menu) needs named
+                // Full Keyboard Access (the Tab-Z menu) needs named
                 // actions; a scroll action alone is reachable only by a
                 // three-finger swipe. Restores what #811 removed.
                 //
@@ -55,7 +55,7 @@ struct TPPPDFView: View {
                 // propagate up, so the working scroll action above is not
                 // evidence for these. The sibling reader registers the same
                 // strings on its own container and a device recording refuted
-                // it (PP-4527). PDFKit is not a WKWebView with a separate AX
+                // it. PDFKit is not a WKWebView with a separate AX
                 // tree, so it may well differ, but only a device can say.
                 // Claim Tab-Z, not the rotor, until someone checks.
                 //
@@ -90,7 +90,7 @@ struct TPPPDFView: View {
                         )
                     }
                 } else {
-                    // PP-1916: lazy thumbnail strip — only renders visible pages,
+                    // Lazy thumbnail strip — only renders visible pages,
                     // replacing PDFKit's eager all-pages PDFThumbnailView.
                     PDFThumbnailStrip(document: document, currentPage: $metadata.currentPage)
                 }
@@ -99,7 +99,7 @@ struct TPPPDFView: View {
         }
         .navigationBarHidden(!showingDocumentInfo && !isVoiceOverRunning)
         .onAppear {
-            // PP-4297: DRM-protected titles must not expose Copy/Cut/Paste
+            // DRM-protected titles must not expose Copy/Cut/Paste
             // on long-press. Applying here (rather than at field init)
             // because `metadata` is unavailable until the environment is
             // injected, and the view is mounted before any long-press

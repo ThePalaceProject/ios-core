@@ -1,6 +1,6 @@
 //  StreamingReaderViewControllerScrollRestoreTests.swift
 //
-//  PP-4161. On the BiblioBoard fulfill URL, setting the content offset at
+//  On the BiblioBoard fulfill URL, setting the content offset at
 //  didFinish was undone by later JS reflows, so scroll restore became a JS retry
 //  loop (`window.scrollTo` + `window.scrollY` polling). With a recording
 //  `ScriptEvaluating` stub these tests pin: a saved scroll emits

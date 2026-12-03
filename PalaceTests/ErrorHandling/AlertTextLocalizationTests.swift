@@ -6,7 +6,7 @@
 //  variant group has only de, es, fr and it children and `developmentRegion`
 //  is `en` — so `NSLocalizedString(key)` returns the key verbatim for an
 //  English patron. An identifier-shaped key with no `value:` therefore reaches
-//  the alert as an identifier in every language. PP-5094 shipped that way.
+//  the alert as an identifier in every language.
 //
 
 import XCTest

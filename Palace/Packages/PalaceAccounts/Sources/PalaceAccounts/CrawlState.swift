@@ -11,7 +11,7 @@ public struct CrawlState: Codable, Sendable {
     /// Periodic forced full crawl interval — every 7 days the crawler
     /// performs a full crawl regardless of incremental availability so
     /// that deletions are reconciled even when the public feed does not
-    /// tombstone removed libraries (PP-4259 R1 safety net).
+    /// tombstone removed libraries.
     // PUBLIC_INTENT: LibraryRegistryCrawler (app target) reads and writes the crawl state.
     public static let periodicFullCrawlInterval: TimeInterval = 7 * 24 * 60 * 60
 

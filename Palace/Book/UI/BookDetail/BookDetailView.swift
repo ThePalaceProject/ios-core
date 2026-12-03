@@ -145,11 +145,16 @@ struct BookDetailView: View {
             .fullScreenCover(item: $selectedBook) { book in
                 BookDetailView(book: book)
             }
-            .sheet(isPresented: $viewModel.showHalfSheet) {
+            .sheet(isPresented: Binding(get: { viewModel.halfSheetIsPresented },
+                                        set: { viewModel.showHalfSheet = $0 })) {
                 HalfSheetView(viewModel: viewModel, backgroundColor: headerColor, coverImage: $viewModel.book.coverImage)
+                    .onAppear {
+                        viewModel.halfSheetDidAppear()
+                    }
                     .onDisappear {
                         viewModel.isManagingHold = false
                         viewModel.processingButtons.removeAll()
+                        viewModel.halfSheetDidDisappear()
                     }
             }
             .alert(item: $viewModel.confirmationAlert) { alert in
@@ -217,7 +222,7 @@ struct BookDetailView: View {
                 })
                 .accessibilityLabel(Strings.Generic.goBack)
             }
-            // Flag-gated Help entry point (PP-4812). Vanishes with the triage-bot
+            // Flag-gated Help entry point. Vanishes with the triage-bot
             // kill-switch via HelpEntryPointPolicy; monochrome per Palace chrome.
             ToolbarItem(placement: .navigationBarTrailing) {
                 HelpButton(entryPoint: .bookDetail)
@@ -577,7 +582,7 @@ struct BookDetailView: View {
                     value: book.published?.monthDayYearString,
                     accessibilityID: AccessibilityID.BookDetail.publishedLabel)
 
-            // PP-4463: positioned right after PUBLISHED per design.
+            // Positioned right after PUBLISHED per design.
             seriesRow(book: book)
 
             infoRow(label: DisplayStrings.publisher.uppercased(),
@@ -615,13 +620,13 @@ struct BookDetailView: View {
             .lineLimit(1)
     }
 
-    /// PP-4463 / PP-4775: SERIES information row. Three states, decided purely by
+    /// SERIES information row. Three states, decided purely by
     /// `BookDetailViewModel.seriesRowDisplay`:
     ///   - `.link` — series name + a series-search URL (other books in the
     ///     catalog): tapping the name opens the series lane for
     ///     `book.seriesURL` through `BookDetailViewModel.showSeriesLane()`.
     ///   - `.plainText` — series name known but NO series URL (no other books in
-    ///     the catalog, PP-4775): the name is shown as static, non-tappable text
+    ///     the catalog): the name is shown as static, non-tappable text
     ///     with no `.isLink` trait, so VoiceOver reads it as plain text (AC #4).
     ///   - `.hidden` — no series name: no row.
     @ViewBuilder
@@ -660,7 +665,7 @@ struct BookDetailView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 // No button, no underline, and no `.isLink` trait below —
                 // when the catalog has no other books in the series the name is
-                // informational only (PP-4775 AC #1 / #4).
+                // informational only.
                 Text(seriesName)
                     .font(.subheadline)
                     .lineLimit(nil)
@@ -772,7 +777,7 @@ struct BookDetailView: View {
     /// Whether a button press opens content (reader / player) rather than
     /// acting on the half-sheet.
     ///
-    /// PP-5059: on iPad (`isFullSize`, no half-sheet) Read and Listen must open
+    /// On iPad (`isFullSize`, no half-sheet) Read and Listen must open
     /// content directly. The `.read` / `.listen` arm of `handleButtonAction` must
     /// mirror this; it is a separate value because a `case _ where` in the switch
     /// would defeat its exhaustiveness guard.
@@ -824,7 +829,7 @@ struct BookDetailView: View {
             }
 
         case .readStreaming:
-            // PP-4161: no half-sheet or sign-in detour; the button only appears
+            // No half-sheet or sign-in detour; the button only appears
             // after a borrow, so the patron is already signed in.
             viewModel.handleAction(for: buttonType)
 
@@ -859,7 +864,7 @@ struct BookDetailView: View {
             }
 
         case .read, .listen:
-            // PP-5059: these open the content; they are not half-sheet-local.
+            // These open the content; they are not half-sheet-local.
             // Dispatch async, as HalfSheetview does, so any in-flight sheet
             // dismissal finishes before the reader is presented.
             viewModel.showHalfSheet = false

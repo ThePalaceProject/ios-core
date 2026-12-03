@@ -1,6 +1,6 @@
 //  ForceResetTests.swift
 //
-//  "Reset Account" (HelpSpot 17716, PP-4282). OIDC sessions use
+//  "Reset Account" (HelpSpot 17716). OIDC sessions use
 //  `prefersEphemeralWebBrowserSession = false` for silent borrow re-auth, so
 //  Safari cookies survive reinstalling the app. `performForceReset` sets a
 //  one-shot flag that forces an ephemeral session for the next OIDC sign-in only.

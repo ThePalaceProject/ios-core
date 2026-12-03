@@ -227,7 +227,7 @@ final class TPPBookRegistrySyncContractTests: XCTestCase {
         // sync() reads credentials via sharedAccount(libraryUUID:) → the
         // production keychain-backed user account; there is no DI seam for the
         // credential path (only currentAccount STATE is injected).
-        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: PP-4542 — sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
+        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
         prodUserAccount.setAuthToken("sync-contract-token", barcode: "bc", pin: "1234",
                                      expirationDate: Date().addingTimeInterval(3600))
         accountsManager.currentAccount?._setState(.detailsLoaded(makeLoansUrlDetails(uuid: uuid)))
@@ -348,7 +348,7 @@ final class TPPBookRegistrySyncContractTests: XCTestCase {
         let (uuid, cleanup) = seedFixtureCurrentAccount()
         defer { cleanup() }
 
-        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: PP-4542 — sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
+        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
         XCTAssertFalse(prodUserAccount.hasCredentials(),
                        "precondition: fresh-UUID fixture must have no stored credentials")
 
@@ -389,7 +389,7 @@ final class TPPBookRegistrySyncContractTests: XCTestCase {
         let (uuid, seedCleanup) = seedFixtureCurrentAccount()
         defer { seedCleanup() }
 
-        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: PP-4542 — sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
+        let prodUserAccount = AppContainer.production().accountsManager.userAccount(for: uuid) // MIGRATED-DEFERRED: sync() checks hasCredentials() via sharedAccount→production keychain-backed userAccount; the credential path has no DI seam (only currentAccount STATE is injected)
         prodUserAccount.setAuthToken("sync-contract-token", barcode: "bc", pin: "1234",
                                      expirationDate: Date().addingTimeInterval(3600))
         defer { prodUserAccount.removeAll() }
@@ -465,7 +465,7 @@ final class TPPBookRegistrySyncContractTests: XCTestCase {
                        "no changes made → no authoritative save should be written")
     }
 
-    // MARK: - PP-5360: hold and loan state follows the server
+    // MARK: - Hold and loan state follows the server
 
     /// Loans feed whose entries carry an `opds:availability` status.
     private func makeLoansFeed(statuses: [(id: String, status: String)]) -> TPPOPDSFeed {

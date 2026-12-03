@@ -20,7 +20,7 @@ public let ContentTypeAudiobookZip = "application/audiobook+zip"
 public let ContentTypeBiblioboard = "application/json"
 public let ContentTypeOPDSPublication = "application/opds-publication+json"
 
-/// PP-4161: LibrarySimplified streaming-media profile of `text/html`. Books
+/// LibrarySimplified streaming-media profile of `text/html`. Books
 /// whose only acquisition leaf carries this MIME render via the in-app
 /// `Palace/ReaderStreaming/` WKWebView shell — no on-device asset, no DRM.
 /// Reverses the PR #847 drop in `OPDS2PublicationExtended.toBook()`: once

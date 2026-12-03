@@ -217,7 +217,7 @@ final class TPPNetworkExecutorCancellationTests: XCTestCase {
         XCTAssertEqual(outcome, .cancelled, "DELETE must unblock on cancellation.")
     }
 
-    /// PP-5556: cancelling `GET(_:)` must stop the request, not only release the
+    /// Cancelling `GET(_:)` must stop the request, not only release the
     /// waiter. The account crawl and LCP passphrase lookup await this overload.
     func testGET_url_cancelledDuringRequest_stopsTheRequestAndThrowsCancellationError() async throws {
         let url = hangingURL
@@ -242,7 +242,7 @@ final class TPPNetworkExecutorCancellationTests: XCTestCase {
                        "the URLSession task must be cancelled with the waiter")
     }
 
-    /// PP-5556: a caller that is already cancelled must not send a request.
+    /// A caller that is already cancelled must not send a request.
     func testGET_url_alreadyCancelled_sendsNoRequest() async throws {
         let url = hangingURL
         let executor = self.executor!

@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  What each open origin does to the loader and the LCP content gate, through
-//  a real open (PP-4973). The bearer-token re-open must fetch a fresh manifest
+//  a real open. The bearer-token re-open must fetch a fresh manifest
 //  (HelpSpot #18471); the cold-load re-open must skip the content gate.
 //
 

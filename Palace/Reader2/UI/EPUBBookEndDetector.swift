@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Decides when a reader has reached the end of an EPUB, for the rating
-//  prompt's "finished a book" moment (PP-5692).
+//  prompt's "finished a book" moment.
 //
 
 import Foundation

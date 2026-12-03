@@ -132,7 +132,7 @@ final class BookReturnService: @unchecked Sendable {
     /// a pool thread by then. Claiming the id first makes the retention insert
     /// conditional, so a finished Task is never put back into the set it has
     /// already left; without it such an entry stayed for the process lifetime
-    /// and the set never drained (PP-5408).
+    /// and the set never drained.
     private var outstandingTaskIDs: Set<UUID> = []
     private let inFlightLock = NSLock()
 
@@ -280,7 +280,7 @@ final class BookReturnService: @unchecked Sendable {
     ///
     /// The guard is the point: a body that completed first has released its
     /// slot, and an unconditional insert here would resurrect a finished Task
-    /// into a set that nothing ever drains again (PP-5408). The return value
+    /// into a set that nothing ever drains again. The return value
     /// matters for the other way a slot disappears: when teardown ran during
     /// the launch, the refused handle is the caller's to cancel, because no
     /// later `cancelAllInFlightTasks()` can reach a body it never retained.

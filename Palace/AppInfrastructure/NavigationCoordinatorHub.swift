@@ -4,7 +4,7 @@ import Foundation
 /// to push a route — the reader services, `BookOpenRouter`, the audiobook session
 /// manager, the account-switch cleanup.
 ///
-/// PP-5022 — why this is a registry and not a single pointer. The hub used to
+/// Why this is a registry and not a single pointer. The hub used to
 /// hold one global `weak var coordinator` that every tab's `NavigationHostView`
 /// overwrote from its root's `.onAppear`. Four sibling `NavigationStack`s write
 /// that slot, so the winner is an ordering accident: an offscreen tab's root
@@ -29,7 +29,8 @@ import Foundation
 /// this defect by another route.
 final class NavigationCoordinatorHub {
     /// Required, no default: a hub built without a router silently degrades to
-    /// `lastRegistered` — which IS the PP-5022 behavior. Making the caller state
+    /// `lastRegistered`, which lets an offscreen tab's stack receive reader
+    /// pushes. Making the caller state
     /// it (even as `nil`) keeps the un-wired state unrepresentable by accident
     /// rather than merely untested.
     init(tabRouterHub: AppTabRouterHub?) {
@@ -75,7 +76,7 @@ final class NavigationCoordinatorHub {
 
     /// Every stack still alive, in no particular order.
     ///
-    /// PP-5051 — teardown that has to reach tabs the patron is NOT looking at.
+    /// Teardown that has to reach tabs the patron is NOT looking at.
     /// While a tab switch reset the tab being left, the only stack that could
     /// hold stale content was the visible one, so `coordinator` was enough. Tabs
     /// now keep their stacks, so anything clearing content for the whole app —

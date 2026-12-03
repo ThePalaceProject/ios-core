@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Requests made on sessions outside the network executor carry the app
-//  User-Agent and no credentials (PP-5639): cover images, the library
+//  User-Agent and no credentials: cover images, the library
 //  registry crawl and the DPLA certificate fetch.
 //
 

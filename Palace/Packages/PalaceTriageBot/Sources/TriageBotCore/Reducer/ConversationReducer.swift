@@ -62,7 +62,7 @@ public struct ConversationReducer: Sendable {
             ))
             next.messages.append(.init(sender: .bot, kind: .categoryChips))
             effects.append(.captureContext)
-            // PP-4808: if a ticket failed to send last session, the host has
+            // If a ticket failed to send last session, the host has
             // it persisted — ask it to re-offer via .restorePendingDraft.
             effects.append(.loadPendingDraft)
             effects.append(.emitTelemetry(.init(name: "triage_chat_opened")))
@@ -70,14 +70,14 @@ public struct ConversationReducer: Sendable {
         case .contextLoaded(let snapshot):
             let redacted = redactor.redact(snapshot)
             next.context = redacted
-            // PP-4811: the user can race ahead to a ticket draft before the
+            // The user can race ahead to a ticket draft before the
             // async context capture returns. If that happened, the draft holds
             // an all-"unknown" placeholder context — bind the real one in now so
             // no ticket ships with an empty environment.
             lateBindContext(&next, context: redacted)
 
         case .userTappedCategory(let category):
-            // Debounce rapid / double taps (chaos F-001, PP-4822). Category chips
+            // Debounce rapid / double taps (chaos F-001). Category chips
             // are only shown while awaiting a category; once the first tap moves us
             // to .awaitingDescription, further taps are no-ops — otherwise an eager
             // patron appends several duplicate turns and the chat looks broken. This
@@ -144,7 +144,7 @@ public struct ConversationReducer: Sendable {
                 //    what turns a wrong guess into wrong instructions; asking
                 //    turns it into a tap. Two of the entries reachable this way
                 //    advise signing out and back in, which given the DRM
-                //    data-loss history (PP-4951) is not free advice to hand the
+                //    data-loss history is not free advice to hand the
                 //    wrong patron.
                 let entry = knowledgeBase.entry(id: entryId)
                 let thinEvidence = result.strongRegionCount <= 1
@@ -317,7 +317,7 @@ public struct ConversationReducer: Sendable {
             guard case .matched(let entryId) = next.step,
                   let entry = knowledgeBase.entry(id: entryId) else { return (next, effects) }
             let draft = TicketDraft(
-                // PP-4805: the last user message is raw free text — route it
+                // The last user message is raw free text — route it
                 // through the redactor before it can land in a ticket.
                 userDescription: redactor.redactLine(lastUserText(next.messages) ?? "(no description)"),
                 category: entry.category,
@@ -592,14 +592,14 @@ public struct ConversationReducer: Sendable {
             )
 
         case .ticketPreviewPresented:
-            // PP-4843: the preview card is now on screen and the patron can
+            // The preview card is now on screen and the patron can
             // read it — release the send-consent gate so a deliberate Send
             // goes through. Idempotent and safe from any state.
             next.pendingSendConsent = false
 
         case .userConfirmedTicketSubmit:
             guard case .drafting(let draft) = next.step else { return (next, effects) }
-            // PP-4843 (chaos rapid-tap): on a short conversation the preview's
+            // Chaos rapid-tap finding: on a short conversation the preview's
             // own Send button renders at the same screen position the message
             // Send arrow occupied before the auto-scroll, so a rapid burst that
             // began as message-submit taps bleeds a confirm tap onto the
@@ -609,7 +609,7 @@ public struct ConversationReducer: Sendable {
             // runloop turn) clears it — so a confirm that arrives while the gate
             // is still armed is that same-burst accidental tap. Suppress it: the
             // patron must actually see the preview before a ticket is filed.
-            // Mirrors the PP-4822 category-chip debounce class. (A directly
+            // Mirrors the category-chip debounce class. (A directly
             // constructed drafting state defaults to an un-armed gate, so
             // deliberate single-tap sends are unaffected.)
             if next.pendingSendConsent {
@@ -629,7 +629,7 @@ public struct ConversationReducer: Sendable {
                 kind: .text("Sending your ticket…")
             ))
             next.step = .submitting(ticket: draft)
-            // PP-4883: the draft leaves the reducer WIRE-READY — every field the
+            // The draft leaves the reducer WIRE-READY — every field the
             // patron switched off is stripped here, in pure Core, before any
             // gateway sees it. This is the single chokepoint that makes the
             // omit-choices guarantee independent of which gateway runs (email,
@@ -693,7 +693,7 @@ public struct ConversationReducer: Sendable {
 
         case .userEditedDescription(let text):
             guard case .drafting(let draft) = next.step else { return (next, effects) }
-            // PP-4805: an edited description is still patron free text — redact it.
+            // An edited description is still patron free text — redact it.
             let updated = draft.withUserDescription(redactor.redactLine(text))
             next.step = .drafting(ticket: updated)
             replaceTicketPreview(&next, with: updated)
@@ -701,7 +701,7 @@ public struct ConversationReducer: Sendable {
         case .ticketSubmitted(let receipt):
             next.step = .sent(receipt: receipt)
             next.messages.append(.init(sender: .bot, kind: .ticketReceipt(receipt)))
-            // PP-4808: submission succeeded — clear any persisted pending draft
+            // Submission succeeded — clear any persisted pending draft
             // so it isn't re-offered on the next chat open.
             effects.append(.persistPendingDraft(nil))
             effects.append(.emitTelemetry(.init(
@@ -710,7 +710,7 @@ public struct ConversationReducer: Sendable {
             )))
 
         case .ticketSubmissionFailed(let failure):
-            // PP-4808: never dead-end. Pull the in-flight draft so every
+            // Never dead-end. Pull the in-flight draft so every
             // recovery path (retry / restore) has the exact ticket.
             let inFlight: TicketDraft?
             if case .submitting(let ticket) = next.step { inFlight = ticket } else { inFlight = nil }
@@ -755,14 +755,14 @@ public struct ConversationReducer: Sendable {
             }
             next.messages.append(.init(sender: .bot, kind: .text("Trying again…")))
             next.step = .submitting(ticket: draft)
-            // PP-4883: sanitize on the retry path too (see .userConfirmedTicketSubmit).
+            // Sanitize on the retry path too (see .userConfirmedTicketSubmit).
             effects.append(.submitTicket(draft.sanitizedForSubmission()))
             effects.append(.emitTelemetry(.init(name: "triage_ticket_submit_retried")))
 
         case .userTappedStartOver:
             next.step = .awaitingCategory
             // "Start fresh" means a clean composer: drop any half-typed input so
-            // the next description begins empty (PP-4846). Mirrors Discard, which
+            // the next description begins empty. Mirrors Discard, which
             // also returns to .awaitingCategory with no carried-over text — the
             // two reset paths now have identical composer semantics.
             next.inputText = ""
@@ -776,7 +776,7 @@ public struct ConversationReducer: Sendable {
             effects.append(.emitTelemetry(.init(name: "triage_ticket_start_over")))
 
         case .restorePendingDraft(let draft):
-            // PP-4808: a ticket failed to send in a prior session; re-offer it.
+            // A ticket failed to send in a prior session; re-offer it.
             next.step = .drafting(ticket: draft)
             next.messages.append(.init(
                 sender: .bot,
@@ -797,7 +797,7 @@ public struct ConversationReducer: Sendable {
             }
             // Merge the answer (or skip marker) into the draft and proceed
             // to the standard drafting / preview flow.
-            // PP-4805: the follow-up answer is raw patron free text —
+            // The follow-up answer is raw patron free text —
             // redact it before it attaches to the draft / email body.
             let redactedAnswer = answer.map(redactor.redactLine)
             let enriched = TicketDraft(
@@ -815,7 +815,7 @@ public struct ConversationReducer: Sendable {
             )
             next.step = .drafting(ticket: enriched)
             next.inputText = ""
-            // PP-4843: the follow-up answer presents a fresh preview — arm the
+            // The follow-up answer presents a fresh preview — arm the
             // send-consent gate so a rapid tap after answering can't skip it.
             next.pendingSendConsent = true
             // Append a user-side message showing what they answered (or a
@@ -875,7 +875,7 @@ public struct ConversationReducer: Sendable {
     }
 
     /// Replaces the most recent `.ticketPreview` message in place so the card
-    /// re-renders with the edited draft without duplicating the row (PP-4807).
+    /// re-renders with the edited draft without duplicating the row.
     /// Appends one if none exists yet.
     private func replaceTicketPreview(_ next: inout ConversationState, with draft: TicketDraft) {
         if let idx = next.messages.lastIndex(where: { if case .ticketPreview = $0.kind { return true }; return false }) {
@@ -886,7 +886,7 @@ public struct ConversationReducer: Sendable {
         }
     }
 
-    /// PP-4811: bind a late-arriving context into a draft that was built with
+    /// Bind a late-arriving context into a draft that was built with
     /// the placeholder (empty) context. Only rebinds placeholder drafts so a
     /// restored draft's real context is never clobbered. Re-applies the
     /// barcode default-omit now that the real context may carry a barcode.
@@ -913,7 +913,7 @@ public struct ConversationReducer: Sendable {
 
     /// Initial omit set for a freshly-assembled draft. The library barcode is
     /// opt-IN — captured (as a hash) but left out of the outgoing ticket by
-    /// default (PP-4807). Everything else defaults to included.
+    /// default. Everything else defaults to included.
     private func initialOmittedFields(_ context: ContextSnapshot?) -> Set<TicketField> {
         (context?.libraryBarcode != nil) ? [.barcode] : []
     }
@@ -1006,7 +1006,7 @@ public struct ConversationReducer: Sendable {
         mayAskTargetedFollowUp: Bool = true
     ) {
         let draft = TicketDraft(
-            // PP-4805: redact patron-typed free text at draft assembly.
+            // Redact patron-typed free text at draft assembly.
             userDescription: redactor.redactLine(userText),
             category: category ?? .other,
             alreadyTried: next.alreadyTriedRemedies,
@@ -1071,7 +1071,7 @@ public struct ConversationReducer: Sendable {
             )))
         } else {
             next.step = .drafting(ticket: draft)
-            // PP-4843: arm the send-consent gate — the patron must be shown to
+            // Arm the send-consent gate — the patron must be shown to
             // have seen this fresh preview (.ticketPreviewPresented) before a
             // confirm is honored.
             next.pendingSendConsent = true
@@ -1102,7 +1102,7 @@ public struct ConversationReducer: Sendable {
         // produce a ticket.
         effects.append(.persistResolutionTrace(trace))
         let draft = TicketDraft(
-            // PP-4805: redact patron-typed free text at draft assembly.
+            // Redact patron-typed free text at draft assembly.
             userDescription: redactor.redactLine(userText),
             category: category,
             alreadyTried: next.alreadyTriedRemedies,
@@ -1146,7 +1146,7 @@ public struct ConversationReducer: Sendable {
             )))
         } else {
             next.step = .drafting(ticket: draft)
-            // PP-4843: arm the send-consent gate for this fresh preview too.
+            // Arm the send-consent gate for this fresh preview too.
             next.pendingSendConsent = true
             next.messages.append(.init(
                 sender: .bot,
@@ -1185,7 +1185,7 @@ public enum ConversationEffect: Equatable, Sendable {
     /// survives to the next chat open. Host writes to a PendingDraftStore.
     case persistPendingDraft(TicketDraft?)
     /// Ask the host to load any persisted pending draft and, if present,
-    /// dispatch `.restorePendingDraft`. Emitted on `.start` (PP-4808).
+    /// dispatch `.restorePendingDraft`. Emitted on `.start`.
     case loadPendingDraft
     /// ViewModel hands this off to the wired FallbackClassifier
     /// (ClaudeFallbackClassifier in production). On success it dispatches

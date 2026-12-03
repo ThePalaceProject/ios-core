@@ -28,8 +28,8 @@ final class DownloadReconciliationTests: XCTestCase {
     }
 
     /// `live` is the set of task identifiers that are still running AND belong to
-    /// this record (same download URL) — the ordinary case. PP-4997 is about the
-    /// case these two things come apart, which `decideColliding` below drives.
+    /// this record (same download URL) — the ordinary case. Wrong-book adoption is the
+    /// case where these two things come apart, which `decideColliding` below drives.
     private func decide(
         _ rec: PersistedDownloadRecord,
         live: Set<Int>,
@@ -57,7 +57,7 @@ final class DownloadReconciliationTests: XCTestCase {
 
     // MARK: - Live task -> adopt (INV-4), regardless of registry state
 
-    // MARK: - PP-4997: a task identifier alone does not identify a download
+    // MARK: - A task identifier alone does not identify a download
 
     /// Task identifiers are only unique within ONE run of the app — a relaunch
     /// starts numbering again from 1. So a leftover record for task 1 can collide
@@ -75,8 +75,8 @@ final class DownloadReconciliationTests: XCTestCase {
     }
 
     /// THE COMMON CASE, and the one the first version of this fix got wrong.
-    /// If a relaunch renumbers tasks — which is the very mechanism PP-4997 rests
-    /// on — then the record's OWN restored download comes back under a different
+    /// If a relaunch renumbers tasks — which is the very mechanism wrong-book
+    /// adoption rests on — then the record's OWN restored download comes back under a different
     /// identifier. Requiring identifier AND url would refuse to adopt it and fall
     /// to `.restart`.
     ///
@@ -104,7 +104,7 @@ final class DownloadReconciliationTests: XCTestCase {
 
     /// Two live tasks fetching the same url: we cannot tell which belongs to this
     /// record, so adopt neither. Declining is safe (the registry restarts it);
-    /// guessing would re-introduce PP-4997 by another route.
+    /// guessing would re-introduce wrong-book adoption by another route.
     /// The actual relaunch cell, which existed only as the union of two separate
     /// tests: the record's identifier has been REUSED by a different book's task
     /// while the record's own download is live under a new number. Adoption must
@@ -121,14 +121,14 @@ final class DownloadReconciliationTests: XCTestCase {
                        + "book's download, which is PP-4997 itself")
     }
 
-    // MARK: - PP-4997: two BOOKS sharing one download URL
+    // MARK: - Two BOOKS sharing one download URL
 
     /// The URL discriminator rests on "one download URL identifies one book".
     /// Two catalogs can legitimately surface the same open-access title, and
     /// then the URL tells the two records apart no better than the identifier
     /// did. Neither may be adopted: `taskIdentifierToBook` is last-write-wins,
     /// so adopting both would hand the finished file to whichever book was
-    /// applied last — PP-4997's own symptom, re-entered through its fix.
+    /// applied last — the wrong-book adoption this guard exists to prevent.
     func testTwoBooksSharingOneDownloadURL_neitherIsAdopted() {
         let shared = URL(string: "https://example.org/shared-open-access")!
         let recA = PersistedDownloadRecord(
@@ -282,7 +282,7 @@ final class DownloadReconciliationTests: XCTestCase {
 
     /// Clean path: same identifier AND same URL is the genuine resume, and must
     /// still adopt. A guard only tested against the violation is untested against
-    /// false positives — refusing every adoption would "fix" PP-4997 by breaking
+    /// false positives — refusing every adoption would "fix" wrong-book adoption by breaking
     /// download resume entirely.
     func testMatchingTaskIdentifierAndURL_isStillAdopted() {
         let rec = record("book-A", task: 1)

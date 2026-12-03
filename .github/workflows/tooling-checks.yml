@@ -531,3 +531,42 @@ jobs:
           set -euo pipefail
           git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
           bash scripts/check-dependency-money-paths.sh --base "origin/${{ github.base_ref }}"
+
+  # The comment-only classifier's tests need the swift-syntax token dumper
+  # (scripts/swift-token-dump). A cold build takes about 6 minutes, so it runs
+  # here, beside the required checks, and not inside tooling-integrity, which
+  # the macOS workflows wait for. In tooling-integrity those tests skip; here
+  # they must run (REQUIRE_SWIFT_TOKEN_DUMP). The cache key holds the Swift
+  # version and the package sources, so a hit is the same binary.
+  comment-only-classifier:
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test deps
+        run: python3 -m pip install pytest pyyaml
+      - name: Swift version for the token dumper cache
+        id: swiftver
+        run: echo "v=$(swift --version 2>&1 | head -1 | tr -cd '[:alnum:]._-')" >> "$GITHUB_OUTPUT"
+      - name: Cache the token dumper
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: scripts/swift-token-dump/.build
+          key: token-dump-${{ runner.os }}-${{ runner.arch }}-${{ steps.swiftver.outputs.v }}-${{ hashFiles('scripts/swift-token-dump/Package.swift', 'scripts/swift-token-dump/Package.resolved', 'scripts/swift-token-dump/Sources/**') }}
+      - name: Build the token dumper
+        run: swift build -c release --package-path scripts/swift-token-dump
+      - name: Comment-only classifier tests
+        env:
+          SWIFT_TOKEN_DUMP: ${{ github.workspace }}/scripts/swift-token-dump/.build/release/swift-token-dump
+          REQUIRE_SWIFT_TOKEN_DUMP: '1'
+        run: python3 -m pytest scripts/tests/test_ci_comment_only.py -q

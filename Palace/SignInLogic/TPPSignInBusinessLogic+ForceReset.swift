@@ -140,8 +140,8 @@ extension TPPSignInBusinessLogic {
         //      patron-visible "can borrow but can't read" symptom: server-side
         //      operations (borrow/return/sync) use the CM bearer token, but
         //      reading requires the local Adobe RMSDK device activation to
-        //      decrypt the EPUB. When activation gets desynced (PP-3649,
-        //      Crashlytics "On-demand Adobe device activation failed" — 89
+        //      decrypt the EPUB. When activation gets desynced
+        //      (Crashlytics "On-demand Adobe device activation failed" — 89
         //      events / 15 users on 3.0.0), the patron downloads books fine
         //      but Read just spins. Without this deauth, Reset Account would
         //      clear credentials but the local activation files would persist

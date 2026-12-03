@@ -59,6 +59,8 @@ typealias SignInModalPresentationDriver = (
 @MainActor
 protocol SignInModalSheetPresenting: ObservableObject {
     var presentationState: SignInPresentationState? { get }
+    /// True while a sign-in sheet from this presenter is up, from any caller.
+    var isPresentingPublisher: AnyPublisher<Bool, Never> { get }
     func presentSignInModalForCurrentAccount(completion: (() -> Void)?)
     func presentSignInModal(libraryAccountID: String, completion: (() -> Void)?)
 }
@@ -74,6 +76,10 @@ final class SignInModalSheetPresenter: NSObject, SignInModalSheetPresenting, Obs
     /// dismissal transition completes — see
     /// `SignInModalDismissalHosting.onDidFullyDismiss`).
     @Published private(set) var presentationState: SignInPresentationState?
+
+    var isPresentingPublisher: AnyPublisher<Bool, Never> {
+        $presentationState.map { $0 != nil }.removeDuplicates().eraseToAnyPublisher()
+    }
 
     /// Strong reference to the app container. Used so the driver can
     /// receive the same container the presenter was built with (the
@@ -104,12 +110,11 @@ final class SignInModalSheetPresenter: NSObject, SignInModalSheetPresenting, Obs
     /// a fake.
     private let driver: SignInModalPresentationDriver
 
-    /// In-flight guard. The static API already has its own
-    /// `isPresenting` static guard — this guard is the SwiftUI-state
-    /// counterpart and prevents duplicate `.forCurrentAccount`
-    /// publish-clear cycles when concurrent callers race. Together
-    /// they guarantee one UIKit presentation per logical flow.
-    private var inFlight: Bool = false
+    /// One modal at a time. The static API has its own gate; this one is the
+    /// SwiftUI-state counterpart and prevents duplicate `.forCurrentAccount`
+    /// publish-clear cycles when concurrent callers race. A request that
+    /// arrives while a modal is up completes when that modal closes.
+    private let gate = SignInModalRequestGate()
 
     /// - Note: `driver` has no default argument on purpose. `productionDriver`
     ///   is a `@MainActor`-isolated static, and a default-argument expression is
@@ -192,18 +197,12 @@ final class SignInModalSheetPresenter: NSObject, SignInModalSheetPresenting, Obs
     private func present(state: SignInPresentationState,
                          libraryID: String,
                          completion: (() -> Void)?) {
-        guard !inFlight else {
-            // Mirror the static API's silent-no-op behavior for
-            // concurrent calls. Do NOT fire the user's completion —
-            // the static API's contract is that a duplicate is a
-            // silent suppression, and downstream callers
-            // (TPPReauthenticator, etc.) already handle the
-            // "completion never fires" case by re-checking
-            // `hasCredentials()` on the next user action.
-            Log.debug(#file, "SignInModalSheetPresenter — duplicate presentation suppressed")
+        guard gate.admit(completion) else {
+            // One modal at a time: this request completes when the modal on
+            // screen closes. Callers re-check `hasCredentials()` then.
+            Log.debug(#file, "SignInModalSheetPresenter — request joined the modal in flight")
             return
         }
-        inFlight = true
         presentationState = state
         driver(libraryID, appContainer) { [weak self] in
             guard let self else {
@@ -216,8 +215,7 @@ final class SignInModalSheetPresenter: NSObject, SignInModalSheetPresenting, Obs
             // ordering as `SignInModalDismissalHosting.onDidFullyDismiss`
             // already guarantees for the static API).
             self.presentationState = nil
-            self.inFlight = false
-            completion?()
+            self.gate.close(running: completion)
         }
     }
 
@@ -228,8 +226,8 @@ final class SignInModalSheetPresenter: NSObject, SignInModalSheetPresenting, Obs
     /// which in turn calls `TPPPresentationUtils.safelyPresent`. The
     /// hosting controller's `onDidFullyDismiss` fires the completion
     /// AFTER the UIKit dismissal transition has completed — the
-    /// presenter's `inFlight = false` reset and user-completion call
-    /// are wrapped inside that callback (see `present(...)`).
+    /// presenter's gate close and the user completions are wrapped inside
+    /// that callback (see `present(...)`).
     static let productionDriver: SignInModalPresentationDriver = { libraryID, appContainer, completion in
         SignInModalPresenter.presentSignInModal(
             libraryAccountID: libraryID,

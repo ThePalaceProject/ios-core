@@ -16,7 +16,7 @@ import XCTest
 /// one of six chips. Measured across a paraphrase corpus before this change,
 /// how-to intents answered 22/65 phrasing×chip cells, and nearly every failure
 /// on a plausible-but-different chip was a BLIND escalation — the answer existed
-/// and the patron could not reach it (PP-4865 follow-up).
+/// and the patron could not reach it.
 ///
 /// Worse, the absence was not neutral: with the right how-to excluded from the
 /// candidate set, a known-issue entry could win the category by default. That is
@@ -96,7 +96,7 @@ final class HowToCategoryAgnosticTests: XCTestCase {
     /// fallback would hand a PDF workaround to an audiobook patron.
     /// Every decisive phrase, against every WRONG category. Previously two spot
     /// checks of one phrase under one chip each — which samples two cells of the
-    /// space and would miss a leak into any other. Widened after SoD review
+    /// space and would miss a leak into any other. Widened after review
     /// flagged them as too shallow to catch a regression.
     ///
     /// Each phrase is decisive for a known issue in one category; under every

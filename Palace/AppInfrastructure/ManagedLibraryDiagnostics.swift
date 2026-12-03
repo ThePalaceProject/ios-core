@@ -1,5 +1,5 @@
 //
-//  PP-5221 — reports a mistyped library configuration so support can tell an
+//  Reports a mistyped library configuration so support can tell an
 //  administrator what went wrong. "Not a UUID", "a UUID we cannot find" and
 //  "still looking" are kept distinct because each needs a different answer.
 //

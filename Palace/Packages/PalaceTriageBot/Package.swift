@@ -51,7 +51,7 @@ let package = Package(
         .testTarget(
             name: "TriageBotCoreTests",
             dependencies: ["TriageBotCore"],
-            // PP-4806: synthetic redaction corpus. Copied verbatim so the
+            // Synthetic redaction corpus. Copied verbatim so the
             // deny-list guard (RedactionCorpusTests) can enumerate the
             // captured-payload fixtures at runtime via Bundle.module.
             resources: [.copy("Fixtures")],

@@ -26,7 +26,7 @@ This ADR proposes:
 4. **`Account.stateStream: AsyncStream<LoadState>`** for display-only consumers to observe transitions without polling.
 5. **Mutation-testing strict gate** on `Account.swift`, `AccountsManager.swift`, `AccountStateStore.swift`, and every migrated call site.
 
-Migration is **additive, opportunistic, and swarm-coordinated** across ~15-25 `account.details` reader sites in the 3.2.0 cycle. Legacy `Account.details?` reads keep working alongside `awaitReady()` until each call site is migrated; the API stays dual-track through 3.2.x for tolerant call sites we don't touch.
+Migration is **additive, opportunistic, and coordinated** across ~15-25 `account.details` reader sites in the 3.2.0 cycle. Legacy `Account.details?` reads keep working alongside `awaitReady()` until each call site is migrated; the API stays dual-track through 3.2.x for tolerant call sites we don't touch.
 
 ## Context: the race class
 
@@ -161,7 +161,7 @@ user-initiated retries.
 
 ### Call-site migration policy
 
-The full migration sprint (3.2.0 swarm) covers ~15-25 `account.details`-reader sites. The "60 files" figure in the initial scoping was based on `AccountsManager.shared|currentUserAccount` references, which is a broader surface. Re-measure during architect triage in Phase 1.
+The full migration sprint (3.2.0) covers ~15-25 `account.details`-reader sites. The "60 files" figure in the initial scoping was based on `AccountsManager.shared|currentUserAccount` references, which is a broader surface. Re-measure during architect triage in Phase 1.
 
 Each call site falls into one of four buckets:
 
@@ -172,7 +172,7 @@ Each call site falls into one of four buckets:
 | **C** Tolerant of nil | Analytics, breadcrumbs, error-log userInfo, debug screens | Leave on legacy `details?` API; document the tolerance |
 | **D** Tests | All `PalaceTests` references to `account.details` | Migrate to inject pre-loaded mock state via `AccountStateStore.shared.setState(.detailsLoaded(mockDetails), for: uuid)` |
 
-The architect agent triages every call site into a bucket before the swarm dispatches.
+Every call site is triaged into a bucket before migration work starts.
 
 ### UX contract for Bucket A awaits
 
@@ -180,13 +180,13 @@ The architect agent triages every call site into a bucket before the swarm dispa
 
 | Call site | UX during await | Timeout |
 |---|---|---|
-| Audiobook open (`AudiobookLoader.resolveManifestAndDecryptor`) | Existing audiobook open spinner stays up — already covers the blocking window | Inherit existing 20s session-manager timeout (do not add a second timeout) |
+| Audiobook open (`AudiobookSessionManager.isUserAuthenticated`) | Existing audiobook open spinner stays up — already covers the blocking window | **Bounded 30s** (`accountReadinessTimeout`); a timeout takes the stored-credentials fallback — see PP-5707 amendment |
 | MyBooks borrow trigger | Borrow button enters processing state; row spinner; cancel reverts state | 30s — surface `.borrowFailed` on timeout |
 | `/loans/` URL builder in `BookRegistrySync` | Silent (sync runs in background); registry stays in `.unloaded` until ready | **Bounded 30s** via `awaitReady(timeout:)` — see amendment below (HelpSpot #18414) |
 | `TPPNetworkResponder` SAML reauth | Already has its own reauth modal; await happens before modal presents | 15s — fall through to existing reauth-coordinator path on timeout |
 | FCM push-token registration (`NotificationService.updateToken`) | Silent — runs from a Firebase callback at launch and on library switch; nothing is user-visible and nothing is watching | **Bounded 45s** via `awaitReady(timeout:)` — see amendment below (PP-4958) |
 
-**Single timeout policy:** prefer a caller's own pipeline timeout over stacking a second `withTimeout` on `awaitReady()`. The audiobook open path has a 20s session-manager timeout and inherits it (do not add a second gate). This is a *default*, not an absolute: a call site with **no** enclosing timeout of its own MUST bound its own await (below).
+**Single timeout policy:** prefer a caller's own pipeline timeout over stacking a second `withTimeout` on `awaitReady()`. This is a *default*, not an absolute: a call site with **no** enclosing timeout of its own MUST bound its own await (below). Since PP-5707 the gate itself is bounded, so no call site can wait forever (amendment below).
 
 **Amendment (3.2.3, HelpSpot #18414 — `BookRegistrySync` gets a bounded `awaitReady(timeout:)`).** The `/loans/` URL builder row above originally read "No additional timeout — `BookRegistrySync` already has its own retry policy." Field forensics (#18414) proved that rationale wrong for this one call site: `BookRegistrySync`'s retry policy only re-*triggers* a sync; it does not interrupt an in-flight `awaitReady()`. When the account's `authentication_document` fetch dropped its completion (account stuck at `.detailsLoading`), the **unbounded** `awaitReady()` inside the sync Task hung forever — registry sync never completed, My Books showed empty, and an incidental empty save could then persist over the good on-disk shelf (permanent data loss + a wedged borrow). `BookRegistrySync` therefore now calls `awaitReady(timeout: authReadinessTimeout /* 30s */)` and, on `AccountLoadError.readinessTimedOut`, reverts to `.loaded` so its retry policy drives the next attempt without ever reaching the reconciliation/save block with an empty shelf. This is a deliberate, forensics-driven exception to the "no additional timeout" default — the engineering call is that a background sync with no other timeout must bound its own await rather than risk an unbounded wedge. The code (`BookRegistrySync.authReadinessTimeout`, the `awaitReady(timeout:)` call, and the `.readinessTimedOut` revert) is the source of truth; this table now matches it.
 
@@ -199,6 +199,10 @@ Its timeout is **45s — deliberately longer than every other row, and longer th
 This call site now falls back to `hasCredentials()`, a keychain read needing no network. With no stored credentials it still returns false, so a genuinely signed-out patron is unaffected. The Bucket-A rule is not repealed: the failure IS still surfaced when it is real. What changed is the recognition that for a LOCAL open, auth-document readiness is not the question being asked — offline is precisely the case downloading exists for, so a network-dependent gate must not be what blocks local playback.
 
 Following the PP-4958 amendment's principle that readiness failures are routed **by kind**, the credential lookup is scoped to the library uuid captured BEFORE the await, via `accountsManager.userAccount(for:)` rather than `currentUserAccount`. `.evicted` is thrown by exactly the event that also moves `currentAccountId` — a library switch — so a fallback reading the *live* current account would answer with the NEW library's credentials and open the old library's book against them. Scoping to the captured uuid keeps the question "is the patron signed in to the library whose book this is".
+
+**Amendment (PP-5707 — the readiness gate is always bounded).** The census for PP-5707 found nine production call sites using the no-argument `awaitReady()`, which had no deadline: LCP passphrase lookup, bookmark save and delete, CarPlay's auth check, the audiobook open's auth check, sign-in, card creation, the age check, and the hold-notification tap. None had an enclosing timeout. The "20s session-manager timeout" this document cited for the audiobook path does not exist; `AudiobookOpenMonitor` only reports a stalled open. With the account stuck at `.detailsLoading`, each of these waited with no error, and the bookmark save never reached the registry, so the bookmark was lost.
+
+The unbounded form is removed. `awaitReady(timeout:)` defaults to `Account.defaultReadinessTimeout`, which is `AuthDocumentLoader.authDocInflightTimeout` (30s), so a new caller that passes no bound still gets one. Each call site takes an injected bound (tests pass 0) and handles `.readinessTimedOut` on its existing failure path: CarPlay shows its auth-required alert, LCP open fails with the reader's error, the bookmark is saved locally, the audiobook open uses stored credentials, the age check completes `false`, and the notification tap skips navigation and calls the system completion handler. Two paths now show an error where they showed nothing: sign-in reports "Login Failed" with the library-load message, and Sign Up reports the library-load message instead of "sign-up not supported". The two loans-feed helpers on `OPDSFeedService` and `UnifiedOPDSService` had no production caller and were removed.
 
 ### Test strategy
 
@@ -218,7 +222,7 @@ Following the PP-4958 amendment's principle that readiness failures are routed *
 3. **Mutation-testing strict gate** on `Account.swift`, `AccountStateStore.swift`, `AccountsManager.swift` (loadCatalogs changes), and every migrated call site. **Threshold: 50% kill rate** — matches Palace's existing standard, no special elevation needed for this surface.
 4. **Regression repro**: a test constructing the F-016/audiobook scenario (sync preload completes, async details still pending, audiobook borrow path triggered) and asserting `awaitReady()` blocks until details load. This test passing means the audiobook race is unrepresentable in the new API.
 
-### Migration sequence (3.2.0 swarm)
+### Migration sequence (3.2.0)
 
 ```
 Phase 0 (this PoC, complete)
@@ -227,7 +231,7 @@ Phase 0 (this PoC, complete)
   ├── Account.awaitReady() readiness gate
   └── 7 API-level contract tests
 
-Phase 1 — Wiring + Bucket A (5 days, 3 swarm agents in parallel)
+Phase 1 — Wiring + Bucket A (5 days, 3 parallel work streams)
   ├── Wire: AccountsManager.preloadAccountsFromDiskCacheSync calls
   │   AccountStateStore.shared.setState(.basicInfoLoaded, for: uuid)
   ├── Wire: loadCatalogs.fetchAuthDoc transitions through .detailsLoading
@@ -238,7 +242,7 @@ Phase 1 — Wiring + Bucket A (5 days, 3 swarm agents in parallel)
   └── Agent: Network + OPDS (estimated 3-5 call sites)
   After: every critical-path read goes through awaitReady()
 
-Phase 2 — Bucket B (3 days, 2 swarm agents in parallel)
+Phase 2 — Bucket B (3 days, 2 parallel work streams)
   ├── Agent: Settings/Libraries + Account detail UI (estimated 3-5 call sites)
   └── Agent: Reader2 + Holds (estimated 2-3 call sites)
   After: display sites observe state transitions, show skeletons during load
@@ -270,7 +274,7 @@ Phase 3 — Bucket D + Mutation gate (2 days, 1 agent)
 | Risk | Mitigation |
 |---|---|
 | Migration leaves the codebase in a mixed state where some readers use new API, some old | Bucket policy (A migrate, B migrate, C stays) documented; **aspirational lint rule** to warn on new code using `account.details?` outside Bucket C files — needs to be built; if not built before Phase 1, accept silent-drift risk |
-| `awaitReady()` introduces unbounded wait if auth doc fetch hangs | Per-call-site timeout policy documented above; never stack timeouts |
+| `awaitReady()` introduces unbounded wait if auth doc fetch hangs | The gate is bounded by default (PP-5707); call sites inject their bound |
 | State stream backpressure on a hot library-switch loop | AsyncStream defaults to unbounded buffering; if a hot loop emerges, configure `bufferingOldest(1)` so subscribers always get the latest state, not a history |
 | Test surface grows substantially | Phase 0 PoC adds 7 tests (~180 LOC); Phase 1 adds ~10 integration contract tests; Phase 2-3 add per-migrated-site tests. Estimated total: +30-40 new test cases, +10-15% PalaceTests run-time |
 | Account instance swaps during `loadCatalogs` would break per-instance storage | Fixed: state lives in `AccountStateStore` keyed by UUID, decoupled from Account instance identity |

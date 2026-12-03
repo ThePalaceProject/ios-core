@@ -2,7 +2,7 @@
 //  SignInSyncDeferralTests.swift
 //  PalaceTests
 //
-//  The sign-in change syncs in My Books and Holds (PP-5508): while the app is
+//  The sign-in change syncs in My Books and Holds: while the app is
 //  not visible they wait and run once on the next transition to visible.
 //  Patron-initiated refreshes still sync at once.
 //

@@ -2,10 +2,9 @@
 //  AppRatingService.swift
 //  Palace
 //
-//  Orchestrates app-rating engagement tracking + eligibility (Epic PP-4086).
+//  Orchestrates app-rating engagement tracking + eligibility.
 //  PR 1 scope: recording + eligibility only. Presentation of the sentiment
-//  gate, the StoreKit request, and the feedback path land in PR 2
-//  (PP-4089 / PP-4090 / PP-4091).
+//  gate, the StoreKit request, and the feedback path land in PR 2.
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 

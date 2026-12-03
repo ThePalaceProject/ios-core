@@ -10,7 +10,7 @@ import Combine
 import PalaceCatalog
 @testable import Palace
 
-/// PP-5473 — a deep-link sign-in for a library the registry has not loaded yet
+/// A deep-link sign-in for a library the registry has not loaded yet
 /// retries once the catalog loads, instead of waiting for an event nothing sends.
 @MainActor
 final class DLNavigatorLoginRetryTests: PalaceWiringTestCase {

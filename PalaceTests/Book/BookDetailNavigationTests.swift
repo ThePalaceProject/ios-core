@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The book detail screen opens a series lane or a related lane's "More" list
-//  through an injected `BookDetailNavigating` capability (PP-5548).
+//  through an injected `BookDetailNavigating` capability.
 //
 
 import SwiftUI

@@ -5,7 +5,7 @@
 //  Gated actions ask for sign-in up front when there are no credentials, or
 //  when credentials are stale (HelpSpot 17716). A barcode/PIN borrow is the
 //  exception: it goes to the server first, and a refusal there opens the
-//  sign-in sheet (PP-5449).
+//  sign-in sheet.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

@@ -2,7 +2,7 @@
 //  StreamingReaderView.swift
 //  Palace
 //
-//  PP-4161: SwiftUI surface for the streaming reader. Wraps
+//  SwiftUI surface for the streaming reader. Wraps
 //  `StreamingReaderViewController` via `UIViewControllerRepresentable` so it
 //  matches the Reader2 / Reader3 presentation pattern from BookDetail.
 //

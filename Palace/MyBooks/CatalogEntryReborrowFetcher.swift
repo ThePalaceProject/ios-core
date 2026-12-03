@@ -2,8 +2,8 @@
 //  CatalogEntryReborrowFetcher.swift
 //  Palace
 //
-//  The production `CatalogEntryFetcher` the no-active-loan borrow retry uses
-//  (PP-5397). A book's stored acquisitions are fulfillment links scoped to its
+//  The production `CatalogEntryFetcher` the no-active-loan borrow retry uses.
+//  A book's stored acquisitions are fulfillment links scoped to its
 //  loan, so once the loan ends the catalog entry at `alternateURL` is the only
 //  place a usable borrow link survives.
 //

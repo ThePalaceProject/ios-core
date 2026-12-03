@@ -24,7 +24,7 @@ typealias BorrowErrorAlertPresenting = @MainActor (
 enum BorrowErrorAlert {
 
     /// Presents the borrow-failed alert. `alertWithDetails` is what carries the
-    /// "View Error Details" report (PP-3439); the SwiftUI `Alert` the half-sheet
+    /// "View Error Details" report; the SwiftUI `Alert` the half-sheet
     /// builds takes two buttons and a retryable borrow failure uses both, so the
     /// published path cannot offer it. See `DownloadErrorInfo.presentsAlert`.
     @MainActor

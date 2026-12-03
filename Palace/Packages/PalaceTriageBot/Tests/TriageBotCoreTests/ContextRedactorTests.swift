@@ -49,10 +49,10 @@ final class ContextRedactorTests: XCTestCase {
         XCTAssertTrue(output.contains("[uuid-redacted]"))
     }
 
-    // MARK: - Payment card / PAN redaction (PP-4842)
+    // MARK: - Payment card / PAN redaction
 
-    // Root cause of PP-4842: redaction was keyword-triggered (barcode/pin/token
-    // had rules, "card" did not), so a 16-digit PAN a patron typed into the
+    // Keyword-triggered redaction is not enough (barcode/pin/token had rules,
+    // "card" did not), so a 16-digit PAN a patron typed into the
     // description survived raw into the support ticket. These pin the generic
     // long-digit-run rule: a Luhn-valid 13–19 digit run is a PAN regardless of
     // any surrounding keyword, and an unlabeled card number must not leak.
@@ -149,7 +149,7 @@ final class ContextRedactorTests: XCTestCase {
         XCTAssertFalse(output.contains("[number-redacted]"))
     }
 
-    // MARK: - Bidi / RTL-override control stripping (PP-4842)
+    // MARK: - Bidi / RTL-override control stripping
 
     func testStripsBidiControlCharacters() {
         // U+202E (RLO) + U+2066 (LRI) can visually reverse/spoof displayed text.
@@ -224,7 +224,7 @@ final class ContextRedactorTests: XCTestCase {
         )
     }
 
-    // Fix 2 (PP-4807): the opt-in library barcode is hashed by redact(_:) via
+    // Fix 2: the opt-in library barcode is hashed by redact(_:) via
     // `.map(hashIdentifier)`. Mirror the libraryUUID hashing test so that if the
     // `.map(hashIdentifier)` is ever dropped, an opted-in RAW card number would
     // ship — and this test catches it.

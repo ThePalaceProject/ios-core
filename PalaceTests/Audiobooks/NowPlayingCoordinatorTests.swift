@@ -21,7 +21,7 @@ final class NowPlayingCoordinatorTests: XCTestCase {
     override func setUp() {
         super.setUp()
         // The shared system center round-trips through the media service, and
-        // on iOS 26.5 an artwork write there can block the test (PP-5523).
+        // on iOS 26.5 an artwork write there can block the test.
         infoCenter = SpyNowPlayingInfoCenter()
         coordinator = NowPlayingCoordinator(
             applicationStateProvider: { .active },

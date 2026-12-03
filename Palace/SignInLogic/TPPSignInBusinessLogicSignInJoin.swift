@@ -16,7 +16,7 @@ import Foundation
 /// worked while `validateCredentials` took a completion handler, because the
 /// flag stayed set for as long as the request was in flight. An awaited
 /// validation clears it before control returns, so the same read samples a
-/// window that has already closed (PP-5301).
+/// window that has already closed.
 ///
 /// Waiting on a wall-clock deadline instead is the `parallel-clone-starvation`
 /// class (STARVE-001): it loses the CPU race under parallel simulator clones

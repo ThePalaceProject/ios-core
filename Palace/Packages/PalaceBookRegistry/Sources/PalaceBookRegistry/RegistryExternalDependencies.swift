@@ -32,7 +32,7 @@ public protocol RegistryDownloadServicing: Sendable {
 
     /// Whether an LCP audiobook is playable-via-streaming but missing its local
     /// `.lcpa` content file — the signal to schedule a silent background
-    /// re-download (PP-3704). LCP-only; noDRM returns `false`.
+    /// re-download. LCP-only; noDRM returns `false`.
     func lcpContentFileMissing(for book: TPPBook, account: String) -> Bool
 
     /// What is actually on disk for a book, as load-time reconciliation needs it.
@@ -152,7 +152,7 @@ public struct RegistryExternalDependencies: Sendable {
     /// the shelf and before it applies the result. Production leaves it as a
     /// no-op; tests write to the shelf here to change it after the comparison.
     let afterLoansFeedCompared: @Sendable () -> Void
-    /// Whether this launch keeps each book in its own files (PP-5507). Read once
+    /// Whether this launch keeps each book in its own files. Read once
     /// per account load; production reads the Remote Config flag, default off.
     let perBookStorageEnabled: @Sendable () -> Bool
     /// The app version and build. A shelf gets three tries to move to the

@@ -588,8 +588,8 @@ final class SignInTokenErrorCharacterizationTests: SignInFlowFixture {
     }
 
     // T10 — the token exchange is scoped to THIS business logic's library, not
-    // the currently-selected one (PP-4986: Settings signs in/out for any
-    // library). `TPPSignInBusinessLogic.swift:587` passes
+    // the currently-selected one (Settings signs in/out for any library).
+    // `TPPSignInBusinessLogic.swift:587` passes
     // `accountId: libraryAccountID`; the mutant this pins swaps it to
     // `currentAccountId`.
     //
@@ -597,7 +597,7 @@ final class SignInTokenErrorCharacterizationTests: SignInFlowFixture {
     // mock returns `tppAccount.uuid` from both `tppAccountUUID` and
     // `currentAccountId`, so the earlier form of this test asserted
     // `lastAccountId == businessLogic.libraryAccountID` where both sides were
-    // the same value and the mutant survived. The PP-4986 seam is one the
+    // the same value and the mutant survived. This account-routing seam is one the
     // sign-in extraction will move, so an unpinned cell here is expensive.
     func test_getBearerToken_routesAccountIdToItsOwnLibrary() async {
         let other = businessLogicForOtherLibrary()

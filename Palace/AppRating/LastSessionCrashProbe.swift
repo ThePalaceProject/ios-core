@@ -2,8 +2,9 @@
 //  LastSessionCrashProbe.swift
 //  Palace
 //
-//  "Did the previous session crash?" for the rating prompt (PP-5693): the
-//  app's own clean-exit marker, combined with Crashlytics.
+//  "Did the previous session crash?" for the rating prompt, which must not
+//  ask for a rating right after a crash: the app's own clean-exit marker,
+//  combined with Crashlytics.
 //
 
 import Foundation

@@ -18,10 +18,10 @@ struct CatalogContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The "Continue" section (Continue Reading / Continue Listening hero
-            // rows) was removed in PP-4910: with the in-app mini-player it was a
+            // rows) was removed: with the in-app mini-player it was a
             // redundant re-entry point. If a re-entry point is wanted later it
             // should be designed on its own. The `continuation_cards_enabled`
-            // flag is intentionally left in place (out of scope for PP-4910).
+            // flag is intentionally left in place.
             selectorsView
 
             ScrollViewReader { proxy in

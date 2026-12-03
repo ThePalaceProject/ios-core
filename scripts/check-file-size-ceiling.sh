@@ -89,7 +89,7 @@ read -r -d '' ALLOWLIST <<'EOF'
 # when the book-open tracker's recording call was removed, then -> 1168
 # when the open-failure alert moved to AudiobookOpenFailureAlert, then -> 1129
 # when the cover-art load moved to AudiobookSessionManager+CoverArt.
-1110 Palace/Audiobooks/AudiobookSessionManager.swift
+1094 Palace/Audiobooks/AudiobookSessionManager.swift
 # 1213 -> 1172 when the mid-download network-loss handler moved to
 # DownloadNetworkLossMonitor.swift; 1172 -> 1161 when the borrow-failed alert
 # moved to BorrowErrorAlert.swift; 1161 -> 1160 when the auth-retry handler's
@@ -102,8 +102,9 @@ read -r -d '' ALLOWLIST <<'EOF'
 # 832 -> 829 when PP-5548 moved the lane actions to BookDetailNavigating.swift;
 # 829 -> 813 when PP-5544 moved the end-of-book prompt to
 # BookDetailViewModel+EndOfBook.swift; 813 -> 807 when PP-5493 moved
-# didSelectReturn to BookDetailViewModel+Return.swift.
-807  Palace/Book/UI/BookDetail/BookDetailViewModel.swift
+# didSelectReturn to BookDetailViewModel+Return.swift; 807 -> 765 when the
+# sign-in gate moved to BookDetailViewModel+AuthGate.swift.
+765  Palace/Book/UI/BookDetail/BookDetailViewModel.swift
 834  Palace/Utilities/Localization/Strings.swift
 # AccountsManager is 363 under this metric: it was pinned at 367 after #1520
 # landed `_ = registryLoader` in init, then lowered when #1624 moved the DEBUG
@@ -119,8 +120,8 @@ read -r -d '' ALLOWLIST <<'EOF'
 # 429 lines of headroom, TPPSignInBusinessLogic 162 and BorrowOperation 279 —
 # 870 in total, on two CLAUDE.md critical paths (sign-in, borrow). The allowlist
 # only ratchets down, so pinning them costs nothing and closes the regression.
-348  Palace/Accounts/Library/AccountsManager.swift
-559  Palace/SignInLogic/TPPSignInBusinessLogic.swift
+347  Palace/Accounts/Library/AccountsManager.swift
+537  Palace/SignInLogic/TPPSignInBusinessLogic.swift
 411  Palace/MyBooks/BorrowOperation.swift
 # Package source is in scope (see THE RULE). This one was already over the
 # ceiling inside the old blind spot; pinned here at its measured size so the
@@ -198,8 +199,7 @@ allowed_max() {  # echoes the cap for a path, or nothing
 # B2: the scan is driven by `find`, so an allowlist entry whose file has moved
 # or been deleted is simply never consulted — the cap evaporates with no signal.
 # Combined with a relocation into a package that was the whole silent-laundering
-# path. Absence must not render as success (.forgeos/wall-failures/
-# 2026-08-24-exemption-spanning-absence-categories.md).
+# path. Absence must not render as success.
 # A DUPLICATE path is a silent weakening, and it defeated the live-allowlist
 # test: `allowed_max()` is first-match-wins while the test's parser is
 # last-match-wins, so an entry with a raised cap placed ABOVE the real one gave

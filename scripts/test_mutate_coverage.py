@@ -107,12 +107,12 @@ class RecordedPathFor(unittest.TestCase):
     def test_suffixMatch_findsWorktreePath(self):
         # Recorded paths are build-time paths that differ from repo_root.
         file_list = (
-            "/Users/x/.claude/worktrees/swarm_a/Palace/Accounts/AccountsManager.swift\n"
-            "/Users/x/.claude/worktrees/swarm_a/Palace/OPDS/Foo.swift\n"
+            "/Users/x/worktrees/wt_a/Palace/Accounts/AccountsManager.swift\n"
+            "/Users/x/worktrees/wt_a/Palace/OPDS/Foo.swift\n"
         )
         self.assertEqual(
             mc._recorded_path_for(file_list, "Palace/OPDS/Foo.swift"),
-            "/Users/x/.claude/worktrees/swarm_a/Palace/OPDS/Foo.swift",
+            "/Users/x/worktrees/wt_a/Palace/OPDS/Foo.swift",
         )
 
     def test_componentBoundary_preventsPartialLeafMatch(self):

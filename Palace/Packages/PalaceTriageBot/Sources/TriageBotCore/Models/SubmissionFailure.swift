@@ -1,6 +1,6 @@
 import Foundation
 
-/// Why a ticket submission didn't complete. PP-4808: the reducer must never
+/// Why a ticket submission didn't complete. The reducer must never
 /// dead-end the user on a failure, so it needs to distinguish a *user backing
 /// out* (not a failure — restore the preview and let them retry) from a *real
 /// transport problem* (offer Retry / Copy details / Start over and persist the
@@ -28,7 +28,7 @@ public protocol SubmissionFailureConvertible {
 }
 
 /// Pure mapping from a failure to the patron-facing sentence. Replaces the old
-/// raw `error.localizedDescription` interpolation (PP-4808) — a technical
+/// raw `error.localizedDescription` interpolation — a technical
 /// server message never appears in the chat; the raw detail is reachable only
 /// via Copy details.
 public enum UserFacingErrorMessage {

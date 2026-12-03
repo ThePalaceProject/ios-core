@@ -6,7 +6,7 @@ directory holds the pipeline. It does not hold the corpus.
 
 ## Where the corpus lives, and why not here
 
-`~/harness/corpora/palace-triage/` on a maintainer machine.
+Outside this repository, on a maintainer machine.
 
 The tickets are real patron support messages. They are PII-stripped — names,
 addresses, phone numbers, card and patron numbers, and book titles are removed

@@ -2,7 +2,7 @@
 //  SideloadImportContractTests.swift
 //  PalaceTests
 //
-//  Contract-snapshot for the side-loading import pipeline (PP-2677). Pins the
+//  Contract-snapshot for the side-loading import pipeline. Pins the
 //  ORDERED sequence of dependency calls a successful import makes:
 //
 //      classify → copyFile → sideloadRegistry.add → bookRegistry.addBook

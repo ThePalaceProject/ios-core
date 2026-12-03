@@ -2,7 +2,7 @@
 //  AudiobookSessionManager+MediaServicesReset.swift
 //  Palace
 //
-//  PP-5241: the session manager's side of the media-services-reset recovery.
+//  The session manager's side of the media-services-reset recovery.
 //  The recovery's decisions live in MediaServicesResetRecovery.swift.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
@@ -11,7 +11,7 @@
 import Foundation
 import PalaceBookModel
 
-// MARK: - MediaServicesResetRecoveryHost (PP-5241)
+// MARK: - MediaServicesResetRecoveryHost
 
 // Out of the hub so it does not count against AudiobookSessionManager's
 // line-count ceiling. The two session-state writes go through

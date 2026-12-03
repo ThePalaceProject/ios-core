@@ -2,7 +2,7 @@
 //  PalaceMotion.swift
 //  Palace
 //
-//  Shared motion + geometry constants for Palace UI polish (PP-4745).
+//  Shared motion + geometry constants for Palace UI polish.
 //
 //  A single source of truth for the app's standard animations and corner radii
 //  so loading states, transitions, and pressable controls all feel the same.

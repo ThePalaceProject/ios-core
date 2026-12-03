@@ -2,7 +2,7 @@
 //  ChapterScrubberViewTests.swift
 //  The Palace Project
 //
-//  PP-5006: behavior spec for the scrubber control — the geometry that turns a
+//  Behavior spec for the scrubber control — the geometry that turns a
 //  touch into a book fraction, and the state machine that decides when (and
 //  whether) a scrub navigates.
 //

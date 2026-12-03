@@ -1,6 +1,6 @@
 //
 //  The line a download-failure alert shows under "The download for X failed",
-//  built from the error that ended the download (PP-5541). Callers that have
+//  built from the error that ended the download. Callers that have
 //  an error and pass nil get the generic "check your connection" line, which
 //  hides Adobe and server faults from patrons, QA and the error log.
 //

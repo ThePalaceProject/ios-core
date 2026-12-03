@@ -2,7 +2,7 @@
 //  DownloadNetworkLossContractTests.swift
 //  PalaceTests
 //
-//  Call order of the mid-download network-loss handler (PP-4114): on an
+//  Call order of the mid-download network-loss handler: on an
 //  offline transition it reads registry state for every mapped task, cancels
 //  every active task, then fails only the books still downloading.
 //

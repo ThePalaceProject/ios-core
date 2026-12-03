@@ -2,7 +2,7 @@
 //  AudiobookPositionTrace.swift
 //  Palace
 //
-//  PP-4963: instrumentation for lost audiobook position. The suspected cause is
+//  Instrumentation for lost audiobook position. The suspected cause is
 //  that the autosave, fed by main-runloop timers, stops during long
 //  screen-locked playback. A save that does not happen leaves no log, so these
 //  policies use a second clock (the player's position stream) to notice when
@@ -33,7 +33,7 @@ enum PositionSaveVerdict: Equatable {
     ///
     /// A tick gap has two causes the stream cannot separate: the patron paused,
     /// or playback continued while main-queue delivery was suppressed (the
-    /// PP-4963 hypothesis). Reporting `.saving` would claim health for exactly
+    /// hypothesis this trace tests). Reporting `.saving` would claim health for exactly
     /// the session under suspicion, so the ambiguity is reported instead.
     /// Possible discriminators (position advance across the gap, a `.stopped`
     /// event inside it) are tracked on the ticket.

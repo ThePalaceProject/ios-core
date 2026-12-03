@@ -37,7 +37,7 @@ class PalaceTestSetup: NSObject {
         set { _observer.value = newValue }
     }
 
-    /// The auditor every test's requests go through (PP-5639): the one the
+    /// The auditor every test's requests go through: the one the
     /// host app installed at launch, so launch requests count too. Built here
     /// only if the app did not install one.
     static let egressAuditor: EgressAuditor = MainActor.assumeIsolated {
@@ -101,7 +101,7 @@ class PalaceTestSetup: NSObject {
         AccountsManager.deferInitialLoadCatalogsForTesting = true
         #endif
 
-        // PP-4957: pin the LCP-audiobook-streaming flag for the whole test run.
+        // Pin the LCP-audiobook-streaming flag for the whole test run.
         // MyBooksDownloadCenter / LCPFulfillmentHandler / AudiobookSessionManager
         // default their streaming provider to `RemoteFeatureFlags.shared`, whose
         // value in the test host is otherwise non-deterministic (FirebaseManager
@@ -145,6 +145,10 @@ class PalaceTestSetup: NSObject {
         // launch-built session with no stub. `_rebuildCachedForTestProtocols()`
         // is a plain internal seam (no #if DEBUG), reachable via @testable import.
         AppContainer._rebuildCachedForTestProtocols()
+
+        // Off unless the run asks for a test-impact map. Last, so the bundle
+        // setup above is in the launch record, not the first class's.
+        CoverageMapObserver.install()
 
         return obs
     }
@@ -296,7 +300,7 @@ class PalaceTestSetup: NSObject {
             ChaosURLProtocol.reset()
         }
 
-        // PP-4957: re-pin the LCP-audiobook-streaming flag to the selected value
+        // Re-pin the LCP-audiobook-streaming flag to the selected value
         // after every test, so a test that flips it (e.g. the DeveloperSettings
         // toggle) cannot leak into the next test's default streaming providers.
         // See the bootstrap-time pin above for the rationale.

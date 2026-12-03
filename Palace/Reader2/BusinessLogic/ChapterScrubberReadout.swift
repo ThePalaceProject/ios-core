@@ -2,10 +2,10 @@
 //  ChapterScrubberReadout.swift
 //  The Palace Project
 //
-//  PP-5006: composes what the scrubber says about where a drag would land.
+//  Composes what the scrubber says about where a drag would land.
 //
 //  The drag card stacks a chapter row above a page/percent row (separate rows
-//  so each wraps independently at accessibility sizes, PP-5005). VoiceOver gets
+//  so each wraps independently at accessibility sizes). VoiceOver gets
 //  the same facts from `TPPReaderPositionReport`, the "Where am I?" composer.
 //  Only strings the reader already ships are used.
 //

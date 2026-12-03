@@ -181,8 +181,7 @@ final class AdobeDRMHandler: NSObject {
     }
 
     func handleNoAuthorization() {
-        // Pre-PP-3649 behavior was to show a sign-in modal, but now that we call
-        // ensureDeviceActivated() before fulfillment, this path should only be hit
+        // ensureDeviceActivated() runs before fulfillment, so this path should only be hit
         // if activation succeeded but the device was deauthorized mid-fulfillment
         // (extremely rare). Log for diagnostics rather than showing a confusing modal.
         Log.warn(#file, "Adobe DRM fulfillment rejected after activation — device may have been deauthorized mid-download")

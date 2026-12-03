@@ -247,7 +247,7 @@ final class TPPSignInBusinessLogicExtendedTests: XCTestCase {
 
     // MARK: - Make Request Tests
 
-    /// Basic auth sends the typed card up front (PP-5639), never a Bearer token.
+    /// Basic auth sends the typed card up front, never a Bearer token.
     func testMakeRequest_forBasicAuth_sendsBasicAuthorization() {
         businessLogic.selectedAuthentication = libraryAccountMock.barcodeAuthentication
 
@@ -384,7 +384,7 @@ final class TPPSignInBusinessLogicExtendedTests: XCTestCase {
         await businessLogic.logIn()
 
         // logIn must reach credential validation. Asserted on the request
-        // rather than the transient validating flag (PP-5301).
+        // rather than the transient validating flag.
         XCTAssertGreaterThanOrEqual(networkExecutor.executedRequestURLs.count, 1,
                                     "logIn should start credential validation")
     }

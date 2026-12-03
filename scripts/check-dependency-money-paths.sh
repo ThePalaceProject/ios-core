@@ -98,7 +98,7 @@ PY
 # genuine upstream 3.11.0 would have passed the gate on the strength of a
 # different entry's prose. A false green inside the gate built to prevent false
 # greens. Headings are where an entry declares what it is about, so that is
-# where the token has to be. (PP-5091)
+# where the token has to be.
 #
 # The token must also stand as a whole token in that heading, not merely as a
 # substring of a longer one. A fork heading reads

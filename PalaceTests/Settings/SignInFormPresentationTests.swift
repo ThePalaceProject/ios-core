@@ -2,7 +2,7 @@
 //  SignInFormPresentationTests.swift
 //  PalaceTests
 //
-//  PR3 (PP-4746) — sign-in button + inline error PRESENTATION seams.
+//  PR3 — sign-in button + inline error PRESENTATION seams.
 //
 //  Pins the pure, presentation-only decisions extracted for the sign-in polish.
 //  No authentication / credential / network logic is exercised or changed here

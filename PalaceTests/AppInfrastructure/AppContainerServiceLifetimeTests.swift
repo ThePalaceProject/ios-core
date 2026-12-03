@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Two test containers must not reach each other's services or the production
-//  graph's (PP-5545). Each test builds two containers and drives one of them.
+//  graph's. Each test builds two containers and drives one of them.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

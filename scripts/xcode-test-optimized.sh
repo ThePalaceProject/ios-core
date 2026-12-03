@@ -86,7 +86,7 @@ if [ "${BUILD_CONTEXT:-}" == "ci" ]; then
     export SIMCTL_CHILD_CI="${CI:-true}"
     export SIMCTL_CHILD_BUILD_CONTEXT="ci"
 
-    # PP-5273: turn off os_log in the app under test. While tests run, os_log
+    # Turn off os_log in the app under test. While tests run, os_log
     # copies every message to the app's stderr with a blocking write into a pipe
     # the test tooling reads. When that pipe stops draining, every thread that
     # logs stalls, the main thread included, and XCTest kills whichever test is
@@ -208,7 +208,7 @@ if [ "${BUILD_CONTEXT:-}" == "ci" ]; then
     # keychain-access-group, so every SecItem call returns -34018 and
     # KeychainAvailability.skipIfUnavailable() throws in setUpWithError - taking
     # 15 whole classes / 111 tests out of every CI run, silently, for as long as
-    # these flags have been here (PP-5058). The gate's own message blames a CI
+    # these flags have been here. The gate's own message blames a CI
     # simulator without keychain entitlements, which sent everyone to look at the
     # runner instead of at this line.
     #

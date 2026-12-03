@@ -98,7 +98,7 @@ final class TPPSettingsMock: NSObject, TPPSettingsProviding, @unchecked Sendable
         set { lock.withLock { _downloadOnlyOnWiFi = newValue } }
     }
 
-    // MARK: - App Rating (PP-4087)
+    // MARK: - App Rating
 
     private var _appRatingSessionCount: Int = 0
     var appRatingSessionCount: Int {

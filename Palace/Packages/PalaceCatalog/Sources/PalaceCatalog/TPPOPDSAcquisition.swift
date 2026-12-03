@@ -103,7 +103,7 @@ public func NYPLOPDSAcquisitionRelationString(_ relation: TPPOPDSAcquisitionRela
   @objc public let availability: TPPOPDSAcquisitionAvailability
   /// Vendor of the link's `drm:licensor`, kept only when the licensor also
   /// carries a client token. Names the DRM on cover labels when no known
-  /// content type does (PP-5285).
+  /// content type does.
   // PUBLIC_INTENT: read by the app target's cover labels, outside this package.
   @objc public let licensorVendor: String?
 

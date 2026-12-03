@@ -2,7 +2,7 @@
 //  RegistryPositionSequenceTests.swift
 //  PalaceTests
 //
-//  PP-5507: random sequences (fixed seeds) of coalesced and immediate position
+//  Random sequences (fixed seeds) of coalesced and immediate position
 //  changes, flushes, sign-outs and library switches, with both accounts'
 //  registry files compared against a small reference model after every step.
 //  A failure names the seed and the steps, so it replays exactly.

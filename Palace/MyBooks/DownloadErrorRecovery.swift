@@ -142,7 +142,7 @@ actor DownloadErrorRecovery {
                         return true  // Book may not be ready yet on slow servers
                     // Keeps the retry this failure already had: the server's
                     // no-active-loan answer was retryable as bookNotFound
-                    // before it mapped to loanEnded (PP-5397).
+                    // before it mapped to loanEnded.
                     case .bookRegistry(.loanEnded):
                         return true
                     default:
@@ -196,6 +196,11 @@ actor DownloadErrorRecovery {
 
             // Auth network error (not invalid credentials)
             case .authentication(.networkError):
+                return true
+
+            // The Adobe licensor refresh failed (offline or a server error);
+            // a retry refreshes again.
+            case .drm(.licensorRefreshFailed):
                 return true
 
             // Audiobook streaming issues

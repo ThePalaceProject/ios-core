@@ -2,7 +2,7 @@
 //  ActivityPolicyTests.swift
 //  PalaceTests
 //
-//  ActivityPolicy (PP-5508): inputs, tick re-arming, off-main notification
+//  ActivityPolicy: inputs, tick re-arming, off-main notification
 //  delivery, and ownership. Uses a private NotificationCenter and a fake
 //  scheduler; no singletons.
 //

@@ -65,7 +65,7 @@ public enum Remedy: String, Codable, Sendable, CaseIterable {
     /// absence is a plausible reason support reaches for reinstall in a third of
     /// resolved download tickets.
     ///
-    /// The screen was deliberately made always-visible (PP-4788) so support could
+    /// The screen was deliberately made always-visible so support could
     /// direct patrons to it, which means support has been prescribing an action
     /// the bot could not name.
     case clearCache
@@ -83,8 +83,8 @@ public enum Remedy: String, Codable, Sendable, CaseIterable {
     /// done it and produced no telemetry of its own.
     ///
     /// Scoped destruction, not a free retry: the loan survives, but the copy on
-    /// the device does not, and re-fulfilment is not something we can promise
-    /// (PP-4951). Same tier as `resetLibrary` for that reason.
+    /// the device does not, and re-fulfilment is not something we can promise.
+    /// Same tier as `resetLibrary` for that reason.
     case redownloadTitle
 
     /// What the remedy costs the patron if it does NOT work.
@@ -100,7 +100,7 @@ public enum Remedy: String, Codable, Sendable, CaseIterable {
     ///    card, ILS outage — a quarter of real tickets) has gone from "app
     ///    misbehaving, books still readable" to "locked out, books gone".
     ///    Reinstalling deletes every download across every library, and with the
-    ///    Adobe activation history (PP-4951) re-fulfilment afterwards is not
+    ///    Adobe activation history re-fulfilment afterwards is not
     ///    guaranteed. These go last or never, and always skippable.
     enum CostTier: String, Codable, Sendable {
         case free

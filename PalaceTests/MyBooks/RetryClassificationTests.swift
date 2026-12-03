@@ -8,7 +8,7 @@
 import XCTest
 @testable import Palace
 
-/// Tests for DownloadErrorRecovery.isRetryableForUser() — PP-3707
+/// Tests for DownloadErrorRecovery.isRetryableForUser()
 /// Verifies that errors are correctly classified as retryable or non-retryable
 /// for user-facing "Retry" button presentation.
 @MainActor
@@ -173,6 +173,12 @@ final class RetryClassificationTests: XCTestCase {
                 "\(error) should NOT be retryable"
             )
         }
+    }
+
+    /// A failed Adobe licensor refresh is usually offline or a server error,
+    /// so the borrow alert offers Retry, which refreshes again.
+    func testDRMLicensorRefreshFailed_IsRetryable() {
+        XCTAssertTrue(DownloadErrorRecovery.isRetryableForUser(PalaceError.drm(.licensorRefreshFailed)))
     }
 
     // MARK: - Storage Errors (Not Retryable)

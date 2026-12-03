@@ -1,6 +1,6 @@
 //  CrawlerCompletenessTests.swift
 //
-//  PP-5191, crawler side. Each rule fails quietly if it regresses:
+//  Crawler-side completeness rules. Each fails quietly if it regresses:
 //  A-4: `numberOfItems` is never carried forward from cache, or a real shrink
 //  reads as partial and deletions never reconcile.
 //  V-2: an under-reported server total must not publish a short parallel crawl as

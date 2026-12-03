@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Reports a Basic challenge declined because its host is not one of the
-//  library's (PP-5639), so a library host missing from the set shows in logs.
+//  library's, so a library host missing from the set shows in logs.
 //
 
 import Foundation

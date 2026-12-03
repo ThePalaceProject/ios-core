@@ -2,7 +2,7 @@
 //  TPPPDFAccessibilityToolbar.swift
 //  Palace
 //
-//  Created for PP-3838: Accessible page navigation for PDF Reader.
+//  Accessible page navigation for the PDF reader.
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 

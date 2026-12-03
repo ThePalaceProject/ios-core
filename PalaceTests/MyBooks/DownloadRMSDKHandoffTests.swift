@@ -238,9 +238,9 @@ final class DownloadRMSDKHandoffTests: XCTestCase {
                        "Cancellation must roll back the registry to .downloadNeeded")
     }
 
-    // MARK: - No-authorization signal: diagnostic-only (post PP-3649)
+    // MARK: - No-authorization signal: diagnostic-only
 
-    /// Post PP-3649, the no-authorization signal is logged-only. Registry
+    /// The no-authorization signal is logged-only. Registry
     /// must NOT be flipped, no alert. Pin the silent path.
     func testHandoff_noAuthorization_isDiagnosticOnly_noRegistryMutation() {
         handler.handleNoAuthorization()

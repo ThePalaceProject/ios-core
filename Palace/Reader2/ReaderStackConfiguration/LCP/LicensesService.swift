@@ -222,7 +222,7 @@ final class LCPPublicationSessionRegistry: @unchecked Sendable {
     ///
     /// The background package fetch and a streamed chapter are separate
     /// URLSessions over one link, so the fetch competes with the chapter the
-    /// patron is waiting for (PP-5367). Measured on device: a chapter start
+    /// patron is waiting for. Measured on device: a chapter start
     /// moves ~6 MB, and a whole-archive transfer is 0.7-1.2 GB.
     ///
     /// - Returns: how many transfers this call suspended.
@@ -637,7 +637,7 @@ class TPPLicensesService: NSObject, @unchecked Sendable {
 
         let request = URLRequest(url: url, applyingCustomUserAgent: true)
 
-        // Use sha256 for a stable session identifier across app launches (PP-3704).
+        // Use sha256 for a stable session identifier across app launches.
         // Swift's URL.hashValue is randomized per process (SE-0206), so using it caused
         // background download sessions to be orphaned on every app restart.
         let stableHash = lcpl.absoluteString.sha256()

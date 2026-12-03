@@ -89,7 +89,10 @@ struct AppTabHostView: View {
         // requests through the container's network executor.
         return CatalogViewModel(
             repository: appContainer.catalogRepository,
-            topLevelURLProvider: { appContainer.settings.accountMainFeedURL },
+            // No feed URL means the tab never loads; see `sendsLaunchRequests`.
+            topLevelURLProvider: {
+                appContainer.sendsLaunchRequests ? appContainer.settings.accountMainFeedURL : nil
+            },
             bookRegistry: appContainer.bookRegistry,
             imageCache: appContainer.imageCache,
             // PP-2679: the "Side Loaded" catalog lane. The flag gate lives here,

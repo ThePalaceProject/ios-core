@@ -92,7 +92,7 @@ import PalaceLogging
     // `language` (TPPXML sets shouldProcessNamespaces=true); legacy feeds
     // that omit the `xmlns:dcterms` declaration leave the literal prefix in
     // place. Read either, prefer the unprefixed form. Same defensive pattern
-    // as the role/opf:role lookup in parseContributors (PP-4230).
+    // as the role/opf:role lookup in parseContributors.
     language = entryXML.firstChild(withName: "language")?.value
       ?? entryXML.firstChild(withName: "dcterms:language")?.value
 

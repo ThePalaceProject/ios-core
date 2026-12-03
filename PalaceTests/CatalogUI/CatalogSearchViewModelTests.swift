@@ -736,7 +736,7 @@ final class CatalogSearchViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.nextPageURL, "nextPageURL should be cleared when baseURL is nil")
     }
 
-    // MARK: - Search ID Tests (PP-3605 Regression)
+    // MARK: - Search ID Tests
 
     func testSearch_NewSearch_ChangesSearchId() async {
         let viewModel = createViewModel()
@@ -901,7 +901,7 @@ final class CatalogSearchViewModelTests: XCTestCase {
     /// It says nothing about a patron typing Japanese. The query is assigned
     /// straight to the view model, so the iOS input system never runs; and the
     /// simulator driver puts non-ASCII text on the clipboard and pastes it, which
-    /// bypasses that system too (PP-5035). Substitution, autocorrection and
+    /// bypasses that system too. Substitution, autocorrection and
     /// predictive insertion are unreachable from here and from any journey —
     /// that class is manual-only. See docs/Testing/REGRESSION_TEST_MATRIX.md,
     /// "What automated text input reaches".
@@ -965,9 +965,9 @@ final class CatalogSearchViewModelTests: XCTestCase {
         XCTAssertNotNil(viewModel)
     }
 
-    // MARK: - PP-3605 Regression Tests: Scroll Position on Pagination
+    // MARK: - Regression Tests: Scroll Position on Pagination
 
-    /// Regression test for PP-3605: Search results scroll to top during pagination
+    /// Search results scroll to top during pagination
     /// The searchId should NOT change when pagination loads more books,
     /// so the view doesn't scroll back to the top.
     func testPP3605_LoadNextPage_DoesNotChangeSearchId() async {
@@ -995,7 +995,7 @@ final class CatalogSearchViewModelTests: XCTestCase {
         )
     }
 
-    /// Regression test for PP-3605: Search results scroll to top on registry updates
+    /// Search results scroll to top on registry updates
     /// The searchId should NOT change when registry updates refresh book states.
     func testPP3605_ApplyRegistryUpdates_DoesNotChangeSearchId() {
         let viewModel = createViewModel()
@@ -1312,9 +1312,9 @@ final class CatalogSearchViewModelTests: XCTestCase {
         )
     }
 
-    // MARK: - PP-3673: VoiceOver Search Announcements
+    // MARK: - VoiceOver Search Announcements
 
-    /// PP-3673: When search returns nil (no results), VoiceOver announces "no results".
+    /// When search returns nil (no results), VoiceOver announces "no results".
     func testPP3673_search_noResults_announcesNoResults() async {
         let capture = AnnouncementCapture()
         let announcer = makeCapturingAnnouncer(capture: capture)
@@ -1332,7 +1332,7 @@ final class CatalogSearchViewModelTests: XCTestCase {
         XCTAssertNotNil(noResultMsg, "Should announce no results, got: \(capture.items)")
     }
 
-    /// PP-3673: When search fails with error, VoiceOver announces the failure.
+    /// When search fails with error, VoiceOver announces the failure.
     func testPP3673_search_error_announcesFailure() async {
         let capture = AnnouncementCapture()
         let announcer = makeCapturingAnnouncer(capture: capture)
@@ -1352,7 +1352,7 @@ final class CatalogSearchViewModelTests: XCTestCase {
         XCTAssertNotNil(failMsg, "Should announce search failure, got: \(capture.items)")
     }
 
-    /// PP-3673: When search is re-run with different results, VoiceOver announces updated status.
+    /// When search is re-run with different results, VoiceOver announces updated status.
     func testPP3673_search_rerun_announcesUpdatedResults() async {
         let capture = AnnouncementCapture()
         let announcer = makeCapturingAnnouncer(capture: capture)
@@ -1378,7 +1378,7 @@ final class CatalogSearchViewModelTests: XCTestCase {
                              "Should produce a new announcement for the second search")
     }
 
-    /// PP-3673: Empty query does NOT produce a VoiceOver announcement.
+    /// Empty query does NOT produce a VoiceOver announcement.
     func testPP3673_search_emptyQuery_doesNotAnnounce() async {
         let capture = AnnouncementCapture()
         let announcer = makeCapturingAnnouncer(capture: capture)
@@ -1394,7 +1394,7 @@ final class CatalogSearchViewModelTests: XCTestCase {
         XCTAssertTrue(capture.items.isEmpty, "Empty query should not trigger announcements, got: \(capture.items)")
     }
 
-    /// PP-3673: Clearing search does NOT produce a VoiceOver announcement.
+    /// Clearing search does NOT produce a VoiceOver announcement.
     func testPP3673_clearSearch_doesNotAnnounce() async {
         let capture = AnnouncementCapture()
         let announcer = makeCapturingAnnouncer(capture: capture)

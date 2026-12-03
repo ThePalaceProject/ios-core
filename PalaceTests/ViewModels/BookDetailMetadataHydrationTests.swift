@@ -260,7 +260,7 @@ final class BookDetailMetadataHydrationTests: XCTestCase {
         )
     }
 
-    // MARK: - PP-4046: Hydrate audience + language
+    // MARK: - Hydrate audience + language
 
     func testHydrate_PopulatesAudienceAndLanguageFromAlternateFeed() async throws {
         let sparse = makeBook(

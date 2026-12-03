@@ -68,8 +68,7 @@ jobs:
           # *mentions* other tickets ("Held for next week (NOT in this PR): PP-xxxx",
           # "Shares a layer with PP-yyyy", "Stacked on PP-zzzz"). Grepping the body
           # closed/commented every mentioned key on merge — auto-closing tickets that
-          # have no implementing code (see the PP-4527/4529/4531/4533 incident,
-          # 2026-06-22). Title + branch are the authoritative "this PR implements X".
+          # have no implementing code. Title + branch are the authoritative "this PR implements X".
           #
           # NOTE: env vars (not direct interpolation) prevent shell injection.
           ALL_TEXT="$PR_TITLE $PR_BRANCH"

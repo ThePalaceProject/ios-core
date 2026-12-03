@@ -73,9 +73,7 @@
 #   mutant on a user-money path.
 #
 # Designed to be called by:
-#   - Claude Code agents before PR creation
-#   - forgeos-session.sh evidence (comprehensive mode; maintainer-only, now at
-#     ~/harness/stacks/ios/forgeos/)
+#   - developers and agents before PR creation
 #   - CI workflows for gating
 
 set -uo pipefail
@@ -222,7 +220,7 @@ count_lines() {
 # This used to return the first of develop/main/master that EXISTS, which is
 # origin/develop on essentially every checkout. So a branch cut from a release
 # branch was scored against develop and inherited the entire release delta.
-# Measured 2026-09-14 (PP-5128): a 4-file Reader2 fix off origin/release/3.3.0
+# Measured 2026-09-14: a 4-file Reader2 fix off origin/release/3.3.0
 # was judged as 26 production files and failed a diff-scoped leg naming
 # files that belong to other people's release commits. Release and hotfix
 # branches are integration branches too, so they are candidates.
@@ -254,7 +252,7 @@ detect_base_branch() {
 # `--base <ref>` overrides the detected base. Needed because `detect_base_branch`
 # answers "which integration branch does this repo have", not "which one is this
 # branch off". A PR onto `release/X.Y.Z` diffed against `origin/develop` picks up
-# every commit the release branch carries: PP-5205 read as 51 changed production
+# every commit the release branch carries: one such PR read as 51 changed production
 # files across four unrelated tickets, and every diff-scoped gate below
 # (signing, doc-hygiene, blast-radius) judged that diff
 # instead of the branch's own. The default is unchanged; this is opt-in.
@@ -441,7 +439,7 @@ if [ "$UNCOMMITTED_COUNT" -gt 0 ]; then
 fi
 CHANGED_SWIFT=$(git diff --name-only "$BASE"...HEAD -- '*.swift' 2>/dev/null | grep -v 'Tests/' || true)
 CHANGED_TEST_SWIFT=$(git diff --name-only "$BASE"...HEAD -- '*.swift' 2>/dev/null | grep 'Tests/' || true)
-# What counts as a screen. Files the accessibility leg examines (PP-5028).
+# What counts as a screen. Files the accessibility leg examines.
 #
 # By name: View, Cell, Controller or a UI/ folder, minus non-view siblings
 # (ViewModel, Model, Reducer, ...) that substring-match "View" or "Controller".
@@ -463,7 +461,7 @@ while IFS= read -r ui_candidate; do
 done <<< "$CHANGED_SWIFT"
 CHANGED_UI=$(printf '%s\n%s\n' "$UI_BY_NAME" "$UI_BY_DECL" \
   | grep -v '^[[:space:]]*$' | sort -u || true)
-# `--ignore-submodules=none` is load-bearing, not defensive (PP-4976).
+# `--ignore-submodules=none` is load-bearing, not defensive.
 #
 # Every submodule in this repo has `ignore = all` set in git config, so a plain
 # `git diff --name-only` reports a submodule POINTER BUMP AS NOTHING AT ALL.
@@ -991,7 +989,7 @@ fi
 # wholesale must not silently drop the live state that method maintained. Whole-tree
 # and BASELINED: the two pre-existing findings are amnestied by key, and the gate
 # fails both on anything new and on a baselined entry that stops firing.
-# See `scripts/check-override-drops-base-state.py` (PP-5205).
+# See `scripts/check-override-drops-base-state.py`.
 echo "--- Override drops base state ---"
 if [ "$MUTATION_ONLY" = "true" ]; then
   record "override_base_state" "skip" "Skipped (--mutation-only)"
@@ -1185,8 +1183,8 @@ fi
 # 3b7. Completion-isolation (diff-scoped).
 # Flags a completion handler invoked from a Task inside a non-main-actor
 # function: a @MainActor caller's closure then fails an isolation assertion and
-# the process is killed outright, with no error and no saved reading position
-# (PP-4955). Swift emits no warning for this.
+# the process is killed outright, with no error and no saved reading position.
+# Swift emits no warning for this.
 #
 # DIFF-SCOPED ON PURPOSE. A whole-tree run currently exits 1 on 11 pre-existing
 # violations in LCPAudiobooks + AudiobookBookmarkBusinessLogic, which is exactly
@@ -1593,7 +1591,7 @@ else
   # WHAT COUNTS AS AN AUDIOBOOK FILE. This matched only `Palace/Audiobooks/` and
   # `ios-audiobooktoolkit/`, and a player view under `AppInfrastructure/` slipped
   # through — the change was entirely about audiobook playback and the gate
-  # reported a pass having run nothing (PP-4976).
+  # reported a pass having run nothing.
   #
   # A census of the tree found 25 files outside those two prefixes that reference
   # audiobook types. Matching on a mere mention over-fires: `Strings.swift` and
@@ -1764,8 +1762,7 @@ else
   COV_JSON=$("$HARNESS_BIN" srd coverage --json 2>/dev/null)
   # A missing sidecar is absent infrastructure, not code drift — failing here
   # false-reds EVERY branch (incl. develop) on machines where the hand-curated
-  # matrix was never created or was orphaned by a project rename (Heka dogfood
-  # finding R8, 2026-07-05). Detect via the structured JSON error field (NOT
+  # matrix was never created or was orphaned by a project rename. Detect via the structured JSON error field (NOT
   # stderr-string matching — wording drift would route to the false-drift
   # branch below, because empty fr_gaps/missing/stale parse as all-zeros).
   COV_ERR=$(printf '%s' "$COV_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin).get('error',''))" 2>/dev/null || echo "unparseable")

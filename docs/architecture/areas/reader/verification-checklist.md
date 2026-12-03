@@ -116,7 +116,7 @@ Sample path is separate: `openSample(_:url:)`. Samples bypass DRM gating (isSamp
 | Stale openBook completion ignored | `ReaderService.openPDF` callback (line ~193) | `[PERF] [LCP-PDF] stale openBook completion ignored` | `+ generation, currentGeneration` |
 | Position post | `TPPLastReadPositionPoster` | server PUT to annotation endpoint | book.identifier + locator |
 | Position pull | `TPPLastReadPositionSynchronizer` | server GET | book.identifier |
-| Bookmark CRUD | `TPPAnnotations` + `TPPReaderBookmarksBusinessLogic` | server PUT/DELETE | book + bookmark id |
+| Bookmark CRUD | `TPPAnnotations` + `TPPReaderBookmarksBusinessLogic` | server POST (create), GET (sync), DELETE | book + bookmark id |
 | LCP-PDF extract failure or runaway abort | `ReaderService.abortRunawayOpen` | UI alert + `TPPErrorLogger` `.lcpDRMFulfillmentFail` | decryptedBlocks, residentMB |
 
 The reader area does **not** currently emit a unified `readerOpenOutcome` telemetry event — every regression that hits "blank screen / infinite spinner" (HelpSpot 17966 = E2-Hang) has to be diagnosed from the `[PERF]` log line trail. Adding a unified open-outcome event is a backlog candidate.
@@ -174,6 +174,7 @@ The reader area does **not** currently emit a unified `readerOpenOutcome` teleme
 - `PalaceTests/Bookmarks/TPPBookmarkDeletionLogTests.swift`
 - `PalaceTests/Bookmarks/TPPAnnotationsTests.swift`
 - `PalaceTests/Book/BookmarkManagerTests.swift`
+- `PalaceTests/Reader2/ReaderBookmarkSyncGateTests.swift` — sync off and on; bookmarks at the same location survive an upload, through the production `BookmarkManager`
 - `PalaceTests/Crawl/CrossDeviceBookmarkSyncTests.swift`
 - `PalaceTests/Accessibility/ReaderAccessibilityTests.swift`
 - `PalaceTests/Accessibility/PDFAccessibilityToolbarTests.swift`
@@ -198,6 +199,7 @@ The reader area does **not** currently emit a unified `readerOpenOutcome` teleme
 ## 7. Known traps / anti-patterns (lessons from prior work)
 
 - **Reader2 nav buttons and the EPUB page text are reachable from XCUITest, by label.** The nav bar buttons have accessibility labels but no identifiers (`Table of contents`, `Go back`), and the chapter text shows under `app.webViews.staticTexts`. Readium preloads neighbouring chapters, so a heading being in the tree does not prove it is on screen: assert the expected heading AND the absence of one that should not be loaded, as `PalaceUITests/ResumeReadingJourneyTests.swift` does. Page turns, search, settings and bookmarks are not covered by any XCUITest yet.
+- **`TPPReadiumBookmark.isEqual` is not identity.** It is true for equal server IDs, and otherwise falls back to location (href, progress, chapter). Two different bookmarks at the same place are therefore "equal". `BookmarkManager.replaceReadiumBookmark` matches the stored instance, then the server ID, never `isEqual`, and sync replaces each uploaded bookmark with itself. The server answers an upload at an already-bookmarked target with that annotation's ID, so a replace also drops other local records that carry the new ID. Test with two bookmarks at one location (`ReaderBookmarkSyncGateTests`, `BookmarkManagerTests`), through `BookmarkManagerBackedRegistry` rather than `TPPBookRegistryMock`.
 - **`TPPBook.isDRMProtected` is the single gate for copy/paste — keep the predicate recursive.** EPUB gating happens in `ReaderEditingActions.resolve` (DRM → `[]`); PDF gating happens in `PalacePDFView` (`allowsCopy = !isDRMProtected`) and `TPPPDFView` (line 83). `isDRMProtected` walks the full nested acquisition chain via `TPPOPDSAcquisitionPath.supportedAcquisitionPaths(...)`. A flat `defaultAcquisition.type` check WILL miss DRM nested two levels deep — same root cause as PP-4407 (Marketplace audiobook MIME nesting) and PP-4454 (Marketplace LCP-PDF).
 - **VoiceOver passthrough is required for copy/paste gating.** Accessibility selectors (`accessibilityActivate`, `_accessibility*`) must NOT be in the blocked-selector list. The pattern is **super-then-strip** (`buildMenu` calls `super` first, then removes the blocked entries) — this preserves VoiceOver's path. Tested via parity-against-baseline assertion (`viaSubclass == viaBaseline` with `allowsCopy` flipped). Do NOT switch to a strip-then-super pattern.
 - **PDFKit late-inserts.** PDFKit (and iOS itself) may add menu entries during `buildMenu` AFTER your override runs in older patterns. The super-then-strip order in `PalacePDFView.buildMenu` defends against this. Future PDFKit upgrades that change the timing of inserts could re-introduce leaks — re-run `PalacePDFViewTests` against every Xcode upgrade.
@@ -232,6 +234,7 @@ Before any non-trivial change in this area:
 
 | Date | Refreshed by | Notes |
 |------|-------------|-------|
+| 2026-12-02 | PP-5706 (bookmark replace) | §5: bookmark create is a POST, not a PUT. §6: added `ReaderBookmarkSyncGateTests`. §7: `isEqual` falls back to location; replace matches by instance or server ID. |
 | 2026-10-12 | Readium PDF navigator wrapper removal | Removed the never-reached Readium PDF navigator path (`ReadiumPDFReaderView`, `ReadiumPDFViewController`, `ReadiumPDFTOCCache`) from §1, §2, §4 and §5; it had no caller at any tag from 3.2.0 to 3.3.1. Added `NavigationCoordinatorPDFRouteTests` to §6. |
 | 2026-09-14 | PP-5128 (reader TOC blank) | Added `TPPReaderPositionsVCTOCTests.swift` to the §6 XCTest inventory. It pins the main-actor ordering that decides whether the Contents tab renders at all, and the Contents-only scoping of the post-load reload. |
 | 2026-05-28 | PR #1019 (initial baseline) | Initial baseline. Derived from PR #1012 (PP-4297 copy/paste gating), PR #1008 (PP-4454 Marketplace LCP-PDF), and the in-flight `fix/PP-4297-reader-copy-paste-gating` branch wiring `ReadiumPDFViewController`. Reader3/ confirmed empty — PDF lives under `Palace/PDF/`. |

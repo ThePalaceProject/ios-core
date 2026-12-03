@@ -38,7 +38,7 @@ enum PalaceError: LocalizedError {
     case audiobook(AudiobookError)
 
     /// A Borrow came back as a hold at `position` in the queue, e.g. after the
-    /// server let an expired ready hold go and placed a new one (PP-5453).
+    /// server let an expired ready hold go and placed a new one.
     /// Declared last: the bridged NSError code is the case index, which
     /// `palaceErrorFromCode` decodes and crash reports group by.
     case holdRequeued(position: UInt)
@@ -174,7 +174,7 @@ enum BookRegistryError: Int, CaseIterable, LocalizedError {
     case holdCopyUnavailable = 8
     /// The patron's loan ran its course. Distinct from `bookNotFound`, which
     /// says the registry has no such book: here the book exists and is
-    /// borrowable, and the only thing missing is the loan (PP-5397).
+    /// borrowable, and the only thing missing is the loan.
     case loanEnded = 9
 
     var errorDescription: String? {
@@ -342,6 +342,8 @@ enum DRMError: Int, LocalizedError {
     case noActivation = 4
     case adobeError = 5
     case lcpError = 6
+    /// The Adobe licensor refresh failed and the stored token is expired.
+    case licensorRefreshFailed = 7
 
     var errorDescription: String? {
         switch self {
@@ -359,6 +361,8 @@ enum DRMError: Int, LocalizedError {
             return "Adobe DRM error"
         case .lcpError:
             return "LCP DRM error"
+        case .licensorRefreshFailed:
+            return "Adobe DRM licensor could not be refreshed"
         }
     }
 
@@ -376,6 +380,10 @@ enum DRMError: Int, LocalizedError {
             return "Please sign in to activate your device."
         case .adobeError, .lcpError:
             return "Please contact support if this problem persists."
+        case .licensorRefreshFailed:
+            // Localized: tells the patron to try again later, or to sign out
+            // and back in, which fetches a new licensor.
+            return Strings.Error.signInErrorDescription
         }
     }
 }
@@ -561,7 +569,7 @@ enum AudiobookError: Int, LocalizedError {
 extension PalaceError {
     /// Key under which a wrap carries the error it wrapped. Bridging an enum
     /// error to `NSError` keeps only the top-level case index, so the inner
-    /// case cannot be read back out of the code (PP-5397).
+    /// case cannot be read back out of the code.
     static let wrappedErrorKey = "palaceError"
 
     /// Converts NSError to PalaceError when possible
@@ -653,7 +661,7 @@ extension PalaceError {
     #if FEATURE_DRM_CONNECTOR
     /// THE Adobe-error mapping table. There is deliberately only one.
     ///
-    /// PP-3649 added a second copy on `AdobeDRMService` so the borrow-time
+    /// A second copy was added on `AdobeDRMService` so the borrow-time
     /// activation failure could stop throwing a hardcoded
     /// `.authenticationFailed` — which told every patron "Please sign out and
     /// sign in again", advice that for `E_ACT_TOO_MANY_ACTIVATIONS` spends

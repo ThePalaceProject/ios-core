@@ -2,7 +2,7 @@
 //  PalacePressableButtonStyleTests.swift
 //  PalaceTests
 //
-//  PP-4745 (PR2) — pins the press response (scale + opacity) of the shared
+//  Pins the press response (scale + opacity) of the shared
 //  pressable button style, including the Reduce Motion carve-out.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.

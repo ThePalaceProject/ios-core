@@ -151,7 +151,7 @@ extension TPPMigrationManager {
 
     // v3.4.0
     // Removes the per-book last-opened map. Its writer was deleted after its
-    // only reader, the catalog "Continue" rows, went away in PP-4910, and the
+    // only reader, the catalog "Continue" rows, went away, and the
     // map was never pruned.
     private static let legacyBookLastOpenedKey = "TPPBookLastOpenedAt"
 

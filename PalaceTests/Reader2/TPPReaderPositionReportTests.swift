@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Tests the REAL TPPReaderPositionReport composer — the pure string-assembly
-//  layer behind the DAISY nav-310 "Where am I?" announcement (PP-4527).
+//  layer behind the DAISY nav-310 "Where am I?" announcement.
 //
 
 import XCTest

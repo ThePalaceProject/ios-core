@@ -2,7 +2,7 @@
 //  ManagedLibraryPreconfigurator.swift
 //  Palace
 //
-//  PP-5070 — applies the MDM-supplied library pre-selection at launch.
+//  Applies the MDM-supplied library pre-selection at launch.
 //
 //  The side effects below mirror the first-run picker's selection callback in
 //  `TPPAppDelegate.presentFirstRunFlowIfNeeded`. A second, subtly different

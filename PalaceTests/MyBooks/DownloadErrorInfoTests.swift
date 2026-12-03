@@ -8,7 +8,7 @@
 import XCTest
 @testable import Palace
 
-/// Tests for DownloadErrorInfo struct — PP-3707
+/// Tests for DownloadErrorInfo struct
 @MainActor
 final class DownloadErrorInfoTests: XCTestCase {
 

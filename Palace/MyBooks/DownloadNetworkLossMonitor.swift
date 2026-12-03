@@ -2,7 +2,7 @@
 //  DownloadNetworkLossMonitor.swift
 //  Palace
 //
-//  Fails in-flight downloads when connectivity drops (PP-4114), so a download
+//  Fails in-flight downloads when connectivity drops, so a download
 //  does not sit on URLSession's request timeout with no alert.
 //
 

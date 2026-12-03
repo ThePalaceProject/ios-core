@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Tests the StreamingReaderViewModel state machine + progress-store wiring
-//  for the new WKWebView-based streaming reader (PP-4161).
+//  for the new WKWebView-based streaming reader.
 //
 //  Contract checks:
 //    1. progress save on dismiss

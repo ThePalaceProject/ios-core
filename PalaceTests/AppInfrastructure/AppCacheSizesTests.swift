@@ -2,7 +2,7 @@
 //  AppCacheSizesTests.swift
 //  PalaceTests
 //
-//  PP-5509: each cache the app owns reports its bytes to the memory event
+//  Each cache the app owns reports its bytes to the memory event
 //  line. These tests pin that every cache feeds its count, and that the
 //  launch registration puts every field on the line.
 //
@@ -79,7 +79,7 @@ final class AppCacheSizesTests: XCTestCase {
 
     // MARK: - ImageCache
 
-    /// Compressed cover data is kept on disk only (PP-5583); the decoded image is
+    /// Compressed cover data is kept on disk only; the decoded image is
     /// the one copy in memory.
     func testImageCache_KeepsCompressedDataOnDiskOnly_andCountsDecodedBytesUntilRemoved() {
         let cache = ImageCache._makeIsolatedForTesting(cacheName: "AppCacheSizes-\(UUID().uuidString)")
@@ -157,7 +157,7 @@ final class AppCacheSizesTests: XCTestCase {
 
     #if LCP
     /// The cache keeps each ciphertext as its key, so the key bytes are held
-    /// too and count toward its size (PP-5580). The 16 MB limit still applies
+    /// too and count toward its size. The 16 MB limit still applies
     /// to the plaintext only, as before.
     func testLCPDecryptCache_CountsStoredPlaintextAndKeyBytes() {
         let cache = LCPDecryptCache()
@@ -299,7 +299,7 @@ final class TPPBookCoverRegistrySourceBytesTests: XCTestCase {
         try await super.tearDown()
     }
 
-    /// Source bytes live on disk (PP-5583): a registry that has lost everything in
+    /// Source bytes live on disk: a registry that has lost everything in
     /// memory decodes the cover at a new size without asking the network again.
     func testFetchedCover_SourceBytesOnDisk_newSizeAfterMemoryLossMakesNoSecondRequest() async throws {
         let sourceCache = GeneralCache<String, Data>(cacheName: "SourceBytes-\(UUID().uuidString)", mode: .diskOnly)
@@ -380,7 +380,7 @@ final class TPPBookCoverRegistrySourceBytesTests: XCTestCase {
         )
     }
 
-    /// The source-byte caches keep nothing in memory (PP-5583).
+    /// The source-byte caches keep nothing in memory.
     func testSourceCaches_holdNoBytesInMemory() throws {
         let instance = TPPBookCoverRegistry.makeInstanceSourceCache()
         let url = try XCTUnwrap(URL(string: "https://\(host)/memory-check-\(UUID().uuidString)"))

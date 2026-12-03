@@ -8,7 +8,7 @@
 import XCTest
 @testable import Palace
 
-/// PP-5473 — screens signal transitions on the container's announcement center,
+/// Screens signal transitions on the container's announcement center,
 /// so search announcements must go through that same center to wait for them.
 @MainActor
 final class CatalogSearchAnnouncerWiringTests: XCTestCase {

@@ -2,7 +2,7 @@
 //  ForegroundShelfSync.swift
 //  Palace
 //
-//  PP-5360: returning to the app syncs loans and holds, so a change made on
+//  Returning to the app syncs loans and holds, so a change made on
 //  another device shows up without a tab switch or pull-to-refresh.
 //
 

@@ -89,7 +89,7 @@ struct SignInModalView: View {
 }
 
 /// Bridge class to present SignInModalView from Objective-C.
-/// @MainActor ensures `isPresenting` reads/writes are serialized — prevents
+/// @MainActor serializes the request gate — prevents
 /// duplicate modals from concurrent 401 responses on different threads.
 @MainActor
 @objcMembers
@@ -99,31 +99,35 @@ class SignInModalPresenter: NSObject {
     /// Without this, each 401 response from concurrent network requests
     /// (catalog refresh, bookmark sync, user profile fetch) would stack
     /// another modal, trapping the user in an infinite loop.
-    private static var isPresenting = false
+    /// One modal at a time for the static API; internal so a test can hold a
+    /// modal open without UIKit.
+    static let gate = SignInModalRequestGate()
 
     /// Presents the SwiftUI sign-in modal
     /// - Parameters:
     ///   - libraryAccountID: The library account to sign into
     ///   - completion: Called when sign-in completes successfully
     static func presentSignInModal(libraryAccountID: String, appContainer: AppContainer = .production(), completion: (() -> Void)?) {
-        guard !isPresenting else {
-            Log.debug(#file, "Sign-in modal already presented — suppressing duplicate")
+        guard !gate.isPresenting else {
+            Log.debug(#file, "Sign-in modal already presented — request joins it")
+            _ = gate.admit(completion)
             return
         }
         guard !appContainer.accountsManager.isAccountSwitching else {
-            Log.debug(#file, "Account switch in progress — suppressing sign-in modal (F-032)")
+            // No modal during a library switch. Complete now: callers re-check
+            // credentials in their completion, and a caller waiting on it must
+            // not wait for a modal that will not appear.
+            Log.debug(#file, "Account switch in progress — sign-in modal not shown")
+            completion?()
             return
         }
-        isPresenting = true
+        _ = gate.admit(nil)
 
         let vc = makeSignInModalController(libraryAccountID: libraryAccountID, appContainer: appContainer) {
-            // Order matters: clear the guard BEFORE running completion so
-            // anything completion does (e.g. presenting a half-sheet) works
-            // against a clean presenter chain. Completion sees isPresenting
-            // already false, which is the correct state once dismissal has
-            // completed.
-            isPresenting = false
-            completion?()
+            // The gate opens before any completion runs, so anything a
+            // completion does (e.g. presenting a half-sheet) works against a
+            // clean presenter chain.
+            gate.close(running: completion)
         }
 
         TPPPresentationUtils.safelyPresent(vc, animated: true)
@@ -271,7 +275,7 @@ private final class SignInModalSettleResume {
 
 /// Fileprivate hosting controller that fires a callback when the
 /// underlying UIKit dismissal transition fully completes — used to delay
-/// clearing `SignInModalPresenter.isPresenting` until the modal is
+/// closing `SignInModalPresenter`'s request gate until the modal is
 /// actually gone, not just when SwiftUI's `dismiss()` was called.
 /// SwiftUI's `dismiss()` is non-blocking; without this guard, fast user
 /// re-taps race the in-flight dismiss and produce "transitioning already"

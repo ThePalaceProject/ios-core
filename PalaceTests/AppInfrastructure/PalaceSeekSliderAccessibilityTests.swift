@@ -2,7 +2,7 @@
 //  PalaceSeekSliderAccessibilityTests.swift
 //  PalaceTests
 //
-//  PP-5280: the audiobook seek bar must be adjustable with VoiceOver. A swipe
+//  The audiobook seek bar must be adjustable with VoiceOver. A swipe
 //  up or down moves the position by the patron's skip interval and seeks
 //  through `onChange`, the same commit a finger drag ends with.
 //

@@ -1260,7 +1260,7 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
     /// both as `(nil, response, error)`. Stubbing `(nil, response, nil)` — an
     /// error-free non-2xx — describes a shape production never emits, and two
     /// tests once passed against it while the behaviour they asserted did not
-    /// exist (PP-4965). Build refusals through here so that cannot recur.
+    /// exist. Build refusals through here so that cannot recur.
     private func serverRefusal(_ code: Int) -> (Data?, URLResponse?, Error?) {
         (nil,
          httpResponse(code),
@@ -1269,7 +1269,7 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
                  userInfo: nil))
     }
 
-    /// Raw outcome, for tests that care WHICH way a post concluded (PP-4965).
+    /// Raw outcome, for tests that care WHICH way a post concluded.
     private func postAndWaitResult(parameters: [String: Any] = ["k": "v"],
                                    queueOffline: Bool = false,
                                    timeout: TimeInterval = 17)
@@ -1290,7 +1290,7 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
         return outcome
     }
 
-    /// Success/id/timestamp view, preserved so the pre-PP-4965 assertions in
+    /// Success/id/timestamp view, preserved so the older assertions in
     /// this suite keep exercising exactly what they did before.
     private func postAndWait(parameters: [String: Any] = ["k": "v"],
                              queueOffline: Bool = false,
@@ -1445,7 +1445,7 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
         XCTAssertFalse(ok)
     }
 
-    // PP-4965: this test previously asserted that a request handed to the
+    // This test previously asserted that a request handed to the
     // offline queue "reports failure", and its comment noted the queue branch
     // "does not affect the callback". That was the defect, pinned as if it were
     // the contract: the caller reported every one of these as "Error posting
@@ -1453,7 +1453,7 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
     // were in fact queued and delivered. A queued write is pending, not lost.
     func testPostAnnotation_QueuedForRetry_IsReportedAsPendingNotFailure() {
         // Never let a test write a durable row into the app's REAL
-        // simplified.db — PP-4987 made this branch reachable, so without the
+        // simplified.db — this branch is reachable, so without the
         // seam these rows persist in Application Support and a later
         // reachability event can replay them as live POSTs.
         let queue = OfflineQueueSpy()
@@ -1538,7 +1538,7 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
         XCTAssertEqual(id, "srv-77")
     }
 
-    // MARK: - PP-4965: what postReadingPosition actually REPORTS
+    // MARK: - What postReadingPosition actually REPORTS
     //
     // The tests above pin the classification. These pin the thing that made it
     // matter — what reaches error reporting. Testing only the enum would leave
@@ -1601,7 +1601,7 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
     /// retry must not be reported as an error.
     func testPostReadingPosition_QueuedForRetry_ReportsNothingToErrorLogging() {
         // Never let a test write a durable row into the app's REAL
-        // simplified.db — PP-4987 made this branch reachable, so without the
+        // simplified.db — this branch is reachable, so without the
         // seam these rows persist in Application Support and a later
         // reachability event can replay them as live POSTs.
         let queue = OfflineQueueSpy()
@@ -1665,7 +1665,7 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
 
     /// The shape production ACTUALLY delivers on this path.
     ///
-    /// The RESIDUAL no-response shape, after PP-4987.
+    /// The RESIDUAL no-response shape.
     ///
     /// `TPPNetworkResponder` no longer substitutes 914 for a transport error —
     /// an offline device's NSURLError now survives, is queueable, and is
@@ -1694,7 +1694,7 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
                        "It must stay in the 902 bucket, or re-measuring that bucket after PP-4987 reads a false win")
     }
 
-    // MARK: - PP-5138: the device stamp this branch changed must reach the wire
+    // MARK: - The device stamp this branch changed must reach the wire
 
     /// `TPPAnnotations.postReadingPosition` is the SINGLE POST for four
     /// callers — EPUB positions, PDF positions, audiobook listening
@@ -1748,12 +1748,11 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
                        "The posted device stamp must be the AnnotationDevice derivation. Restoring the old `currentUserAccount.deviceID ?? \"\"` puts an empty string on the wire for every non-Adobe library, across all four callers of this POST.")
     }
 
-    // MARK: - PP-4987: a queued write must actually BE queued
+    // MARK: - A queued write must actually BE queued
 
-    /// The claim PP-4965's silence rests on. It stops reporting a write once
-    /// the write is "queued for retry" — which is only defensible if the write
-    /// genuinely reached the queue. Until PP-4987 that branch was unreachable,
-    /// so this was untestable AND unfalsifiable; now it is neither. Every other
+    /// The claim the queued path's silence rests on. It stops reporting a write
+    /// once the write is "queued for retry" — which is only defensible if the
+    /// write genuinely reached the queue. Every other
     /// test on this path asserts only that nothing was REPORTED, which would
     /// pass just as happily if the write evaporated.
     func testPostReadingPosition_WhenQueuedForRetry_ActuallyEnqueuesTheWrite() {
@@ -1799,10 +1798,9 @@ final class TPPAnnotationsHermeticTests: XCTestCase {
     }
 
     /// Bookmarks MUST NOT collapse. Each one is a distinct thing the patron
-    /// created; before PP-4987's hardening they all keyed on the bookID, so two
-    /// offline bookmarks in one title silently overwrote each other — and
-    /// PP-4965 had already removed the error report for this path, making the
-    /// loss invisible.
+    /// created. Keyed on the bookID alone, two offline bookmarks in one title
+    /// would overwrite each other, and because this path reports no error,
+    /// the loss would be invisible.
     func testPostReadingPosition_TwoBookmarksSameBook_GetDistinctKeysSoNeitherIsLost() {
         _ = makeLoggerSpy()
         let queue = OfflineQueueSpy()
@@ -2332,7 +2330,7 @@ final class TPPAnnotationsOverrideTests: XCTestCase {
 /// Prior to this fix, non-Adobe-DRM users sent device="" which broke
 /// cross-device sync detection (the "sync to furthest position?" prompt).
 ///
-/// Discovery: PP-4020 regression sprint — API-level sync test revealed
+/// Discovery: an API-level sync test in a regression pass revealed
 /// 23 annotations on the server with empty device IDs, all from non-DRM
 /// devices. Cross-referenced TPPAnnotations.swift and found the fallback
 /// to TPPUserAccount.deviceID (Adobe-only) with ?? "" default.
@@ -2385,7 +2383,7 @@ class AnnotationDeviceIDTests: XCTestCase {
         }
     }
 
-    /// Pins the `"null"` fallback added for PP-5138. Without this, deleting
+    /// Pins the `"null"` fallback for an empty Firebase device ID. Without this, deleting
     /// the `guard !firebaseDeviceID.isEmpty` line leaves the whole suite
     /// green — the branch had no coverage at all (found in review).
     ///

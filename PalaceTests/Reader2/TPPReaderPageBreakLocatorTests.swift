@@ -1,7 +1,7 @@
 //  TPPReaderPageBreakLocatorTests.swift
 //
 //  Tests the real TPPReaderPageBreakLocator, the print-page part of the DAISY
-//  nav-310 "Where am I?" announcement (PP-4527). Readium's DefaultLocatorService
+//  nav-310 "Where am I?" announcement. Readium's DefaultLocatorService
 //  never sets totalProgression on a locator built from a Link, so the earlier
 //  approach resolved 0 of 182 page-list entries on device. The collector runs
 //  for real against a stub DOM in JavaScriptCore, and the selection logic
@@ -321,7 +321,7 @@ final class TPPReaderPageBreakLocatorTests: XCTestCase {
 
     func testJavaScript_doesNotUseANamespacedAttributeSelector() {
         // THE trap on this project: Readium's spine documents are XML-parsed, so
-        // a CSS attribute selector like [epub\:type] matches NOTHING. PP-4531
+        // a CSS attribute selector like [epub\:type] matches NOTHING.
         // shipped exactly that and annotated zero elements for four months.
         let js = TPPReaderPageBreakLocator.collectCandidatesJavaScript()
         XCTAssertFalse(js.contains("epub\\:type"),

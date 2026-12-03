@@ -62,7 +62,7 @@ final class BookRegistrySync: @unchecked Sendable {
   /// False for the account-scoped instance `with(account:)` builds, which reads
   /// another library's shelf and must not move or trust its files.
   private let allowsPerBookStorage: Bool
-  /// Which account uses per-book files this launch (PP-5507).
+  /// Which account uses per-book files this launch.
   private let perBookSession = PerBookRegistrySession()
   /// Serial queue for disk writes — prevents out-of-order save races where a stale
   /// snapshot could overwrite a newer one if two saves dispatch concurrently.
@@ -105,14 +105,14 @@ final class BookRegistrySync: @unchecked Sendable {
 
   /// Per-account sign-out count. A save reads it before its snapshot and writes
   /// only if it has not changed, so a save that captured a shelf before `reset`
-  /// cannot write that shelf back after it (PP-5507).
+  /// cannot write that shelf back after it.
   private let resetGenerationLock = NSLock()
   private var resetGenerations: [String: UInt64] = [:]
 
   /// A save queues its disk write after its snapshot read, so a later save can
   /// reach the disk queue first. Each snapshot takes a ticket in its store read;
   /// the disk queue drops a snapshot older than the last one it wrote for that
-  /// account, so `registry.json` never goes back to an older shelf (PP-5507).
+  /// account, so `registry.json` never goes back to an older shelf.
   private let snapshotTicketLock = NSLock()
   private var lastSnapshotTicket: UInt64 = 0
   /// Read and written only on `diskWriteQueue`.
@@ -209,7 +209,7 @@ final class BookRegistrySync: @unchecked Sendable {
 
   /// The `Task` each `sync(...)` call spawns, retained under XCTest so a test can
   /// join the whole sync (readiness wait, feed fetch, final main-actor block)
-  /// instead of waiting on a wall-clock deadline (PP-5296). Per-instance for the
+  /// instead of waiting on a wall-clock deadline. Per-instance for the
   /// same reason as `_scheduledRedownloads`.
   private let _syncTasks = XCTestJoinableTasks()
 
@@ -303,7 +303,7 @@ final class BookRegistrySync: @unchecked Sendable {
     store.mutateRegistry { [weak self] registry in
       guard let self else { return }
 
-      // PP-4129: books whose registry state says "downloaded" but whose content file
+      // Books whose registry state says "downloaded" but whose content file
       // has vanished. After the load settles on main we schedule a silent background
       // re-download so the user doesn't end up on the helpspot #17669 "can't open,
       // can't delete, loops on missing file" path.
@@ -437,7 +437,7 @@ final class BookRegistrySync: @unchecked Sendable {
         // fires last — callers chain `sync()` off it and need the store
         // populated — is untouched; the announcements keep their relative order
         // and simply now follow registration.
-        // PP-4129: schedule recovery for orphaned downloads. Each scheduled block
+        // Schedule recovery for orphaned downloads. Each scheduled block
         // re-checks that the account that ran the load is still current before
         // firing downloads — switching libraries during the wait would otherwise
         // kick off a re-download with the wrong auth context.
@@ -527,7 +527,7 @@ final class BookRegistrySync: @unchecked Sendable {
     // Capture the syncing account at the top so that if the user switches
     // libraries while the feed fetch is in flight, we persist the result to
     // the account that was syncing — not the one that happens to be current
-    // when the save commits (PP-4129 regression).
+    // when the save commits.
     guard let accountUUID = accountScope.currentAccountID else { return }
 
     // Skip the loans fetch when no credentials are stored for the current
@@ -542,7 +542,7 @@ final class BookRegistrySync: @unchecked Sendable {
     // auth-state-changed observer triggers a fresh sync(); during the
     // unhydrated window we just defer.
     //
-    // Discovered by chaos-qa dogfood-3 → F-007 (PP-4164).
+    // Discovered by chaos-qa dogfood-3 → F-007.
     // Refined by chaos-qa dogfood-4 → F-DG4-001.
     if !accountScope.hasCredentials(forAccount: accountUUID) {
       Log.debug(#file, "Skipping loans sync — no credentials for account \(accountUUID)")
@@ -564,7 +564,7 @@ final class BookRegistrySync: @unchecked Sendable {
     let syncTask = Task { [weak self] in
       guard let self else { return }
 
-      // PP-4407: await account readiness before reading loansUrl; on a cold
+      // Await account readiness before reading loansUrl; on a cold
       // launch the auth document may still be loading and loansUrl is nil.
       // The wait is bounded by `authReadinessTimeout` (HelpSpot #18414) so a
       // wedged auth-doc fetch cannot hang sync. On any `AccountLoadError`,
@@ -603,7 +603,7 @@ final class BookRegistrySync: @unchecked Sendable {
 
       // States as they were when the fetch began. A record changed locally
       // while the feed was in flight (a borrow, say) keeps its newer state
-      // instead of taking one from a feed that predates it (PP-5360).
+      // instead of taking one from a feed that predates it.
       let statesAtFetchStart = self.store.readRegistry { $0.mapValues(\.state) }
 
       let feed: TPPOPDSFeed
@@ -693,7 +693,7 @@ final class BookRegistrySync: @unchecked Sendable {
 
           // Side-loaded books never appear in the loans feed, so they are
           // exempt; an empty feed or an unreadable entry removes nothing
-          // (docs/architecture/sideloading-plan.md, PP-5452).
+          // (docs/architecture/sideloading-plan.md).
           let recordsToDelete = LoansFeedReconciliation.identifiersToRemove(
             localIdentifiers: localIdentifiers,
             feedIdentifiers: feedIdentifiers,
@@ -782,7 +782,7 @@ final class BookRegistrySync: @unchecked Sendable {
     stateAtFetchStart: TPPBookState?
   ) -> FeedComparison {
     // Follow the server between Holds and My Books: a hold borrowed on
-    // another device otherwise stayed a hold until sign-out (PP-5360).
+    // another device otherwise stayed a hold until sign-out.
     let nextState = stateAtFetchStart == record.state
       ? TPPBookRegistryRecord.stateAfterServerUpdate(current: record.state, book: book)
       : record.state
@@ -815,7 +815,7 @@ final class BookRegistrySync: @unchecked Sendable {
   /// Whether two records hold the same data. The persisted form is the oracle;
   /// duration, contributors and availability dates are compared beside it
   /// because the persisted form omits them (a ready hold is stored without its
-  /// pickup deadline) and the in-memory book still shows them (PP-5503).
+  /// pickup deadline) and the in-memory book still shows them.
   static func recordsMatch(_ lhs: TPPBookRegistryRecord, _ rhs: TPPBookRegistryRecord) -> Bool {
     guard lhs.book.bookDuration == rhs.book.bookDuration,
           availabilityDates(of: lhs.book) == availabilityDates(of: rhs.book),
@@ -836,7 +836,7 @@ final class BookRegistrySync: @unchecked Sendable {
   /// time. In async flows, a mutation queued on account A can execute after the
   /// user has switched to account B; looking up the current account inside `save()`
   /// would persist A's state to B's registry file and cause cross-account
-  /// contamination (PP-4129 regression).
+  /// contamination.
   func save(for account: String) {
     save(for: account, serverAuthoritative: false, scope: .shelf)
   }
@@ -1159,7 +1159,7 @@ final class BookRegistrySync: @unchecked Sendable {
     }
   }
 
-  /// Order matters (PP-5507): the store is emptied first, so a save that reads the
+  /// Order matters: the store is emptied first, so a save that reads the
   /// new generation can only snapshot an empty shelf; the generation then changes,
   /// so a save that snapshotted the old shelf skips its write; the files are
   /// deleted on `diskWriteQueue`, after every write already queued.
@@ -1450,7 +1450,7 @@ enum RegistrySaveScope {
   /// Anything that can change what is on the shelf. Refreshes the last-good
   /// backup and announces a registry change.
   case shelf
-  /// Only a reading position moved (PP-5268). Neither refreshes the backup nor
+  /// Only a reading position moved. Neither refreshes the backup nor
   /// announces a change: positions are saved every few seconds of playback, and no
   /// observer of the shelf renders one.
   case positionOnly

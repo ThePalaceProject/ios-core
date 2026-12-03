@@ -2,7 +2,7 @@
 //  DownloadAuthChallengeWitnessTests.swift
 //  PalaceTests
 //
-//  PP-4895. URLSession calls the download center's auth-challenge delegate
+//  URLSession calls the download center's auth-challenge delegate
 //  method only if `respondsToSelector:` says it exists. An Xcode 26.2
 //  ClangImporter defect can import this block as `@MainActor @Sendable`
 //  (WebKit's `WK_SWIFT_UI_ACTOR` annotation winning over Foundation's), so the
@@ -125,7 +125,7 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
     }
 
     /// A CDN or vendor host serving the book file gets no card when it
-    /// answers with a Basic challenge (PP-5639).
+    /// answers with a Basic challenge.
     func testBasicAuthChallenge_fromThirdPartyHost_cancelsWithoutCredential() async {
         let (disposition, credential) = await respond(
             signedInCenter, to: challenge(method: NSURLAuthenticationMethodHTTPBasic, host: "cdn.vendor.test"))
@@ -189,7 +189,7 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
         XCTAssertNil(credential)
     }
 
-    // MARK: - Which account answers (PP-4969)
+    // MARK: - Which account answers
 
     /// Builds a center whose state manager persists to a temp file, so a started-
     /// task record can be seeded without touching the real download store.
@@ -278,7 +278,7 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
     }
 
     func testChallengeOnDownload_usesTheAccountTheDownloadStartedFor_notTheCurrentOne() async throws {
-        // The heart of PP-4969's download arm. The patron started this download
+        // The core download case. The patron started this download
         // while library A was selected and has since switched libraries. The
         // challenge must still be answered with A's card — answering with
         // whatever is current now hands library A's server another library's

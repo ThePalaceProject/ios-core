@@ -161,7 +161,7 @@ final class AudiobookTimeTrackerEdgeTests: XCTestCase {
     }
 
     /// Ticks spanning three UTC minutes produce one entry per minute, keyed by
-    /// the minute string and holding exactly the seconds played in it (PP-5498).
+    /// the minute string and holding exactly the seconds played in it.
     func testReceiveValue_acrossThreeUTCMinutes_savesOneEntryPerMinuteWithExactSeconds() {
         // 1_699_999_980 is 2023-11-14T22:13:00Z; ticks run 22:13:50 to 22:15:59.
         let start = 1_700_000_030.0

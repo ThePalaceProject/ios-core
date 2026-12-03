@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Decides which position an audiobook opens at: the locally-saved one, the
-//  server-synced one, or the beginning (PP-4542). The bounded network await
+//  server-synced one, or the beginning. The bounded network await
 //  (`awaitRemotePosition`) is separate from the pure choice
 //  (`chooseInitialPosition`), which is tested as a table in
 //  `AudiobookPositionResolverDecisionTableTests`. A class because it depends
@@ -24,7 +24,7 @@ import PalaceLogging
 @MainActor
 final class AudiobookPositionResolver {
 
-    /// PP-4542: maximum time to wait for the server-synced position before
+    /// Maximum time to wait for the server-synced position before
     /// opening at the local/beginning position, so a slow backend can't stall
     /// audiobook open. Audiobook bookmarks normally return in ~0.5s; this is the
     /// rare-slow-case safety valve.
@@ -41,7 +41,7 @@ final class AudiobookPositionResolver {
         self.bookRegistry = bookRegistry
     }
 
-    // MARK: - Open-time resolution (PP-4542)
+    // MARK: - Open-time resolution
 
     /// Resolves the position to OPEN at: awaits the remote bookmark (bounded) and
     /// prefers it over the local position only when meaningfully newer (the same
@@ -357,7 +357,7 @@ final class AudiobookPositionResolver {
     }
 }
 
-/// One-shot resume guard (PP-4542): ensures a `CheckedContinuation` is resumed
+/// One-shot resume guard: ensures a `CheckedContinuation` is resumed
 /// exactly once when a bounded await races a timeout against a completion
 /// callback. NSLock-guarded so the (possibly background-thread) sync callback and
 /// the MainActor timeout can race safely without a double-resume trap.

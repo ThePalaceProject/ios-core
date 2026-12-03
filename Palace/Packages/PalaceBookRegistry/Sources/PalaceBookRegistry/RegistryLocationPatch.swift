@@ -3,7 +3,7 @@
 //  PalaceBookRegistry
 //
 //  Sets one book's location in the registry file of a library whose shelf is
-//  not in memory (PP-5578).
+//  not in memory.
 //
 
 import Foundation

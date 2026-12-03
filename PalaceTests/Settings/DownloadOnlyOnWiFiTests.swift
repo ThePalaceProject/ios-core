@@ -2,7 +2,7 @@
 //  DownloadOnlyOnWiFiTests.swift
 //  PalaceTests
 //
-//  Tests for PP-758: Download only on Wi-Fi setting.
+//  Tests for the Download only on Wi-Fi setting.
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 

@@ -62,9 +62,9 @@ class TPPOPDSAcquisitionPathTests: XCTestCase {
                        "Sample acquisition must have the sample relation")
     }
 
-    // MARK: - PP-4161: Streaming-HTML support
+    // MARK: - Streaming-HTML support
 
-    /// PP-4161: The new LibrarySimplified streaming-media MIME must be in the
+    /// The new LibrarySimplified streaming-media MIME must be in the
     /// supported-types set so OPDS2 publications whose only acquisition is a
     /// streaming-HTML leaf are no longer dropped by
     /// `OPDS2PublicationExtended`'s `hasOpenablePath` filter.
@@ -77,7 +77,7 @@ class TPPOPDSAcquisitionPathTests: XCTestCase {
                        "text/html;profile=http://librarysimplified.org/terms/profiles/streaming-media")
     }
 
-    /// PP-4161: When an OPDS2 publication offers a borrow link of type
+    /// When an OPDS2 publication offers a borrow link of type
     /// `application/opds-publication+json` with a streaming-HTML indirect
     /// leaf, the resolver must produce a path ending at the streaming-HTML
     /// MIME. This pins the leaf into `supportedSubtypes(forType: ContentTypeOPDSPublication)`.
@@ -87,7 +87,7 @@ class TPPOPDSAcquisitionPathTests: XCTestCase {
                       "supportedSubtypes(forType: ContentTypeOPDSPublication) must include ContentTypeStreamingHTML as a leaf so the borrow → streaming-HTML chain resolves")
     }
 
-    /// PP-4161: End-to-end path resolution — borrow link with streaming-HTML
+    /// End-to-end path resolution — borrow link with streaming-HTML
     /// indirect leaf must produce exactly one path with the leaf type as
     /// the last entry. Without the supportedTypes + supportedSubtypes edits
     /// this returns zero paths.

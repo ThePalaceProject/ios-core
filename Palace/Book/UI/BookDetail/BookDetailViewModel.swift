@@ -16,14 +16,14 @@ import ReadiumStreamer
 @MainActor
 final class BookDetailViewModel: ObservableObject {
 
-    // MARK: - Series row display (PP-4775)
+    // MARK: - Series row display
 
     /// Three-way decision for the Book Detail SERIES row, derived purely from a
     /// book's series metadata.
     /// - `.link`: series name + a series-search URL (other books in the catalog)
-    ///   → tappable link to the series lane (the PP-4463 behavior).
+    ///   → tappable link to the series lane.
     /// - `.plainText`: series name known but NO series-search URL (no other books
-    ///   in the catalog) → static, non-tappable text (PP-4775).
+    ///   in the catalog) → static, non-tappable text.
     /// - `.hidden`: no series name → no row.
     enum SeriesRowDisplay: Equatable {
         case hidden
@@ -125,7 +125,7 @@ final class BookDetailViewModel: ObservableObject {
     let registry: TPPBookRegistryProvider
     let downloadCenter: MyBooksDownloadCenter
     let accountsManager: AccountsManager
-    private let settings: TPPSettings
+    let settings: TPPSettings
     private let opdsFeedService: OPDSFeedService
     private let samplePreviewManager: SamplePreviewManager
     private let readerService: ReaderService
@@ -146,7 +146,7 @@ final class BookDetailViewModel: ObservableObject {
     private let authGateOverride: ((@escaping () -> Void) -> Void)?
     private var cancellables = Set<AnyCancellable>()
 
-    /// PP-5402: set by a Listen tap on a loan whose license is not on disk yet.
+    /// Set by a Listen tap on a loan whose license is not on disk yet.
     /// The registry sink opens the player once the fulfilment makes it playable.
     var pendingListen: StreamableLoanListen.Phase?
 
@@ -643,14 +643,14 @@ final class BookDetailViewModel: ObservableObject {
 
         case .download, .get, .retry:
             self.downloadProgress = 0
-            // PP-4161: streaming-HTML titles use the same didSelectDownload
+            // Streaming-HTML titles use the same didSelectDownload
             // path. There is no asset to download, so the registry lands on
             // .downloadNeeded and the buttons become [.readStreaming, .return].
             didSelectDownload(for: book)
         // Don't remove processing here - will be removed when state changes to .downloading or .downloadFailed
 
         case .listen where listenNeedsLicenseFirst:
-            // PP-5402: fetch the license with the Download fulfilment, then open.
+            // Fetch the license with the Download fulfilment, then open.
             self.downloadProgress = 0
             runAuthGate { [weak self] in
                 guard let self else { return }
@@ -662,11 +662,11 @@ final class BookDetailViewModel: ObservableObject {
             openForReading(button)
 
         case .readStreaming:
-            // PP-4161: streaming-HTML titles don't go through ensureAuthAndExecute
+            // Streaming-HTML titles don't go through ensureAuthAndExecute
             // / openBook; the asset is online-only and presented directly via
             // the NavigationCoordinator streamingHTML route. processingButtons
             // is cleared after the route push completes.
-            // PP-4633: dismiss the half-sheet in the completion (after the
+            // Dismiss the half-sheet in the completion (after the
             // reader is presented), same ordering as .read/.listen.
             didSelectReadStreaming(for: book) {
                 self.removeProcessingButton(button)
@@ -701,6 +701,10 @@ final class BookDetailViewModel: ObservableObject {
         processingButtons.contains(button)
     }
 
+    /// Whether the half-sheet is on screen; a sign-in asked for from it
+    /// waits until it has gone.
+    let halfSheetPresence = HalfSheetPresence()
+
     // MARK: - Authentication Helper
 
     /// Routes an action through the auth gate: `ensureAuthAndExecute` in
@@ -710,64 +714,6 @@ final class BookDetailViewModel: ObservableObject {
             authGateOverride(action)
         } else {
             ensureAuthAndExecute(request: .other, action)
-        }
-    }
-
-    private func ensureAuthAndExecute(request: GatedRequest, _ action: @escaping () -> Void) {
-        let businessLogic = TPPSignInBusinessLogic(
-            libraryAccountID: accountsManager.currentAccount?.uuid ?? "",
-            libraryAccountsProvider: accountsManager,
-            urlSettingsProvider: settings,
-            bookRegistry: (registry as? TPPBookRegistrySyncing) ?? { preconditionFailure("registry must conform to TPPBookRegistrySyncing") }(),
-            bookDownloadsCenter: downloadCenter,
-            userAccountProvider: TPPUserAccount.self,
-            uiDelegate: nil,
-            drmAuthorizer: nil,
-            appNetwork: dependencies.signInNetwork
-        )
-
-        businessLogic.ensureAuthenticationDocumentIsLoaded { [weak self] (_: Bool) in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-
-                let account = self.accountsManager.currentUserAccount
-                if Self.promptsSignInBeforeAction(for: account, request: request) {
-                    Log.info(#file, "[SAML-REAUTH] ensureAuthAndExecute presenting modal: hasCredentials=\(account.hasCredentials()) authState=\(account.authState)")
-                    let halfSheetWasShowing = self.showHalfSheet
-                    self.showHalfSheet = false
-                    self.dependencies.signInPresenter
-                        .presentSignInModalForCurrentAccount { [weak self] in
-                            guard let self else { return }
-                            let post = self.accountsManager.currentUserAccount
-                            // Proceed only if the user actually re-authenticated
-                            // — they have credentials AND state is loggedIn.
-                            // Cancelling the modal leaves authState unchanged
-                            // (still .credentialsStale) and we should NOT call
-                            // the action; otherwise we'd hand the reader a stale
-                            // book and reproduce the original hang.
-                            guard post.hasCredentials() && post.authState == .loggedIn else {
-                                Log.info(#file, "[SAML-REAUTH] Sign-in cancelled or incomplete (hasCredentials=\(post.hasCredentials()) authState=\(post.authState)) — not proceeding with action")
-                                // Clear all processing state: `handleAction` ignores
-                                // taps on a button that is still marked processing.
-                                self.processingButtons.removeAll()
-                                // Re-show the half-sheet only if it was open before
-                                // the modal appeared.
-                                if halfSheetWasShowing {
-                                    self.showHalfSheet = true
-                                }
-                                return
-                            }
-                            // Restore the half-sheet on the success path too — it
-                            // was only dismissed to make room for the SAML modal.
-                            if halfSheetWasShowing {
-                                self.showHalfSheet = true
-                            }
-                            action()
-                        }
-                    return
-                }
-                action()
-            }
         }
     }
 
@@ -821,8 +767,7 @@ final class BookDetailViewModel: ObservableObject {
         // Adobe branch, which hands off to `cancelFulfillment` and writes no
         // state, so that one reads back `.downloading` and the sheet likewise
         // stays open. A borrow that failed is still `.unregistered`, so there
-        // the sheet closes instead of offering a button that does nothing
-        // (PP-5407).
+        // the sheet closes instead of offering a button that does nothing.
         var snapshot = snapshotBorrowState()
         _ = BorrowReducer.reduce(&snapshot, .cancelTapped(registryState: registry.state(for: book.identifier), registryProcessing: registry.processing(forIdentifier: book.identifier)))
         applyBorrowState(snapshot)
@@ -877,7 +822,7 @@ final class BookDetailViewModel: ObservableObject {
         BookOpenRouter.open(book, bookRegistry: registry, dependencies: dependencies.bookOpen, onFinish: completion, onLoadingShellPresented: onLoadingShellPresented)
     }
 
-    // MARK: - Streaming HTML Reader (PP-4161)
+    // MARK: - Streaming HTML Reader
 
     /// Presents the in-app WKWebView reader for streaming-media (text/html)
     /// titles. Distinct from `didSelectRead` because there's no auth document
@@ -963,7 +908,7 @@ final class BookDetailViewModel: ObservableObject {
             samplePreviewManager.close()
             // `createSample` is awaited, so everything below already runs on
             // this `@MainActor` type and the `DispatchQueue.main.async` that
-            // wrapped it is gone (PP-5301).
+            // wrapped it is gone.
             Task { @MainActor in
                 defer {
                     self.isProcessingSample = false

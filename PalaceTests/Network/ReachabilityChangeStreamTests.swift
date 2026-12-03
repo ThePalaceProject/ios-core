@@ -9,7 +9,7 @@ import XCTest
 import Combine
 @testable import PalaceNetwork
 
-/// PP-5473 — the book-cover registry is built without a `Reachability`, so it
+/// The book-cover registry is built without a `Reachability`, so it
 /// follows connectivity changes on the type-level stream. A change on any
 /// monitoring instance must reach it.
 @MainActor

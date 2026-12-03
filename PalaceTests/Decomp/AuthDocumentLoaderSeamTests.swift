@@ -112,7 +112,7 @@ final class AuthDocumentLoaderSeamTests: XCTestCase {
         XCTAssertTrue(spy.called, "a non-terminal (.notLoaded) current account must be driven")
     }
 
-    // MARK: - Reconnect routing (PP-5492)
+    // MARK: - Reconnect routing
 
     /// A reconnect retries a fetch that failed to reach the server, the state an
     /// offline launch leaves. Without it `awaitReady()` keeps throwing until relaunch.

@@ -9,7 +9,7 @@ import XCTest
 @testable import Palace
 @testable import PalaceNetwork
 
-/// PP-5473 — a connectivity change clears the cover registry's host circuit
+/// A connectivity change clears the cover registry's host circuit
 /// breaker, so covers from a host that failed on the old network retry.
 final class TPPBookCoverRegistryConnectivityTests: XCTestCase {
 

@@ -63,7 +63,7 @@ class BookCellModel: ObservableObject {
     }
 
     // Debounce guard for the Read/Listen button. Rapid taps used to stack two
-    // reader presentations (PP-4116) because isLoading flips back to false
+    // reader presentations because isLoading flips back to false
     // synchronously after the presentation trigger.
     @Published private(set) var isPresentingReader: Bool = false
     private static let readerPresentationLockWindow: TimeInterval = 0.5
@@ -84,7 +84,7 @@ class BookCellModel: ObservableObject {
     private var didPrefetchLCPStreaming = false
     #endif
 
-    /// PP-5402: set by a Listen tap on a loan whose license is not on disk yet.
+    /// Set by a Listen tap on a loan whose license is not on disk yet.
     /// The registry sink opens the player once the fulfilment makes it playable.
     private var pendingListen: StreamableLoanListen.Phase?
 
@@ -632,7 +632,7 @@ extension BookCellModel {
         // Exhaustive (no `default:`) — F-011 class-of-bug guard. Compiler
         // flags this site if BookButtonType gains a case, so a new
         // network-bound action can't silently skip the offline pre-flight.
-        // PP-5402: Listen on a loan with no license yet fetches it first, so it
+        // Listen on a loan with no license yet fetches it first, so it
         // needs the network and the spinner like Download.
         switch action {
         case .download, .retry, .get, .reserve:
@@ -646,7 +646,7 @@ extension BookCellModel {
                 return
             }
         case .readStreaming:
-            // PP-4161: streaming-media reader needs network too — the asset
+            // Streaming-media reader needs network too — the asset
             // is online-only. Same pre-flight as download/get so the user
             // doesn't tap through to a doomed WKWebView load.
             if !reachability.isConnectedToNetwork() {
@@ -677,7 +677,7 @@ extension BookCellModel {
 
         switch action {
         case .download, .retry, .get:
-            // PP-4161: streaming-HTML titles also go through didSelectDownload;
+            // Streaming-HTML titles also go through didSelectDownload;
             // DownloadStartDispatcher skips the asset download for them, and the
             // cell then shows [.readStreaming, .return].
             didSelectDownload()
@@ -731,7 +731,7 @@ extension BookCellModel {
         case .listen where listenNeedsLicenseFirst:
             requestDownload(openingPlayerWhenReady: true)
         case .read, .listen, .readStreaming:
-            // PP-4161: all three terminal "open the content" actions funnel
+            // All three terminal "open the content" actions funnel
             // through didSelectRead — the content-type switch inside picks
             // the right renderer.
             didSelectRead()
@@ -764,7 +764,7 @@ extension BookCellModel {
         case .audiobook:
             openAudiobookFromCell()
         case .streamingHTML:
-            // PP-4161: streaming-media titles present via the
+            // Streaming-media titles present via the
             // NavigationCoordinator's streamingHTML route. No on-disk asset,
             // no reader-service round-trip — just push the route and let
             // StreamingReaderView own the lifecycle from there.
@@ -772,7 +772,7 @@ extension BookCellModel {
                 coordinator.store(book: book)
                 coordinator.push(.streamingHTML(BookRoute(id: book.identifier)))
             } else {
-                // PP-5022 — never drop the tap on the floor. A Read button that
+                // Never drop the tap on the floor. A Read button that
                 // does nothing is indistinguishable from a broken app.
                 ReaderService.presentUnreachableReaderAlert(for: book, source: "BookCellModel.streamingHTML")
             }
@@ -945,7 +945,7 @@ extension BookCellModel {
             return
         }
         samplePreviewManager.close()
-        // PP-5301: this closure was main-actor-isolated (the type is
+        // This closure was main-actor-isolated (the type is
         // `@MainActor`) while `createSample` handed every failure back on the
         // network executor's own thread and hopped only its success case. The
         // first statement below reads `isLoading` and the branches present

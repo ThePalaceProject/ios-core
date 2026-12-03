@@ -4,7 +4,7 @@
 //
 // Copyright © 2026 The Palace Project. All rights reserved.
 //
-// SP-initiated SAML Single Logout client (PP-3452).
+// SP-initiated SAML Single Logout client.
 // Mirrors TPPSignInBusinessLogic+OIDC.swift: the CM emits a SAML logout link
 // with the same Bearer+URI-template+logout_status contract.
 //
@@ -80,7 +80,7 @@ extension TPPSignInBusinessLogic {
 
     /// Calls the CM's SAML logout endpoint as an authenticated REST request.
     ///
-    /// CM contract (PP-3452 / commit 914bff6):
+    /// CM contract (commit 914bff6):
     ///  - `Authorization: Bearer <token>` to validate the patron's session
     ///  - `post_logout_redirect_uri` via RFC 6570 template
     ///  - CM responds with redirect to `<redirect>?logout_status=success|partial`
@@ -126,8 +126,8 @@ extension TPPSignInBusinessLogic {
 
         Log.debug(#file, "SAML logout: calling CM saml_logout_redirect: \(request.url?.absoluteString ?? "")")
 
-        // PP-4986: built for `libraryAccountID`, not necessarily the current library.
-        // PP-5301: `await`, not a completion — a completion arrives off the main
+        // Built for `libraryAccountID`, not necessarily the current library.
+        // `await`, not a completion — a completion arrives off the main
         // actor while this closure inherits the enclosing `@MainActor`
         // isolation, which is the shape that crashed in 3.3.0. The `Task`
         // inherits that isolation and the await resumes inside it, which the

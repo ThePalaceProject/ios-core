@@ -234,7 +234,7 @@ final class BookDetailLCPContentProgressTests: XCTestCase {
                        "the sheet must show a bar while the archive transfers — the silence is what patrons read as failure")
     }
 
-    /// The same live flag, once the book is playable. With PP-4957 streaming on,
+    /// The same live flag, once the book is playable. With LCP audiobook streaming on,
     /// `.downloadSuccessful` renders Listen and the archive is a background
     /// prefetch for offline use, so the sheet must NOT draw a bar beside a
     /// button that already works. Drives the real published flag rather than a
