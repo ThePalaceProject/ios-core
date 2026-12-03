@@ -118,11 +118,21 @@ _SELF_REFS=("origin/$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)")
 while read -r _lref _lsha _rref _rsha; do
   case "$_rref" in refs/heads/*) _SELF_REFS+=("origin/${_rref#refs/heads/}") ;; esac
 done < "$STDIN_CAPTURE"
+# The descendant checks apply only to a push to a feature branch: the commit
+# graph cannot tell a stacked child of this branch from the feature branch a
+# sub-branch with no commits of its own (or first pushed empty) was cut from.
+_FEATURE_PUSH=0
+for _s in "${_SELF_REFS[@]}"; do
+  case "$_s" in origin/feature/*) _FEATURE_PUSH=1 ;; esac
+done
 _is_self_or_child() {  # $1 = candidate ref -> 0 when it must not be the base
   local s
-  git merge-base --is-ancestor HEAD "$1" 2>/dev/null && return 0
   for s in "${_SELF_REFS[@]}"; do
     [[ "$1" == "$s" ]] && return 0
+  done
+  [[ "$_FEATURE_PUSH" -eq 1 ]] || return 1
+  git merge-base --is-ancestor HEAD "$1" 2>/dev/null && return 0
+  for s in "${_SELF_REFS[@]}"; do
     git rev-parse --verify -q "$s" >/dev/null 2>&1 \
       && git merge-base --is-ancestor "$s" "$1" 2>/dev/null && return 0
   done

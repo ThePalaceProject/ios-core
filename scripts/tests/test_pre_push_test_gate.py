@@ -696,6 +696,45 @@ def test_a_detached_head_pushed_to_a_feature_branch_is_diffed_against_main(tmp_p
     assert "GadgetTests" in _selected(tmp_path) and "WidgetTests" in _selected(tmp_path)
 
 
+def test_a_sub_branch_first_pushed_empty_still_diffs_against_its_feature_branch(tmp_path):
+    """`push -u origin sub` before the first commit leaves origin/sub an ancestor
+    of origin/feature/x; the feature branch is still the base."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "sub")
+    _git(repo, "push", "-q", "-u", "origin", "sub")
+    _commit(repo, "README.md", "readme 2\n")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "xcodebuild-args").exists()
+
+
+def test_a_sub_branch_with_no_commits_of_its_own_runs_no_ios_tests(tmp_path):
+    """HEAD is the feature tip, so HEAD is an ancestor of the feature branch;
+    for a sub-branch that is not a stacked child."""
+    repo = _feature_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "sub")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "xcodebuild-args").exists()
+
+
+def test_a_feature_branch_pushed_with_no_new_commits_is_not_diffed_against_its_child(tmp_path):
+    """HEAD is an ancestor of the child; the HEAD check alone excludes it."""
+    repo = _feature_repo(tmp_path)
+    _with_child_feature_branch(repo)
+    _git(repo, "push", "-q", "origin", "--delete", "feature/x")
+    _git(repo, "fetch", "-q", "--prune", "origin")
+
+    result = _run_gate(repo, tmp_path, "two-classes-passed.log")
+
+    assert (tmp_path / "xcodebuild-args").exists(), result.stderr
+    assert "GadgetTests" in _selected(tmp_path)
+
+
 def test_a_sub_branch_of_a_feature_branch_with_only_scripts_runs_no_ios_tests(tmp_path):
     """The case that started an app build: a tooling-only sub-PR whose feature
     branch carries Swift changes."""
