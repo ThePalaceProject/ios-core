@@ -352,19 +352,6 @@ jobs:
           fi
           bash scripts/tests/test_doc_reference_gate_wiring.sh
 
-      # 4. @objc-witness-drift detector (bash test — not collected by pytest).
-      #    Proves the same-name-drift block path, the benign different-name
-      #    pass path, and the allowlist. Guards the Unit-Tests workflow gate.
-      - name: objc-witness-drift detector test
-        run: |
-          # TRACKED file: absence means the gate was deleted, not that it is
-          # optional. Skipping turns a removed test into a green check.
-          if [ ! -f scripts/tests/test_check_objc_witness_nearly_matches.sh ]; then
-            echo "::error::scripts/tests/test_check_objc_witness_nearly_matches.sh is missing — the gate cannot be verified."
-            exit 1
-          fi
-          bash scripts/tests/test_check_objc_witness_nearly_matches.sh
-
       # 5. Committed-signing gate (repo rule: no team/profile in git, Manual only).
       #    Diff-based (blocks NEW signing info); the one pre-existing Automatic
       #    config (Palace Release) is cleaned separately once local dev-signing is

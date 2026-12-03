@@ -2,16 +2,17 @@
 # check-objc-witness-nearly-matches.sh
 #
 # Fails when a build log contains an `@objc` optional-protocol "nearly matches"
-# warning whose candidate method name EQUALS the requirement name — i.e. true
-# witness drift: the method silently is NOT registered as the delegate witness,
-# so the callback is skipped at runtime. This is the exact class that broke
-# web-sheet sign-in on Xcode 26.2 (WKNavigationDelegate.decidePolicyFor with a
-# non-@MainActor decisionHandler), PR #1205.
+# warning whose candidate shares its base name with the requirement (the part
+# before the first parenthesis). The compiler emits the warning only for a
+# method that witnesses no requirement, so such a method is not registered as
+# the delegate callback and is skipped at runtime. Precedent: #1205
+# (WKNavigationDelegate.decidePolicyFor with a non-@MainActor decisionHandler).
 #
-# It SKIPS benign "nearly matches" between DIFFERENTLY-named methods (e.g.
-# CarPlay `templateApplicationScene(_:didDisconnect:)` ≈ `...(_:didSelect:)`) —
-# those are unrelated methods the compiler merely finds structurally similar,
-# not a witness that failed to register.
+# The compiler names the closest unsatisfied requirement, which is often a
+# different one. `templateApplicationScene(_:didDisconnect:)` was reported as
+# nearly matching `templateApplicationScene(_:didSelect:)` while the real
+# requirement, `templateApplicationScene(_:didDisconnectInterfaceController:)`,
+# went unimplemented. Comparing full names let that case through.
 #
 # Usage: scripts/check-objc-witness-nearly-matches.sh <build-log>   ('-' = stdin)
 # Exit 0 = clean; Exit 1 = witness drift found; Exit 2 = usage/log error.
@@ -28,7 +29,7 @@ if [ "$LOG" = "-" ]; then SRC=/dev/stdin; else SRC="$LOG"; [ -f "$SRC" ] || { ec
 ALLOW="${OBJC_WITNESS_ALLOWLIST:-config/ci/objc-witness-allowlist.txt}"
 
 # For each nearly-matches warning, extract candidate method name (m) and
-# requirement name (r); emit the line only when m == r (same selector = drift).
+# requirement name (r); emit the line when their base names match.
 FINDINGS=$(awk '
   /warning: instance method .* nearly matches optional requirement .* of protocol/ {
     line=$0
@@ -38,7 +39,9 @@ FINDINGS=$(awk '
     if (match(line, /optional requirement '\''[^'\'']+'\''/)) {
       r=substr(line, RSTART, RLENGTH); gsub(/optional requirement '\''|'\''$/,"",r)
     } else { next }
-    if (m == r) print line
+    mb=m; sub(/\(.*/,"",mb)
+    rb=r; sub(/\(.*/,"",rb)
+    if (mb == rb) print line
   }
 ' "$SRC" | sort -u)
 
@@ -61,5 +64,5 @@ if [ -n "$FINDINGS" ]; then
   exit 1
 fi
 
-echo "[objc-witness] OK: no same-name @objc optional-protocol witness drift."
+echo "[objc-witness] OK: no @objc optional-protocol witness drift."
 exit 0

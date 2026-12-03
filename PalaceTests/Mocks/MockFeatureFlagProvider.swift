@@ -10,33 +10,49 @@
 import Foundation
 import PalaceFeatureFlags
 
-/// Mutable flags are set once during arrange and read on the test's serial
-/// flow; `@unchecked Sendable` documents that confinement (the inherited
-/// `FeatureFlagProviding: Sendable` requirement forbids plain `var`s otherwise).
+/// Flags are written while a test arranges and read wherever the code under
+/// test runs, which can be a background queue, so every value sits behind a
+/// lock (`FeatureFlagProviding` is `Sendable`).
 final class MockFeatureFlagProvider: FeatureFlagProviding, @unchecked Sendable {
-    var isOPDS2Enabled: Bool
-    var isCarPlayEnabled = false
-    var isCarPlayEnabledCached = false
-    var isTriageBotEnabled = false
-    var isTriageBotTicketSubmissionEnabled = false
-    var isTriageBotAIFallbackEnabled = false
-    var isInAppPlaybackNavEnabled = false
-    var isContinuationCardsEnabled = false
-    var isSideLoadingEnabled = false
-    var isAppRatingPromptEnabled = false
-    var isAppRatingForceEligible = false
-    var isChapterScrubberEnabled = false
-    var isManagedLibraryConfigurationEnabled = false
+    @MockFlagLocked var isOPDS2Enabled: Bool
+    @MockFlagLocked var isCarPlayEnabled = false
+    @MockFlagLocked var isCarPlayEnabledCached = false
+    @MockFlagLocked var isTriageBotEnabled = false
+    @MockFlagLocked var isTriageBotTicketSubmissionEnabled = false
+    @MockFlagLocked var isTriageBotAIFallbackEnabled = false
+    @MockFlagLocked var isInAppPlaybackNavEnabled = false
+    @MockFlagLocked var isContinuationCardsEnabled = false
+    @MockFlagLocked var isSideLoadingEnabled = false
+    @MockFlagLocked var isAppRatingPromptEnabled = false
+    @MockFlagLocked var isAppRatingForceEligible = false
+    @MockFlagLocked var isChapterScrubberEnabled = false
+    @MockFlagLocked var isManagedLibraryConfigurationEnabled = false
 
     /// Per-flag overrides for the raw read; absent flags fall back to the
     /// flag's declared default (mirrors the no-Firebase production fallback).
-    var rawFlagOverrides: [PalaceFeatureFlag: Bool] = [:]
+    @MockFlagLocked var rawFlagOverrides: [PalaceFeatureFlag: Bool] = [:]
 
     func isFeatureEnabled(_ feature: PalaceFeatureFlag) -> Bool {
         rawFlagOverrides[feature] ?? feature.defaultValue
     }
 
     init(isOPDS2Enabled: Bool = false) {
-        self.isOPDS2Enabled = isOPDS2Enabled
+        self._isOPDS2Enabled = MockFlagLocked(wrappedValue: isOPDS2Enabled)
+    }
+}
+
+/// One mock value read and written under its own lock.
+@propertyWrapper
+final class MockFlagLocked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(wrappedValue: Value) {
+        value = wrappedValue
+    }
+
+    var wrappedValue: Value {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
     }
 }
