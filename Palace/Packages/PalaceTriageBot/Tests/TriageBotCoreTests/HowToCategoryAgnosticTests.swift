@@ -96,7 +96,7 @@ final class HowToCategoryAgnosticTests: XCTestCase {
     /// fallback would hand a PDF workaround to an audiobook patron.
     /// Every decisive phrase, against every WRONG category. Previously two spot
     /// checks of one phrase under one chip each — which samples two cells of the
-    /// space and would miss a leak into any other. Widened after SoD review
+    /// space and would miss a leak into any other. Widened after review
     /// flagged them as too shallow to catch a regression.
     ///
     /// Each phrase is decisive for a known issue in one category; under every

@@ -102,8 +102,7 @@ final class UserDefaultsIsolationLintTests: XCTestCase {
                 UserDefaults.standard references: \(lineCount)
                 Action: migrate to Self.testUserDefaults() once the production class \
                 under test exposes a UserDefaults DI seam. Until then this file \
-                is documented as a deferred gap in \
-                .forgeos/swarms/swarm_47883816/D-deferred-production-DI.md.
+                is a known deferred gap.
                 """
                 activity.add(XCTAttachment(string: payload))
             }

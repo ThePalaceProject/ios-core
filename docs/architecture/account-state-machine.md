@@ -26,7 +26,7 @@ This ADR proposes:
 4. **`Account.stateStream: AsyncStream<LoadState>`** for display-only consumers to observe transitions without polling.
 5. **Mutation-testing strict gate** on `Account.swift`, `AccountsManager.swift`, `AccountStateStore.swift`, and every migrated call site.
 
-Migration is **additive, opportunistic, and swarm-coordinated** across ~15-25 `account.details` reader sites in the 3.2.0 cycle. Legacy `Account.details?` reads keep working alongside `awaitReady()` until each call site is migrated; the API stays dual-track through 3.2.x for tolerant call sites we don't touch.
+Migration is **additive, opportunistic, and coordinated** across ~15-25 `account.details` reader sites in the 3.2.0 cycle. Legacy `Account.details?` reads keep working alongside `awaitReady()` until each call site is migrated; the API stays dual-track through 3.2.x for tolerant call sites we don't touch.
 
 ## Context: the race class
 
@@ -161,7 +161,7 @@ user-initiated retries.
 
 ### Call-site migration policy
 
-The full migration sprint (3.2.0 swarm) covers ~15-25 `account.details`-reader sites. The "60 files" figure in the initial scoping was based on `AccountsManager.shared|currentUserAccount` references, which is a broader surface. Re-measure during architect triage in Phase 1.
+The full migration sprint (3.2.0) covers ~15-25 `account.details`-reader sites. The "60 files" figure in the initial scoping was based on `AccountsManager.shared|currentUserAccount` references, which is a broader surface. Re-measure during architect triage in Phase 1.
 
 Each call site falls into one of four buckets:
 
@@ -172,7 +172,7 @@ Each call site falls into one of four buckets:
 | **C** Tolerant of nil | Analytics, breadcrumbs, error-log userInfo, debug screens | Leave on legacy `details?` API; document the tolerance |
 | **D** Tests | All `PalaceTests` references to `account.details` | Migrate to inject pre-loaded mock state via `AccountStateStore.shared.setState(.detailsLoaded(mockDetails), for: uuid)` |
 
-The architect agent triages every call site into a bucket before the swarm dispatches.
+Every call site is triaged into a bucket before migration work starts.
 
 ### UX contract for Bucket A awaits
 
@@ -222,7 +222,7 @@ The unbounded form is removed. `awaitReady(timeout:)` defaults to `Account.defau
 3. **Mutation-testing strict gate** on `Account.swift`, `AccountStateStore.swift`, `AccountsManager.swift` (loadCatalogs changes), and every migrated call site. **Threshold: 50% kill rate** — matches Palace's existing standard, no special elevation needed for this surface.
 4. **Regression repro**: a test constructing the F-016/audiobook scenario (sync preload completes, async details still pending, audiobook borrow path triggered) and asserting `awaitReady()` blocks until details load. This test passing means the audiobook race is unrepresentable in the new API.
 
-### Migration sequence (3.2.0 swarm)
+### Migration sequence (3.2.0)
 
 ```
 Phase 0 (this PoC, complete)
@@ -231,7 +231,7 @@ Phase 0 (this PoC, complete)
   ├── Account.awaitReady() readiness gate
   └── 7 API-level contract tests
 
-Phase 1 — Wiring + Bucket A (5 days, 3 swarm agents in parallel)
+Phase 1 — Wiring + Bucket A (5 days, 3 parallel work streams)
   ├── Wire: AccountsManager.preloadAccountsFromDiskCacheSync calls
   │   AccountStateStore.shared.setState(.basicInfoLoaded, for: uuid)
   ├── Wire: loadCatalogs.fetchAuthDoc transitions through .detailsLoading
@@ -242,7 +242,7 @@ Phase 1 — Wiring + Bucket A (5 days, 3 swarm agents in parallel)
   └── Agent: Network + OPDS (estimated 3-5 call sites)
   After: every critical-path read goes through awaitReady()
 
-Phase 2 — Bucket B (3 days, 2 swarm agents in parallel)
+Phase 2 — Bucket B (3 days, 2 parallel work streams)
   ├── Agent: Settings/Libraries + Account detail UI (estimated 3-5 call sites)
   └── Agent: Reader2 + Holds (estimated 2-3 call sites)
   After: display sites observe state transitions, show skeletons during load

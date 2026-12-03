@@ -54,7 +54,7 @@ final class KBMatchBadgePolicyTests: XCTestCase {
     ///     shipped `open` entry has none.
     ///   - the `"next release"` fallback needs `fixed_in` WITHOUT a version;
     ///     every shipped `fixed_in` entry has one.
-    /// Raised by SoD review, and the same synthetic-entry technique this file
+    /// Raised in review, and the same synthetic-entry technique this file
     /// already uses for the unshipped statuses — it was just applied
     /// inconsistently.
     func testBadgeBranchesTheShippedCatalogCannotReach() {
