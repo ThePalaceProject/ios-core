@@ -370,3 +370,18 @@ def test_a_dispatched_run_on_develop_records_coverage_and_builds_the_map():
 def test_the_coverage_map_job_is_not_a_required_input_of_the_gate():
     """It runs after the gate on the nightly only; a pull request never waits on it."""
     assert "coverage-map" not in JOBS["build-and-test"]["needs"]
+
+
+def test_the_coverage_map_job_cannot_turn_the_nightly_red():
+    """The audit and the nightly history read the run's conclusion as the tests'
+    result; a map that fails to build must leave it to the tests, and say so."""
+    job = JOBS["coverage-map"]
+    assert job.get("continue-on-error") is True
+    last = job["steps"][-1]
+    assert last["name"] == "Say that no map was built"
+    # A failed upload continues on error, so it is named here explicitly.
+    assert last["if"] == "${{ failure() || steps.upload_map.outcome == 'failure' }}"
+    upload = next(s for s in job["steps"] if s.get("name") == "Upload the coverage map")
+    assert upload["id"] == "upload_map" and upload["continue-on-error"] is True
+    assert "GITHUB_STEP_SUMMARY" in last["run"] and "::warning" in last["run"]
+    assert "coverage-map" not in JOBS["build-and-test"]["needs"]

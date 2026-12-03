@@ -1067,11 +1067,19 @@ jobs:
   # that did not pass still uploads its map, marked suite_passed=false; the
   # changes job reads maps only from passed runs. A cancelled run builds none.
   # Not a required check, and no pull request runs it.
+  #
+  # continue-on-error at job level: a map that fails to build must not turn
+  # the run red, because the selection audit and the nightly history read the
+  # run's conclusion as the tests' result. The last step says in the run
+  # summary that no map was built. The changes job then uses the newest
+  # earlier map from a passed run while it is within its age and distance
+  # limits, and runs the full suite for app changes once none is.
   coverage-map:
     needs: [build, test, build-and-test]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1113,6 +1121,7 @@ jobs:
           python3 scripts/ci-test-impact.py reference-map --out coverage-map/reference-map.json
 
       - name: Upload the coverage map
+        id: upload_map
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1121,6 +1130,12 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           overwrite: true
+
+      - name: Say that no map was built
+        if: ${{ failure() || steps.upload_map.outcome == 'failure' }}
+        run: |
+          echo "::warning title=No coverage map::this run built or uploaded no test-coverage-map; the selector uses the newest earlier map from a passed run while it is within its age and distance limits, and otherwise runs the full suite"
+          echo "No coverage map was built or uploaded in this run; an earlier step above says why. The run's conclusion reflects the tests only." >> "$GITHUB_STEP_SUMMARY"
 
   # Merges the shard bundles and produces the same reports, PR comment and
   # artifacts the single job did, and enforces the coverage floors, which

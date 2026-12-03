@@ -216,7 +216,11 @@ on every shard, and each shard uploads `coverage-records-<n>`. The
 `coverage-map` job then joins the records with `Palace.debug.dylib` from the
 test products and uploads `test-coverage-map` (the coverage map and the
 reference map at that commit), with `suite_passed` taken from `build-and-test`.
-It is not a required check and no pull request runs it. `nightly.yml` is
+It is not a required check and no pull request runs it. The job is
+`continue-on-error`, so a map that fails to build leaves the run's
+conclusion to the tests (which the audit reads) and says in the run summary
+that no map was built; the selector keeps using the newest earlier map from a
+passed run while it is within its age and distance limits. `nightly.yml` is
 scheduled from `main` and dispatches develop's copy of this workflow, so the
 map is built from the first nightly after this job reaches develop. Without a
 map from a passed run, every app change runs full.
