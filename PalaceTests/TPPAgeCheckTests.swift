@@ -127,18 +127,21 @@ class TPPAgeCheckTests: XCTestCase {
         waitForExpectations(timeout: 1, handler: nil)
     }
 
-    func testAgeCheckFailed() throws {
-        // Use an inverted expectation to make sure the completion closure is not executed
-        self.expectation.isInverted = true
+    /// Closing the sheet without an answer completes the waiting request with
+    /// `false`; a caller that waits on it (the registry load) is never left hanging.
+    func testAgeCheckDismissed_CompletesWaitingRequestWithFalse() throws {
+        var result: Bool?
         ageCheck.verifyCurrentAccountAgeRequirement(userAccountProvider: userAccountProviderMock,
-                                                    currentLibraryAccountProvider: simplyeLibraryAccountProviderMock) { [weak self] (_) in
+                                                    currentLibraryAccountProvider: simplyeLibraryAccountProviderMock) { [weak self] aboveAgeLimit in
+            result = aboveAgeLimit
             self?.expectation.fulfill()
         }
 
         ageCheck.didFailAgeCheck()
         waitForExpectations(timeout: 1, handler: nil)
 
-        // Completion must not have been called after a failed age check
+        XCTAssertEqual(result, false)
+        // A dismissal is not an answer: the check stays unanswered
         XCTAssertFalse(ageCheckChoiceStorageMock.userPresentedAgeCheck,
                        "userPresentedAgeCheck should remain false after a failed age check")
         // The age-limit flag on the account should not be set to true when age check fails
@@ -219,5 +222,46 @@ final class TPPAgeCheckPresentationTests: XCTestCase {
         ageCheck.didCompleteAgeCheck(Calendar.current.component(.year, from: Date()) - 30)
         ageCheck.flushPendingForTests()
         XCTAssertEqual(completions, 2)
+    }
+
+    /// Every request waiting on the sheet completes once, with `false`, when the
+    /// sheet is closed without an answer.
+    func testDismiss_CompletesEveryWaitingRequestOnceWithFalse() throws {
+        var results: [Bool] = []
+        for _ in 0..<2 {
+            ageCheck.verifyCurrentAccountAgeRequirement(userAccountProvider: userAccountProviderMock,
+                                                        currentLibraryAccountProvider: simplyeLibraryAccountProviderMock) {
+                results.append($0)
+            }
+        }
+        ageCheck.flushPendingForTests()
+        drainMainQueue()
+
+        ageCheck.didFailAgeCheck()
+        ageCheck.flushPendingForTests()
+
+        XCTAssertEqual(results, [false, false])
+    }
+
+    /// A dismissal leaves the check unanswered, so the next request shows the
+    /// sheet again instead of reusing a result.
+    func testDismiss_ThenVerifyAgain_PresentsTheSheetAgain() throws {
+        ageCheck.verifyCurrentAccountAgeRequirement(userAccountProvider: userAccountProviderMock,
+                                                    currentLibraryAccountProvider: simplyeLibraryAccountProviderMock) { _ in }
+        ageCheck.flushPendingForTests()
+        drainMainQueue()
+        ageCheck.didFailAgeCheck()
+        ageCheck.flushPendingForTests()
+
+        var secondResult: Bool?
+        ageCheck.verifyCurrentAccountAgeRequirement(userAccountProvider: userAccountProviderMock,
+                                                    currentLibraryAccountProvider: simplyeLibraryAccountProviderMock) {
+            secondResult = $0
+        }
+        ageCheck.flushPendingForTests()
+        drainMainQueue()
+
+        XCTAssertEqual(presenterSpy.presented.count, 2)
+        XCTAssertNil(secondResult, "the second request waits for the new sheet")
     }
 }
