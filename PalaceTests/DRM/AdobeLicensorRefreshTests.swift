@@ -146,6 +146,19 @@ final class AdobeLicensorRefreshTests: XCTestCase {
         }
     }
 
+    /// A refresh that succeeded is not a failed refresh: when both tokens read
+    /// expired on the device clock, the later-expiring stored one is kept and no
+    /// error is thrown, as a fast device clock can make both read expired.
+    func testResolve_WhenStoredIsExpiredAndFetchedExpiresEarlier_KeepsStoredWithoutThrowing() async throws {
+        let expiredStored = Self.licensor("STORED", expiresIn: -600)
+        let olderFetched = Self.licensor("FETCHED", expiresIn: -1200)
+
+        let result = try await AdobeLicensorRefresh.resolve(stored: expiredStored, fetch: { olderFetched })
+
+        XCTAssertFalse(result.wasRefreshed)
+        XCTAssertEqual(result.licensor?["clientToken"] as? String, expiredStored["clientToken"] as? String)
+    }
+
     /// A stored token whose expiry cannot be read is not known to be expired,
     /// so it stays the fallback; the activation path reports a malformed token.
     func testResolve_WhenStoredExpiryIsUnreadableAndFetchFails_ReturnsStored() async throws {
