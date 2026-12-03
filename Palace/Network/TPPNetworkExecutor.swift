@@ -1007,6 +1007,7 @@ extension TPPNetworkExecutor {
 
             let accountKey = capturedAccountId ?? self.accountsManager.currentAccountId ?? ""
             let credentialsKey = Self.credentialsKey(username: username, password: password)
+            let retriesExpiredRefusal = await self.tokenCoordinator.hasRefused(account: accountKey, credentials: credentialsKey)
             if let hold = await self.tokenCoordinator.hold(account: accountKey, credentials: credentialsKey, now: self.now()) {
                 // Nothing is sent, nothing is marked and no sheet opens: the
                 // refusal or failure this repeats already did that once.
@@ -1146,7 +1147,7 @@ extension TPPNetworkExecutor {
                                 // account, not the current account at 401-receipt time.
                                 // no-host-scoping: closure-bound capturedAccountId (see comment above)
                                 self.accountsManager.userAccount(for: capturedAccountId ?? self.accountsManager.currentAccountId ?? "").markCredentialsStale()
-                                if presentsSignInOnFailure,
+                                if presentsSignInOnFailure, !retriesExpiredRefusal,
                                    capturedAccountId == nil || capturedAccountId == self.accountsManager.currentAccountId {
                                     self.presentSignInAfterRefusedRefresh()
                                 }

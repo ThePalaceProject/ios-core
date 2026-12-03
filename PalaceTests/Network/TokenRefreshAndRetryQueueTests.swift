@@ -1690,6 +1690,30 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         XCTAssertEqual(tokenPosts.value, 2, "after the expiry one request tries again, and its refusal holds the next")
     }
 
+    /// The retry after an expired refusal runs in the background: refused
+    /// again, it marks the account stale but opens no second sheet. The patron
+    /// is asked again when they do something that needs a sign-in.
+    func testExpiredRefusal_RefusedAgainInBackground_OpensNoSheet_ButUserActionPrompts() async throws {
+        let clock = LockIsolated(Date(timeIntervalSince1970: 1_000_000))
+        executor.now = { clock.value }
+        let sheets = LockIsolated(0)
+        executor.presentSignInAfterRefusedRefresh = { sheets.withValue { $0 += 1 } }
+        let tokenPosts = stubTokenEndpoint(status: 401).posts
+        await refreshOnce()
+        await drainRefreshAndDelivery()
+        XCTAssertEqual(sheets.value, 1, "the first refusal asks for sign-in once")
+
+        clock.withValue { $0 = $0.addingTimeInterval(TPPNetworkExecutor.tokenRefusalExpiry) }
+        await refreshOnce()
+        await drainRefreshAndDelivery()
+
+        XCTAssertEqual(tokenPosts.value, 2, "the retry after the expiry is sent")
+        XCTAssertEqual(sheets.value, 1, "the retry refused again opened another sheet")
+        XCTAssertEqual(userAccount.authState, .credentialsStale)
+        XCTAssertTrue(BookDetailViewModel.promptsSignInBeforeAction(for: userAccount, request: .borrow),
+                      "a Borrow tap still asks the patron to sign in")
+    }
+
     /// A different barcode is new credentials too, not only a different PIN.
     func testRefreshRefused_ThenBarcodeChanges_Refreshes() async throws {
         let tokenPosts = stubTokenEndpoint(status: 401).posts

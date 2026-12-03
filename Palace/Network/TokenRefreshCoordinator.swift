@@ -140,6 +140,13 @@ actor TokenRefreshCoordinator {
         pausedUntil[account] = until
     }
 
+    /// Whether these credentials were refused before, expired or not. A retry
+    /// after the expiry that is refused again opens no sheet: the patron
+    /// already saw one, and a sign-in the patron asks for still prompts.
+    func hasRefused(account: String, credentials: Int) -> Bool {
+        refusedCredentials[account]?.credentials == credentials
+    }
+
     func recordSuccess(account: String) {
         refusedCredentials[account] = nil
         pausedUntil[account] = nil
