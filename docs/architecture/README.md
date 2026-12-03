@@ -81,6 +81,7 @@ Read the one for the area before you change code in it.
 
 | Doc | What it covers |
 |---|---|
+| [`ci-test-selection.md`](./ci-test-selection.md) | How the Unit Tests workflow chooses between the full suite and a selected subset, the switches, and the guards that send every doubt to the full suite. Read it when a pull request ran fewer tests than you expected, or before you change test selection. |
 | [`testing-rules-rationale.md`](./testing-rules-rationale.md) | The incidents behind the full-suite, green-board, mutation and detector-admission rules in `CLAUDE.md`. Read it when a testing or CI rule seems wrong, before you change it. |
 | [`mutation-testing.md`](./mutation-testing.md) | First-principles rationale for the mutation-testing system (`palace_mutate.py` and friends) — and what a mutation score cannot tell you. Read it when you run mutation testing or read its result. |
 | [`critical-path-mutation-coverage.md`](./critical-path-mutation-coverage.md) | The regex methodology for deciding which surfaces are critical-path, with the recorded run that established the baseline. Read it when you need to know whether a file is on a critical path. |

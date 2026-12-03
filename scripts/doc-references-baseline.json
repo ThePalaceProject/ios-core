@@ -336,7 +336,7 @@
     "docs/architecture/state-management-doctrine.md": 8,
     "docs/architecture/swift-concurrency-doctrine.md": 1,
     "docs/architecture/triage-bot-shared-architecture-proposal.md": 18,
-    "docs/architecture/triage-bot-v1-as-built.md": 63
+    "docs/architecture/triage-bot-v1-as-built.md": 62
   },
   "unmodelled_types": [
     "BookButtonState",

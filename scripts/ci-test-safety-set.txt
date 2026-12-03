@@ -1,0 +1,51 @@
+# Test classes that run in every selected Unit Tests run, whatever changed.
+# Read by scripts/ci-test-impact.py; see docs/architecture/ci-test-selection.md.
+#
+# One rule per line:
+#   class <regex>    test classes whose name matches (Python re.search, case-sensitive)
+#   dir <prefix>     test classes declared in a file under this path
+#   reads-sources    test classes in files that read source files through #filePath
+#
+# scripts/tests/test_ci_test_safety_set.py fails when a rule matches no class,
+# so a renamed suite cannot drop out of the set without a red test.
+
+# Sign-in, including OIDC, SAML and sign-out
+dir PalaceTests/SignInLogic/
+class SignIn
+class SignOut
+class Login
+class Auth
+class Credential
+class OIDC
+class SAML
+
+# Borrow and return
+class Borrow
+class Return
+
+# Download
+class Download
+
+# DRM fulfillment
+class DRM
+class Adobe
+class LCP
+class Fulfill
+
+# Audiobook playback
+class Audiobook
+class Playback
+
+# Migrations
+class Migration
+
+# Call-order contracts
+dir PalaceTests/Contract/
+
+# Accessibility audits of the critical screens
+class ^AccessibilityTraversalAuditTests$
+class ^CriticalScreensVoiceOverAuditTests$
+
+# Lint tests, and every test that reads sources: a change to any file can turn them red
+class LintTests$
+reads-sources

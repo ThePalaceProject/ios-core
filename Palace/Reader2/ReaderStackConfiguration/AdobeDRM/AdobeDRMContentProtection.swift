@@ -9,6 +9,7 @@
 #if FEATURE_DRM_CONNECTOR
 
 import Foundation
+import PalaceLogging
 // `@preconcurrency`: ReadiumShared's `Resource` protocol requirements
 // (`stream(consume:)`, `properties() -> ReadResult<ResourceProperties>`) are not
 // Sendable-audited, so the `DRMDataResource` actor witnessing them crosses
@@ -165,8 +166,8 @@ extension AdobeDRMContainer: Container {
             // between the `@Sendable` `Task` (writer) and this run-loop-pumping
             // closure (reader), so they cannot be captured as plain local `var`s.
             // The lock-backed `SyncDataBridge` box is the single serialization
-            // point; behavior (spin the run loop until the Task finishes or the
-            // 10s cap elapses, then hand the data back) is unchanged.
+            // point: spin the run loop until the Task finishes or the read
+            // timeout elapses, then hand the data back.
             let bridge = SyncDataBridge()
             Task {
                 let data = try? await self.retrieveData(for: path)
@@ -174,12 +175,8 @@ extension AdobeDRMContainer: Container {
                 CFRunLoopStop(runLoop)
             }
 
-            while !bridge.isCompleted {
-                CFRunLoopRunInMode(CFRunLoopMode.defaultMode, 0.1, false)
-
-                if Date() > Date(timeIntervalSinceNow: 10) {
-                    break
-                }
+            if !AdobeRunLoopWait.pump(until: { bridge.isCompleted }, timeout: AdobeRunLoopWait.readTimeout) {
+                Log.warn(#file, "Adobe resource read for \(path) did not finish in \(Int(AdobeRunLoopWait.readTimeout))s")
             }
 
             completion(bridge.data)
@@ -330,6 +327,28 @@ extension ResourceProperties {
 /// the run-loop / semaphore reader. `@unchecked Sendable` is honest because every
 /// field access is serialized by `lock`. `complete(with:)` is idempotent-safe:
 /// the bridge is used for exactly one round trip per subscript call.
+/// Pumps the current run loop until a condition holds or a deadline passes.
+enum AdobeRunLoopWait {
+    /// How long a resource read may run before the reader gives up on it.
+    static let readTimeout: TimeInterval = 10
+
+    /// Runs the current run loop in short slices until `isDone()` is true or
+    /// `timeout` seconds have passed since the call. The deadline is computed
+    /// once, before the loop, so it cannot move with the clock. Returns
+    /// whether `isDone()` became true in time.
+    static func pump(until isDone: () -> Bool,
+                     timeout: TimeInterval,
+                     now: () -> Date = Date.init,
+                     slice: TimeInterval = 0.1) -> Bool {
+        let deadline = now().addingTimeInterval(timeout)
+        while !isDone() {
+            if now() >= deadline { return false }
+            CFRunLoopRunInMode(CFRunLoopMode.defaultMode, slice, false)
+        }
+        return true
+    }
+}
+
 private final class SyncDataBridge: @unchecked Sendable {
     private let lock = NSLock()
     private var _data: Data?

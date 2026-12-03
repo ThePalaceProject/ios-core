@@ -14,9 +14,40 @@ tokens). The app is Swift with some legacy Objective-C (OPDS parsing), SwiftUI
 for new screens and UIKit for older ones. Targets: `Palace` (full DRM) and
 `Palace-noDRM` (open source).
 
+## Set up
+
+Run one setup script from the repository root before the first build:
+
+```bash
+# Open-source build (the Palace-noDRM scheme); needs no private access.
+./scripts/setup-repo-nodrm.sh
+./scripts/build-3rd-party-dependencies.sh --no-private
+
+# Full DRM build (the Palace scheme); needs access to the private DRM repos.
+./scripts/bootstrap-drm.sh
+```
+
+Then turn on the committed git hooks (one time per clone). The pre-commit hook
+blocks secret files and repairs doc anchors (see "Rules you must follow"):
+
+```bash
+git config core.hooksPath scripts/git-hooks
+```
+
+Without the private repos, build `Palace-noDRM`:
+
+```bash
+xcodebuild -project Palace.xcodeproj -scheme Palace-noDRM \
+  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' build
+```
+
+[`README.md`](./README.md) lists the system requirements and each setup step;
+[`CONTRIBUTING.md`](./CONTRIBUTING.md) has the contributor quick start.
+
 ## Build and test
 
-These are the commands in `CLAUDE.md`:
+These are the commands in `CLAUDE.md`. They use the `Palace` scheme, which
+needs the DRM setup above:
 
 ```bash
 # Use the xcodeproj, not the workspace (the workspace hits Firebase SPM issues).

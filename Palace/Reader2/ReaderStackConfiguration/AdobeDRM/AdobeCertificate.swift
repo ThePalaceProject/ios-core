@@ -705,7 +705,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
         // grace-period read stays FIRST so the PP-5025 sign-in race is still
         // handled for a licensor that has not landed yet.
         let storedLicensor = await Self.awaitLicensor(userAccount, within: licensorGracePeriod)
-        let resolved = await AdobeLicensorRefresh.resolve(
+        let resolved = try await AdobeLicensorRefresh.resolve(
             stored: storedLicensor,
             fetch: { await refreshLicensor?() }
         )

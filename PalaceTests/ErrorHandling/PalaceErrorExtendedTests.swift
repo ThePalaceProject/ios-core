@@ -103,7 +103,8 @@ final class PalaceErrorExtendedTests: XCTestCase {
             .drm(.decryptionFailed),
             .drm(.noActivation),
             .drm(.adobeError),
-            .drm(.lcpError)
+            .drm(.lcpError),
+            .drm(.licensorRefreshFailed)
         ]
         for error in cases {
             XCTAssertNotNil(error.errorDescription, "\(error) should have a description")
@@ -114,7 +115,8 @@ final class PalaceErrorExtendedTests: XCTestCase {
     func testDRMError_allCases_haveRecoverySuggestions() {
         let cases: [DRMError] = [
             .authenticationFailed, .tooManyActivations, .licenseExpired,
-            .decryptionFailed, .noActivation, .adobeError, .lcpError
+            .decryptionFailed, .noActivation, .adobeError, .lcpError,
+            .licensorRefreshFailed
         ]
         for error in cases {
             XCTAssertNotNil(error.recoverySuggestion, "\(error) should have a recovery suggestion")

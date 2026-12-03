@@ -44,7 +44,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         : { AppContainer.production().appRatingService.recordSession() }
 
     /// Set while this main window scene is active, for the rating prompt's
-    /// crash check (PP-5693). Only this delegate touches it: CarPlay scenes use
+    /// crash check. Only this delegate touches it: CarPlay scenes use
     /// `CarPlaySceneDelegate`. Nil in the unit-test host.
     lazy var cleanExitMarker: CleanExitMarker? = Self.isRunningUnderXCTest
         ? nil

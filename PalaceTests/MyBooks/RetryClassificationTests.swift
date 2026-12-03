@@ -175,6 +175,12 @@ final class RetryClassificationTests: XCTestCase {
         }
     }
 
+    /// A failed Adobe licensor refresh is usually offline or a server error,
+    /// so the borrow alert offers Retry, which refreshes again.
+    func testDRMLicensorRefreshFailed_IsRetryable() {
+        XCTAssertTrue(DownloadErrorRecovery.isRetryableForUser(PalaceError.drm(.licensorRefreshFailed)))
+    }
+
     // MARK: - Storage Errors (Not Retryable)
 
     func testStorageErrors_notRetryable() {

@@ -31,8 +31,10 @@ _REPORTING_MARKERS = ("Upload", "Post PR", "Deploy Report", "Publish to", "Gener
 # Uploads that carry an INPUT to the verdict rather than a report of it. The
 # shards cannot run without the products and plan, and the `build-and-test`
 # gate cannot prove every class ran without the shard reports, so a failure to
-# upload one of these must fail closed. Every other upload is a report.
-_VERDICT_INPUTS = {"Upload test products", "Upload shard plan", "Upload shard report"}
+# upload one of these must fail closed. The selection is what the build plans
+# from and what the gate compares the plan with. Every other upload is a report.
+_VERDICT_INPUTS = {"Upload test products", "Upload shard plan", "Upload shard report",
+                   "Upload selection"}
 
 
 def _jobs() -> dict:

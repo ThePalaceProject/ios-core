@@ -51,4 +51,8 @@ struct BookDetailDependencies {
     let signInNetwork: SignInAppNetworking
     /// Reports the open_book event when the patron opens a book.
     let circulationAnalytics: CirculationAnalyticsSending
+    /// The account the sign-in gate reads; nil reads the current library's
+    /// account from the accounts manager. Tests pass an account that keeps
+    /// its credentials in memory.
+    var currentUserAccount: (() -> TPPUserAccount)? = nil
 }
