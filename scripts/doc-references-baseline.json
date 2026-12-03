@@ -330,7 +330,7 @@
     "docs/architecture/areas/audiobook/verification-checklist.md": 5,
     "docs/architecture/areas/holds/verification-checklist.md": 1,
     "docs/architecture/areas/mybooks/verification-checklist.md": 4,
-    "docs/architecture/areas/reader/verification-checklist.md": 2,
+    "docs/architecture/areas/reader/verification-checklist.md": 1,
     "docs/architecture/audiobook-systemic-overhaul.md": 9,
     "docs/architecture/in-app-navigation-during-playback.md": 9,
     "docs/architecture/state-management-doctrine.md": 8,

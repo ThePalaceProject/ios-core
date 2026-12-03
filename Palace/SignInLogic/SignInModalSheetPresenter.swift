@@ -59,6 +59,8 @@ typealias SignInModalPresentationDriver = (
 @MainActor
 protocol SignInModalSheetPresenting: ObservableObject {
     var presentationState: SignInPresentationState? { get }
+    /// True while a sign-in sheet from this presenter is up, from any caller.
+    var isPresentingPublisher: AnyPublisher<Bool, Never> { get }
     func presentSignInModalForCurrentAccount(completion: (() -> Void)?)
     func presentSignInModal(libraryAccountID: String, completion: (() -> Void)?)
 }
@@ -74,6 +76,10 @@ final class SignInModalSheetPresenter: NSObject, SignInModalSheetPresenting, Obs
     /// dismissal transition completes — see
     /// `SignInModalDismissalHosting.onDidFullyDismiss`).
     @Published private(set) var presentationState: SignInPresentationState?
+
+    var isPresentingPublisher: AnyPublisher<Bool, Never> {
+        $presentationState.map { $0 != nil }.removeDuplicates().eraseToAnyPublisher()
+    }
 
     /// Strong reference to the app container. Used so the driver can
     /// receive the same container the presenter was built with (the

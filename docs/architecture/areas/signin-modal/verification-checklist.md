@@ -38,7 +38,7 @@ Found with `git grep -n "presentSignInModalForCurrentAccount" -- Palace`. Every 
 | `Palace/Network/TPPNetworkExecutor.swift` | `TPPNetworkExecutor.presentSignInAfterRefusedRefresh` | Refused token refresh | Fire-and-forget (`completion: nil`). |
 | `Palace/Holds/HoldsViewModel.swift` | `HoldsViewModel.init` (`presentSignIn` default) | Holds actions while signed out | SwiftUI view model. |
 | `Palace/SignInLogic/TPPReauthenticator.swift` | `TPPReauthenticator.authenticateIfNeeded` | Re-auth orchestration | Uses the container's presenter. |
-| `Palace/Book/UI/BookDetail/BookDetailViewModel.swift` | `BookDetailViewModel.ensureAuthAndExecute` | Borrow → sign in → resume | **PP-4114 race site.** Hides the half sheet before presenting and restores it in the completion. |
+| `Palace/Book/UI/BookDetail/BookDetailViewModel+AuthGate.swift` | `BookDetailViewModel.ensureAuthAndExecute` | Borrow → sign in → resume | **PP-4114 race site.** Hides the half sheet, presents only after `HalfSheetPresence.runWhenGone` sees it disappear (presented in the same turn, the sign-in sheet sits on the closing half sheet and closes with it), and restores the half sheet in the completion. A sign-in sheet another flow opens on the half sheet (a refused barcode/PIN borrow) holds the half sheet up until it closes (`HalfSheetPresence.watchSignInSheets`). |
 | `Palace/AppInfrastructure/AppContainer.swift`, `Palace/MyBooks/DownloadCenterSignInRoute.swift` | `AppContainer.routeDownloadCenterSignIn`, `DownloadCenterSignInRoute.present` | Download-center sign-in prompts | Binds `MyBooksDownloadCenter.presentSignInForCurrentAccount` to the container's presenter. |
 | `Palace/MyBooks/TokenRefreshInterceptor.swift` | `TokenRefreshInterceptor.requestCredentialsAndStartDownload` | Credentials needed for a download | `isRequestingCredentials` dedupes concurrent 401s. |
 | `Palace/MyBooks/MyBooks/MyBooksViewModel.swift` | `MyBooksViewModel.reloadData` | Signed-out reload of My Books | Fire-and-forget. |
@@ -185,10 +185,11 @@ Before any non-trivial change in this area:
 **This file is owned by the sign-in modal area.** If you change anything in the files listed in Section 2, update the relevant section here before you commit. Changes that touch both this surface and the auth-flow business logic update both checklists.
 
 <!-- anchors
-type: SignInModalView SignInModalPresenter SignInModalRequestGate SignInModalSheetPresenter SignInModalSheetPresenting SignInPresentationState SignInModalDismisser SignInModalDismissalHosting CoordinatorSignInModalPresenter
+type: HalfSheetPresence SignInModalView SignInModalPresenter SignInModalRequestGate SignInModalSheetPresenter SignInModalSheetPresenting SignInPresentationState SignInModalDismisser SignInModalDismissalHosting CoordinatorSignInModalPresenter
 type: SignInWebSheet SignInWebSheetPresenter SignInWebSheetViewModel SignInWebViewCoordinator LegacySAMLWebViewPresenter DownloadCenterSignInRoute UserAccountAuthHelper
 member: SignInModalView.shouldAutoDismiss SignInModalPresenter.presentSignInModal SignInModalPresenter.presentSignInModalForCurrentAccount SignInModalPresenter.makeSignInModalController
-member: SignInModalSheetPresenter.presentSignInModalForCurrentAccount SignInModalSheetPresenter.presentationState SignInModalSheetPresenter.productionDriver
+member: SignInModalSheetPresenter.presentSignInModalForCurrentAccount SignInModalSheetPresenter.presentationState SignInModalSheetPresenter.isPresentingPublisher SignInModalSheetPresenter.productionDriver
+member: HalfSheetPresence.runWhenGone HalfSheetPresence.watchSignInSheets
 member: SignInModalRequestGate.admit SignInModalRequestGate.close SignInModalRequestGate.isPresenting
 member: SignInModalDismisser.dismissWhenSettled SignInModalDismisser.maxChecks SignInModalDismissalHosting.viewDidDisappear CoordinatorSignInModalPresenter.presentSignInModalForCurrentAccount
 member: SignInWebSheetPresenter.present SignInWebSheetPresenter.presentOnTop SignInWebSheetPresenter.dismissTop SignInWebSheetViewModel.recordProblem SignInWebSheetViewModel.recordCancel

@@ -42,11 +42,23 @@ final class BookCompletionSpy: BookCompletionNoting {
 @MainActor
 final class SignInModalSheetPresenterSpy: ObservableObject, SignInModalSheetPresenting {
     @Published private(set) var presentationState: SignInPresentationState?
+    private let isPresenting = CurrentValueSubject<Bool, Never>(false)
+    var isPresentingPublisher: AnyPublisher<Bool, Never> { isPresenting.eraseToAnyPublisher() }
     private(set) var presentForCurrentAccountCount = 0
     private(set) var presentedLibraryAccountIDs: [String] = []
+    /// The completion of the last current-account sheet; a test calls it to
+    /// close the sheet.
+    private(set) var lastCompletion: (() -> Void)?
 
     func presentSignInModalForCurrentAccount(completion: (() -> Void)?) {
         presentForCurrentAccountCount += 1
+        lastCompletion = completion
+    }
+
+    /// Reports a sign-in sheet from another caller (for example a refused
+    /// borrow) opening or closing.
+    func simulateOtherSheet(isUp: Bool) {
+        isPresenting.send(isUp)
     }
 
     func presentSignInModal(libraryAccountID: String, completion: (() -> Void)?) {
@@ -110,13 +122,15 @@ extension BookDetailDependencies {
                            signInPresenter: any SignInModalSheetPresenting = SignInModalSheetPresenterSpy(),
                            bookCompletion: BookCompletionNoting = BookCompletionSpy(),
                            signInNetwork: SignInAppNetworking = SignInAppNetworkSpy(),
-                           circulationAnalytics: CirculationAnalyticsSending = CirculationAnalyticsSpy()) -> BookDetailDependencies {
+                           circulationAnalytics: CirculationAnalyticsSending = CirculationAnalyticsSpy(),
+                           currentUserAccount: (() -> TPPUserAccount)? = nil) -> BookDetailDependencies {
         // MISSING-001-OK: a fixture factory, not a test; the `test` prefix names the double.
         BookDetailDependencies(bookOpen: bookOpen,
                                signInPresenter: signInPresenter,
                                bookCompletion: bookCompletion,
                                signInNetwork: signInNetwork,
-                               circulationAnalytics: circulationAnalytics)
+                               circulationAnalytics: circulationAnalytics,
+                               currentUserAccount: currentUserAccount)
     }
 }
 
