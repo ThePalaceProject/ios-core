@@ -594,7 +594,40 @@ fi
 git rm -q --cached Palace/RawSession.swift
 rm -f Palace/RawSession.swift
 
-echo "PASS: 13 assertions — hook blocks violations, identifies detector, honors both"
+# --- Assert 14: the git pre-commit hook blocks committed signing info in every ---
+# mode. The staged diff adds no Swift under Palace/, so the hook's M1 floor is
+# warn-only; the signing check must still fail the commit. A blank team passes.
+GIT_HOOK="$TMPDIR/scripts/git-hooks/pre-commit"
+git -c user.email=t@t -c user.name=t commit -q -m "fixture state"
+cp Palace.xcodeproj/project.pbxproj "$TMPDIR/pbxproj.orig"
+printf '\t\t\t\tDEVELOPMENT_TEAM = 88CBA74T8K;\n' >> Palace.xcodeproj/project.pbxproj
+git add Palace.xcodeproj/project.pbxproj
+set +e
+SIGN_OUT=$(bash "$GIT_HOOK" 2>&1)
+SIGN_EXIT=$?
+set -e
+if [ "$SIGN_EXIT" -eq 0 ] || ! echo "$SIGN_OUT" | grep -q "mode=warn-only" \
+   || ! echo "$SIGN_OUT" | grep -q "\[no-signing\] BLOCK"; then
+  echo "FAIL: a committed team ID did not block the git pre-commit hook in warn-only mode (exit $SIGN_EXIT)"
+  echo "$SIGN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+cp "$TMPDIR/pbxproj.orig" Palace.xcodeproj/project.pbxproj
+printf '\t\t\t\tDEVELOPMENT_TEAM = "";\n' >> Palace.xcodeproj/project.pbxproj
+git add Palace.xcodeproj/project.pbxproj
+set +e
+SIGN_CLEAN_OUT=$(bash "$GIT_HOOK" 2>&1)
+SIGN_CLEAN_EXIT=$?
+set -e
+if [ "$SIGN_CLEAN_EXIT" -ne 0 ]; then
+  echo "FAIL: a blank team spuriously blocked the git pre-commit hook (exit $SIGN_CLEAN_EXIT)"
+  echo "$SIGN_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+cp "$TMPDIR/pbxproj.orig" Palace.xcodeproj/project.pbxproj
+git add Palace.xcodeproj/project.pbxproj
+
+echo "PASS: 14 assertions — hook blocks violations, identifies detector, honors both"
 echo "      bypass envvars, passes a clean diff (no detector spuriously blocks),"
 echo "      and the unsynchronized-sendable-mock, auth-challenge-async-form,"
 echo "      opaque-blob-egress, formatter-in-function, fixed-font-size (with screen-title and reduce-motion), no-raw-urlsession"

@@ -148,6 +148,16 @@ jobs:
           fi
           bash scripts/check-file-size-ceiling.sh
 
+      # Non-system `.shared` reads under Palace/ may only go down from the
+      # checked-in baseline (scripts/godclass-shared-read-baseline.txt).
+      - name: .shared read count at or below baseline (whole tree)
+        run: |
+          if [ ! -f scripts/check-shared-read-count.sh ]; then
+            echo "::error::scripts/check-shared-read-count.sh is missing — the gate cannot run."
+            exit 1
+          fi
+          bash scripts/check-shared-read-count.sh
+
       - name: package tests are wired (whole tree)
         run: |
           if [ ! -f scripts/check-package-tests-wired.sh ]; then
@@ -496,6 +506,47 @@ jobs:
             exit 1
           fi
           python3 scripts/check-fixed-font-size.py --base "origin/${BASE}"
+
+      # The commit hook runs these two on the staged diff, but most commits are
+      # in its warn-only mode, so CI checks the PR's own lines again.
+      # Comment hygiene in --base mode includes a Jira key on a changed comment
+      # line, which the whole-tree step in tooling-integrity leaves out.
+      - name: comment hygiene on the PR's changed lines
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/check-comment-hygiene.py ]; then
+            echo "::error::scripts/check-comment-hygiene.py is missing — the gate cannot run."
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet "origin/${BASE}^{commit}" >/dev/null; then
+            echo "::error::origin/${BASE} is not fetched; comment hygiene cannot diff against it."
+            exit 1
+          fi
+          if ! git merge-base "origin/${BASE}" HEAD >/dev/null; then
+            echo "::error::HEAD shares no history with origin/${BASE}; comment hygiene cannot diff against it."
+            exit 1
+          fi
+          python3 scripts/check-comment-hygiene.py --base "origin/${BASE}"
+
+      # No team ID, provisioning profile or Automatic signing added by the PR.
+      - name: no committed signing info in the PR's diff
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/check-no-committed-signing.sh ]; then
+            echo "::error::scripts/check-no-committed-signing.sh is missing — the gate cannot run."
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet "origin/${BASE}^{commit}" >/dev/null; then
+            echo "::error::origin/${BASE} is not fetched; the signing check cannot diff against it."
+            exit 1
+          fi
+          if ! git merge-base "origin/${BASE}" HEAD >/dev/null; then
+            echo "::error::HEAD shares no history with origin/${BASE}; the signing check cannot diff against it."
+            exit 1
+          fi
+          pr_diff="$(mktemp)"
+          git diff "origin/${BASE}...HEAD" > "$pr_diff"
+          bash scripts/check-no-committed-signing.sh "$pr_diff"
 
       # Print the `// Known:` markers (tests that keep behavior suspected to be
       # wrong) to the job summary: the PR's additions first, then the whole tree.
