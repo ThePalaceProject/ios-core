@@ -290,6 +290,36 @@ final class AccountReadinessBoundProviderSiteTests: XCTestCase {
         XCTAssertTrue(registry.readiumBookmarks(forIdentifier: bookIdentifier).isEmpty)
     }
 
+    /// With sync open, a logged deletion found on the server sends the server delete for it.
+    func testUpdateLocalBookmarks_whenSyncIsOpen_sendsTheServerDelete() throws {
+        let annotations = TPPLibraryAccountMock()
+        let patron = TPPUserAccountMock()
+        patron._credentials = .token(authToken: "tok", barcode: "12345", pin: "1234",
+                                     expirationDate: Date().addingTimeInterval(3600))
+        annotations.userAccountResolver = { _ in patron }
+        let details = try XCTUnwrap(annotations.currentAccount?.details)
+        let previousPermission = details.syncPermissionGranted
+        details.syncPermissionGranted = true
+        annotations.currentAccount?._setState(.detailsLoaded(details))
+        let executor = DeleteRecordingExecutor()
+        TPPAnnotations.executorOverride = executor
+        TPPAnnotations.accountsManagerOverride = annotations
+        defer {
+            TPPAnnotations.executorOverride = nil
+            TPPAnnotations.accountsManagerOverride = nil
+            details.syncPermissionGranted = previousPermission
+        }
+        XCTAssertTrue(TPPAnnotations.syncIsPossibleAndPermitted(), "precondition: sync must be open for the delete to be sent")
+        let logic = makeBookmarkLogic()
+        let serverCopy = try XCTUnwrap(makeBookmark())
+        deletionLog.logDeletion(annotationId: "annotation-1", forBook: bookIdentifier)
+
+        logic.updateLocalBookmarks(serverBookmarks: [serverCopy], localBookmarks: [],
+                                   bookmarksFailedToUpload: []) {}
+
+        XCTAssertEqual(executor.deletedURLs.map(\.relativeString), ["annotation-1"])
+    }
+
     /// The age check completes with false (as for a failed load) when the account never loads.
     func testAgeCheck_whenAccountNeverReady_completesFalseWithinBound() async {
         let ageCheck = TPPAgeCheck(ageCheckChoiceStorage: TPPAgeCheckChoiceStorageMock(),
@@ -410,5 +440,25 @@ final class SignInReadinessBoundTests: SignInFlowFixture {
 
         XCTAssertEqual(outcome, "true|\(TPPErrorCode.authDocLoadFail.rawValue)|\(Strings.MyDownloadCenter.libraryLoadError)",
                        "nil means Sign Up was still waiting on the account")
+    }
+}
+
+/// Records DELETE requests and answers each with 200.
+private final class DeleteRecordingExecutor: TPPNetworkExecutor, @unchecked Sendable {
+    private(set) var deletedURLs: [URL] = []
+
+    init() { super.init(credentialsProvider: nil, cachingStrategy: .ephemeral) }
+
+    override func request(for url: URL, useTokenIfAvailable: Bool = true) -> URLRequest {
+        URLRequest(url: url)
+    }
+
+    override func DELETE(_ request: URLRequest,
+                         useTokenIfAvailable: Bool,
+                         completion: ((Data?, URLResponse?, Error?) -> Void)?) -> URLSessionDataTask? {
+        if let url = request.url { deletedURLs.append(url) }
+        let response = request.url.flatMap { HTTPURLResponse(url: $0, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil) }
+        completion?(nil, response, nil)
+        return nil
     }
 }
