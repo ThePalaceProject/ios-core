@@ -112,6 +112,7 @@ Events are `AuthDecisionStep` cases recorded through `AuthDecisionRecording`. In
 - `PalaceTests/SignInLogic/TPPSAMLSignInTests.swift` (28), `PalaceTests/SignInLogic/TPPSAMLFlowTests.swift` (31)
 - `PalaceTests/SignInLogic/SignInModalSAMLOIDCTests.swift` (6)
 - `PalaceTests/SignInLogic/TPPBasicAuthTests.swift` (18)
+- `PalaceTests/SignInLogic/SignInWebSheetIntegrationTests.swift` (4): the sign-in web view's in-memory data store and the cookie hand-off at login completion
 - `PalaceTests/Network/SAMLCookieSyncTests.swift` (8)
 - `PalaceTests/Network/URLResponseAuthenticationTests.swift` — classes `URLResponseAuthenticationTests`, `CrossDomain401Tests`, `AuthErrorCategoryTests` (30 in total)
 - `PalaceTests/Accounts/AccountsManagerStateMachineWiringTests.swift` (round-trip reference)
@@ -155,6 +156,7 @@ The former `SAMLHelperTests.swift` is no longer in the tree; `TPPSAMLHelper` is 
 - **Per-book circuit breaker** in `BorrowOperation` (`hasBorrowReauthBeenAttempted`) and the coordinator's single flight do different jobs; neither replaces the other.
 - **Per-URL retry budget** in `TPPNetworkResponder` (`canRetry(url:)`, `maxRetryAttempts` = 1). The cross-domain 401 carve-out is now `AuthErrorClassifier` Rule 4.
 - **SAML cookie sync** between `WKWebView` and `URLSession` is easy to break. Do not change cookie handling without testing each IdP on a device.
+- **The SAML web sheet uses an in-memory data store.** `SignInWebView.makeWebView` passes a configuration with `WKWebsiteDataStore.nonPersistent()` to the `WKWebView` initializer, so IdP cookies are not written to disk. `WKWebView.configuration` returns a copy: setting `websiteDataStore` on it after creation has no effect. The app keeps the cookies it needs from the `loginCompletion` and `bookFound` callbacks (`TPPUserAccount.setCookies`) and injects them into the next sheet (`SignInWebSheetViewModel.injectCookiesAndLoad`), so nothing relies on the web store surviving a relaunch.
 - **Eviction vs `.accountNotFound`** was split in PR #1022: a library switch writes `Account.LoadState.detailsEvicted`, and `AccountLoadError.accountNotFound` means an unknown UUID. See the accounts checklist, Section 4.
 
 ---
@@ -176,6 +178,7 @@ Before any non-trivial change in this area:
 
 | Date | Refreshed by | Notes |
 |------|-------------|-------|
+| 2026-12-02 | PP-5705 | Added the SAML web sheet's in-memory data store to Section 7 and `SignInWebSheetIntegrationTests` to Section 6. |
 | 2026-12-02 | PP-5708 | Line numbers replaced with symbols and an anchors block. Dispatch table rewritten from `AuthCoordinator.route`. Per-task refresh budget corrected to the per-URL `canRetry(url:)`. Telemetry rows matched to `AuthDecisionStep`, noting the steps with no production emitter. Removed the missing `find-auth-call-sites.py` and `SAMLHelperTests.swift` and references to notes outside the repo. |
 | 2026-05-28 | PR #1018 | Initial baseline derived from the PR #1018 investigation docs (`docs/3.2.0-auth-recon.md`, `docs/3.2.0-auth-deps.md`, `docs/3.2.0-auth-test-inventory.md`, `docs/3.2.0-auth-idp-catalog.md`). |
 
@@ -185,6 +188,7 @@ Before any non-trivial change in this area:
 
 <!-- anchors
 type: AuthErrorClassifier AuthCoordinator AuthDecisionRecorder NullAuthDecisionRecorder CoordinatorUserAccountAdapter CoordinatorAccountProvider CoordinatorSignInModalPresenter TPPReauthenticator
+type: SignInWebView SignInWebSheetViewModel
 type: TPPNetworkResponder TokenRefreshInterceptor DownloadAuthRetryHandler BorrowOperation BorrowReauthTracker BookReturnService LoanRenewalService AudiobookPlaybackRecoveryReducer TPPSAMLHelper
 member: AuthErrorClassifier.classify AuthErrorClassifier.currentAccountHostsProvider AuthCoordinator.refreshCredentialsIfNeeded AuthCoordinator.route AuthCoordinator.performRefresh AuthCoordinator.presentModal AuthCoordinator.failureCooldown
 member: AuthCoordinator.recordSAMLCookieValidationFailure AuthCoordinator.recordTokenRefreshCompleted
@@ -194,6 +198,7 @@ member: DownloadAuthRetryHandler.handleBrowserSessionExpired DownloadAuthRetryHa
 member: BorrowOperation.coordinatorRetryBorrow BorrowOperation.hasBorrowReauthBeenAttempted BorrowOperation.attemptOIDCSilentReauth BookReturnService.handleRevokeError LoanRenewalService.renew
 member: AudiobookSessionManager.handleManagerState AudiobookPlaybackRecoveryReducer.shouldTriggerSAMLReauthForPlaybackFailure Account.authSurfaceHosts
 member: TPPSignInBusinessLogic.dispatch TPPSignInBusinessLogic.makeRequest TPPSignInBusinessLogic.refreshAuthIfNeeded TPPSignInBusinessLogic.updateUserAccount TPPSignInBusinessLogic.isSamlPossible
+member: SignInWebView.makeWebView SignInWebSheetViewModel.injectCookiesAndLoad TPPUserAccount.setCookies
 member: AccountDetailViewModel.canSignIn AccountDetailViewModel.shouldShowSignInPrompt AccountDetailViewModel.businessLogicWillSignIn AccountDetailView.signInButtonSection
 cases: AuthMechanism = basic token oauthIntermediary saml oidc
 cases: AuthOutcome = ok reauthRequired forbidden serverError networkError
@@ -201,6 +206,7 @@ cases: ReauthReason = expiredToken invalidCredentials samlSessionExpired oidcRef
 cases: AuthRefreshCancellation = userCancelled noActiveAccount refreshAlreadyFailed unsupportedAuthenticationType
 cases: AuthDecisionStep = classifierClassified coordinatorRefreshStarted coordinatorRefreshCompleted coordinatorModalCancelled coordinatorSilentRefresh samlCookieValidationFailed tokenRefreshCompleted
 test: AuthErrorClassifierTests AuthCoordinatorTests AuthCoordinatorWiringTests AuthDecisionPayloadTests AuthTelemetryEmissionTests CrossDomain401Tests AuthErrorCategoryTests URLResponseAuthenticationTests
+test: SignInWebSheetIntegrationTests
 test: TPPSAMLSignInTests TPPSAMLFlowTests TPPBasicAuthTests SAMLCookieSyncTests AccountDetailsAuthenticationIsBrowserBasedTests AccountAuthSurfaceHostsTests
 test: BookReturnServiceAuthCoordinatorTests BorrowOperationAuthCoordinatorTests TokenRefreshInterceptorAuthCoordinatorTests DownloadAuthRetryHandlerAuthCoordinatorTests TPPNetworkResponderAuthCoordinatorTests
 test: AuthErrorClassifierPropertyTests.testInvariant8_foreignHost401_alwaysYieldsOk AuthDecisionEventEmissionTests AuthCoordinatorTelemetryTests

@@ -77,7 +77,8 @@ struct LibrariesView: View {
             UIViewControllerWrapper(
                 TPPAccountList(
                     addedAccountUUIDs: viewModel.addedLibraryUUIDs(),
-                    accountsManager: appContainer.accountsManager
+                    accountsManager: appContainer.accountsManager,
+                    featureFlags: appContainer.featureFlags
                 ) { account in
                     DispatchQueue.main.async {
                         // Adding a library goes through the same switch chain

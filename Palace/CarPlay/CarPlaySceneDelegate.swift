@@ -35,8 +35,17 @@ final class CarPlaySceneDelegate: UIResponder, @preconcurrency CPTemplateApplica
     private var interfaceController: CPInterfaceController?
     private var templateManager: CarPlayTemplateManager?
     private var cancellables = Set<AnyCancellable>()
-    private let bookRegistry: TPPBookRegistryProvider = AppContainer.production().bookRegistry
     private lazy var activityPolicy: ActivityPolicy = AppContainer.production().activityPolicy
+
+    /// UIKit creates the delegate with `init()` from the scene configuration.
+    override init() {
+        super.init()
+    }
+
+    init(activityPolicy: ActivityPolicy) {
+        super.init()
+        self.activityPolicy = activityPolicy
+    }
 
     // MARK: - CPTemplateApplicationSceneDelegate
 
@@ -77,9 +86,12 @@ final class CarPlaySceneDelegate: UIResponder, @preconcurrency CPTemplateApplica
         Log.info(#file, "🚗 CarPlay setup complete")
     }
 
+    // The argument label must stay `didDisconnectInterfaceController`: CarPlay
+    // imports this selector without shortening it, so `didDisconnect:` is a
+    // different selector that CarPlay never calls.
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
-        didDisconnect interfaceController: CPInterfaceController
+        didDisconnectInterfaceController interfaceController: CPInterfaceController
     ) {
         Log.info(#file, "🚗 CarPlay disconnected")
         activityPolicy.setCarPlayConnected(false)

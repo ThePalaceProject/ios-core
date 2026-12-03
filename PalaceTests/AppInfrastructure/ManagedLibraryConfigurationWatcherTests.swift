@@ -70,7 +70,7 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
         )
     }
 
-    private func makeWatcher() -> ManagedLibraryConfigurationWatcher {
+    private func makeWatcher(center: NotificationCenter = NotificationCenter()) -> ManagedLibraryConfigurationWatcher {
         let preconfigurator = ManagedLibraryPreconfigurator(
             defaults: defaults,
             registry: registry,
@@ -85,7 +85,8 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
         )
         return ManagedLibraryConfigurationWatcher(
             defaults: defaults,
-            preconfigurator: preconfigurator
+            preconfigurator: preconfigurator,
+            notificationCenter: center
         )
     }
 
@@ -340,5 +341,82 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
 
         XCTAssertEqual(selected, [])
+    }
+
+    // MARK: - Threading
+
+    /// Defaults are written from background queues that the main thread may be
+    /// waiting on synchronously; the observer must not make that writer wait for main.
+    func testConfigurationChange_PostedOffMainWhileMainIsBusy_DoesNotBlockThePoster() {
+        registry.accounts = [account(lower)]
+        let center = NotificationCenter()
+        let watcher = makeWatcher(center: center)
+        let decided = expectation(description: "decision delivered")
+        var decidedOnMain = false
+        watcher.start { decision in
+            decidedOnMain = Thread.isMainThread
+            XCTAssertEqual(decision, .apply(uuid: self.lower))
+            decided.fulfill()
+        }
+        setConfiguration(lower)
+
+        let posted = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            center.post(name: UserDefaults.didChangeNotification, object: self.defaults)
+            posted.signal()
+        }
+        let postResult = posted.wait(timeout: .now() + 2)
+
+        XCTAssertEqual(postResult, .success, "the posting thread waited for the main thread")
+        wait(for: [decided], timeout: 5) // STARVE-001-OK: waits on one main-queue block enqueued above; no other async work
+        XCTAssertTrue(decidedOnMain, "the decision drives UI, so it is delivered on main")
+        XCTAssertEqual(selected, [lower])
+        watcher.stop()
+    }
+
+    /// A change already scheduled for main when the watch stops must not act after the stop.
+    func testStopping_BeforeAPendingChangeReachesMain_DropsIt() {
+        registry.accounts = [account(lower)]
+        let center = NotificationCenter()
+        let watcher = makeWatcher(center: center)
+        watcher.start { _ in XCTFail("watch was stopped before the change was handled") }
+        setConfiguration(lower)
+
+        let posted = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            center.post(name: UserDefaults.didChangeNotification, object: self.defaults)
+            posted.signal()
+        }
+        XCTAssertEqual(posted.wait(timeout: .now() + 2), .success)
+        watcher.stop()
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 5) // STARVE-001-OK: waits on one main-queue block enqueued above; no other async work
+
+        XCTAssertEqual(selected, [])
+    }
+
+    /// A change queued under an earlier `start` must not reach the callback of a later one.
+    func testRestarting_BeforeAPendingChangeReachesMain_DropsItForBothCallbacks() {
+        registry.accounts = [account(lower)]
+        let center = NotificationCenter()
+        let watcher = makeWatcher(center: center)
+        watcher.start { _ in XCTFail("the first watch was stopped") }
+        setConfiguration(lower)
+
+        let posted = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            center.post(name: UserDefaults.didChangeNotification, object: self.defaults)
+            posted.signal()
+        }
+        XCTAssertEqual(posted.wait(timeout: .now() + 2), .success)
+        watcher.stop()
+        watcher.start { _ in XCTFail("this watch saw no change of its own") }
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 5) // STARVE-001-OK: waits on one main-queue block enqueued above; no other async work
+
+        XCTAssertEqual(selected, [])
+        watcher.stop()
     }
 }
