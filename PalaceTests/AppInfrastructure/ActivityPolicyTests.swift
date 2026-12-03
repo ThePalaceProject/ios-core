@@ -95,6 +95,19 @@ final class ActivityPolicyTests: XCTestCase {
         subscription.cancel()
     }
 
+    /// Posts from a background thread and returns once the post has run, so
+    /// the policy's own hop to main is the only step left. A
+    /// `DispatchQueue.sync` could run the block on the calling (main) thread.
+    private func postFromBackgroundThread(_ name: Notification.Name) {
+        let center = self.center!
+        let posted = DispatchSemaphore(value: 0)
+        Thread {
+            center.post(name: name, object: nil)
+            posted.signal()
+        }.start()
+        posted.wait()
+    }
+
     // MARK: - Initial state
 
     func testInit_readsThermalAndLowPowerOnce_andStartsInBackgroundWithNoPlayer() {
@@ -196,26 +209,26 @@ final class ActivityPolicyTests: XCTestCase {
         policy.statePublisher.dropFirst().sink { _ in deliveredOnMain.append(Thread.isMainThread) }
             .store(in: &cancellables)
         conditions.thermal = .serious
-        let center = self.center!
 
-        DispatchQueue.global(qos: .utility).async {
-            center.post(name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
-        }
+        postFromBackgroundThread(ProcessInfo.thermalStateDidChangeNotification)
+        drainMainQueue()
 
-        waitForState(of: policy, "thermal serious") { $0.thermal == .serious }
+        XCTAssertEqual(policy.state.thermal, .serious)
         XCTAssertEqual(deliveredOnMain, [true])
     }
 
     func testLowPowerNotificationPostedOffMain_updatesStateOnMain() {
         let policy = makeSUT()
+        var deliveredOnMain: [Bool] = []
+        policy.statePublisher.dropFirst().sink { _ in deliveredOnMain.append(Thread.isMainThread) }
+            .store(in: &cancellables)
         conditions.lowPower = true
-        let center = self.center!
 
-        DispatchQueue.global(qos: .utility).async {
-            center.post(name: .NSProcessInfoPowerStateDidChange, object: nil)
-        }
+        postFromBackgroundThread(.NSProcessInfoPowerStateDidChange)
+        drainMainQueue()
 
-        waitForState(of: policy, "low power on") { $0.lowPowerMode }
+        XCTAssertTrue(policy.state.lowPowerMode)
+        XCTAssertEqual(deliveredOnMain, [true])
         XCTAssertEqual(policy.interval(for: .housekeeping), nil, "still background")
         policy.setScene(.active)
         XCTAssertEqual(policy.interval(for: .housekeeping), 120)
