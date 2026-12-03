@@ -14,7 +14,7 @@ description: Per-area verification reference; refresh before changing this area
 
 `AccountsManager` decides which library is current. `TPPUserAccount` stores one library's credentials.
 `Account.LoadState`, kept per library UUID in `AccountStateStore`, is the readiness gate that other areas
-wait on through `Account.awaitReady()` before they send an authenticated request. A library switch writes
+wait on through `Account.awaitReady(timeout:)`, always time-limited, before they send an authenticated request. A library switch writes
 `.detailsEvicted(.libraryDeselected(uuid:))` for the prior library, and switching back re-drives the
 authentication document fetch. The anchors block at the end lists the symbols this page names.
 
@@ -62,16 +62,15 @@ authentication document fetch. The anchors block at the end lists the symbols th
 - `HoldsViewModel.updateFeed` (`Palace/Holds/HoldsViewModel.swift`)
 - `MyBooksViewModel.updateFeed` (`Palace/MyBooks/MyBooks/MyBooksViewModel.swift`)
 
-**`awaitReady()` consumer call sites** (must not regress to direct `details?` reads). Found with `grep -rn "awaitReady(" Palace/ --include='*.swift'`:
-- `OPDSFeedService.fetchLoans`, `UnifiedOPDSService.fetchLoans`
-- `CarPlayAudiobookBridge.isAuthenticated`
+**`awaitReady(timeout:)` consumer call sites** (must not regress to direct `details?` reads; every call is bounded; a call with no argument gets `Account.defaultReadinessTimeout`). Found with `grep -rn "awaitReady(" Palace/ --include='*.swift'`:
+- `CarPlayAuthHelper.isAuthenticated`
 - `TPPReaderBookmarksBusinessLogic.postBookmark`, `TPPReaderBookmarksBusinessLogic.didDeleteBookmark`
-- `LCPPassphraseAuthenticationService.retrievePassphraseFromLoan`
+- `LCPPassphraseAuthenticationService.loansURLForPassphrase`
 - `AudiobookSessionManager.isUserAuthenticated`
 - `TPPSignInBusinessLogic.startRegularCardCreation`, `TPPSignInBusinessLogic.awaitReadyThenRetryLogIn`
 - `TPPAgeCheck.verifyCurrentAccountAgeRequirement`
-- `NotificationService.updateToken` (bounded), `NotificationService.decideHoldNavigation`
-- Bounded `awaitReady(timeout:)`: `TPPBookRegistry.syncAsync`, `AccountsManagerAccountScopeAdapter.loansURL`
+- `NotificationService.updateToken`, `NotificationService.decideHoldNavigation`
+- `TPPBookRegistry.syncAsync`, `AccountsManagerAccountScopeAdapter.loansURL`
 
 ---
 
@@ -79,7 +78,7 @@ authentication document fetch. The anchors block at the end lists the symbols th
 
 | Module | Owner | Public surface (what changes here is a contract break) |
 |--------|-------|---------------------------------------------------------|
-| `Palace/Accounts/Library/` | Main target | `Account`, `AccountDetails`, `AccountsManager` (`TPPLibraryAccountsProvider` + `TPPUserAccountResolving` conformance), `Account.LoadState`, `AccountLoadError`, `AccountEvictionReason`, `AccountStateStore.shared`, `awaitReady()`, `AuthDocumentLoader`, `AccountRegistryLoader`, `AccountCredentialResolver`, `LibraryRegistryCrawler`, `CatalogPreloader`, `LibraryCatalogMerger`, `BundledRegistrySnapshot`, `CrawlableFeedAnalysis`, `AccountSwitchDependencies` |
+| `Palace/Accounts/Library/` | Main target | `Account`, `AccountDetails`, `AccountsManager` (`TPPLibraryAccountsProvider` + `TPPUserAccountResolving` conformance), `Account.LoadState`, `AccountLoadError`, `AccountEvictionReason`, `AccountStateStore.shared`, `awaitReady(timeout:)`, `AuthDocumentLoader`, `AccountRegistryLoader`, `AccountCredentialResolver`, `LibraryRegistryCrawler`, `CatalogPreloader`, `LibraryCatalogMerger`, `BundledRegistrySnapshot`, `CrawlableFeedAnalysis`, `AccountSwitchDependencies` |
 | `Palace/Packages/PalaceAccounts/` | `PalaceAccounts` package (PP-5546) | `AccountRegistryCache` (`AccountRegistryCaching`, `DiskAccountRegistryCache`), `AccountRegistryStore<Entry>` + `AccountRegistryEntry`, `CrawlState`, `AccountNetworking` (executor seam) |
 | `Palace/Accounts/User/` | Main target | `TPPUserAccount` (per-library instance + deprecated `sharedAccount()` delegates), `TPPUserAccountProvider`, `TPPCredentials`, `TPPAccountAuthState`, `UserAccountAuthHelper`, `UserAccountPublisher`, `CredentialSnapshot`, `UserProfileDocument` |
 | `Palace/Accounts/AgeCheck/` | Main target | `TPPAgeCheck` (`TPPAgeCheckVerifying` conformance), `TPPAgeCheckViewController` |

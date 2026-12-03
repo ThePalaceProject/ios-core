@@ -112,7 +112,9 @@ stateDiagram-v2
 
 `Account.LoadState`, kept per library UUID by `AccountStateStore` so it
 survives `Account` objects being replaced. Readers that need `AccountDetails`
-call `Account.awaitReady`. A library switch writes `detailsEvicted` to the
+call `Account.awaitReady`, which always has a time limit
+(`Account.defaultReadinessTimeout` unless the caller passes one) and throws
+`readinessTimedOut` when the state stays non-terminal. A library switch writes `detailsEvicted` to the
 previous library. Design and history: [account-state-machine.md](./account-state-machine.md).
 Pinned by `AccountStateMachineTests` and `AccountsManagerStateMachineWiringTests`.
 

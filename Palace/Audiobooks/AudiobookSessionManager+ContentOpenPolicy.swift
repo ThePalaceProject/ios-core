@@ -198,3 +198,42 @@ extension AudiobookSessionManager {
         #endif
     }
 }
+
+extension AudiobookSessionManager {
+
+    /// Awaits account readiness so nil `Account.details` during cold launch is
+    /// not read as "no auth required" (see
+    /// docs/architecture/account-state-machine.md). The wait is bounded by
+    /// `accountReadinessTimeout`; a timeout takes the stored-credentials
+    /// fallback below, like any other readiness failure.
+    // `internal` for AudiobookPositionRestoreTests.
+    func isUserAuthenticated() async -> Bool {
+        guard let account = accountsManager.currentAccount else {
+            return Self.missingRegistryRowAuthFallback(libraryID: accountsManager.currentAccountId, hasStoredCredentials: accountsManager.currentUserAccount.hasCredentials())
+        }
+
+        let details: AccountDetails
+        do {
+            details = try await account.awaitReady(timeout: accountReadinessTimeout)
+        } catch {
+            // PP-5135: readiness usually fails because the device is offline.
+            // Fall back to stored credentials (keychain, no network) so a
+            // signed-in patron can play a downloaded book; see
+            // `offlineAuthFallback`.
+            let hasCredentials = accountsManager.userAccount(for: account.uuid).hasCredentials()
+            let authed = Self.offlineAuthFallback(error: error, hasStoredCredentials: hasCredentials)
+            Log.warn(#file, "isUserAuthenticated: awaitReady failed (\(error)) — falling back to stored credentials: hasCredentials=\(hasCredentials) authed=\(authed)")
+            return authed
+        }
+
+        guard let defaultAuth = details.defaultAuth else {
+            return true // No auth required
+        }
+
+        if !defaultAuth.needsAuth {
+            return true
+        }
+
+        return accountsManager.currentUserAccount.hasCredentials()
+    }
+}
