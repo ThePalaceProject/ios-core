@@ -280,7 +280,12 @@ def test_report_appends_to_the_step_summary(tmp_path):
 
 # Which profile each macOS runner label runs. A lane that changes runner must
 # change profile with it.
-_PROFILE_FOR_RUNNER = {"macos-26": "reference"}
+_PROFILE_FOR_RUNNER = {
+    "macos-26": "reference",
+    # build-nodrm moves to Ubuntu only to fail at its first step when a cheap
+    # check is red; its setup-xcode step runs on the macOS branch alone.
+    "${{ needs.preflight.result == 'success' && 'macos-26' || 'ubuntu-latest' }}": "reference",
+}
 
 
 def _setup_xcode_steps():

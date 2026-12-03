@@ -377,9 +377,23 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     selecting and recording the reference toolchain (one line fewer), and from
     242 to 243 when the PalaceAccounts package gained its `swift test` step, and
     from 243 to 244 when the PalaceDownloads one was added, and from 244 to 252
-    when the gate gained its 8-line merge-queue branch, and from 252 to 264 when
-    the report job began naming each shard bundle without a coverage report
-    (in Find Test Results and Parse Code Coverage). That is
+    when the gate gained its 8-line merge-queue branch, and from 252 to 265
+    when the changes job began writing the test selection (it reads the
+    labels and the switch), the plan step began reading the plan's shard count
+    and mode, the gate began accepting abstained floors only on a partial run,
+    and the floor step began abstaining on one, and from 265 to 270 when the
+    preflight job added its 2-line wait and the gate 3 lines that read its
+    result (the echo line changed in place), and from 270 to 279 when the
+    changes job gained the 8-line switch test of the comment-only check (its
+    build and classify steps continue on error and do not count) and the
+    decide call one line that passes the proposal, and from 279 to 286 when
+    the changes job split listing the files from deciding and gained the step
+    that runs the selector, and from 286 to 287 when the decision began
+    passing the selection audit's state (the step that reads it is
+    continue-on-error and adds none), and from 287 to 299 when the
+    coverage-map job's build step joined the dispatched run on develop, and from
+    299 to 311 when the report job began naming each shard bundle without a
+    coverage report (in Find Test Results and Parse Code Coverage). That is
     the cost of the arm, and it
     is the point: a silent change to what the gate can see is exactly what the
     other two forms failed to catch.
@@ -387,8 +401,8 @@ def test_the_gates_own_workflow_yields_its_exact_run_count():
     from pathlib import Path
     wf = Path(__file__).resolve().parent.parent.parent / ".github" / "workflows" / "unit-testing.yml"
     runs = effective_runs(wf.read_text())
-    assert len(runs) == 264, (
-        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 264. "
+    assert len(runs) == 311, (
+        f"unit-testing.yml now yields {len(runs)} effective run lines, expected 311. "
         "If a step was added or removed this is correct — update the number. "
         "If nothing changed in the workflow, the extractor's view of it did."
     )
