@@ -5,12 +5,15 @@
 //  `decideAction` -> `.cancel` -> async cookie query -> `recordLoginCompletion`,
 //  including decisionHandler/cookie-fetch deadlocks and mid-flight
 //  deallocation. A data: URL fixture redirects to a fake universal link via JS,
-//  since WKNavigationAction has no public initializer. No sleeps, no network.
+//  since WKNavigationAction has no public initializer. No sleeps and no
+//  outside network; the cookie test serves its page from a loopback socket.
 
 import XCTest
 import WebKit
 import SwiftUI
 import Combine
+import Network
+import os
 @testable import Palace
 
 @MainActor
@@ -170,105 +173,57 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
     // MARK: - End-to-end: cookies are injected before load fires
 
     func test_initialLoad_injectsCookiesBeforeLoadingRequest() async throws {
-        // ARRANGE: prime two cookies; verify both end up in the WKWebView's
-        // cookie store when the initial request fires. This covers the
-        // injectCookiesAndLoad seam that replaces the legacy "cookiesLeft"
-        // counter loop.
-        let cookie1 = HTTPCookie(properties: [
-            .domain: "idp.test.local",
+        // ARRANGE: a loopback server stands in for the identity provider, so
+        // the test reads the Cookie header WebKit actually sent on the first
+        // request. Reading the store back with `allCookies()` could not tell
+        // a late store read from a cookie that missed the request, and the
+        // shared persistent store carried residue between tests. The sheet's
+        // own factory gives this test a fresh `.nonPersistent()` store.
+        let server = LoopbackRequestRecorder()
+        let port = try await server.start()
+        defer { server.stop() }
+        let host = "127.0.0.1"
+        let loginPage = try XCTUnwrap(URL(string: "http://\(host):\(port)/login"))
+
+        let cookie1 = try XCTUnwrap(HTTPCookie(properties: [
+            .domain: host,
             .path: "/",
             .name: "session",
             .value: "v1",
-        ])!
-        let cookie2 = HTTPCookie(properties: [
-            .domain: "idp.test.local",
+        ]))
+        let cookie2 = try XCTUnwrap(HTTPCookie(properties: [
+            .domain: host,
             .path: "/",
             .name: "csrf",
             .value: "v2",
-        ])!
+        ]))
 
         let viewModel = SignInWebSheetViewModel(
             cookies: [cookie1, cookie2],
-            request: URLRequest(url: initialPage),
+            request: URLRequest(url: loginPage),
             universalLinksURL: universalLinks
         )
+        let webView = SignInWebView.makeWebView(frame: window.bounds)
+        window.addSubview(webView)
+        defer { webView.removeFromSuperview() }
 
-        let webView = WKWebView(frame: window.bounds)
-        let injector = webView.configuration.websiteDataStore.httpCookieStore
-
-        var loadFired = false
-        await viewModel.injectCookiesAndLoad(into: injector) { _ in
-            loadFired = true
+        // ACT: the same call `SignInWebView.makeUIView` makes.
+        var loadCount = 0
+        await viewModel.injectCookiesAndLoad(into: webView.configuration.websiteDataStore.httpCookieStore) { request in
+            loadCount += 1
+            webView.load(request)
         }
 
-        // ASSERT: load fired exactly once after both cookies were placed
-        //
-        // KNOWN FLAKY, DELIBERATELY NOT "FIXED". This failed at 10.770s in run
-        // 32988283084 (PR #1422), and the failing line was a cookie assertion,
-        // not `loadFired` — `injectCookiesAndLoad` calls `loadHandler`
-        // synchronously after awaiting every `setCookie`, so `loadFired` is
-        // deterministic by construction.
-        //
-        // That means the ordering did not hold in that run. At least three
-        // candidate causes, with very different stakes:
-        //
-        //   1. WebKit's store lagging behind an honest continuation — test-only.
-        //   2. `allCookies()` is a SEPARATE round trip, so a stale READ can
-        //      report absence for a cookie that is committed — also test-only.
-        //   3. `WKHTTPCookieStore.setCookie`'s `withCheckedContinuation` bridge
-        //      resuming BEFORE the cookie is committed — a real sign-in-path
-        //      race, in which the initial SAML request goes out uncredentialed.
-        //
-        // Do NOT read the 10.770s duration as "a contended machine". This class
-        // is in xcode-test-optimized.sh's ISOLATED_SERIAL_TESTS, so every CI
-        // result for it comes from the SERIAL pass with
-        // `-parallel-testing-enabled NO` — there were no competing clones.
-        //
-        // THE SHARPEST DATUM, and the one that narrows the space: in run
-        // 32988283084 the `contains("session")` assertion errored and the
-        // `contains("csrf")` one did not. So `session` — written FIRST — was
-        // absent while `csrf`, written second, was present. (Cited by assertion
-        // rather than by line number: this comment block itself moved those
-        // lines from 148/149 to 200/201, so a line citation was stale the
-        // moment it was written.)
-        //
-        // That is not consistent with everything:
-        //   * a read that snapshotted before both writes would miss BOTH;
-        //   * a uniformly lagging store would not preferentially miss the
-        //     EARLIER write.
-        // It IS consistent with per-cookie commit lag — which (1) and (3) BOTH
-        // produce, so it narrows the space without picking a winner. The
-        // earlier "nothing separates them" was wrong; "points at the expensive
-        // cause" would be equally wrong in the other direction.
-        //
-        // A fourth candidate is live and worth naming: this test uses the
-        // shared `.default()` persistent data store and neither setUp nor
-        // tearDown clears cookies, so cross-test residue can populate or
-        // shadow the store independently of this seam.
-        //
-        // A local probe over 25 iterations found the loaded page's
-        // document.cookie carrying both cookies every time (storeMisses=0,
-        // pageMisses=0). That FAILS TO REPRODUCE on a quiet machine; it does
-        // not refute (3), and should not be cited as if it did.
-        //
-        // An earlier version of this branch made the read wait until the cookies
-        // appeared. That removes the flake and ALSO removes the signal: a bridge
-        // that resumes early and lands 50ms later would then pass. Since this
-        // test cannot fully separate them, it is left asserting strictly and
-        // flaking rather than made quiet. This test keeps the default
-        // persistent store on purpose, although the sheet itself now uses a
-        // `.nonPersistent()` store (`SignInWebView.makeWebView`): it records
-        // the persistent-store behaviour, and the end-to-end test above covers
-        // inject -> login completion on the private store.
-        //
-        // Do not "de-flake" this by waiting. Answer which cause it is first.
-        // Registered as `deflake-destroys-the-signal` in
-        // docs/regressions/recurrence-classes.md — cite that id when fixing it.
-        XCTAssertTrue(loadFired)
-        let allCookies = await injector.allCookies()
-        let cookieNames = Set(allCookies.map { $0.name })
-        XCTAssertTrue(cookieNames.contains("session"))
-        XCTAssertTrue(cookieNames.contains("csrf"))
+        // ASSERT: the first request to the login page carried both cookies.
+        // The bound only ends a hung test; WebKit's cold start on CI has taken
+        // over 20s (see the universal-links test above).
+        let first = await server.firstRequest(timeout: 30) // FLAKE-003-OK: real WKWebView cold-start before the first request
+        XCTAssertEqual(loadCount, 1)
+        let request = try XCTUnwrap(first, "WebKit never requested the login page")
+        XCTAssertEqual(request.path, "/login")
+        let sent = Set(request.cookies)
+        XCTAssertTrue(sent.contains("session=v1"), "first request cookies: \(request.cookies)")
+        XCTAssertTrue(sent.contains("csrf=v2"), "first request cookies: \(request.cookies)")
     }
 
     // The standalone real-WKWebView overlay test that lived here was removed.
@@ -287,4 +242,109 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
     //
     // `SignInWebSheetViewModelTests` covers the state transitions themselves,
     // so nothing here needed to re-test `didFinishNavigation()` directly.
+}
+
+/// Answers HTTP requests on the loopback interface and records the first
+/// request's path and cookies. WebKit sends https and http through its own
+/// network process, so neither a URL scheme handler nor `URLProtocol` can see
+/// the headers of the page load itself.
+private final class LoopbackRequestRecorder: @unchecked Sendable {
+    struct Request {
+        let path: String
+        let cookies: [String]
+    }
+
+    private let queue = DispatchQueue(label: "LoopbackRequestRecorder")
+    private let lock = NSLock()
+    private var listener: NWListener?
+    private var recorded: Request?
+    private var waiters: [CheckedContinuation<Request?, Never>] = []
+
+    /// Starts listening on a free port and returns it.
+    func start() async throws -> UInt16 {
+        let listener = try NWListener(using: .tcp, on: .any)
+        self.listener = listener
+        listener.newConnectionHandler = { [weak self] connection in self?.serve(connection) }
+        return try await withCheckedThrowingContinuation { continuation in
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            listener.stateUpdateHandler = { state in
+                let outcome: Result<UInt16, Error>?
+                switch state {
+                case .ready: outcome = listener.port.map { .success($0.rawValue) } ?? .failure(URLError(.cannotConnectToHost))
+                case .failed(let error): outcome = .failure(error)
+                default: outcome = nil
+                }
+                guard let outcome, resumed.withLock({ was in defer { was = true }; return !was }) else { return }
+                continuation.resume(with: outcome)
+            }
+            listener.start(queue: queue)
+        }
+    }
+
+    func stop() {
+        listener?.cancel()
+        lock.lock()
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        pending.forEach { $0.resume(returning: nil) }
+    }
+
+    /// The first request, or nil if none arrives within `timeout` seconds.
+    func firstRequest(timeout: TimeInterval) async -> Request? {
+        queue.asyncAfter(deadline: .now() + timeout) { [weak self] in self?.stop() }
+        return await withCheckedContinuation { continuation in
+            lock.lock()
+            if let recorded {
+                lock.unlock()
+                continuation.resume(returning: recorded)
+                return
+            }
+            waiters.append(continuation)
+            lock.unlock()
+        }
+    }
+
+    private func serve(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        receive(on: connection, buffer: Data())
+    }
+
+    private func receive(on connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            var buffer = buffer
+            if let data { buffer.append(data) }
+            guard let end = buffer.range(of: Data("\r\n\r\n".utf8)) else {
+                if isComplete || error != nil {
+                    connection.cancel()
+                } else {
+                    self.receive(on: connection, buffer: buffer)
+                }
+                return
+            }
+            self.record(head: String(decoding: buffer[..<end.lowerBound], as: UTF8.self))
+            let body = "<html><body>login</body></html>"
+            let response = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+                + "Content-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+            connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
+
+    private func record(head: String) {
+        let lines = head.components(separatedBy: "\r\n")
+        let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+        let cookies = lines
+            .filter { $0.lowercased().hasPrefix("cookie:") }
+            .flatMap { $0.dropFirst("cookie:".count).split(separator: ";") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        lock.lock()
+        guard recorded == nil else { lock.unlock(); return }
+        let request = Request(path: path, cookies: cookies)
+        recorded = request
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        pending.forEach { $0.resume(returning: request) }
+    }
 }
