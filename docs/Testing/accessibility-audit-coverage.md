@@ -60,7 +60,7 @@ Run and compare locally:
 ```bash
 mkdir -p /tmp/a11y && TEST_RUNNER_A11Y_AUDIT_OUTPUT=/tmp/a11y \
   xcodebuild test -project Palace.xcodeproj -scheme PalaceUITests \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
   -only-testing:PalaceUITests/AccessibilityAuditTests \
   -only-testing:PalaceUITests/AccessibilityAuditLargestTextTests \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=""
@@ -77,9 +77,11 @@ verdict. Pull requests into `develop` that change a screen do not run it yet;
 that trigger waits for measured run times and volatility, since each run takes
 a macOS runner. The baseline is recorded from a CI run's `a11y-audit`
 artifact (`--update`, with `--allow-new` only for a new runtime or device).
-The first baseline came from an iPhone 17 Pro Max simulator, and CI uses an
-iPhone 17 Pro, so CI runs warn without a verdict until it is recorded again
-from a CI run. A missing or incomplete record fails on any device.
+The baseline comes from a CI run on the CI device, an iPhone 17 Pro on iOS
+26.5 (`scripts/reference-toolchain.ini`). A local run on another device, such
+as an iPhone 17 Pro Max, gives no verdict: its screen size changes which
+elements are on screen, and so the findings. A missing or incomplete record
+fails on any device.
 
 ## Gaps
 
