@@ -33,12 +33,14 @@ These always run the full suite (`full` kind):
   - any path this script does not know
 
     python3 scripts/ci-test-impact.py propose --stage package|impact \\
-        --changed FILE [--pbxproj-diff FILE] --out proposal.json
+        --changed FILE [--pbxproj-diff FILE] [--coverage-map MAP --map-behind N] \\
+        --out proposal.json
     python3 scripts/ci-test-impact.py reference-map --out reference-map.json
 """
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import importlib.util
 import json
 import re
@@ -623,6 +625,60 @@ def build_reference_map(repo: Path = REPO, index: TestIndex | None = None) -> di
 
 
 # --------------------------------------------------------------------------
+# The coverage map (impact stage; scripts/ci-coverage-map.py builds it)
+# --------------------------------------------------------------------------
+
+MAP_MAX_AGE_HOURS = 72
+MAP_MAX_BEHIND = 150
+
+
+def read_coverage_map(path: str | None) -> dict | None:
+    """-> the map, or None when there is no path or it cannot be read as JSON."""
+    if not path:
+        return None
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def coverage_map_problem(doc, *, now: dt.datetime, behind: int | None) -> str:
+    """-> why the coverage map cannot be used for a selection, or "".
+
+    Absent, unreadable, built from a run that did not pass, older than 72
+    hours, dated in the future, an unknown distance from the base, or more
+    than 150 commits behind it: each one runs the full suite."""
+    if doc is None:
+        return "is absent or unreadable"
+    if not isinstance(doc, dict) or doc.get("schema") != 1 or doc.get("kind") != "coverage":
+        return "is not a schema-1 coverage map"
+    files, classes = doc.get("files"), doc.get("classes")
+    if (not isinstance(files, dict) or not files or not isinstance(classes, list) or not classes
+            or not all(isinstance(v, list) for v in files.values())):
+        return "holds no files or no classes"
+    if doc.get("suite_passed") is not True:
+        return "was built from a run that did not pass"
+    if not re.fullmatch(r"[0-9a-f]{40}", str(doc.get("commit") or "")):
+        return "names no commit"
+    try:
+        built = dt.datetime.fromisoformat(str(doc.get("date")))
+    except ValueError:
+        return f"has an unreadable date {doc.get('date')!r}"
+    if built.tzinfo is None:
+        return "has a date with no time zone"
+    age = now - built
+    if age > dt.timedelta(hours=MAP_MAX_AGE_HOURS):
+        return f"is {age.total_seconds() / 3600:.0f} hours old (limit {MAP_MAX_AGE_HOURS})"
+    if age < -dt.timedelta(hours=1):
+        return "is dated in the future"
+    if behind is None or behind < 0:
+        return "is an unknown number of commits behind the base"
+    if behind > MAP_MAX_BEHIND:
+        return f"is {behind} commits behind the base (limit {MAP_MAX_BEHIND})"
+    return ""
+
+
+# --------------------------------------------------------------------------
 # Proposal
 # --------------------------------------------------------------------------
 
@@ -631,17 +687,37 @@ def full_proposal(stage: str, reasons: list[str]) -> dict:
 
 
 def propose(stage: str, changes: list[Change], repo: Path = REPO,
-            index: TestIndex | None = None) -> dict:
-    """-> a proposal. Any `full` change, or an app change before the impact
-    stage, gives a full proposal naming every reason. Otherwise the selection
-    is the union of: the classes of every changed test file, the package
-    selection for every changed package, and the safety set."""
+            index: TestIndex | None = None, *, coverage: dict | None = None,
+            map_behind: int | None = None, now: dt.datetime | None = None) -> dict:
+    """-> a proposal. Any `full` change gives a full proposal naming every
+    reason, and so does an app change at the package stage. Otherwise the
+    selection is the union of: the classes of every changed test file; the
+    package selection for every changed package; for every changed app file,
+    the classes the coverage map and the reference map list for it; every
+    test class the coverage map does not hold (new since it was built); and
+    the safety set.
+
+    An app change runs full when the coverage map fails a guard
+    (coverage_map_problem), or when a changed app file is missing from either
+    map: missing from the coverage map means the run that built it compiled
+    no code from the file (a new file, or declarations only); missing from the
+    reference map means it declares no name a test could use. It also runs
+    full when a changed app file ran at app launch: launch code sets state
+    every test starts from, and the map credits it to no class.
+
+    The flag-ON leg runs when a changed app file reads the streaming flag, or
+    when an app file that reads it names a declaration of a changed file: the
+    map was recorded with the flag off, so code reached only with it on is
+    credited to no class."""
     reasons = [f"{c.path}: {c.detail}" for c in changes if c.kind == "full"]
+    app_changes = [c for c in changes if c.kind == "app"]
     if stage == "package":
-        reasons += [f"{c.path}: an app source change needs the impact stage"
-                    for c in changes if c.kind == "app"]
-    elif any(c.kind == "app" for c in changes):
-        reasons.append("app source selection is not built yet")
+        reasons += [f"{c.path}: an app source change needs the impact stage" for c in app_changes]
+    elif app_changes:
+        problem = coverage_map_problem(coverage, now=now or dt.datetime.now(dt.timezone.utc),
+                                       behind=map_behind)
+        if problem:
+            reasons.append(f"app source change: the coverage map {problem}")
     if not [c for c in changes if c.kind != "ignored"]:
         reasons.append("no changed path can affect the tests")
     if reasons:
@@ -651,6 +727,39 @@ def propose(stage: str, changes: list[Change], repo: Path = REPO,
     classes: dict[str, str] = {}
     extras: list[str] = []
     notes: list[str] = []
+    app = tests = None
+    if app_changes:
+        app = read_sources(repo / "Palace", repo, skip=PACKAGES_DIR)
+        tests = read_sources(repo / TEST_ROOT, repo)
+        refs = reference_map(app, tests, index)
+        missing = []
+        launch = set(coverage.get("launch_files") or [])
+        for c in app_changes:
+            if c.path in launch:
+                missing.append(f"{c.path}: runs at app launch, before any test class; "
+                               "launch state is credited to no class")
+            if c.path not in coverage["files"]:
+                missing.append(f"{c.path}: not in the coverage map (a new file, or no compiled code)")
+            if c.path not in refs:
+                missing.append(f"{c.path}: declares no name the reference map can follow")
+        if missing:
+            return full_proposal(stage, missing)
+        notes.append(f"coverage map at {coverage['commit'][:12]} ({coverage['date']}), "
+                     f"{map_behind} commit(s) behind the base")
+        for c in app_changes:
+            for cls in coverage["files"][c.path]:
+                classes.setdefault(cls, f"ran code in {c.path}")
+            for cls, why in refs[c.path].items():
+                classes.setdefault(cls, why)
+            names = app[c.path].declares | app[c.path].top_values
+            if app[c.path].reads_flag or any(
+                    src.reads_flag and src.words & names for f, src in app.items() if f != c.path):
+                extras.append("streaming-on")
+        mapped = set(coverage["classes"])
+        for cs in index.classes_by_file.values():
+            for cls in cs:
+                if cls not in mapped:
+                    classes.setdefault(cls, f"not in the coverage map at {coverage['commit'][:12]}")
     for c in changes:
         if c.kind == "test":
             for cls in c.detail.split(","):
@@ -661,16 +770,21 @@ def propose(stage: str, changes: list[Change], repo: Path = REPO,
         unknown = packages - set(graph.deps)
         if unknown:
             return full_proposal(stage, [f"changed package(s) not in the package graph: {sorted(unknown)}"])
-        app = read_sources(repo / "Palace", repo, skip=PACKAGES_DIR)
-        tests = read_sources(repo / TEST_ROOT, repo)
-        sel, extras, notes = package_selection(packages, graph, app, tests, index)
+        app = app if app is not None else read_sources(repo / "Palace", repo, skip=PACKAGES_DIR)
+        tests = tests if tests is not None else read_sources(repo / TEST_ROOT, repo)
+        sel, pkg_extras, pkg_notes = package_selection(packages, graph, app, tests, index)
+        extras += pkg_extras
+        notes += pkg_notes
         for k, v in sel.items():
             classes.setdefault(k, v)
     for k, v in safety_classes(read_safety_set(repo / "scripts" / SAFETY_SET.name), index, repo).items():
         classes.setdefault(k, v)
-    return {"stage": stage, "mode": "selected",
-            "classes": {f"{TEST_BUNDLE}/{k}": v for k, v in sorted(classes.items())},
-            "extras": sorted(set(extras)), "reasons": notes}
+    doc = {"stage": stage, "mode": "selected",
+           "classes": {f"{TEST_BUNDLE}/{k}": v for k, v in sorted(classes.items())},
+           "extras": sorted(set(extras)), "reasons": notes}
+    if app_changes:
+        doc["map_commit"] = coverage["commit"]
+    return doc
 
 
 def main(argv: list[str]) -> int:
@@ -680,6 +794,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("--stage", choices=STAGES, required=True)
     p.add_argument("--changed", required=True)
     p.add_argument("--pbxproj-diff", help="git diff of the project file; absent means unavailable")
+    p.add_argument("--coverage-map", help="scripts/ci-coverage-map.py output; absent means an app "
+                   "change runs the full suite")
+    p.add_argument("--map-behind", type=int, default=None,
+                   help="commits from the map's commit to the base; absent means unknown")
     p.add_argument("--out", required=True)
     r = sub.add_parser("reference-map", help="write the static reference map for this tree")
     r.add_argument("--out", required=True)
@@ -697,7 +815,8 @@ def main(argv: list[str]) -> int:
         diff = None
         if args.pbxproj_diff and Path(args.pbxproj_diff).is_file():
             diff = Path(args.pbxproj_diff).read_text(encoding="utf-8", errors="replace")
-        doc = propose(args.stage, classify(paths, project_diff=diff))
+        doc = propose(args.stage, classify(paths, project_diff=diff),
+                      coverage=read_coverage_map(args.coverage_map), map_behind=args.map_behind)
         if doc["mode"] == "selected" and not doc["classes"]:
             doc = full_proposal(args.stage, ["the selection is empty"])
     except Exception as exc:  # a selector defect costs minutes, not coverage

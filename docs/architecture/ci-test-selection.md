@@ -141,8 +141,8 @@ project-file diff that only adds Swift files, the proposal is the union of:
 The `packages` leg runs when one of those packages has `swift test` wired in
 the workflow; it runs every wired package, not only the changed ones. The
 flag-ON leg runs when `PalaceFeatureFlags` is among them or an app file using
-them reads the streaming flag. An app source change makes the proposal `full`
-until the impact stage exists.
+them reads the streaming flag. At this stage an app source change makes the
+proposal `full`; the impact stage below selects for it.
 
 Measured on develop at 2026-12-02 (safety set included): TriageBot 557 of
 1,285 classes, ReadingPosition 645, Downloads 683. Every other package selects
@@ -155,7 +155,7 @@ requests (the merge commit's tree, the pull request's file list) and, with
 `--failures`, checks every test that failed all iterations of a first attempt
 against the selection.
 
-## Stage 2: changes to app files (in progress)
+## Stage 2: changes to app files
 
 The impact stage selects tests for an app source change from two maps.
 
@@ -209,6 +209,37 @@ declaration the patterns cannot read (an indented declaration inside `#if`,
 `nonisolated(unsafe)`, `private(set)`, `package`), is left out of the map, so a
 change to it runs the full suite. On develop at 2026-12-02, 643 of 644 app files
 are in the map, with a median of 7 classes per file; 99 are named by no test.
+
+**The impact stage** (`CI_TEST_SELECTION=impact`) selects for an app source
+change the union of: the classes the coverage map lists for each changed app
+file, the classes the reference map lists for it, every test class the
+coverage map does not hold (new since it was built), the classes of changed
+test files, the package selection for changed packages, and the safety set.
+The flag-ON leg runs when a changed app file reads the streaming flag, or an
+app file that reads it names a declaration of a changed file (the map is
+recorded with the flag off). Every stage 1 trigger still runs the full suite,
+and so does any of these:
+
+- the coverage map is absent or unreadable, is not a schema-1 coverage map,
+  holds no files or no classes, was built from a run that did not pass, names
+  no commit, has no readable date with a time zone, is older than 72 hours or
+  dated in the future, or is more than 150 commits behind the base. The
+  `changes` job takes the map from the newest completed dispatched Unit Tests
+  run on develop in this repository, requires the map's commit to equal that
+  run's head, and asks the compare API how far the base is ahead of it; a map
+  commit that is not an ancestor of the base gives no distance, which runs
+  full. A map up to 150 commits old does not know calls added since;
+- a changed app file is missing from the coverage map (a new file, or one with
+  no compiled code) or from the reference map;
+- a changed app file ran at app launch (`launch_files`): launch code sets the
+  state every test starts from, and the map credits it to no class.
+
+Replayed over the 200 pull requests merged into develop from 2026-10-14 to
+2026-12-02 with one map from 2026-12-02 (age and distance set to pass): 108
+changed an app file. Of those, 15 were selected (485 to 696 classes of 1,122
+to 1,281, median 535), 8 selected more than 60%, 26 changed only launch files
+besides allowed paths, 24 were feature-branch heads, and 35 ran full for a
+stage 1 trigger. The safety set (553 classes) is most of each selection.
 
 ## The audit after each nightly
 
