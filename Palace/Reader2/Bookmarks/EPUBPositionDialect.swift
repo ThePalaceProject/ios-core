@@ -4,9 +4,9 @@
 //
 //  Reads a reading position or bookmark in either JSON dialect live on the
 //  annotation server: the Readium `Locator` (nested `locations`, written by
-//  Palace before PP-5138) or the flat `mobile-specs` `LocatorHrefProgression`
+//  older Palace builds) or the flat `mobile-specs` `LocatorHrefProgression`
 //  (`@type`, `progressWithinChapter`, `progressWithinBook`, …), which the local
-//  registry stores and Palace posts as of PP-5138.
+//  registry stores and Palace now posts.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

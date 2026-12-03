@@ -365,4 +365,69 @@ final class PositionWriterContractTests: XCTestCase {
 
         ContractSnapshot.assert(log, named: "canonical_backgroundTask_postCompletes_aroundNetworkPost")
     }
+
+    // MARK: 7. Outage cadence: 504, wait, final post
+
+    /// Pins the post sequence through an outage: a periodic post fails with
+    /// 504, the next save waits out the backoff, and the pause's final post
+    /// sends the newest position at once with `final: true`; a save after
+    /// the final post waits for the window again.
+    func test_outage_periodicFails_thenFinalPostSendsNewestAtOnce() async throws {
+        let log = CallLog()
+        let adapter = ScriptedFinalAdapter(log: log, results: [
+            .failure(PositionWriterError.serverError(statusCode: 504, body: nil)),
+            .success("server-final"),
+        ])
+        let clock = FrozenClock()
+        let writer = RemotePositionWriter(network: adapter, throttle: 60.0, clock: clock.sendable())
+
+        do {
+            _ = try await writer.save(Fixture.snapshot(payload: "tick1"))
+        } catch {
+            var status = -1
+            if case .serverError(let code, _)? = error as? PositionWriterError { status = code }
+            log.record("writer.save.throws", args: ["call": "tick1", "statusCode": status])
+        }
+        clock.advance(by: 15)
+        let queued = try await writer.save(Fixture.snapshot(payload: "tick2"))
+        log.record("writer.save.return", args: ["call": "tick2", "result": queued ?? "nil"])
+
+        log.record("writer.flush", args: ["bookID": Fixture.bookID])
+        await writer.flush(for: Fixture.bookID)
+
+        clock.advance(by: 15)
+        let afterFinal = try await writer.save(Fixture.snapshot(payload: "tick3"))
+        log.record("writer.save.return", args: ["call": "tick3", "result": afterFinal ?? "nil"])
+        await writer.cancel(for: Fixture.bookID)
+
+        ContractSnapshot.assert(log, named: "canonical_outage_periodicFails_thenFinalPostSendsNewestAtOnce")
+    }
+}
+
+/// Adapter that answers posts from a script and records the final flag.
+private final class ScriptedFinalAdapter: PositionNetworkAdapter, @unchecked Sendable {
+    private let log: CallLog
+    private let lock = NSLock()
+    private var results: [Result<ServerPositionID, Error>]
+
+    init(log: CallLog, results: [Result<ServerPositionID, Error>]) {
+        self.log = log
+        self.results = results
+    }
+
+    func post(_ snapshot: PositionSnapshot) async throws -> ServerPositionID {
+        try await post(snapshot, final: false)
+    }
+
+    func post(_ snapshot: PositionSnapshot, final: Bool) async throws -> ServerPositionID {
+        let result = lock.withLock { results.isEmpty ? .success("server-extra") : results.removeFirst() }
+        log.record("network.post", args: [
+            "payload": String(decoding: snapshot.payload, as: UTF8.self).trimmingCharacters(in: .whitespaces),
+            "final": final,
+            "result": (try? result.get()) ?? "error",
+        ])
+        return try result.get()
+    }
+
+    func fetch(bookID: String) async throws -> PositionSnapshot? { nil }
 }

@@ -1,6 +1,6 @@
 //  AdobeActivationCoordinatorTests.swift
 //
-//  PP-4952: RMSDK aborts when two `authorize` calls run concurrently (Crashlytics
+//  RMSDK aborts when two `authorize` calls run concurrently (Crashlytics
 //  ed05e903c2777582d68747b624e4f548). `AdobeActivationCoordinator` makes a second
 //  caller wait. Each test uses exactly two callers: the first parks in its work and
 //  the second is observed to coalesce by polling `coalescedCount` in a bounded

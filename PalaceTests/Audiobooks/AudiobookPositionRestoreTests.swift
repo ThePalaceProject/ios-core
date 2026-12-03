@@ -2,7 +2,7 @@
 //  AudiobookPositionRestoreTests.swift
 //  PalaceTests
 //
-//  F-007 / PP-4542 — position-validation + candidate-selection coverage for
+//  F-007 — position-validation + candidate-selection coverage for
 //  AudiobookSessionManager. PR #1028 introduced the stale-position-on-reborrow
 //  hardening (validationFailure / fallback-to-most-recent-bookmark). These
 //  tests pin the real decisions through the production seams (`validationFailure(for:in:)`,
@@ -254,7 +254,7 @@ final class AudiobookPositionRestoreTests: XCTestCase {
                      "Only candidate exceeds the duration cap → filtered out → no fallback position")
     }
 
-    // MARK: - PP-5135: a failed readiness await, offline vs library switch
+    // MARK: - A failed readiness await, offline vs library switch
 
     // These drive `offlineAuthFallback` directly rather than through a fixture.
     // `isUserAuthenticated()` returns false at its FIRST guard unless
@@ -354,10 +354,8 @@ final class AudiobookPositionRestoreTests: XCTestCase {
     /// The FULL (error x credentials) table — all five `AccountLoadError` cases
     /// plus `CancellationError` and an unrelated error, x credentials.
     ///
-    /// `readinessTimedOut` is included even though this call site uses the
-    /// UNBOUNDED `awaitReady()` and so cannot raise it today: it is thrown by the
-    /// bounded sibling (`Account+State.swift:157`), and a future call site that
-    /// adopts the bound must not silently change meaning here.
+    /// `readinessTimedOut` is the error `isUserAuthenticated()` sees when the
+    /// account does not load within `accountReadinessTimeout`.
     ///
     /// An earlier revision covered 5 of these 12 cells and named only
     /// `accountNotFound` in its census — leaving `malformedAuthDocument` and
@@ -375,7 +373,7 @@ final class AudiobookPositionRestoreTests: XCTestCase {
             ("authDocumentFetchFailed", AccountLoadError.authDocumentFetchFailed(underlyingDescription: "offline")),
             ("malformedAuthDocument", AccountLoadError.malformedAuthDocument(reason: "schema")),
             ("accountNotFound", AccountLoadError.accountNotFound(uuid: "gone-from-catalog")),
-            ("readinessTimedOut", AccountLoadError.readinessTimedOut(timeout: 30)),
+            ("readinessTimedOut", AccountLoadError.readinessTimedOut(timeout: Account.defaultReadinessTimeout)),
             ("evicted", AccountLoadError.evicted(reason: .libraryDeselected(uuid: "switched-away"))),
             ("cancellation", CancellationError()),
             ("unrelated", NSError(domain: "Test", code: 1)),
@@ -460,7 +458,7 @@ final class AudiobookPositionRestoreTests: XCTestCase {
 
     // MARK: - preferRemotePosition (the >5s remote-vs-local rule)
     //
-    // PP-4542: the open path was reworked so remote-position resolution gates
+    // The open path was reworked so remote-position resolution gates
     // the FIRST play (was a post-play seek). The decision of whether to honor
     // the remote save over the local one funnels through the pure static
     // `AudiobookPositionResolver.preferRemotePosition(local:remote:)` — "prefer

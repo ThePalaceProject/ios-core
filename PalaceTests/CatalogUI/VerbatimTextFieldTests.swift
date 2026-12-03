@@ -2,8 +2,6 @@
 //  VerbatimTextFieldTests.swift
 //  PalaceTests
 //
-//  PP-5021.
-//
 
 import XCTest
 import SwiftUI

@@ -23,7 +23,7 @@ public protocol TPPBookRegistryProvider: Sendable {
     /// (an announced mutation, a load, a shelf save). It does not fire when the
     /// account-change observer clears the in-memory records: Holds reads this
     /// event as an answered sync, and a new library's first sync must still show
-    /// its placeholder (PP-5468).
+    /// its placeholder.
     var registryDidChangePublisher: AnyPublisher<Void, Never> { get }
     /// Each change of a book's processing flag from `setProcessing`, on the
     /// main queue.
@@ -77,13 +77,13 @@ public protocol TPPBookRegistryProvider: Sendable {
     func flushPendingPositions()
     /// Replaces the stored location without a registry save of its own; the
     /// value reaches disk with the next save. For a refinement of a position
-    /// that `setLocation` has just persisted (PP-5500). No default: a conformer
+    /// that `setLocation` has just persisted. No default: a conformer
     /// that forwarded to `setLocation` would hide a second save from callers.
     func setLocationDeferringSave(_ location: TPPBookLocation?, forIdentifier identifier: String)
     /// `setLocation(_:forIdentifier:)` for a book of the library `account`
     /// names; nil means the selected library. An audiobook keeps playing after
     /// the patron selects another library, and its position is kept in its own
-    /// library's registry file (PP-5578).
+    /// library's registry file.
     func setLocation(_ location: TPPBookLocation?, forIdentifier identifier: String, account: String?)
     /// `setLocationDeferringSave(_:forIdentifier:)` for a book of `account`.
     /// Does nothing when that library's shelf is not the one in memory.
@@ -283,7 +283,7 @@ private final class BoolWithDelay: @unchecked Sendable {
 /// queued on account A executing after the user has switched to account B
 /// still persists to A's registry file — otherwise cross-account
 /// contamination produces the "books downloaded, but opens to 401 re-auth
-/// loop" symptom captured in PP-4129.
+/// loop" symptom.
 ///
 /// `@unchecked Sendable` (Swift 6 `complete`): the facade's only mutable stored
 /// state is `_state` (guarded by `stateLock`) and `syncState` (a self-synchronised
@@ -313,7 +313,7 @@ public class TPPBookRegistry: @unchecked Sendable {
     // MARK: - External dependencies
 
     /// Value-only account scope. The facade reads only `currentAccountID` (synchronously, at every
-    /// mutation dispatch — the PP-4129 capture discipline) and subscribes to
+    /// mutation dispatch — the account-capture discipline) and subscribes to
     /// `accountDidChangePublisher`; no Account/AccountsManager type crosses the boundary.
     private let accountScope: any AccountScopeProviding
     /// The external collaborators (download service, loans fetcher, sideload set,
@@ -342,7 +342,7 @@ public class TPPBookRegistry: @unchecked Sendable {
                 // async load. Without this, MyBooks keeps showing the previous
                 // account's registry for the duration of the load — the user can
                 // tap a book that belongs to the wrong account and trigger
-                // mutations against a mismatched auth context (PP-4129).
+                // mutations against a mismatched auth context.
                 //
                 // CurrentValueSubject is thread-safe; emitting the empty dictionary
                 // on the main thread is the lightest-weight way to force UI readers
@@ -979,7 +979,7 @@ extension TPPBookRegistry: TPPBookRegistryProvider {
 
     // Bookmark/location mutations mirror the addBook pattern in the main class:
     // capture `currentAccount?.uuid` synchronously (so a library switch mid-flight
-    // can't retarget the save to the wrong account — PP-4129), then pass it
+    // can't retarget the save to the wrong account), then pass it
     // through to the collaborator. BookmarkManager performs the in-memory mutation
     // unconditionally and skips save-to-disk when account is nil.
 
@@ -998,7 +998,7 @@ extension TPPBookRegistry: TPPBookRegistryProvider {
         let loadedAccount = loadedAccountID
         bookmarks.flushPendingPositions(loadedAccount: loadedAccount)
         // With per-book files in use, this is where registry.json catches up
-        // with the position files (PP-5507).
+        // with the position files.
         if let loadedAccount { syncEngine.writeSingleFileIfBehind(for: loadedAccount) }
         syncEngine.waitForPendingDiskWrites()
     }

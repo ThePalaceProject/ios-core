@@ -1,9 +1,9 @@
 import Foundation
+import PalaceFeatureFlags
 import Combine
 
 /// List of available Libraries/Accounts to select as patron's primary
 /// when going through Welcome Screen flow.
-// accesslint:disable A11Y.UIKIT.SCREEN_TITLE - Title set in viewDidLoad from datasource.title
 @objc final class TPPAccountList: UIViewController {
 
     private let completion: (Account) -> Void
@@ -29,6 +29,22 @@ import Combine
         super.init(nibName: nil, bundle: nil)
         catalogLoadSubscription = accountsManager.catalogLoadedPublisher
             .sink { [weak self] in self?.catalogDidLoad() }
+    }
+
+    /// The Add Library list, without the libraries in `addedAccountUUIDs` and
+    /// limited by the managed configuration when it restricts them.
+    convenience init(
+        addedAccountUUIDs: Set<String>,
+        accountsManager: AccountsManager,
+        featureFlags: FeatureFlagProviding,
+        completion: @escaping (Account) -> Void
+    ) {
+        self.init(completion: completion, accountsManager: accountsManager)
+        datasource = TPPAccountListDataSource(
+            addLibraryListWith: { accountsManager.accounts() },
+            addedAccountUUIDs: { addedAccountUUIDs },
+            featureFlags: featureFlags
+        )
     }
 
     @available(*, unavailable)

@@ -1,5 +1,5 @@
 # E-teardown-baseline.txt
-# swarm_47883816 work package E — TearDownRequiredLintTests baseline.
+# TearDownRequiredLintTests baseline.
 #
 # Each line is a path RELATIVE TO REPO ROOT (one PalaceTests/... entry per line).
 # Files listed here contain at least one polluter substring
@@ -20,10 +20,10 @@
 #     is encouraged. The list is a shrink-only ratchet.
 #
 # Snapshot date: 2026-06-04. Snapshot generated mechanically by
-# scripts/teardown_baseline.sh (a one-shot in the swarm E transcript).
+# a one-shot script that is not kept in the repo.
 # Lines starting with `#` and blank lines are ignored by the reader.
 #
-# swarm_cd181acd E-shrink (2026-06-04): all 37 prior entries gained
+# Shrink (2026-06-04): all 37 prior entries gained
 # `override func tearDown()` (or were already compliant via inheritance
 # / pre-existing async tearDown). The single retained entry below is a
 # hold-pin so the lint's `testBaselineFileIsLoaded` self-test stays

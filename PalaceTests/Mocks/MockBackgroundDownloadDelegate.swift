@@ -86,6 +86,21 @@ final class MockBackgroundDownloadDelegate: BackgroundDownloadHandlerDelegate {
         return fileUrls[identifier]
     }
 
+    /// Whether each library needs a signed-in patron; unset libraries answer
+    /// nil, as a library whose details are not loaded does.
+    var librariesNeedingSignIn: [String: Bool] = [:]
+
+    func libraryNeedsSignIn(_ accountID: String) -> Bool? {
+        librariesNeedingSignIn[accountID]
+    }
+
+    /// Files under a named library, keyed by `"<account>/<book id>"`.
+    var fileUrlsByAccount: [String: URL] = [:]
+
+    func fileUrl(for book: TPPBook, account: String?) -> URL? {
+        fileUrlsByAccount["\(account ?? "")/\(book.identifier)"]
+    }
+
     func fulfillLCPLicense(fileUrl: URL, forBook book: TPPBook, downloadTask: URLSessionDownloadTask) {
         fulfillLCPCalls.append((fileUrl: fileUrl, book: book))
     }

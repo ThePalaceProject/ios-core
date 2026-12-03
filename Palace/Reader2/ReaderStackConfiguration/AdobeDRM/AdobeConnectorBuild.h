@@ -4,7 +4,7 @@
 //
 //  Reads the Adobe RMSDK build number out of the SDK's own version table so
 //  the hand-assigned `AdobeConnectorGeneration.current` has something
-//  checkable to be validated against (PP-5251).
+//  checkable to be validated against.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

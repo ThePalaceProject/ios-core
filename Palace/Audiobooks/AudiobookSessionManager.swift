@@ -204,7 +204,7 @@ public final class AudiobookSessionManager: ObservableObject {
     /// they drove them when this code was inline here.
     let positionResolver: AudiobookPositionResolver
 
-    private let accountsManager: AccountsManager
+    let accountsManager: AccountsManager
     private let settings: TPPSettings
     /// Reachability is resolved on demand because it's a process-wide
     /// network monitor singleton; the closure makes it overridable in tests
@@ -278,6 +278,10 @@ public final class AudiobookSessionManager: ObservableObject {
     /// `startPlaybackAndSyncPosition`).
     private let readinessTimeout: TimeInterval
 
+    /// Bound on the account-readiness wait in `isUserAuthenticated()`. Nothing
+    /// else bounds that wait: the open monitor only reports a stalled open.
+    let accountReadinessTimeout: TimeInterval
+
     /// PP-5241: recovers the session after iOS resets its media services
     /// (AVError -11819 / `mediaServicesWereResetNotification`). Observes the
     /// injected `NotificationCenter`; this manager is its host. See
@@ -326,6 +330,7 @@ public final class AudiobookSessionManager: ObservableObject {
         readinessProbeFactory: @escaping @MainActor (Player) -> PlaybackReadinessProbing,
         playbackCommandFactory: @escaping @MainActor (Player) -> PlaybackEngineCommanding,
         readinessTimeout: TimeInterval,
+        accountReadinessTimeout: TimeInterval,
         notificationCenter: NotificationCenter,
         overdriveRefulfillStarter: @escaping @MainActor (TPPBook) -> Void,
         showOpenFailureAlert: @escaping @MainActor (TPPBook, [String: Any]) -> Void,
@@ -350,6 +355,7 @@ public final class AudiobookSessionManager: ObservableObject {
         self.readinessProbeFactory = readinessProbeFactory
         self.playbackCommandFactory = playbackCommandFactory
         self.readinessTimeout = readinessTimeout
+        self.accountReadinessTimeout = accountReadinessTimeout
         self.mediaServicesResetRecovery = MediaServicesResetRecovery(notificationCenter: notificationCenter)
         self.overdriveRefulfillStarter = overdriveRefulfillStarter
         self.showOpenFailureAlert = showOpenFailureAlert
@@ -359,7 +365,7 @@ public final class AudiobookSessionManager: ObservableObject {
         self.openMonitor = openMonitor
         self.makeLoader = makeLoader
         Log.info(#file, "AudiobookSessionManager initialized")
-        nowPlayingCoordinator = NowPlayingCoordinator()
+        nowPlayingCoordinator = NowPlayingCoordinator(engineProbe: { [weak self] in self?.nowPlayingEngineReading() })
         // Note: Remote commands are handled by the toolkit's MediaControlPublisher.
         // This manager now owns the full audiobook lifecycle (load → bind → play)
         // directly via AudiobookLoader; no pub/sub handoff is needed.
@@ -396,6 +402,7 @@ public final class AudiobookSessionManager: ObservableObject {
             ToolkitPlayerCommand(player: player)
         },
         readinessTimeout: TimeInterval = 2.0,
+        accountReadinessTimeout: TimeInterval = Account.defaultReadinessTimeout,
         notificationCenter: NotificationCenter = .default,
         overdriveRefulfillStarter: @escaping @MainActor (TPPBook) -> Void = { book in
             AppContainer.production().downloadCenter.startDownload(for: book, withRequest: nil)
@@ -422,6 +429,7 @@ public final class AudiobookSessionManager: ObservableObject {
             readinessProbeFactory: readinessProbeFactory,
             playbackCommandFactory: playbackCommandFactory,
             readinessTimeout: readinessTimeout,
+            accountReadinessTimeout: accountReadinessTimeout,
             notificationCenter: notificationCenter,
             overdriveRefulfillStarter: overdriveRefulfillStarter,
             showOpenFailureAlert: showOpenFailureAlert ?? AudiobookOpenFailureAlert.presenter(bookRegistry: appContainer.bookRegistry, openDependencies: appContainer.bookOpenDependencies),
@@ -490,24 +498,6 @@ public final class AudiobookSessionManager: ObservableObject {
                 }
                 .store(in: &lifecycleCancellables)
         }
-    }
-
-    /// Force-persists the current playback position IF a session is active.
-    /// Called from the background / terminate observers wired in
-    /// `subscribeToAppLifecyclePositionPersistence`. Best-effort and
-    /// non-destructive: when no session is bound it is a pure no-op, so a
-    /// background/terminate during a cold launch (nothing playing) never
-    /// writes a stale position.
-    func persistActivePositionForLifecycleEvent() {
-        guard Self.shouldPersistLifecyclePosition(
-            hasManager: manager != nil,
-            hasBook: currentBook != nil,
-            hasModel: playbackModel != nil
-        ) else { return }
-        // `persistLocation()` force-saves the model's current location,
-        // bypassing the autosave suppression window — identical to the path
-        // the deleted toolkit keeper invoked on background/terminate.
-        playbackModel?.persistLocation()
     }
 
     private func handleRegistryStateChange(identifier: String, state: TPPBookState) {
@@ -1601,41 +1591,6 @@ public final class AudiobookSessionManager: ObservableObject {
         )
     }
 
-    /// Awaits `account.awaitReady()` so nil `Account.details` during cold
-    /// launch is not read as "no auth required" (see
-    /// docs/architecture/account-state-machine.md). The 20s session-manager
-    /// timeout is the only timeout on this path.
-    // `internal` for AudiobookPositionRestoreTests.
-    func isUserAuthenticated() async -> Bool {
-        guard let account = accountsManager.currentAccount else {
-            return Self.missingRegistryRowAuthFallback(libraryID: accountsManager.currentAccountId, hasStoredCredentials: accountsManager.currentUserAccount.hasCredentials())
-        }
-
-        let details: AccountDetails
-        do {
-            details = try await account.awaitReady()
-        } catch {
-            // PP-5135: readiness usually fails because the device is offline.
-            // Fall back to stored credentials (keychain, no network) so a
-            // signed-in patron can play a downloaded book; see
-            // `offlineAuthFallback`.
-            let hasCredentials = accountsManager.userAccount(for: account.uuid).hasCredentials()
-            let authed = Self.offlineAuthFallback(error: error, hasStoredCredentials: hasCredentials)
-            Log.warn(#file, "isUserAuthenticated: awaitReady failed (\(error)) — falling back to stored credentials: hasCredentials=\(hasCredentials) authed=\(authed)")
-            return authed
-        }
-
-        guard let defaultAuth = details.defaultAuth else {
-            return true // No auth required
-        }
-
-        if !defaultAuth.needsAuth {
-            return true
-        }
-
-        return accountsManager.currentUserAccount.hasCredentials()
-    }
-
     /// Internal rather than `private` as a test seam; no test drives it yet
     /// (PP-4951).
     func handleManagerState(_ managerState: AudiobookManagerState) {
@@ -1648,6 +1603,10 @@ public final class AudiobookSessionManager: ObservableObject {
         if let applied = AudiobookPlaybackLifecycleSignal.playState(for: managerState, bookId: bookId) {
             (isPlaying, state) = applied
         }
+
+        // This sink runs on a later main-queue turn than the toolkit's save
+        // of the paused or chapter-end position, so the flush sends that save.
+        postRemotePositionIfSettled(after: managerState, bookId: bookId)
 
         switch managerState {
         case .playbackBegan(let position):
@@ -1922,6 +1881,12 @@ public final class AudiobookSessionManager: ObservableObject {
         isPlaying = false
         state = newState
         playbackStatePublisher.send(state)
+    }
+
+    /// The bound player's state for the Now Playing dry-stream event (code 403).
+    private func nowPlayingEngineReading() -> NowPlayingEngineReading? {
+        guard let player = audiobook?.player else { return nil }
+        return NowPlayingEngineReading(player: player)
     }
 
     private func updateNowPlayingInfo(position: TrackPosition, snapshot: PlaybackSnapshot? = nil) {

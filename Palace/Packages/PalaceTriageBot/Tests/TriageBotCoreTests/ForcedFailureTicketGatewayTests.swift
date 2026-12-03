@@ -2,7 +2,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4808/PP-4813 — the DEBUG-only failure-injection gateway. On a bare
+/// The DEBUG-only failure-injection gateway. On a bare
 /// simulator `canSendMail()` is false, so the real gateways fall back to the
 /// always-succeeding clipboard gateway and the error+retry card (AC-8/9) is
 /// unreachable on-screen. `ForcedFailureTicketGateway` makes submission fail on

@@ -2,7 +2,7 @@
 //  RatingFeedbackPresenterTests.swift
 //  PalaceTests
 //
-//  Tests for the feedback path (PP-4091): it composes to the support address
+//  Tests for the feedback path: it composes to the support address
 //  from the resolved top view controller, and no-ops safely when there is no
 //  presenter — never routing to the App Store.
 //

@@ -5,6 +5,10 @@ name: UI Journeys
 # Not a required check: a path-filtered workflow that is required would wait
 # forever on PRs it skips. The unit-test run and its coverage use the Palace
 # scheme and are unaffected; this lane uses the PalaceUITests scheme.
+# A pull request into develop runs this macOS lane only with the `full-ci`
+# label; pull requests into main, release/* and hotfix/* always run it, and
+# nightly.yml runs it on develop every night. Each run took a macOS runner
+# from a pool of about five on every push.
 on:
   pull_request:
     # Pull requests into a feature/** branch skip this macOS workflow; the
@@ -17,6 +21,7 @@ on:
       - 'Palace.xcodeproj/**'
       - 'ios-audiobooktoolkit'
       - '.github/workflows/ui-journeys.yml'
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 concurrency:
@@ -25,6 +30,7 @@ concurrency:
 
 jobs:
   journeys:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') || github.base_ref == 'main' || startsWith(github.base_ref, 'release/') || startsWith(github.base_ref, 'hotfix/')
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -107,7 +113,9 @@ jobs:
           ' > "$RUNNER_TEMP/palace-sampler.log" 2>&1 &
 
       # Same ad-hoc signing as the unit-test build; the command matches the
-      # one docs/Testing/UI_JOURNEYS.md gives contributors.
+      # one docs/Testing/UI_JOURNEYS.md gives contributors. The accessibility
+      # audit classes record findings for a baseline comparison that this job
+      # does not run yet (docs/Testing/accessibility-audit-coverage.md).
       - name: Build and run the journeys
         shell: bash
         run: |
@@ -123,6 +131,9 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/UIJourneys.xcresult" \
             -collect-test-diagnostics on-failure \
+            -skip-testing:PalaceUITests/AccessibilityAuditTestCase \
+            -skip-testing:PalaceUITests/AccessibilityAuditTests \
+            -skip-testing:PalaceUITests/AccessibilityAuditLargestTextTests \
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGN_IDENTITY=- \
             CODE_SIGN_STYLE=Manual \

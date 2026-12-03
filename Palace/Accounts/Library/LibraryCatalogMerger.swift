@@ -90,11 +90,11 @@ enum LibraryCatalogMerger {
         )
     }
 
-    // MARK: - Feed completeness (PP-5191)
+    // MARK: - Feed completeness
 
     /// Whether a feed is a PARTIAL view of the registry rather than the whole of it.
     ///
-    /// PP-5191. The registry's crawlable endpoint pages at 100 over ~1457 libraries
+    /// The registry's crawlable endpoint pages at 100 over ~1457 libraries
     /// and every page declares the true total in `metadata.numberOfItems`. Nothing
     /// used that: a 100-row page-1 response and a complete 1457-row crawl were
     /// indistinguishable once written to disk, so a partial page could — and did —

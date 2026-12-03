@@ -117,7 +117,7 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
     // MARK: - Durable persistence API
 
     /// Persist a started task so a mid-download kill can be reconciled at launch.
-    /// - Parameter task: the live task, so PP-4986 can stamp `account` onto it as
+    /// - Parameter task: the live task, so `account` is stamped onto it as
     ///   well as into the record. Stamping here keeps the stamp and the record
     ///   reading one value, matching `persistReissuedTask`.
     func persistStartedTask(
@@ -126,21 +126,29 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
         downloadURL: URL,
         account: String,
         expectedBytes: Int64?,
-        stampingAccountOn task: URLSessionDownloadTask? = nil
+        startedWithCredentials: Bool? = nil,
+        stampingAccountOn task: URLSessionDownloadTask? = nil,
+        libraryHosts: Set<String> = []
     ) {
         if let task {
             TaskProvenance.setAccount(account, on: task)
+            TaskProvenance.setStartedWithCredentials(startedWithCredentials, on: task)
         }
-        taskPersistence.record(
+        // `startedURL` is kept only for one of the library's own hosts, and a
+        // later persist for the same library (a transfer retry) never replaces it.
+        let ownLink = EgressHostClassifier { libraryHosts }.role(for: downloadURL) == .libraryService ? downloadURL : nil
+        taskPersistence.upsert(bookID: bookID) { existing in
             PersistedDownloadRecord(
                 bookID: bookID,
                 taskIdentifier: taskIdentifier,
                 downloadURL: downloadURL,
                 account: account,
                 expectedBytes: expectedBytes,
-                startedAt: Date()
+                startedAt: Date(),
+                startedURL: (existing?.account == account ? existing?.startedURL : nil) ?? ownLink,
+                startedWithCredentials: startedWithCredentials
             )
-        )
+        }
     }
 
     /// Persist a task that REPLACES an in-flight one for a book already being
@@ -150,7 +158,7 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
     /// `BackgroundDownloadHandler.startedForAccount` reads the stored account to
     /// pick which library's credential the next re-issue carries, so overwriting
     /// it after a mid-download library switch would send the new library's token
-    /// to the original library's server (PP-4978). The account is carried
+    /// to the original library's server. The account is carried
     /// forward, never invented; with no record it stays empty, which
     /// `startedForAccount` degrades to the current account.
     ///
@@ -164,7 +172,7 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
     ///   fields when the re-issue registers under a different id;
     ///   `followAcquisitionLink` re-registers under the server's OPDS entry id.
     /// - Parameter task: the live re-issued task, stamped with the inherited
-    ///   account (PP-4986). Re-issued tasks never reach
+    ///   account. Re-issued tasks never reach
     ///   `persistStartedTaskRecord`, and an unstamped task makes the retry rebuild
     ///   use whichever library is current. The inherited account is only known
     ///   inside the upsert.
@@ -185,10 +193,11 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
                 Log.info(#file, "Re-issue for \(bookID) found no record to inherit; account will be empty")
                 return ""
             }()
-            // PP-4986: the live task carries the same account the record gets, so
+            // The live task carries the same account the record gets, so
             // the retry rebuild and `startedForAccount` cannot diverge.
             if let task {
                 TaskProvenance.setAccount(inheritedAccount, on: task)
+                TaskProvenance.setStartedWithCredentials(existing?.startedWithCredentials, on: task)
             }
             return PersistedDownloadRecord(
                 bookID: bookID,
@@ -196,7 +205,9 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
                 downloadURL: downloadURL,
                 account: inheritedAccount,
                 expectedBytes: existing?.expectedBytes,
-                startedAt: existing?.startedAt ?? Date()
+                startedAt: existing?.startedAt ?? Date(),
+                startedURL: existing?.startedURL,
+                startedWithCredentials: existing?.startedWithCredentials
             )
         }
     }
@@ -207,8 +218,7 @@ final class DownloadStateManager: DownloadStateManaging, @unchecked Sendable {
     /// `keepRecord` is true when the completion left a task still running — today
     /// only the bearer-token hop, which swaps the fulfilment task for a content
     /// task and resumes it. Such a download has not reached a terminal outcome, so
-    /// retiring its record would hide a live task from launch reconciliation
-    /// (PP-5023).
+    /// retiring its record would hide a live task from launch reconciliation.
     ///
     /// Distinct from `cleanupDownload`, which runs on cancel/delete where no
     /// follow-up can be in flight.

@@ -155,13 +155,14 @@ def test_stable_shard_does_not_use_the_salted_builtin_hash():
 # Balance
 # --------------------------------------------------------------------------
 
-@pytest.mark.parametrize("n", [2, 3, 4])
+@pytest.mark.parametrize("n", [2, 3, 4, 5])
 def test_shards_are_balanced_on_the_committed_timings(n):
     plan = _plan(n)
     load = plan["estimated_seconds"]
     # Longest-first can miss the optimum by at most the largest single unit.
     scale = TIMINGS["class_scale"]
-    biggest = max(max(TIMINGS["classes"].values()) * scale, *TIMINGS["extras"].values())
+    biggest = max(max(TIMINGS["classes"].values()) * scale, *TIMINGS["extras"].values(),
+                  TIMINGS["serial_launch_seconds"])
     assert max(load) - min(load) <= biggest
     assert max(load) <= 1.10 * (sum(load) / n)
 
@@ -174,6 +175,39 @@ def test_balance_uses_the_timings_rather_than_the_hash():
     plan = shards.build_plan(classes + ["TenPrintCoverTests/T"], timings, 4, ["PalaceTests/C39"])
     heavy = {plan["classes"][f"PalaceTests/C{i}"] for i in range(4)}
     assert heavy == {0, 1, 2, 3}, "the four heavy classes must be spread one per shard"
+
+
+def test_the_isolated_classes_share_one_shard_and_its_launch_is_counted():
+    """#1912, #1918, #1922, #1924: the shard with the serial pass ran out of
+    budget. The pass's xcodebuild launch (~250 s) was in no estimate, and with
+    isolated classes spread by class, every shard holding one paid it."""
+    classes = [f"PalaceTests/C{i}" for i in range(40)] + ["PalaceTests/I1", "PalaceTests/I2",
+                                                          "TenPrintCoverTests/T"]
+    timings = {"class_scale": 1.0, "extras": {"streaming-on": 0.0, "packages": 0.0},
+               "serial_launch_seconds": 200.0,
+               "classes": {**{f"C{i}": 20.0 for i in range(40)}, "I1": 5.0, "I2": 5.0}}
+    plan = shards.build_plan(classes, timings, 4, ["PalaceTests/I1", "PalaceTests/I2"])
+    k = plan["classes"]["PalaceTests/I1"]
+    assert plan["classes"]["PalaceTests/I2"] == k, "one serial pass, on one shard"
+    per_shard = [sum(1 for c, s in plan["classes"].items() if s == i and c.startswith("PalaceTests/C"))
+                 for i in range(4)]
+    # 1010 s over 4 shards: the serial shard carries 210 s of serial pass, so it
+    # takes fewer of the 20 s classes than any other shard.
+    assert per_shard[k] < min(n for i, n in enumerate(per_shard) if i != k)
+    assert plan["estimated_seconds"][k] >= 210.0
+    assert max(plan["estimated_seconds"]) - min(plan["estimated_seconds"]) <= 210.0
+    assert shards.shard_classes(plan, k, "serial") == ["PalaceTests/I1", "PalaceTests/I2"]
+
+
+def test_the_committed_plan_puts_every_isolated_class_on_one_shard():
+    plan = _plan(4)
+    assert len({plan["classes"][c] for c in ISOLATED}) == 1
+
+
+def test_regenerated_timings_keep_the_serial_launch_cost():
+    doc = shards.timings_doc([{"A": 1.0}], [1], {"serial_launch_seconds": 260.0})
+    assert doc["serial_launch_seconds"] == 260.0
+    assert shards.timings_doc([{"A": 1.0}], [1], {})["serial_launch_seconds"] == 250.0
 
 
 def test_class_scale_converts_class_seconds_before_extras_are_weighed():
@@ -402,6 +436,28 @@ def test_verify_union_catches_a_missing_shard_report():
     assert any("ran in no shard" in p for p in problems)
 
 
+def test_a_missing_fifth_report_turns_the_gate_red():
+    """Five shards: the gate expects a report from shard 4 too. Four reports
+    covering shards 0-3 are not enough, whatever classes they carry."""
+    timings = {"class_scale": 1.0, "extras": {"streaming-on": 1.0, "packages": 1.0},
+               "classes": {f"C{i}": 10.0 for i in range(25)}}
+    classes = [f"PalaceTests/C{i}" for i in range(25)] + ["TenPrintCoverTests/T"]
+    plan = shards.build_plan(classes, timings, 5, ["PalaceTests/C0"])
+    assert plan["shards"] == 5
+    reports = [_report(plan, k) for k in range(4)]
+    problems = shards.verify_union(plan, reports)
+    assert any("expected one report from each of shards 0..4, got [0, 1, 2, 3]" in p for p in problems)
+    assert shards.verify_union(plan, reports + [_report(plan, 4)]) == []
+
+
+def test_the_workflow_runs_four_shards():
+    """Four, not five: a fifth shard adds a macOS job per run to a queue that
+    is full most of the time; the longer budget gives the headroom instead."""
+    import yaml
+    doc = yaml.safe_load((REPO / ".github/workflows/unit-testing.yml").read_text())
+    assert doc["env"]["UNIT_TEST_SHARDS"] == 4
+
+
 def test_verify_union_catches_a_class_run_twice():
     plan = _small_plan()
     dup = shards.shard_classes(plan, 1, "all")[0]
@@ -441,6 +497,41 @@ def test_class_seconds_sum_both_log_forms_and_skip_the_on_leg():
     assert depth == 1.0
 
 
+# `gh run view --log` names every step "UNKNOWN STEP" on current runners, so the
+# ON leg is found by the env block GitHub prints at the start of its step.
+# Real lines from run 46464747448, shards 0 and 1: the same test once in the main
+# pass and once in the ON leg.
+UNKNOWN_STEP_LOG = "\n".join([
+    'test (shard 0)\tUNKNOWN STEP\t2026-11-30T18:03:13.2663110Z ##[group]Run set -o pipefail',
+    "test (shard 0)\tUNKNOWN STEP\t2026-11-30T18:13:35.8079950Z Test case 'AudiobookSAMLReauthTests.testShouldNotTriggerSAMLReauthForWrongDomain()' passed on 'Clone 1 of iPhone 17 Pro - Palace (4636)' (0.008 seconds)",
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9397500Z ##[group]Run set -euo pipefail',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575240Z env:',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575400Z   UNIT_TEST_SHARDS: 4',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575600Z   MD_APPLE_SDK_ROOT: /Applications/Xcode_26.6.app',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9575820Z   BUILD_CONTEXT: ci',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9576000Z   TEST_RUNNER_PALACE_TEST_LCP_STREAMING: on',
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:47:58.9576240Z ##[endgroup]',
+    "test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:50:20.5952840Z Test Case '-[PalaceTests.AudiobookSAMLReauthTests testShouldNotTriggerSAMLReauthForWrongDomain]' passed (0.026 seconds).",
+    'test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:59:29.3295670Z ##[group]Run mkdir -p snapshot-failures',
+])
+
+
+def test_the_on_leg_is_skipped_when_every_step_is_unknown():
+    secs, depth = shards.class_seconds_from_log(UNKNOWN_STEP_LOG)
+    assert secs == {"AudiobookSAMLReauthTests": 0.008}
+    assert depth == 1.0
+
+
+def test_the_on_leg_ends_at_the_next_step():
+    # A test line from shard 1's main pass, placed after the step that follows
+    # the ON leg: it counts again.
+    later = ("test (shard 1)\tUNKNOWN STEP\t2026-11-30T17:30:28.6098850Z Test case "
+             "'TPPProblemDocumentCacheManagerTests.testClearCachedDoc_nonexistentKey_doesNotCrash()' "
+             "passed on 'Clone 1 of iPhone 17 Pro - Palace (6619)' (0.016 seconds)")
+    secs, _ = shards.class_seconds_from_log(UNKNOWN_STEP_LOG + "\n" + later)
+    assert secs == {"AudiobookSAMLReauthTests": 0.008, "TPPProblemDocumentCacheManagerTests": 0.016}
+
+
 def test_a_retried_run_reports_its_depth():
     retried = LOG + "\n" + LOG.splitlines()[1].replace("failed", "passed")
     _, depth = shards.class_seconds_from_log(retried)
@@ -465,6 +556,7 @@ def test_timings_doc_takes_the_median_and_scales_to_a_typical_run():
 def test_the_committed_timings_file_is_well_formed():
     assert TIMINGS["class_scale"] > 0
     assert set(TIMINGS["extras"]) == set(shards.EXTRAS)
+    assert TIMINGS["serial_launch_seconds"] > 0
     assert len(TIMINGS["classes"]) > 500
     assert len(TIMINGS["runs"]) >= shards.MIN_RUNS
 
@@ -673,6 +765,87 @@ def test_cli_verify_union_exit_codes(tmp_path):
     assert missing.returncode == 1
     none = _cli("verify-union", "--plan", str(tmp_path / "plan.json"))
     assert none.returncode == 1, "no reports at all must fail, not pass vacuously"
+
+
+# --------------------------------------------------------------------------
+# The egress gate: one test case every PalaceTests bundle run appends to itself
+# --------------------------------------------------------------------------
+
+GATE = "PalaceTests/EgressAuditGateCase"
+
+
+def test_the_egress_gate_class_in_a_shard_is_not_foreign_or_executed():
+    plan = _small_plan()
+    r = _report(plan, 0, add=[GATE])
+    assert r["foreign"] == [] and r["missing"] == []
+    assert GATE not in r["executed"]
+    assert r["per_run"] == [GATE]
+
+
+def test_the_egress_gate_in_every_shard_passes_the_union_check():
+    plan = _small_plan()
+    reports = [_report(plan, k, add=[GATE]) for k in range(2)]
+    assert shards.verify_union(plan, reports) == []
+
+
+def test_only_the_named_gate_class_is_exempt():
+    plan = _small_plan()
+    r = _report(plan, 0, add=["PalaceTests/EgressAuditGateCaseLookalike"])
+    assert r["foreign"] == ["PalaceTests/EgressAuditGateCaseLookalike"]
+
+
+def test_a_failing_egress_gate_is_still_a_test_failure_of_the_shard():
+    doc = _tests_doc({"PalaceTests/A": ["Passed"], GATE: ["Failed"]})
+    assert len(shards.final_failures(doc)) == 1
+    assert shards.kill_rerun_candidates(doc)[0] == shards.KILLS_MIXED
+
+
+def test_the_egress_gate_in_the_enumeration_is_not_planned():
+    doc = _enumeration(["PalaceTests/A", "TenPrintCoverTests/T", GATE])
+    assert GATE not in shards.classes_from_enumeration(doc)
+
+
+def test_a_palacetests_shard_without_the_egress_gate_is_warned():
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    assert any(c.startswith("PalaceTests/") for c in mine), "precondition"
+    r = _report(plan, 0)
+    assert r["per_run"] == []
+    assert any("EgressAuditGateCase" in w for w in r["warnings"])
+    assert r["missing"] == [] and r["foreign"] == []
+
+
+def test_a_shard_with_the_egress_gate_or_without_palacetests_has_no_warning():
+    plan = _small_plan()
+    assert _report(plan, 0, add=[GATE])["warnings"] == []
+    only_tenprint = {"testNodes": [{"nodeType": "Test Plan", "name": "Palace", "children": []}]}
+    tp_plan = shards.build_plan(["PalaceTests/A", "TenPrintCoverTests/T"],
+                                {"class_scale": 1.0, "extras": {"streaming-on": 1.0, "packages": 1.0},
+                                 "classes": {"A": 5.0, "T": 5.0}}, 2, [])
+    k = next(k for k in range(2) if shards.shard_classes(tp_plan, k, "all") == ["TenPrintCoverTests/T"])
+    assert shards.verify_shard(tp_plan, k, only_tenprint)["warnings"] == []
+
+
+def test_cli_verify_shard_prints_the_missing_gate_warning_and_passes(tmp_path):
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "tests.json").write_text(json.dumps(_tests_doc({c: ["Passed"] for c in mine})))
+    r = _cli("verify-shard", "--plan", str(tmp_path / "plan.json"), "--shard", "0",
+             "--tests-json", str(tmp_path / "tests.json"), "--out", str(tmp_path / "r.json"))
+    assert r.returncode == 0, r.stdout
+    assert "::warning::" in r.stdout and "EgressAuditGateCase" in r.stdout
+
+
+def test_cli_verify_shard_accepts_the_egress_gate(tmp_path):
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "tests.json").write_text(json.dumps(
+        _tests_doc({**{c: ["Passed"] for c in mine}, GATE: ["Passed"]})))
+    r = _cli("verify-shard", "--plan", str(tmp_path / "plan.json"), "--shard", "0",
+             "--tests-json", str(tmp_path / "tests.json"), "--out", str(tmp_path / "r.json"))
+    assert r.returncode == 0, r.stdout
 
 
 # --------------------------------------------------------------------------
@@ -906,3 +1079,173 @@ def test_the_overhead_command_reads_report_files(tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines()[0].startswith("shard 0: wall 1240s")
+
+
+# --------------------------------------------------------------------------
+# Selected runs: plan_for_selection
+# --------------------------------------------------------------------------
+
+def _counts(classes, n=10):
+    return {c: n for c in classes}
+
+
+def _select(classes, mode="selected", extras=()):
+    return {"mode": mode, "classes": {c: "r" for c in classes}, "extras": list(extras)}
+
+
+def test_plan_for_selection_WithoutASelection_IsTheFullPlan():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED, None)
+    full = _plan(4, classes)
+    assert plan["classes"] == full["classes"] and plan["extras"] == full["extras"]
+    assert plan["mode"] == "full" and plan["enumerated"] == len(classes)
+    assert "fallback" not in plan
+
+
+def test_plan_for_selection_AFullSelection_IsTheFullPlan():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     {"mode": "full", "classes": None})
+    assert plan["classes"] == _plan(4, classes)["classes"] and plan["mode"] == "full"
+
+
+def test_plan_for_selection_PlansExactlyTheSelectedClasses():
+    classes = _realistic_classes()
+    wanted = classes[:30] + [ISOLATED[0]]
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(wanted, extras=["packages"]))
+    assert plan["mode"] == "selected"
+    assert set(plan["classes"]) == set(wanted)
+    assert plan["isolated"] == sorted(set(ISOLATED) & set(wanted)) and ISOLATED[0] in plan["isolated"]
+    assert plan["extras"]["streaming-on"] is None
+    assert 0 <= plan["extras"]["packages"] < plan["shards"]
+    assert plan["enumerated"] == len(classes)
+
+
+def test_plan_for_selection_ASelectedClassNotInTheBundles_FallsBackToFull():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(classes[:3] + ["PalaceTests/NoSuchTests"]))
+    assert plan["mode"] == "full" and "NoSuchTests" in plan["fallback"]
+    assert set(plan["classes"]) == set(classes)
+
+
+def test_plan_for_selection_MoreThanSixtyPercent_FallsBackToFull():
+    classes = _realistic_classes()
+    over = classes[: int(len(classes) * 0.6) + 1]
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED, _select(over))
+    assert plan["mode"] == "full" and "more than 60%" in plan["fallback"]
+    at = classes[: int(len(classes) * 0.6)]
+    assert shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(at))["mode"] == "selected"
+
+
+@pytest.mark.parametrize("sel", [
+    {"mode": "selected", "classes": {}},
+    {"mode": "lint-only", "classes": None},
+    {"mode": "none"},
+    {"mode": "partial", "classes": {"PalaceTests/A": "r"}},
+])
+def test_plan_for_selection_AnUnplannableSelection_FallsBackToFull(sel):
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED, sel)
+    assert plan["mode"] == "full" and plan["fallback"]
+    assert set(plan["classes"]) == set(classes)
+
+
+def test_plan_for_selection_ASmallSelectionRunsOnOneShard():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes, 5), TIMINGS, 4, ISOLATED,
+                                     _select(classes[:5]))
+    assert plan["shards"] == 1 and set(plan["classes"].values()) == {0}
+
+
+def test_plan_for_selection_ShardCountFollowsTheEstimateAndIsCapped():
+    """ceil(estimate / 1200 s), here driven by the per-test overhead alone."""
+    classes = [f"PalaceTests/C{i:03d}" for i in range(400)] + ["TenPrintCoverTests/T"]
+    timings = {"classes": {}, "extras": {}}
+    wanted = classes[:100]
+    for per_class, expected in [(10, 1), (60, 2), (110, 3), (1000, 4)]:
+        plan = shards.plan_for_selection(classes, _counts(classes, per_class), timings, 4, [],
+                                         _select(wanted))
+        assert plan["shards"] == expected, (per_class, plan["estimated_total_seconds"])
+    plan = shards.plan_for_selection(classes, _counts(classes, 1000), timings, 2, [], _select(wanted))
+    assert plan["shards"] == 2
+
+
+def test_plan_for_selection_NeverPlansAShardWithNothingToRun():
+    """A shard with no class would run xcodebuild with no -only-testing filter,
+    which runs the whole bundle."""
+    classes = [f"PalaceTests/C{i}" for i in range(50)] + ["TenPrintCoverTests/T"]
+    timings = {"classes": {}, "extras": {}}    # every class placed by hash
+    for n in range(1, 6):
+        wanted = classes[:n]
+        plan = shards.plan_for_selection(classes, _counts(classes, 20000), timings, 4, [],
+                                         _select(wanted))
+        assert set(plan["classes"].values()) == set(range(plan["shards"])), n
+
+
+def test_plan_for_selection_StillChecksTheIsolatedListAgainstTheWholeEnumeration():
+    classes = _realistic_classes()
+    with pytest.raises(shards.PlanError):
+        shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4,
+                                  ISOLATED + ["PalaceTests/Misspelt"], _select(classes[:3]))
+
+
+def test_plan_for_selection_ALintOnlyRunKeepsItsMode():
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(classes[:4], mode="lint-only"))
+    assert plan["mode"] == "lint-only" and plan["extras"] == {"streaming-on": None, "packages": None}
+
+
+def test_tests_per_class_CountsEnabledTests():
+    doc = _enumeration(["PalaceTests/A", "PalaceTests/B"], methods=3)
+    assert shards.tests_per_class(doc) == {"PalaceTests/A": 3, "PalaceTests/B": 3}
+
+
+def test_cli_plan_WithASelection_WritesASelectedPlan(tmp_path):
+    classes = _realistic_classes()
+    enum = tmp_path / "enum.json"
+    enum.write_text(json.dumps(_enumeration(classes)))
+    selection = tmp_path / "selection.json"
+    selection.write_text(json.dumps(_select(classes[:3])))
+    out = tmp_path / "plan.json"
+    r = subprocess.run([sys.executable, str(SCRIPT), "plan", "--enumeration", str(enum),
+                        "--shards", "4", "--selection", str(selection), "--out", str(out)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    plan = json.loads(out.read_text())
+    assert plan["mode"] == "selected" and set(plan["classes"]) == set(classes[:3])
+    r = subprocess.run([sys.executable, str(SCRIPT), "shards", "--plan", str(out)],
+                       capture_output=True, text=True)
+    assert json.loads(r.stdout) == list(range(plan["shards"]))
+    r = subprocess.run([sys.executable, str(SCRIPT), "extra", "--plan", str(out), "--shard", "0",
+                        "streaming-on"], capture_output=True, text=True)
+    assert r.stdout.strip() == "false"
+
+
+def test_plan_for_selection_APerRunClassInTheSelection_FallsBackToFull():
+    """It is never enumerated, so the planner cannot plan it; full runs more."""
+    classes = _realistic_classes()
+    plan = shards.plan_for_selection(classes, _counts(classes), TIMINGS, 4, ISOLATED,
+                                     _select(classes[:3] + ["PalaceTests/EgressAuditGateCase"]))
+    assert plan["mode"] == "full" and "EgressAuditGateCase" in plan["fallback"]
+
+
+def test_plan_for_selection_AShardHoldingOnlyAnExtraLegIsNotPlanned():
+    """The shard runner refuses a shard with no class, extra or not."""
+    classes = [f"PalaceTests/C{i}" for i in range(50)] + ["TenPrintCoverTests/T"]
+    timings = {"classes": {}, "extras": {"packages": 5000.0, "streaming-on": 5000.0}}
+    plan = shards.plan_for_selection(classes, _counts(classes, 1), timings, 4, [],
+                                     _select(classes[:2], extras=["packages", "streaming-on"]))
+    assert set(plan["classes"].values()) == set(range(plan["shards"]))
+    assert all(k in set(plan["classes"].values()) for k in plan["extras"].values() if k is not None)
+
+
+def test_plan_for_selection_ExactlySixtyPercentIsStillSelected():
+    classes = [f"PalaceTests/C{i}" for i in range(9)] + ["TenPrintCoverTests/T"]
+    timings = {"classes": {}, "extras": {}}
+    at = shards.plan_for_selection(classes, _counts(classes), timings, 4, [], _select(classes[:6]))
+    over = shards.plan_for_selection(classes, _counts(classes), timings, 4, [], _select(classes[:7]))
+    assert at["mode"] == "selected" and over["mode"] == "full"

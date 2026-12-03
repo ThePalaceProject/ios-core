@@ -245,7 +245,7 @@ struct DevRegistryDebuggingRow: View {
     }
 }
 
-/// The MDM Managed App Configuration row (PP-5070): a free-text field taking
+/// The MDM Managed App Configuration row: a free-text field taking
 /// either a registry identifier or an https catalog URL, a status read-out, and
 /// Apply / Forget / Clear buttons.
 ///

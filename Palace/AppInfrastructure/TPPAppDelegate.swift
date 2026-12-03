@@ -71,6 +71,15 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidFinishLaunching(_ application: UIApplication) {
         #if DEBUG
+        // First, so it sees every launch request. On under XCTest too
+        // (`XCTestConfigurationFilePath`), so a unit-test run checks the
+        // requests the host app sends while launching. It never builds the
+        // container, so launch order is unchanged.
+        if EgressAuditing.isRequested(by: ProcessInfo.processInfo.arguments,
+                                      environment: ProcessInfo.processInfo.environment) {
+            EgressAuditing.install(EgressAuditor(knownAccounts: { EgressAuditing.currentKnownAccounts() }))
+        }
+
         // Must run before the first `AppContainer.production()` call so the
         // registry and every session start against the UI test's scenario.
         if ProcessInfo.processInfo.environment[MockBackendLaunchRequest.scenarioKey] != nil {
@@ -413,22 +422,6 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         return false
     }
 
-    func applicationDidBecomeActive(_ application: UIApplication) {
-        // Resume Firebase operations when app becomes active
-        FirebaseManager.shared.applicationDidBecomeActive()
-
-        // Record an app-open for the rating-prompt engagement signals (PP-4087).
-        AppContainer.production().appRatingService.recordSession()
-
-        // Update feature flag cache after Remote Config is refreshed
-        Task {
-            // Small delay to let Remote Config fetch complete
-            try? await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
-            _ = AppContainer.production().featureFlags.isCarPlayEnabled
-        }
-
-    }
-
     func applicationDidEnterBackground(_ application: UIApplication) {
         // Pause Firebase operations when app goes to background
         // This helps prevent the "recursive_mutex lock failed" crash
@@ -450,12 +443,29 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
+        AppTerminationSequence.run(
+            clearCleanExitMarker: { AppContainer.production().cleanExitMarker.markInactive() },
+            cleanUp: terminationCleanUp,
+            exitIfNeeded: {
+                // iPad-on-Mac only: bypass C++ static destructors on normal (Cmd-Q)
+                // termination. exit()'s static-destructor pass faults in Adobe RMSDK's
+                // static recursive_mutex destructor (Crashlytics 9a91840677, all events
+                // iOS_ON_MAC). _exit(0) terminates immediately, skipping atexit handlers
+                // and static destructors. It runs last; never on real iOS devices.
+                if shouldSkipStaticDestructorsOnExit(isiOSAppOnMac: ProcessInfo.processInfo.isiOSAppOnMac) {
+                    _exit(0)
+                }
+            }
+        )
+    }
+
+    private func terminationCleanUp() {
         // Non-Mac Adobe DRM cleanup: clear our cached NYPLADEPT delegate/ref so
         // we don't touch RMSDK during teardown. NOTE: this is a NO-OP on
         // iPad-on-Mac — `isDRMAvailable` is false there, so this branch is
         // skipped. It does NOT protect the iPad-on-Mac recursive_mutex crash
         // (it never destroyed the C++ object anyway). The actual iPad-on-Mac
-        // protection is the `_exit(0)` at the END of this method (Cmd-Q path)
+        // protection is the `_exit(0)` that `applicationWillTerminate` runs last (Cmd-Q path)
         // plus the background-installed atexit interceptor (watchdog path).
         #if FEATURE_DRM_CONNECTOR
         if AdobeCertificate.isDRMAvailable {
@@ -467,16 +477,6 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         AppContainer.production().bookRegistry.flushPendingPositions()
         NotificationCenter.default.removeObserver(self)
         AppContainer.production().reachability.stopMonitoring()
-
-        // iPad-on-Mac only: bypass C++ static destructors on normal (Cmd-Q)
-        // termination. exit()'s static-destructor pass faults in Adobe RMSDK's
-        // static recursive_mutex destructor (Crashlytics 9a91840677, all events
-        // iOS_ON_MAC). _exit(0) terminates immediately, skipping atexit handlers
-        // and static destructors. MUST be the last statement; never runs on real
-        // iOS devices.
-        if shouldSkipStaticDestructorsOnExit(isiOSAppOnMac: ProcessInfo.processInfo.isiOSAppOnMac) {
-            _exit(0)
-        }
     }
 
     internal func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {

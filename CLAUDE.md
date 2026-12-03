@@ -77,7 +77,7 @@ Write for a colleague opening the repo cold, not for tooling. These are enforced
 **Commit bodies.** Optional; at most ~10 lines with the same content as What/Why. No AI trailer. A single `Scope: ...` or `Not done: ...` line is allowed where a local hook asks for it.
 
 **Source comments** (`Palace/`, `PalaceTests/`). Explain why: an invariant, a platform quirk, a non-obvious constraint. The code says what.
-- Allowed references: Jira keys, GitHub PR/issue numbers, Apple docs or radar URLs, `docs/architecture/` pages.
+- Allowed references: GitHub PR/issue numbers, Apple docs or radar URLs, `docs/architecture/` pages. No Jira keys: write the reason itself in the comment (PR titles, PR bodies and commit subjects may still carry keys). The one exception is the `// Known:` marker below.
 - Not allowed: run/campaign IDs, reviewer names or rounds, citations of this file, incident diaries, mutation-run narratives, ALL-CAPS section headings.
 - File headers at most ~10 lines (the check fails at 15). Design essays go in `docs/architecture/` with a link.
 - Test doc comments: one or two lines on the behavior pinned and why it matters.
@@ -86,9 +86,12 @@ Write for a colleague opening the repo cold, not for tooling. These are enforced
 
 ## Documentation
 
-- Search order: this file → `docs/README.md` → the area's `verification-checklist.md` → the ADR → the code.
+- Search order: this file → `docs/README.md` → [`docs/architecture/domain-model.md`](./docs/architecture/domain-model.md) (vocabulary and state machines) → the area's `verification-checklist.md` → the ADR → the code.
+- **Docs anchor to the code.** A doc names types and members, never `File.swift:NNN`. Its claims go in an `<!-- anchors -->` block at the end (`type:`, `member:`, `cases: Enum = a b c`, `test:`); diagrams are Mermaid, and a state diagram may declare `%% transitions: Type.table` or `%% states: Enum` so it is checked against the code. Front matter carries `purpose:`, `read_when:` and `related:`; under the title, a 3-5 line summary, then the body.
+- `scripts/check-doc-references-resolve.py` enforces this on every PR. `--fix` (run by the repo's pre-commit hook, `scripts/git-hooks/pre-commit`, once `scripts/install-git-hooks.sh` is installed) rewrites the mechanical parts from the code: case lists, transition diagrams, clear renames, index rows, shrinking baselines. It never writes prose; a new reducer or critical-path state enum gets a stub in the domain model that you describe before merge.
+- Every PR leaves its area's doc better: update the anchored doc when you change a state, reducer or flow, and fix one stale fact you find.
 - Write a doc only if someone would make a materially worse decision without it: a road not taken, an invisible constraint, a failure whose cause is not recoverable from the diff. Plans, run logs, review dumps and reports on shipped versions do not belong in the tree.
-- Gates: `scripts/check-doc-hygiene.sh` (no process/generated artifacts), `scripts/check-doc-references-resolve.py` (every path a doc names exists), `scripts/check-doc-index-complete.py` (every doc is in its index). Each baselines pre-existing breakage and fails on new breakage.
+- Gates: `scripts/check-doc-hygiene.sh` (no process/generated artifacts), `scripts/check-doc-references-resolve.py` (every path and anchor a doc names exists and matches), `scripts/check-doc-index-complete.py` (every doc is in its index). Each baselines pre-existing breakage and fails on new breakage.
 - A doc you will not maintain is worse than none. Delete it.
 
 ## Project Structure

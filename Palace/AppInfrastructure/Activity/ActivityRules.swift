@@ -2,7 +2,7 @@
 //  ActivityRules.swift
 //  Palace
 //
-//  The decisions behind ActivityPolicy (PP-5508), as pure functions so every
+//  The decisions behind ActivityPolicy, as pure functions so every
 //  cell of the rules table can be tested without a scene or a timer.
 //
 
@@ -56,7 +56,7 @@ struct ActivityState: Equatable, Sendable {
     )
 }
 
-/// Rules from the PP-5508 design.
+/// When the app counts as active and how often its timers run.
 /// Visible means the main scene is active or inactive, or CarPlay is
 /// connected. `.inactive` counts as visible because it covers Control Center,
 /// call banners and the OIDC consent sheet, where the patron returns within

@@ -33,6 +33,7 @@ public final class EmailTicketGateway: NSObject, TicketGateway, @preconcurrency 
     private let supportEmail: String
     private let fallback: TicketGateway?
     private let presenter: @MainActor () -> UIViewController?
+    private let canSendMail: @MainActor () -> Bool
     private var continuation: CheckedContinuation<TicketReceipt, Error>?
 
     /// - Parameters:
@@ -47,22 +48,33 @@ public final class EmailTicketGateway: NSObject, TicketGateway, @preconcurrency 
     public init(
         supportEmail: String = "support@thepalaceproject.org",
         fallback: TicketGateway? = ClipboardTicketGateway(),
-        presenter: @escaping @MainActor () -> UIViewController? = triageBotDefaultPresenter
+        presenter: @escaping @MainActor () -> UIViewController? = triageBotDefaultPresenter,
+        canSendMail: @escaping @MainActor () -> Bool = { MFMailComposeViewController.canSendMail() }
     ) {
         self.supportEmail = supportEmail
         self.fallback = fallback
         self.presenter = presenter
+        self.canSendMail = canSendMail
         super.init()
     }
 
     public func submit(_ draft: TicketDraft) async throws -> TicketReceipt {
-        guard MFMailComposeViewController.canSendMail() else {
+        guard canSendMail() else {
             if let fallback = fallback {
                 return try await fallback.submit(draft)
             }
             throw EmailGatewayError.mailUnavailable
         }
-        guard let presenter = presenter() else {
+        // One composer at a time: a second submit while one is open fails now
+        // instead of replacing the first submit's continuation, which would
+        // then never resume.
+        guard continuation == nil else {
+            throw EmailGatewayError.composerFailed
+        }
+        // A presenter that is already showing something does not present the
+        // composer, and its delegate callback would never come; use the
+        // fallback as if there were no presenter.
+        guard let presenter = presenter(), presenter.presentedViewController == nil else {
             if let fallback = fallback {
                 return try await fallback.submit(draft)
             }
@@ -169,7 +181,7 @@ public enum EmailGatewayError: Error, LocalizedError {
     }
 }
 
-// PP-4808: map each gateway error to a structured SubmissionFailure so the
+// Map each gateway error to a structured SubmissionFailure so the
 // reducer can restore the preview on a cancel and offer recovery on a real
 // failure. `.userCancelled` is the only non-failure; everything else is a
 // transport failure whose description rides along for "Copy details".

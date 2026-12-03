@@ -59,54 +59,31 @@ extension Account {
 
     // MARK: - Readiness Gate
 
-    /// Async readiness gate. Blocks until state transitions to
-    /// `.detailsLoaded(AccountDetails)` or `.detailsFailed(AccountLoadError)`.
-    /// New code that needs `AccountDetails` MUST use this gate; do not
-    /// read `details?` directly outside of documented legacy-tolerant
-    /// sites (Bucket C in the ADR migration plan).
-    ///
-    /// Single-flight per UUID: multiple concurrent callers all unblock
-    /// on the same state transition. AccountsManager single-flights the
-    /// underlying authentication_document fetch.
-    ///
-    /// Cancellation: honors `Task.checkCancellation()`. Cancelling one
-    /// awaiter does NOT abort the load — other awaiters keep going.
-    ///
-    /// - Returns: Resolved `AccountDetails` on success.
-    /// - Throws: `AccountLoadError` on failure; `CancellationError` if
-    ///   the awaiting Task is cancelled.
-    public func awaitReady() async throws -> AccountDetails {
-        // Fast path: already terminal.
-        if let terminal = try Self.resolveTerminal(loadState) {
-            return terminal
-        }
+    /// How long a readiness wait lasts when the caller does not pass its own
+    /// bound: the in-flight authentication-document timeout, after which a
+    /// wedged fetch can be reclaimed and re-driven.
+    static let defaultReadinessTimeout: TimeInterval = AuthDocumentLoader.authDocInflightTimeout
 
-        // Slow path: await the next terminal state via the stream.
-        for await state in stateStream {
-            try Task.checkCancellation()
-            if let terminal = try Self.resolveTerminal(state) {
-                return terminal
-            }
-        }
-        // Stream terminated without resolution — treat as cancellation.
-        throw CancellationError()
-    }
-
-    /// Bounded readiness gate. Identical resolution semantics to
-    /// `awaitReady()` but races the stream against a `timeout`. If the
-    /// account is still non-terminal after `timeout` seconds — e.g. the
-    /// per-UUID `authentication_document` fetch wedged at `.detailsLoading`
-    /// because its network completion was dropped — this throws
-    /// `AccountLoadError.readinessTimedOut(timeout:)` instead of hanging
-    /// forever.
+    /// Async readiness gate. Waits until state transitions to
+    /// `.detailsLoaded(AccountDetails)` or `.detailsFailed(AccountLoadError)`,
+    /// or until `timeout` elapses. New code that needs `AccountDetails` MUST use
+    /// this gate; do not read `details?` directly outside of documented
+    /// legacy-tolerant sites (Bucket C in the ADR migration plan).
+    ///
+    /// Every wait is bounded. An account can stay at `.detailsLoading` when the
+    /// `authentication_document` fetch drops its completion, so an unbounded
+    /// wait would leave the caller (a book open, a bookmark save, CarPlay, a
+    /// sign-in tap) waiting with no error. On timeout this throws
+    /// `AccountLoadError.readinessTimedOut(timeout:)` and the caller takes its
+    /// ordinary failure path.
     ///
     /// The gate itself is NOT reset on timeout: the account stays in its
     /// pre-terminal state so a later drive (`driveCurrentAccountAuthDocIfNeeded`)
     /// can still resolve it, and a caller that owns a retry policy
     /// (`BookRegistrySync.sync`) can `try await` again on the next trigger.
-    /// This is the account-side half of the HelpSpot #18414 self-heal: an
-    /// unbounded `awaitReady()` behind registry-sync was the load-forever /
-    /// empty-My-Books wedge.
+    ///
+    /// Single-flight per UUID: multiple concurrent callers all unblock on the
+    /// same state transition. Cancelling one awaiter does NOT abort the load.
     ///
     /// - Parameter timeout: Seconds to wait for a terminal state. Values
     ///   ≤ 0 mean "fail immediately if not already terminal."
@@ -114,7 +91,7 @@ extension Account {
     /// - Throws: `AccountLoadError.readinessTimedOut(timeout:)` on timeout;
     ///   the account's `AccountLoadError` on failure; `CancellationError`
     ///   if the awaiting Task is cancelled.
-    func awaitReady(timeout: TimeInterval) async throws -> AccountDetails {
+    func awaitReady(timeout: TimeInterval = Account.defaultReadinessTimeout) async throws -> AccountDetails {
         // Fast path: already terminal — never pay the timeout cost.
         if let terminal = try Self.resolveTerminal(loadState) {
             return terminal
@@ -153,9 +130,6 @@ extension Account {
     /// `.detailsLoaded`, throws on `.detailsFailed`/`.detailsEvicted`, and
     /// returns `nil` for the non-terminal states (`.notLoaded`,
     /// `.basicInfoLoaded`, `.detailsLoading`) so the caller keeps waiting.
-    /// Extracted so the bounded and unbounded gates share one source of
-    /// truth for the terminal decision (DRY — a divergence here would let
-    /// one gate resolve on a state the other treats as pending).
     private static func resolveTerminal(_ state: LoadState) throws -> AccountDetails? {
         switch state {
         case .detailsLoaded(let details):
@@ -205,10 +179,11 @@ public enum AccountLoadError: Error, Equatable, Sendable {
     /// tell "no longer current" from "the load pipeline broke".
     case evicted(reason: AccountEvictionReason)
 
-    /// A bounded `awaitReady(timeout:)` gave up before a terminal state,
-    /// typically because a dropped network completion left the account at
-    /// `.detailsLoading`. Callers with a retry policy (registry sync) retry
-    /// on the next trigger; not surfaced to users (HelpSpot #18414).
+    /// `awaitReady(timeout:)` gave up before a terminal state, typically
+    /// because a dropped network completion left the account at
+    /// `.detailsLoading`. Background callers with a retry policy (registry
+    /// sync) retry on the next trigger; patron-initiated callers show their
+    /// ordinary failure so the patron can try again.
     case readinessTimedOut(timeout: TimeInterval)
 }
 

@@ -2,7 +2,7 @@
 //  TPPBookDRMProtectedTests.swift
 //  PalaceTests
 //
-//  PP-4297: Gate copy/paste in the EPUB and PDF readers on a per-book
+//  Gate copy/paste in the EPUB and PDF readers on a per-book
 //  DRM-protected flag. The readers consult `TPPBook.isDRMProtected` to
 //  decide whether the system text-selection edit menu appears on a long-
 //  press. These tests pin the predicate's behavior against every DRM
@@ -81,7 +81,7 @@ final class TPPBookIsDRMProtectedTests: XCTestCase {
     func testIsDRMProtected_trueForLCPEpub() {
         // LCP catalog → LCP license → EPUB. The MIME chain has the LCP
         // license type two levels deep — the predicate must walk the full
-        // indirect chain (cf. PP-4407 acquisition-chain regression).
+        // indirect chain, as Marketplace feeds nest it.
         let epubLeaf = TPPOPDSIndirectAcquisition(
             type: ContentTypeEpubZip,
             indirectAcquisitions: []

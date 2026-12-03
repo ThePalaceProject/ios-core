@@ -1,6 +1,6 @@
 name: Release Gates
 
-# Fires the two release-process gates from the 3.2.0 crash retro (PP-4819) on
+# Fires the two release-process gates from the 3.2.0 crash retro on
 # every PR into `main` — i.e. every release/X.Y.Z and hotfix/X.Y.Z promotion —
 # so a release can't ship while it is missing a crash fix that already landed
 # on develop, or while a crash signature it introduced sits un-triaged on the

@@ -1,11 +1,11 @@
 ---
 name: account-state-machine
+purpose: Why library load state is a state machine kept per library UUID, and how readers wait for it.
+read_when: You read AccountDetails, change Account.LoadState, or change what happens on a library switch.
+related: [domain-model.md]
 type: evolving
 status: active
 created: 2026-05-19
-last_refresh: 2026-05-19
-freshness_window: 365d
-owners: [general]
 description: "Account State Machine — Systemic Fix for the Load-Readiness Race Class"
 ---
 
@@ -20,13 +20,13 @@ description: "Account State Machine — Systemic Fix for the Load-Readiness Race
 
 This ADR proposes:
 
-1. **`Account.LoadState`** enum (`notLoaded → basicInfoLoaded → detailsLoading → detailsLoaded(AccountDetails) | detailsFailed(AccountLoadError)`) as the authoritative readiness signal.
+1. **`Account.LoadState`** enum (`notLoaded → basicInfoLoaded → detailsLoading → detailsLoaded(AccountDetails) | detailsFailed(AccountLoadError)`, plus `detailsEvicted(AccountEvictionReason)` written to the prior library on a library switch) as the authoritative readiness signal.
 2. **`Account.awaitReady() async throws -> AccountDetails`** as the only correct way new code reads `details`.
 3. **`AccountStateStore`** — process-wide external storage keyed by UUID, so the state machine survives Account instance swaps during `loadCatalogs`.
 4. **`Account.stateStream: AsyncStream<LoadState>`** for display-only consumers to observe transitions without polling.
 5. **Mutation-testing strict gate** on `Account.swift`, `AccountsManager.swift`, `AccountStateStore.swift`, and every migrated call site.
 
-Migration is **additive, opportunistic, and swarm-coordinated** across ~15-25 `account.details` reader sites in the 3.2.0 cycle. Legacy `Account.details?` reads keep working alongside `awaitReady()` until each call site is migrated; the API stays dual-track through 3.2.x for tolerant call sites we don't touch.
+Migration is **additive, opportunistic, and coordinated** across ~15-25 `account.details` reader sites in the 3.2.0 cycle. Legacy `Account.details?` reads keep working alongside `awaitReady()` until each call site is migrated; the API stays dual-track through 3.2.x for tolerant call sites we don't touch.
 
 ## Context: the race class
 
@@ -61,7 +61,7 @@ The shape of every previous fix has been the same: detect that we read past nil,
 
 Introduce a state machine on `Account` that makes load-readiness **observable, awaitable, and type-enforced**.
 
-### API surface (as shipped in the PoC)
+### API surface (as shipped, with the later eviction and timeout cases)
 
 ```swift
 extension Account {
@@ -72,6 +72,9 @@ extension Account {
         case detailsLoading
         case detailsLoaded(AccountDetails)
         case detailsFailed(AccountLoadError)
+        /// Written to the prior library's UUID on a library switch.
+        /// Not a load failure; awaiters throw `AccountLoadError.evicted`.
+        case detailsEvicted(AccountEvictionReason)
     }
 
     /// Current load state. Returns `.notLoaded` until AccountsManager
@@ -108,12 +111,23 @@ public enum AccountLoadError: Error, Equatable, Sendable {
     case authDocumentFetchFailed(underlyingDescription: String)
     case malformedAuthDocument(reason: String)
     case accountNotFound(uuid: String)
+    case evicted(reason: AccountEvictionReason)
+    case readinessTimedOut(timeout: TimeInterval)
+}
+
+public enum AccountEvictionReason: Equatable, Sendable {
+    case libraryDeselected(uuid: String)
 }
 ```
 
+`AccountLoadError.evicted` and `.readinessTimedOut` came after the PoC: the
+first with the library-switch eviction marker (`AccountsManager.currentAccount`'s
+setter writes `.detailsEvicted` for the prior UUID), the second with the bounded
+`awaitReady(timeout:)` described in the amendments below.
+
 ### Why state lives in `AccountStateStore`, not on `Account`
 
-**Account instance identity is not stable.** `AccountsManager.account(_ uuid:)` looks up from `accountSets[hash]`, and `loadCatalogs()` **replaces** that array with newly-constructed Account objects from the network response (see `AccountsManager.swift:241` and the F-016 fix `eadfc500c`).
+**Account instance identity is not stable.** `AccountsManager.account(_ uuid:)` looks up from `accountSets[hash]`, and `loadCatalogs()` **replaces** that array with newly-constructed Account objects from the network response (see `AccountRegistryLoader.loadAccountSetsAndAuthDoc` and the F-016 fix `eadfc500c`).
 
 If state lived on the Account instance, the transition from `.detailsLoading → .detailsLoaded` would land on the new instance constructed by `loadCatalogs`, but every consumer holding the old instance from the disk preload would never observe the transition. `awaitReady()` would hang forever.
 
@@ -128,7 +142,8 @@ detailsLoading ──auth doc parse success──────────→ det
 detailsLoading ──auth doc fetch fails────────────→ detailsFailed(Error)
 detailsFailed ──user-initiated retry─────────────→ detailsLoading
 detailsFailed(authDocumentFetchFailed) ──network reconnect──→ detailsLoading
-detailsLoaded ──library reselect / sign-out──────→ notLoaded
+prior account ──library switch (currentAccount set)──→ detailsEvicted(libraryDeselected)
+detailsEvicted ──UUID becomes current again──────→ detailsLoading
 any but detailsLoading/detailsEvicted ──direct loadAuthenticationDocument success──→ detailsLoaded(Details)
 ```
 
@@ -140,13 +155,13 @@ successful load leaves `details` and `loadState` in agreement. It leaves
 finishes or the account becomes current again. This edge is not limited to
 user-initiated retries.
 
-**Invariant:** monotonic forward under the cold-launch path; cycles only on user-initiated retry, library reselect/sign-out, or a network reconnect after a failed fetch (`AuthDocumentLoader.driveCurrentAccountAuthDocAfterReconnect`, PP-5492).
+**Invariant:** monotonic forward under the cold-launch path; cycles only on user-initiated retry, a library switch (eviction, then re-entry), or a network reconnect after a failed fetch (`AuthDocumentLoader.driveCurrentAccountAuthDocAfterReconnect`, PP-5492).
 
 **Single-flight ownership:** `AccountsManager` is responsible for ensuring only one in-flight `fetchAuthDoc(uuid)` per UUID. `Account.awaitReady()` does not enforce single-flight at the gate — it just observes the store's stream. Multiple concurrent `awaitReady()` calls per UUID share the same in-flight fetch via the store's broadcast semantics.
 
 ### Call-site migration policy
 
-The full migration sprint (3.2.0 swarm) covers ~15-25 `account.details`-reader sites. The "60 files" figure in the initial scoping was based on `AccountsManager.shared|currentUserAccount` references, which is a broader surface. Re-measure during architect triage in Phase 1.
+The full migration sprint (3.2.0) covers ~15-25 `account.details`-reader sites. The "60 files" figure in the initial scoping was based on `AccountsManager.shared|currentUserAccount` references, which is a broader surface. Re-measure during architect triage in Phase 1.
 
 Each call site falls into one of four buckets:
 
@@ -157,7 +172,7 @@ Each call site falls into one of four buckets:
 | **C** Tolerant of nil | Analytics, breadcrumbs, error-log userInfo, debug screens | Leave on legacy `details?` API; document the tolerance |
 | **D** Tests | All `PalaceTests` references to `account.details` | Migrate to inject pre-loaded mock state via `AccountStateStore.shared.setState(.detailsLoaded(mockDetails), for: uuid)` |
 
-The architect agent triages every call site into a bucket before the swarm dispatches.
+Every call site is triaged into a bucket before migration work starts.
 
 ### UX contract for Bucket A awaits
 
@@ -165,13 +180,13 @@ The architect agent triages every call site into a bucket before the swarm dispa
 
 | Call site | UX during await | Timeout |
 |---|---|---|
-| Audiobook open (`AudiobookLoader.resolveManifestAndDecryptor`) | Existing audiobook open spinner stays up — already covers the blocking window | Inherit existing 20s session-manager timeout (do not add a second timeout) |
+| Audiobook open (`AudiobookSessionManager.isUserAuthenticated`) | Existing audiobook open spinner stays up — already covers the blocking window | **Bounded 30s** (`accountReadinessTimeout`); a timeout takes the stored-credentials fallback — see PP-5707 amendment |
 | MyBooks borrow trigger | Borrow button enters processing state; row spinner; cancel reverts state | 30s — surface `.borrowFailed` on timeout |
 | `/loans/` URL builder in `BookRegistrySync` | Silent (sync runs in background); registry stays in `.unloaded` until ready | **Bounded 30s** via `awaitReady(timeout:)` — see amendment below (HelpSpot #18414) |
 | `TPPNetworkResponder` SAML reauth | Already has its own reauth modal; await happens before modal presents | 15s — fall through to existing reauth-coordinator path on timeout |
 | FCM push-token registration (`NotificationService.updateToken`) | Silent — runs from a Firebase callback at launch and on library switch; nothing is user-visible and nothing is watching | **Bounded 45s** via `awaitReady(timeout:)` — see amendment below (PP-4958) |
 
-**Single timeout policy:** prefer a caller's own pipeline timeout over stacking a second `withTimeout` on `awaitReady()`. The audiobook open path has a 20s session-manager timeout and inherits it (do not add a second gate). This is a *default*, not an absolute: a call site with **no** enclosing timeout of its own MUST bound its own await (below).
+**Single timeout policy:** prefer a caller's own pipeline timeout over stacking a second `withTimeout` on `awaitReady()`. This is a *default*, not an absolute: a call site with **no** enclosing timeout of its own MUST bound its own await (below). Since PP-5707 the gate itself is bounded, so no call site can wait forever (amendment below).
 
 **Amendment (3.2.3, HelpSpot #18414 — `BookRegistrySync` gets a bounded `awaitReady(timeout:)`).** The `/loans/` URL builder row above originally read "No additional timeout — `BookRegistrySync` already has its own retry policy." Field forensics (#18414) proved that rationale wrong for this one call site: `BookRegistrySync`'s retry policy only re-*triggers* a sync; it does not interrupt an in-flight `awaitReady()`. When the account's `authentication_document` fetch dropped its completion (account stuck at `.detailsLoading`), the **unbounded** `awaitReady()` inside the sync Task hung forever — registry sync never completed, My Books showed empty, and an incidental empty save could then persist over the good on-disk shelf (permanent data loss + a wedged borrow). `BookRegistrySync` therefore now calls `awaitReady(timeout: authReadinessTimeout /* 30s */)` and, on `AccountLoadError.readinessTimedOut`, reverts to `.loaded` so its retry policy drives the next attempt without ever reaching the reconciliation/save block with an empty shelf. This is a deliberate, forensics-driven exception to the "no additional timeout" default — the engineering call is that a background sync with no other timeout must bound its own await rather than risk an unbounded wedge. The code (`BookRegistrySync.authReadinessTimeout`, the `awaitReady(timeout:)` call, and the `.readinessTimedOut` revert) is the source of truth; this table now matches it.
 
@@ -185,6 +200,10 @@ This call site now falls back to `hasCredentials()`, a keychain read needing no 
 
 Following the PP-4958 amendment's principle that readiness failures are routed **by kind**, the credential lookup is scoped to the library uuid captured BEFORE the await, via `accountsManager.userAccount(for:)` rather than `currentUserAccount`. `.evicted` is thrown by exactly the event that also moves `currentAccountId` — a library switch — so a fallback reading the *live* current account would answer with the NEW library's credentials and open the old library's book against them. Scoping to the captured uuid keeps the question "is the patron signed in to the library whose book this is".
 
+**Amendment (PP-5707 — the readiness gate is always bounded).** The census for PP-5707 found nine production call sites using the no-argument `awaitReady()`, which had no deadline: LCP passphrase lookup, bookmark save and delete, CarPlay's auth check, the audiobook open's auth check, sign-in, card creation, the age check, and the hold-notification tap. None had an enclosing timeout. The "20s session-manager timeout" this document cited for the audiobook path does not exist; `AudiobookOpenMonitor` only reports a stalled open. With the account stuck at `.detailsLoading`, each of these waited with no error, and the bookmark save never reached the registry, so the bookmark was lost.
+
+The unbounded form is removed. `awaitReady(timeout:)` defaults to `Account.defaultReadinessTimeout`, which is `AuthDocumentLoader.authDocInflightTimeout` (30s), so a new caller that passes no bound still gets one. Each call site takes an injected bound (tests pass 0) and handles `.readinessTimedOut` on its existing failure path: CarPlay shows its auth-required alert, LCP open fails with the reader's error, the bookmark is saved locally, the audiobook open uses stored credentials, the age check completes `false`, and the notification tap skips navigation and calls the system completion handler. Two paths now show an error where they showed nothing: sign-in reports "Login Failed" with the library-load message, and Sign Up reports the library-load message instead of "sign-up not supported". The two loans-feed helpers on `OPDSFeedService` and `UnifiedOPDSService` had no production caller and were removed.
+
 ### Test strategy
 
 1. **Contract-snapshot tests** for the load order (Phase 1 deliverable, NOT in this PoC). Pin:
@@ -192,7 +211,7 @@ Following the PP-4958 amendment's principle that readiness failures are routed *
    - `loadCatalogs` → `fetchAuthDoc(uuid)` → state[uuid] == `.detailsLoading`
    - Auth doc success → state[uuid] == `.detailsLoaded(Details)`
    - Auth doc failure → state[uuid] == `.detailsFailed(Error)`
-   - Library reselect → state[uuid] == `.notLoaded`
+   - Library switch → state[prior uuid] == `.detailsEvicted(.libraryDeselected)`
 2. **API-level tests** (this PoC, `PalaceTests/Accounts/AccountStateMachineTests.swift`):
    - Initial state is `.notLoaded`
    - `awaitReady()` fast paths on terminal states
@@ -203,7 +222,7 @@ Following the PP-4958 amendment's principle that readiness failures are routed *
 3. **Mutation-testing strict gate** on `Account.swift`, `AccountStateStore.swift`, `AccountsManager.swift` (loadCatalogs changes), and every migrated call site. **Threshold: 50% kill rate** — matches Palace's existing standard, no special elevation needed for this surface.
 4. **Regression repro**: a test constructing the F-016/audiobook scenario (sync preload completes, async details still pending, audiobook borrow path triggered) and asserting `awaitReady()` blocks until details load. This test passing means the audiobook race is unrepresentable in the new API.
 
-### Migration sequence (3.2.0 swarm)
+### Migration sequence (3.2.0)
 
 ```
 Phase 0 (this PoC, complete)
@@ -212,7 +231,7 @@ Phase 0 (this PoC, complete)
   ├── Account.awaitReady() readiness gate
   └── 7 API-level contract tests
 
-Phase 1 — Wiring + Bucket A (5 days, 3 swarm agents in parallel)
+Phase 1 — Wiring + Bucket A (5 days, 3 parallel work streams)
   ├── Wire: AccountsManager.preloadAccountsFromDiskCacheSync calls
   │   AccountStateStore.shared.setState(.basicInfoLoaded, for: uuid)
   ├── Wire: loadCatalogs.fetchAuthDoc transitions through .detailsLoading
@@ -223,7 +242,7 @@ Phase 1 — Wiring + Bucket A (5 days, 3 swarm agents in parallel)
   └── Agent: Network + OPDS (estimated 3-5 call sites)
   After: every critical-path read goes through awaitReady()
 
-Phase 2 — Bucket B (3 days, 2 swarm agents in parallel)
+Phase 2 — Bucket B (3 days, 2 parallel work streams)
   ├── Agent: Settings/Libraries + Account detail UI (estimated 3-5 call sites)
   └── Agent: Reader2 + Holds (estimated 2-3 call sites)
   After: display sites observe state transitions, show skeletons during load
@@ -255,7 +274,7 @@ Phase 3 — Bucket D + Mutation gate (2 days, 1 agent)
 | Risk | Mitigation |
 |---|---|
 | Migration leaves the codebase in a mixed state where some readers use new API, some old | Bucket policy (A migrate, B migrate, C stays) documented; **aspirational lint rule** to warn on new code using `account.details?` outside Bucket C files — needs to be built; if not built before Phase 1, accept silent-drift risk |
-| `awaitReady()` introduces unbounded wait if auth doc fetch hangs | Per-call-site timeout policy documented above; never stack timeouts |
+| `awaitReady()` introduces unbounded wait if auth doc fetch hangs | The gate is bounded by default (PP-5707); call sites inject their bound |
 | State stream backpressure on a hot library-switch loop | AsyncStream defaults to unbounded buffering; if a hot loop emerges, configure `bufferingOldest(1)` so subscribers always get the latest state, not a history |
 | Test surface grows substantially | Phase 0 PoC adds 7 tests (~180 LOC); Phase 1 adds ~10 integration contract tests; Phase 2-3 add per-migrated-site tests. Estimated total: +30-40 new test cases, +10-15% PalaceTests run-time |
 | Account instance swaps during `loadCatalogs` would break per-instance storage | Fixed: state lives in `AccountStateStore` keyed by UUID, decoupled from Account instance identity |
@@ -272,5 +291,14 @@ Phase 3 — Bucket D + Mutation gate (2 days, 1 agent)
 ## Open questions (Phase 1 must resolve)
 
 1. **Single-flight enforcement** lives in `AccountsManager.fetchAuthDoc`, not in `Account.awaitReady`. Phase 1 must verify a single-flight policy when wiring the transition seam. Concretely: if two callers ask for the same UUID's details concurrently while `.detailsLoading`, only one HTTP request fires.
-2. **Library reselect** resets state to `.notLoaded`. Phase 1 must wire this in `AccountsManager.currentAccount = newValue` so awaiters of the previous account get a definitive terminal state (probably `.detailsFailed(.accountNotFound)`) instead of hanging forever on a stream that no longer transitions.
+2. **Library reselect.** Resolved: the `AccountsManager.currentAccount` setter writes `.detailsEvicted(.libraryDeselected)` for the previous UUID, so its awaiters throw `AccountLoadError.evicted` instead of hanging. `.detailsFailed(.accountNotFound)` was not used because it reads as a real 404. Pinned by `AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected` and `AccountStateMachineTests.testDetailsEvicted_libraryDeselected_throwsEvictionError_fromAwaitReady`.
 3. **`Account.details` legacy backing** stays available unchanged — Phase 1 wiring writes to BOTH `Account.details` (legacy backing) AND `AccountStateStore` so Bucket C consumers see no behavior change.
+
+<!-- anchors
+type: Account AccountStateStore AccountsManager AccountLoadError AccountEvictionReason BookRegistrySync NotificationService AudiobookSessionManager
+member: Account.awaitReady Account.loadState Account.stateStream AccountStateStore.setState AccountStateStore.reset AccountsManager.currentAccount
+cases: Account.LoadState = notLoaded basicInfoLoaded detailsLoading detailsLoaded detailsFailed detailsEvicted
+cases: AccountLoadError = authDocumentFetchFailed malformedAuthDocument accountNotFound evicted readinessTimedOut
+cases: AccountEvictionReason = libraryDeselected
+test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
+-->

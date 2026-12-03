@@ -68,8 +68,7 @@ extension Strings {
         // that table's own text byte-for-byte. Three are not —
         // `UnsupportedURL` and `Unexpected Credentials` were never in it, and
         // `SettingsAccountViewControllerInvalidCredentials` deliberately
-        // replaces its old wording (see the note above it). Same class as
-        // PP-5094.
+        // replaces its old wording (see the note above it).
         static let notConnected = NSLocalizedString(
             "NotConnected",
             value: "You are not connected to the internet. Please connect and try again.",
@@ -91,8 +90,8 @@ extension Strings {
         // `DRMError` (PalaceError.swift), whose copy says "Please sign out and
         // sign in again" / "deauthorize a device". That advice fits the
         // borrow-time path and not the sign-in one, where the patron is already
-        // signing in. So the wording differs by entry point, which is what
-        // PP-3649 set out to stop for the error MAPPING. Reconciling the two
+        // signing in. So the wording differs by entry point, which the shared
+        // error MAPPING otherwise avoids. Reconciling the two
         // surfaces is a copy decision, not a localization one; until it is
         // made, these are the sign-in strings and `DRMError` keeps the
         // borrow-time ones.

@@ -9,7 +9,7 @@ import XCTest
 import Combine
 @testable import Palace
 
-/// PP-5473 — screens learn about tab switches from the tab router hub, which
+/// Screens learn about tab switches from the tab router hub, which
 /// reports each change of the registered router's selection once.
 @MainActor
 final class AppTabRouterHubSelectionTests: XCTestCase {

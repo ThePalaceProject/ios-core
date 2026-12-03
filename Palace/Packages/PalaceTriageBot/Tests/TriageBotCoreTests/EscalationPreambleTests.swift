@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4847: the reducer owns a single "Before I file this —" preamble on the
+/// The reducer owns a single "Before I file this —" preamble on the
 /// escalation follow-up question. Corpus prompts must therefore be bare
 /// questions — a prompt that carries its own preamble renders doubled
 /// ("Before I file this — Before I send this to support — which title…").

@@ -243,7 +243,7 @@ final class BookCellModelActionTests: XCTestCase {
                      "Remove must STILL show no alert after a main-queue drain")
     }
 
-    // MARK: - Reader presentation debounce (PP-4116)
+    // MARK: - Reader presentation debounce
     //
     // Rapidly tapping Read used to stack two reader presentations because
     // didSelectRead set isLoading=true then cleared it synchronously, leaving

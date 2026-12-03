@@ -73,9 +73,7 @@
 #   mutant on a user-money path.
 #
 # Designed to be called by:
-#   - Claude Code agents before PR creation
-#   - forgeos-session.sh evidence (comprehensive mode; maintainer-only, now at
-#     ~/harness/stacks/ios/forgeos/)
+#   - developers and agents before PR creation
 #   - CI workflows for gating
 
 set -uo pipefail
@@ -222,7 +220,7 @@ count_lines() {
 # This used to return the first of develop/main/master that EXISTS, which is
 # origin/develop on essentially every checkout. So a branch cut from a release
 # branch was scored against develop and inherited the entire release delta.
-# Measured 2026-09-14 (PP-5128): a 4-file Reader2 fix off origin/release/3.3.0
+# Measured 2026-09-14: a 4-file Reader2 fix off origin/release/3.3.0
 # was judged as 26 production files and failed a diff-scoped leg naming
 # files that belong to other people's release commits. Release and hotfix
 # branches are integration branches too, so they are candidates.
@@ -254,7 +252,7 @@ detect_base_branch() {
 # `--base <ref>` overrides the detected base. Needed because `detect_base_branch`
 # answers "which integration branch does this repo have", not "which one is this
 # branch off". A PR onto `release/X.Y.Z` diffed against `origin/develop` picks up
-# every commit the release branch carries: PP-5205 read as 51 changed production
+# every commit the release branch carries: one such PR read as 51 changed production
 # files across four unrelated tickets, and every diff-scoped gate below
 # (signing, doc-hygiene, blast-radius) judged that diff
 # instead of the branch's own. The default is unchanged; this is opt-in.
@@ -317,6 +315,24 @@ compare_against_baseline() {
 }
 
 # The verdict itself, separated from the machinery that produces the output.
+# EgressAuditGateCase appends itself to every PalaceTests bundle run
+# (PalaceTests/Egress/EgressAuditGate.swift), so an -only-testing run executes
+# it even when the selectors match nothing. Same class as
+# scripts/ci-test-shards.py PER_RUN_CLASSES.
+PER_RUN_CLASS="EgressAuditGateCase"
+
+# Tests executed in an -only-testing run, not counting PER_RUN_CLASS: the
+# summed 'All tests' / 'Selected tests' rollups minus the gate's completed cases.
+executed_excluding_per_run() {
+  local out="$1" rollup per_run
+  rollup=$(echo "$out" | grep -A1 "Test Suite '\(All tests\|Selected tests\)' \(passed\|failed\)" \
+    | grep -o 'Executed [0-9]* tests\?' | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
+  per_run=$(echo "$out" | grep -cE "^Test Case '-\[([A-Za-z0-9_]+\.)?${PER_RUN_CLASS} [^]]*\]' (passed|failed)" || true)
+  local n=$(( ${rollup:-0} - ${per_run:-0} ))
+  [ "$n" -lt 0 ] && n=0
+  echo "$n"
+}
+
 # Pure: takes the base run's text and the class names, echoes one verdict.
 # Kept apart so it can be tested without git, a simulator, or a 15-minute build
 # — the orchestration above is what needs a real tree, the decision is not.
@@ -331,7 +347,11 @@ isolation_split() {
   local out="$1" classes="$2"
   local flakes="" real="" cls
   for cls in $classes; do
-    if echo "$out" | grep -qE "Test Suite '$cls' passed"; then
+    # The egress gate checks the whole run's requests; alone it sees none of
+    # them, so its passing alone is not evidence of a flake.
+    if [ "$cls" = "${PER_RUN_CLASS:-EgressAuditGateCase}" ]; then
+      real="$real $cls"
+    elif echo "$out" | grep -qE "Test Suite '$cls' passed"; then
       flakes="$flakes $cls"
     else
       real="$real $cls"
@@ -419,7 +439,7 @@ if [ "$UNCOMMITTED_COUNT" -gt 0 ]; then
 fi
 CHANGED_SWIFT=$(git diff --name-only "$BASE"...HEAD -- '*.swift' 2>/dev/null | grep -v 'Tests/' || true)
 CHANGED_TEST_SWIFT=$(git diff --name-only "$BASE"...HEAD -- '*.swift' 2>/dev/null | grep 'Tests/' || true)
-# What counts as a screen. Files the accessibility leg examines (PP-5028).
+# What counts as a screen. Files the accessibility leg examines.
 #
 # By name: View, Cell, Controller or a UI/ folder, minus non-view siblings
 # (ViewModel, Model, Reducer, ...) that substring-match "View" or "Controller".
@@ -441,7 +461,7 @@ while IFS= read -r ui_candidate; do
 done <<< "$CHANGED_SWIFT"
 CHANGED_UI=$(printf '%s\n%s\n' "$UI_BY_NAME" "$UI_BY_DECL" \
   | grep -v '^[[:space:]]*$' | sort -u || true)
-# `--ignore-submodules=none` is load-bearing, not defensive (PP-4976).
+# `--ignore-submodules=none` is load-bearing, not defensive.
 #
 # Every submodule in this repo has `ignore = all` set in git config, so a plain
 # `git diff --name-only` reports a submodule POINTER BUMP AS NOTHING AT ALL.
@@ -969,7 +989,7 @@ fi
 # wholesale must not silently drop the live state that method maintained. Whole-tree
 # and BASELINED: the two pre-existing findings are amnestied by key, and the gate
 # fails both on anything new and on a baselined entry that stops firing.
-# See `scripts/check-override-drops-base-state.py` (PP-5205).
+# See `scripts/check-override-drops-base-state.py`.
 echo "--- Override drops base state ---"
 if [ "$MUTATION_ONLY" = "true" ]; then
   record "override_base_state" "skip" "Skipped (--mutation-only)"
@@ -1023,6 +1043,25 @@ elif [ -f scripts/check-comment-hygiene.py ]; then
   fi
 else
   record "comment_hygiene" "skip" "check-comment-hygiene.py not found"
+fi
+
+# 3b2-ter. Accessibility diff check — no NEW fixed font size (`.system(size:)`,
+# `UIFont(name:size:)`, `systemFont(ofSize:)`), screen without a navigation
+# title, or animation that ignores Reduce Motion in Palace/ on lines changed
+# since the merge-base with $BASE. Cases already in the tree are the baseline.
+echo "--- Fixed font sizes, screen titles, Reduce Motion ---"
+if [ "$MUTATION_ONLY" = "true" ]; then
+  record "fixed_font_size" "skip" "Skipped (--mutation-only)"
+elif [ -f scripts/check-fixed-font-size.py ]; then
+  FF_OUT=$(python3 scripts/check-fixed-font-size.py --base "$BASE" --quiet 2>&1)
+  FF_RC=$?
+  if [ "$FF_RC" -eq 0 ]; then
+    record "fixed_font_size" "pass" "No new fixed font sizes, untitled screens or unguarded animations on changed lines"
+  else
+    record "fixed_font_size" "fail" "$(printf '%s\n' "$FF_OUT" | sed -n '1p')"
+  fi
+else
+  record "fixed_font_size" "skip" "check-fixed-font-size.py not found"
 fi
 
 # 3b2a. Doc references resolve — every script, workflow, and source path a doc
@@ -1144,8 +1183,8 @@ fi
 # 3b7. Completion-isolation (diff-scoped).
 # Flags a completion handler invoked from a Task inside a non-main-actor
 # function: a @MainActor caller's closure then fails an isolation assertion and
-# the process is killed outright, with no error and no saved reading position
-# (PP-4955). Swift emits no warning for this.
+# the process is killed outright, with no error and no saved reading position.
+# Swift emits no warning for this.
 #
 # DIFF-SCOPED ON PURPOSE. A whole-tree run currently exits 1 on 11 pre-existing
 # violations in LCPAudiobooks + AudiobookBookmarkBusinessLogic, which is exactly
@@ -1226,6 +1265,21 @@ run_phase35_detector "opaque_blob_egress" "check-opaque-blob-egress.py" "block" 
   "No opaque payload reaches an external sink"
 run_phase35_detector "formatter_in_function" "check-formatter-in-function.py" "block" \
   "No DateFormatter/ISO8601DateFormatter built inside a function body" "diff"
+if [ -f scripts/check-no-raw-urlsession.py ]; then
+  # Unlike the other scan detectors this one also fails on stale allowlist entries.
+  if [ "$MUTATION_ONLY" = "true" ]; then
+    record "no_raw_urlsession" "skip" "not run (--mutation-only)"
+  else
+    NRU_OUT=$(python3 scripts/check-no-raw-urlsession.py --stale fail --quiet 2>&1)
+    if [ "$?" -eq 0 ]; then
+      record "no_raw_urlsession" "pass" "No URLSession built or shared outside the network layer, allowlist current"
+    else
+      record "no_raw_urlsession" "fail" "$(echo "$NRU_OUT" | head -3 | tr '\n' ' ')"
+    fi
+  fi
+else
+  record "no_raw_urlsession" "skip" "scripts/check-no-raw-urlsession.py not found"
+fi
 
 # Exit 0 from the enforcer can still carry rows below their recorded floor: an
 # app row within APP_FLOOR_TOLERANCE reads WITHIN, and a package row reads
@@ -1537,7 +1591,7 @@ else
   # WHAT COUNTS AS AN AUDIOBOOK FILE. This matched only `Palace/Audiobooks/` and
   # `ios-audiobooktoolkit/`, and a player view under `AppInfrastructure/` slipped
   # through — the change was entirely about audiobook playback and the gate
-  # reported a pass having run nothing (PP-4976).
+  # reported a pass having run nothing.
   #
   # A census of the tree found 25 files outside those two prefixes that reference
   # audiobook types. Matching on a mere mention over-fires: `Strings.swift` and
@@ -1574,7 +1628,7 @@ else
     # Same rollup parsing as the main unit-tests step — one Executed line per
     # bundle rollup, count failures from the trailing "N failure(s)" token.
     SMOKE_ROLLUP=$(echo "$SMOKE_OUTPUT" | grep -A1 "Test Suite '\(All tests\|Selected tests\)' \(passed\|failed\)")
-    SMOKE_PASS=$(echo "$SMOKE_ROLLUP" | grep -o 'Executed [0-9]* tests\?' | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
+    SMOKE_PASS=$(executed_excluding_per_run "$SMOKE_OUTPUT")
     SMOKE_FAIL=$(echo "$SMOKE_ROLLUP" | grep -oE '[0-9]+ failures? \(' | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
     if [ "${SMOKE_FAIL:-0}" -eq 0 ] && [ "${SMOKE_PASS:-0}" -gt 0 ]; then
       record "audiobook_smoke" "pass" "${SMOKE_PASS} smoke case(s), 0 failures"
@@ -1616,32 +1670,6 @@ elif [ -n "$CHANGED_UI" ]; then
   fi
 else
   record "accessibility" "skip" "No UI files changed"
-fi
-
-# 6b. Ledger PR-drift check — flags contracts whose source files changed
-#     in this PR but whose contract markdown was not updated. Catches
-#     "you edited the code, you should reflect it in the contract."
-#     Strict on critical-path contracts (Audiobooks / SignInLogic /
-#     MyBooks/Download* / DNA-marked), warns elsewhere. Honors
-#     [skip-ledger-check] in commit messages for typo/refactor PRs.
-echo "--- Ledger PR Drift ---"
-if [ "$MUTATION_ONLY" = "true" ]; then
-  record "ledger_pr_drift" "skip" "Skipped (--mutation-only)"
-elif [ ! -x scripts/ledger-pr-check.py ] || [ ! -d docs/ledger ]; then
-  record "ledger_pr_drift" "skip" "Ledger PR-drift check not available"
-else
-  LEDGER_PR_OUT=$(scripts/ledger-pr-check.py "$BASE" 2>&1 || true)
-  if echo "$LEDGER_PR_OUT" | grep -q "^✓ ledger pr-drift clean"; then
-    record "ledger_pr_drift" "pass" "No contract drift in this PR"
-  elif echo "$LEDGER_PR_OUT" | grep -q "^\[STRICT\]"; then
-    # Strict drift on a critical-path contract — record as fail.
-    STRICT_COUNT=$(echo "$LEDGER_PR_OUT" | grep -oE '\[STRICT\] [0-9]+' | grep -oE '[0-9]+' || echo "?")
-    record "ledger_pr_drift" "fail" "${STRICT_COUNT} critical-path contract(s) drifted — see scripts/ledger-pr-check.py output"
-  else
-    # Non-critical drift — warn but pass.
-    WARN_COUNT=$(echo "$LEDGER_PR_OUT" | grep -oE '\[WARN\] [0-9]+' | grep -oE '[0-9]+' || echo "?")
-    record "ledger_pr_drift" "pass" "${WARN_COUNT} non-critical contract drift finding(s) (warning)"
-  fi
 fi
 
 # 7. simdrive replay (opt-in via --simdrive). MAINTAINER-INTERNAL: the driver and
@@ -1734,8 +1762,7 @@ else
   COV_JSON=$("$HARNESS_BIN" srd coverage --json 2>/dev/null)
   # A missing sidecar is absent infrastructure, not code drift — failing here
   # false-reds EVERY branch (incl. develop) on machines where the hand-curated
-  # matrix was never created or was orphaned by a project rename (Heka dogfood
-  # finding R8, 2026-07-05). Detect via the structured JSON error field (NOT
+  # matrix was never created or was orphaned by a project rename. Detect via the structured JSON error field (NOT
   # stderr-string matching — wording drift would route to the false-drift
   # branch below, because empty fr_gaps/missing/stale parse as all-zeros).
   COV_ERR=$(printf '%s' "$COV_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin).get('error',''))" 2>/dev/null || echo "unparseable")

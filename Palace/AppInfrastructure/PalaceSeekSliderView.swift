@@ -3,7 +3,7 @@
 //  Palace
 //
 //  The audiobook seek scrubber used by `AudiobookMorphingPlayerView`, with its
-//  VoiceOver adjustable action (PP-5280).
+//  VoiceOver adjustable action.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
@@ -25,7 +25,7 @@ import PalaceUtilities
 /// (plus a light seek-commit haptic). The caller supplies `accessibilityLabel`
 /// at the call site.
 ///
-/// VoiceOver (PP-5280): the slider is adjustable. A swipe up or down moves the
+/// VoiceOver: the slider is adjustable. A swipe up or down moves the
 /// position by `forwardStepSeconds` / `backStepSeconds` of the chapter,
 /// clamped to its start and end, and commits through the same path as the end
 /// of a drag, so the player seeks. `spokenValue` renders the value VoiceOver
@@ -191,7 +191,7 @@ struct SeekSliderHold: Equatable {
     }
 
     /// One phase at a time, so a drag cannot coexist with a pending hold that a
-    /// tick or a timer would release out from under the finger (PP-5293).
+    /// tick or a timer would release out from under the finger.
     enum Phase: Equatable {
         case idle
         /// The finger is down; `position` is nil only before its first report.

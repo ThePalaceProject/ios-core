@@ -86,7 +86,7 @@ final class DownloadThrottlingService: @unchecked Sendable {
     private(set) var lastMemoryWarningTask: Task<Void, Never>?
 
     /// The quiet period after the last memory warning before paused
-    /// downloads resume (PP-5587).
+    /// downloads resume.
     static let memoryRecoveryDelay: TimeInterval = 30
 
     private let stateManager: DownloadStateManager
@@ -187,7 +187,7 @@ final class DownloadThrottlingService: @unchecked Sendable {
     // MARK: - Memory warning
 
     /// Pauses non-audiobook downloads for a memory warning, then resumes them
-    /// once `memoryRecoveryDelay` passes with no further warning (PP-5587).
+    /// once `memoryRecoveryDelay` passes with no further warning.
     /// Without the resume they stay paused until the app next becomes active.
     func pauseDownloadsForMemoryWarning() {
         // Cancel now, not inside the Task: a resume that fires before the

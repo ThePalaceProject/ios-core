@@ -4,7 +4,8 @@
 //
 //  Copyright © 2025 The Palace Project. All rights reserved.
 //
-//  Forwarders to `BorrowOperation`, which implements the borrow lifecycle.
+//  Forwarders to `BorrowOperation`, which implements the borrow lifecycle,
+//  and the pending queue's start for a dequeued book.
 //
 
 import Foundation
@@ -12,6 +13,13 @@ import PalaceCatalog
 import PalaceBookModel
 
 extension MyBooksDownloadCenter {
+
+    /// Synchronous accessor for legacy compatibility (@objc, UIKit delegates).
+    /// Reads from SafeDictionary's lock-protected synchronous mirror — no async
+    /// bridging, no semaphores, no data races.
+    @objc func downloadInfo(forBookIdentifier bookIdentifier: String) -> MyBooksDownloadInfo? {
+        stateManager.bookIdentifierToDownloadInfo.syncGet(bookIdentifier)
+    }
 
     // MARK: - Static Forwarders
 
@@ -59,5 +67,12 @@ extension MyBooksDownloadCenter {
         attemptDownload: Bool = false
     ) async throws -> TPPBook {
         try await borrowOperation.borrowAsync(book, attemptDownload: attemptDownload)
+    }
+
+    /// The pending queue's start for a dequeued book (a
+    /// `DownloadQueueOrchestratorDelegate` requirement); see
+    /// `DownloadStartCoordinator.startDownloadAsync(for:withRequest:resumingFrom:)`.
+    func startDownloadAsync(for book: TPPBook, withRequest initedRequest: URLRequest?, resumingFrom state: TPPBookState) async {
+        await startCoordinator.startDownloadAsync(for: book, withRequest: initedRequest, resumingFrom: state)
     }
 }

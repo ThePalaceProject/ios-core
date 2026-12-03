@@ -5,7 +5,7 @@
 //  A decode that screens bytes the app did not write itself, on the runtimes
 //  whose decoder traps on a malformed object key rather than throwing. It
 //  closes the five measured key shapes there; it is not established as a
-//  superset of every input that traps (PP-5412).
+//  superset of every input that traps.
 //
 
 import Foundation

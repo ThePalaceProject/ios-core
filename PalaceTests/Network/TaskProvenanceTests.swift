@@ -2,7 +2,7 @@
 //  TaskProvenanceTests.swift
 //  PalaceTests
 //
-//  PP-4986. `TaskProvenance` exists ONLY because `URLSessionTask.taskDescription`
+//  `TaskProvenance` exists ONLY because `URLSessionTask.taskDescription`
 //  is a shared field: `DownloadTaskPersistence.adoptableTask` has earmarked it for
 //  a book id. If a bare assignment were acceptable there would be no enum at all.
 //
@@ -26,8 +26,8 @@ final class TaskProvenanceTests: XCTestCase {
     // MARK: - The property the type exists for
 
     /// THE regression gate. A second owner writing its own key must not erase the
-    /// account — that erasure would silently reopen the credential leak PP-4986
-    /// closed, with no test failing anywhere.
+    /// account — that erasure would let a 401 retry send the newly selected
+    /// library's token to the original library's server, with no test failing.
     func test_aSecondOwnersKey_doesNotEraseTheAccount() {
         let task = makeTask()
         TaskProvenance.setAccount("urn:uuid:library-a", on: task)
@@ -91,7 +91,7 @@ final class TaskProvenanceTests: XCTestCase {
 
     /// THE hazard `DownloadTaskPersistence`'s caution exists for: a co-tenant
     /// assigning `taskDescription` directly erases the account, silently
-    /// reopening the credential leak PP-4986 closed. Nothing tested this before,
+    /// reopening the cross-library credential leak on retry. Nothing tested this before,
     /// and the "instructed" path was not even writable — `set(_:forKey:)` was
     /// added so the caution can be followed and this can be pinned.
     func test_bareAssignment_erasesTheAccount_whichIsWhyTheCautionExists() {

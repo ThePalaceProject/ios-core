@@ -2,7 +2,7 @@
 //  ChapterScrubberModel.swift
 //  The Palace Project
 //
-//  PP-5006: the pure position model behind the EPUB chapter scrubber.
+//  The pure position model behind the EPUB chapter scrubber.
 //
 //  The scrubber value is a `totalProgression` in `0...1`, labelled with the
 //  chapter it falls inside, so it still works when the TOC is missing. No

@@ -2,7 +2,7 @@
 //  BookDetailViewModel+AuthGate.swift
 //  Palace
 //
-//  The decision behind the detail screen's sign-in gate (PP-5449).
+//  The decision behind the detail screen's sign-in gate.
 //
 
 import Foundation
@@ -46,7 +46,7 @@ extension BookDetailViewModel {
         // fulfillment, no fresh DRM grant) without an intervening sign-in,
         // so re-auth is forced here. HelpSpot 17716 (Cornell SAML).
         // A barcode/PIN borrow goes to the server instead: it may still accept
-        // them, and a refusal opens the sign-in sheet there (PP-5449).
+        // them, and a refusal opens the sign-in sheet there.
         let serverDecides = authDefinition?.isBasic == true && request == .borrow
         let needsReauth = authState == .credentialsStale && !serverDecides
         return needsSignIn || needsReauth

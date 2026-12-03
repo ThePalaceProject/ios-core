@@ -20,13 +20,16 @@ import PalaceFeatureFlags
 /// so a test asserting a flag's default was really asserting whatever Remote
 /// Config value that machine happened to hold. That passes on CI's fresh
 /// simulators, which never fetch, and fails on any device that has run the app
-/// since the flag was switched on (PP-5224).
+/// since the flag was switched on.
 ///
 /// `FirebaseManager` is `final`, so a protocol is the only available seam.
 protocol RemoteConfigProviding: Sendable {
     func fetchAndActivateRemoteConfig() async -> Bool
     func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey, checkingDeviceSpecific: Bool) -> Bool
     func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double
+    /// The server's raw string for `key`, or nil when the value did not come
+    /// from the server (a registered default or an unset key).
+    func remoteStringValue(forKey key: FirebaseManager.RemoteConfigKey) -> String?
     func isEnhancedLoggingEnabled() -> Bool
     func getDeviceInfo() -> [String: String]
     func setUserPropertiesForTargeting()
@@ -200,7 +203,7 @@ final class RemoteFeatureFlags: @unchecked Sendable {
         isFeatureEnabled(.opds2Enabled)
     }
 
-    // The `reset_account_enabled` flag (PP-4282 / HelpSpot 17716) was retired
+    // The `reset_account_enabled` flag (HelpSpot 17716) was retired
     // when the account reset became a permanent Developer Settings feature
     // (initiative init_401f1be1). It no longer gates any UI, so the flag case,
     // its `isResetAccountEnabled` accessor, and the local-override key were
@@ -388,14 +391,14 @@ final class RemoteFeatureFlags: @unchecked Sendable {
     /// Whether the side-loading capability is enabled: the Settings "Side
     /// Loading" import screen and the catalog side-loaded lane. A test-only
     /// feature for exercising the real reader + DRM stack against local files
-    /// with no OPDS feed (PP-2677 / PP-2678 / PP-2679).
+    /// with no OPDS feed.
     ///
     /// Defaults OFF in production. There is NO DEBUG auto-enable; the feature
     /// is turned on explicitly via the dev-menu local override, otherwise it
     /// falls through to the Firebase Remote Config flag (default off).
     ///
     /// Side loading is a test-only capability enabled via the Testing settings
-    /// menu (per PP-2581), so it is OFF by default and turned on explicitly by a
+    /// menu, so it is OFF by default and turned on explicitly by a
     /// tester/QA rather than auto-enabled by build configuration. A build-time
     /// `#if DEBUG` gate would only enable it in local Xcode debug builds anyway
     /// (TestFlight/Release are non-DEBUG), so it would not reach the QA builds
@@ -419,7 +422,7 @@ final class RemoteFeatureFlags: @unchecked Sendable {
         "RemoteFeatureFlags.managedLibraryConfigurationLocalOverride"
 
     /// Whether deploy-time library pre-selection from an MDM's Managed App
-    /// Configuration is enabled (PP-5070 / PP-5217).
+    /// Configuration is enabled.
     ///
     /// **Defaults OFF.** A device with no managed configuration behaves
     /// identically either way, so this is not protecting unmanaged patrons from
@@ -445,7 +448,7 @@ final class RemoteFeatureFlags: @unchecked Sendable {
     /// Config flag when nil. Mirrors the `inAppPlaybackNavLocalOverrideKey` pattern.
     static let lcpAudiobookStreamingLocalOverrideKey = "RemoteFeatureFlags.lcpAudiobookStreamingLocalOverride"
 
-    /// Whether LCP audiobook streaming-from-license is enabled (PP-4957). When
+    /// Whether LCP audiobook streaming-from-license is enabled. When
     /// ON, an LCP audiobook is playable on the `.lcpl` license alone and the
     /// player streams the encrypted audio on demand via the pinned swift-toolkit
     /// fork (3.11.0 + fix-issue-579); when OFF, the app downloads the full
@@ -468,7 +471,7 @@ final class RemoteFeatureFlags: @unchecked Sendable {
         return isFeatureEnabled(.lcpAudiobookStreamingEnabled)
     }
 
-    // MARK: - App Rating (Epic PP-4086)
+    // MARK: - App Rating
 
     /// Master switch for the app-rating prompt. When false, no eligibility
     /// evaluation should proceed. Default ON.
@@ -476,14 +479,15 @@ final class RemoteFeatureFlags: @unchecked Sendable {
         isFeatureEnabled(.appRatingPromptEnabled)
     }
 
-    /// UserDefaults override that lets QA / simdrive force the rating prompt to
-    /// be eligible without meeting the real thresholds or waiting out the
-    /// cooldown. Settable from `TPPDeveloperSettingsTableViewController`. Mirrors
-    /// the `triageBotLocalOverrideKey` pattern.
+    /// UserDefaults override that bypasses every rating-eligibility rule, so the
+    /// gate's screens can be tested on demand. Shown in Developer Settings as
+    /// "Bypass Rating Eligibility". Mirrors the `triageBotLocalOverrideKey`
+    /// pattern. The key keeps its original name so existing test setups still work.
     static let appRatingForceEligibleLocalOverrideKey = "RemoteFeatureFlags.appRatingForceEligibleOverride"
 
-    /// Whether the rating prompt is force-eligible for QA/simdrive. Defaults to
-    /// false; no remote flag — this is a local debug override only.
+    /// Whether the rating prompt bypasses every eligibility rule, for testing the
+    /// gate's screens. Defaults to false; no remote flag, local override only.
+    /// A prompt shown with this on is not evidence that patrons can reach it.
     var isAppRatingForceEligible: Bool {
       defaults.object(forKey: Self.appRatingForceEligibleLocalOverrideKey) as? Bool ?? false
     }
@@ -621,7 +625,7 @@ final class RemoteFeatureFlags: @unchecked Sendable {
 #endif
     }
 
-    // MARK: - EPUB Chapter Scrubber (PP-5006)
+    // MARK: - EPUB Chapter Scrubber
 
     /// UserDefaults key for the chapter-scrubber prototype toggle in the
     /// Testing menu.
@@ -629,7 +633,7 @@ final class RemoteFeatureFlags: @unchecked Sendable {
 
     /// Whether the EPUB reader shows the drag-to-navigate chapter scrubber.
     /// Defaults to false; there is deliberately NO remote flag behind it — this
-    /// is a prototype evaluated from the Testing menu (PP-5006), and shipping it
+    /// is a prototype evaluated from the Testing menu, and shipping it
     /// is a separate decision that would introduce a real flag at that point.
     var isChapterScrubberEnabled: Bool {
         Self.isChapterScrubberEnabled(in: defaults)
@@ -645,11 +649,13 @@ final class RemoteFeatureFlags: @unchecked Sendable {
     }
 
     /// The remote-tunable eligibility thresholds. Any threshold missing or
-    /// non-positive in Remote Config falls back to `RatingConfig.fallback`.
+    /// non-positive in Remote Config falls back to `RatingConfig.fallback`,
+    /// except that the server may set the books threshold to 0.
     var appRatingConfig: RatingConfig {
         RatingConfig(
             minSessions: positiveIntOrFallback(.appRatingMinSessions, RatingConfig.fallback.minSessions),
-            minBooksCompleted: positiveIntOrFallback(.appRatingMinBooksCompleted, RatingConfig.fallback.minBooksCompleted),
+            minBooksCompleted: remoteZeroOrPositiveIntOrFallback(.appRatingMinBooksCompleted,
+                                                                 RatingConfig.fallback.minBooksCompleted),
             cooldownDays: positiveIntOrFallback(.appRatingCooldownDays, RatingConfig.fallback.cooldownDays),
             lifetimePromptCap: positiveIntOrFallback(.appRatingLifetimePromptCap, RatingConfig.fallback.lifetimePromptCap)
         )
@@ -657,11 +663,22 @@ final class RemoteFeatureFlags: @unchecked Sendable {
 
     /// Reads a numeric Remote Config value, returning `fallback` when the value
     /// is absent or non-positive (guards against a mis-set `0` disabling a
-    /// threshold). `minBooksCompleted` is allowed to be as low as 1, never 0,
-    /// so a positive-only guard is correct for every threshold here.
+    /// threshold).
     private func positiveIntOrFallback(_ key: FirebaseManager.RemoteConfigKey, _ fallback: Int) -> Int {
         let value = remoteConfig.getDoubleValue(forKey: key)
         return value > 0 ? Int(value) : fallback
+    }
+
+    /// Like `positiveIntOrFallback`, but also accepts 0 when the server set it.
+    /// Firebase reads an unset key, and a non-numeric server string, as 0 too,
+    /// so a 0 counts only when the server's own string parses as zero.
+    private func remoteZeroOrPositiveIntOrFallback(_ key: FirebaseManager.RemoteConfigKey,
+                                                   _ fallback: Int) -> Int {
+        if let raw = remoteConfig.remoteStringValue(forKey: key),
+           Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)) == 0 {
+            return 0
+        }
+        return positiveIntOrFallback(key, fallback)
     }
 
     // MARK: - Device Info for Targeting

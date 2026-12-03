@@ -9,7 +9,7 @@ import XCTest
 @testable import Palace
 
 /// Tests for AlertModel and its factory methods (retryable / maxRetriesExceeded).
-/// Originally PP-3707 covered the retry factory; expanded here to also lock in
+/// Covers the retry factory, and also locks in
 /// the HalfSheetView branching contract (`secondaryButtonTitle != nil`) and the
 /// destructive-style flag.
 @MainActor

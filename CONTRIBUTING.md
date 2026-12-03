@@ -76,7 +76,6 @@ without failing a run:
   contract-snapshot tests run with the unit tests and do block)
 - Tooling checks (`tooling-checks.yml`: test-quality lint, doc reference,
   index and hygiene checks), which fail the run on a violation
-- Accessibility lint, reported through the ledger (non-blocking)
 
 A red CI run means do not merge, regardless of who opened the PR. GitHub does
 not enforce this: `develop` and `main` have no branch protection, so the rule

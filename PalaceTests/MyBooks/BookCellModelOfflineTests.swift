@@ -1,5 +1,5 @@
 //
-//  PP-4114 (F-063): tapping Download/Reserve offline left a spinner up for ~60s.
+//  F-063: tapping Download/Reserve offline left a spinner up for ~60s.
 //  Pins: an offline pre-flight shows a retryable "No connection" alert without
 //  calling MyBooksDownloadCenter; going offline mid-request clears `isLoading`
 //  and shows the same alert; the alert's retry fires the download once online.
@@ -64,7 +64,7 @@ final class BookCellModelOfflineTests: XCTestCase {
 
     // MARK: - Pre-flight check on tap
 
-    /// PP-4114 root cause #1: tapping Download while offline previously set
+    /// Root cause #1: tapping Download while offline previously set
     /// isLoading=true and fired a doomed URLSession request. We now bail out
     /// before either side effect.
     func testDidSelectDownload_whenOffline_doesNotSetIsLoading() {

@@ -508,14 +508,14 @@ private extension HalfSheetView {
 
     @ViewBuilder
     var borrowingInfoView: some View {
-        if let timeUntil = viewModel.book.getExpirationDate()?.timeUntil() {
+        if let timeRemaining = viewModel.book.loanTimeRemaining() {
             VStack(alignment: .leading) {
                 HStack {
                     Text(DisplayStrings.borrowingFor)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(timeUntil.value) \(timeUntil.unit)")
+                    Text(timeRemaining.displayText)
                         .foregroundStyle(colorScheme == .dark ? Color.palaceSuccessLight : Color.palaceSuccessDark)
                 }
 
@@ -553,7 +553,7 @@ private extension HalfSheetView {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(expirationDate.timeUntil().value) \(expirationDate.timeUntil().unit)")
+                    Text(LoanTimeRemaining(dueDate: expirationDate).displayText)
                         .foregroundStyle(colorScheme == .dark ? Color.palaceSuccessLight : Color.palaceSuccessDark)
                 }
 

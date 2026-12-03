@@ -2,8 +2,8 @@
 //  SettingsSkeletonView.swift
 //  Palace
 //
-//  Skeleton for the Settings screen's MY LIBRARIES section (PP-4797), built on
-//  the unified `Skeleton` primitives (PP-4752). Shown during the brief
+//  Skeleton for the Settings screen's MY LIBRARIES section, built on
+//  the unified `Skeleton` primitives. Shown during the brief
 //  launch-hydration window before the full account catalog materializes, so
 //  the section renders placeholder library rows instead of a blank list that
 //  pops in when hydration completes.
@@ -20,7 +20,7 @@ import SwiftUI
 ///     inner `HStack(spacing: 12)` for logo + text — the same nesting the real
 ///     row has, where `libraryRow` puts the control beside
 ///     `LibraryRowContentView` with no spacing between them.
-///   * Leading selection-control gutter: 44pt. PP-5098 made the control a real
+///   * Leading selection-control gutter: 44pt. The control is a real
 ///     tap target, so the 22pt glyph sits in a `.frame(width: 44, height: 44)`
 ///     — it was a 28pt column while the glyph was decorative, and a skeleton
 ///     still reserving 28 (or adding the outer 12pt spacing on top of it) would
@@ -63,8 +63,8 @@ struct SettingsLibraryRowSkeletonView: View {
 /// The MY LIBRARIES section skeleton: the section header plus a few
 /// placeholder library rows. Rendered inside the Libraries screen's `List` in
 /// place of the real `librariesSection` while
-/// `LibrariesSectionViewModel.isLoading`. (PP-5098 moved the list itself off
-/// the Settings tab; the skeleton travelled with it.)
+/// `LibrariesSectionViewModel.isLoading`. (The list itself lives off the
+/// Settings tab, and the skeleton lives with it.)
 ///
 /// `.accessibilityHidden(true)` follows the established skeleton convention
 /// (Catalog / MyBooks / Account skeletons): the placeholder shapes are not

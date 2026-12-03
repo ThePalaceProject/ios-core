@@ -62,6 +62,42 @@ class TokenRequestTests: XCTestCase {
         XCTAssertEqual(request.password, "pass")
     }
 
+    // MARK: - User-Agent
+
+    /// The app passes its User-Agent in; the package cannot build it.
+    func testExecute_WithUserAgent_SendsIt() async {
+        let tokenURL = URL(string: "https://auth.example.com/token-ua")!
+        let captured = LockIsolated<String?>(nil)
+        HTTPStubURLProtocol.register { request in
+            guard request.url == tokenURL else { return nil }
+            captured.value = request.value(forHTTPHeaderField: "User-Agent")
+            return .init(statusCode: 200, headers: ["Content-Type": "application/json"],
+                         body: Data(#"{"access_token":"t","token_type":"Bearer","expires_in":60}"#.utf8))
+        }
+        let tokenRequest = TokenRequest(url: tokenURL, username: "user", password: "pass",
+                                        userAgent: "Palace/3.5.0 (iOS; 26.4)")
+
+        _ = await tokenRequest.execute(session: URLSession.stubbedSession())
+
+        XCTAssertEqual(captured.value, "Palace/3.5.0 (iOS; 26.4)")
+    }
+
+    func testExecute_WithoutUserAgent_SetsNone() async {
+        let tokenURL = URL(string: "https://auth.example.com/token-no-ua")!
+        let captured = LockIsolated<String?>("unset")
+        HTTPStubURLProtocol.register { request in
+            guard request.url == tokenURL else { return nil }
+            captured.value = request.value(forHTTPHeaderField: "User-Agent")
+            return .init(statusCode: 200, headers: ["Content-Type": "application/json"],
+                         body: Data(#"{"access_token":"t","token_type":"Bearer","expires_in":60}"#.utf8))
+        }
+        let tokenRequest = TokenRequest(url: tokenURL, username: "user", password: "pass")
+
+        _ = await tokenRequest.execute(session: URLSession.stubbedSession())
+
+        XCTAssertNil(captured.value)
+    }
+
     // MARK: - TokenRequest Execute (with stubbed session)
 
     func testExecuteSuccessReturnsToken() async {

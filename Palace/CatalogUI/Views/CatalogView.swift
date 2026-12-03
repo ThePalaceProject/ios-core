@@ -62,7 +62,7 @@ private extension CatalogView {
                 .accessibilityIdentifier(AccessibilityID.Catalog.libraryLogo)
         }
         ToolbarItem(placement: .navigationBarLeading) {
-            // PP-4821: the top-left Palace icon is static branding only. Library
+            // The top-left Palace icon is static branding only. Library
             // switching lives solely in Settings now, so this is a plain image —
             // not a Button — and stays hidden from VoiceOver (no button trait, no
             // "Switch Library" announcement).
@@ -117,7 +117,7 @@ private extension CatalogView {
 
     @ViewBuilder
     private var catalogStateView: some View {
-        // Debug skeleton verification (PP-4797): force the initial-load skeleton
+        // Debug skeleton verification: force the initial-load skeleton
         // regardless of the feed state machine so it can be inspected on the sim
         // in both appearances. No-op in release (DebugSettings.forceSkeletons is
         // a compile-time `false`).
@@ -209,7 +209,7 @@ private extension CatalogView {
         }
     }
 
-    /// Offline state (PP-4578): shown when the catalog load fails because the
+    /// Offline state: shown when the catalog load fails because the
     /// device has no connectivity. Unlike `errorView`, it offers no Reload
     /// (which cannot succeed offline) and instead points the patron to their
     /// downloaded books. The catalog reloads automatically when connectivity
@@ -353,7 +353,7 @@ private extension CatalogView {
     /// Top-level skeleton used during initial load.
     ///
     /// Mirrors `CatalogContentView`'s loaded layout so the first lane lands at
-    /// the same y in both states and does not pop when content arrives (PP-4752):
+    /// the same y in both states and does not pop when content arrives:
     ///   * `CatalogEntryPointsSkeletonView` traces the "All · Ebooks ·
     ///     Audiobooks" segmented selector that renders above the lanes once the
     ///     grouped feed loads (reserving its ~44pt footprint).

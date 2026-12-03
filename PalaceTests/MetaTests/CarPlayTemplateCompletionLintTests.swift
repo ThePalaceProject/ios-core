@@ -2,13 +2,13 @@
 //  CarPlayTemplateCompletionLintTests.swift
 //  PalaceTests
 //
-//  PP-5276: CarPlay template operations go through CarPlayTemplateNavigator.
+//  CarPlay template operations go through CarPlayTemplateNavigator.
 //
 
 import XCTest
 
 /// `CPInterfaceController` raises `NSGenericException` when a template
-/// operation fails and its completion is nil (PP-5276). `CarPlayTemplateNavigator`
+/// operation fails and its completion is nil. `CarPlayTemplateNavigator`
 /// always passes one, so these checks pin that every operation under
 /// `Palace/` goes through it. A direct call elsewhere could omit the
 /// completion (the parameter defaults to nil), which no unit test can observe

@@ -109,6 +109,24 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
     private let accountsManager: any TPPLibraryAccountsProvider & Sendable
     private let networkExecutor: TPPNetworkExecutor
     private let bookRegistry: TPPBookRegistryProvider
+    /// Error channel for registration failures. Injected so tests can observe
+    /// what is filed as a Crashlytics non-fatal.
+    private let errorLogger: any ErrorLogging
+    /// Non-error channel for registration outcomes (success, designed deferral).
+    private let outcomeRecorder: any OutcomeEventRecording
+    /// Deferred registration attempts per account UUID in this process,
+    /// cleared by a confirmed registration.
+    private let deferralLock = NSLock()
+    private var deferralCounts: [String: Int] = [:]
+    /// Set by the first deferral in this launch whose profile request was
+    /// never sent. Guarded by `deferralLock`.
+    private var didReportUnsentProfileFetch = false
+    /// Test seams for the profile fetch and the two device-token requests.
+    /// Nil in production, which uses the account and this service's own
+    /// requests.
+    private let profileFetcherOverride: (@Sendable (Account) async -> ProfileDocumentFetch)?
+    private let tokenExistsCheckOverride: ((String, URL, @escaping (Bool?) -> Void) -> Void)?
+    private let tokenSaverOverride: ((String, URL, @escaping (Bool) -> Void) -> Void)?
 
     /// Guards `authStateSubscription`, `lastObservedAuthState`,
     /// `currentLibraryChangeSubscription` and `signInProgressSubscription`.
@@ -138,6 +156,11 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         self.accountsManager = container.accountsManager
         self.networkExecutor = container.networkExecutor
         self.bookRegistry = container.bookRegistry
+        self.errorLogger = DefaultErrorLogger()
+        self.outcomeRecorder = FirebaseOutcomeEventRecorder()
+        self.profileFetcherOverride = nil
+        self.tokenExistsCheckOverride = nil
+        self.tokenSaverOverride = nil
         self.skipsProductionAuthSubscription = false
         super.init()
 
@@ -176,7 +199,12 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         onAuthStateRetryRequested: @escaping () -> Void,
         accountsManager: (any TPPLibraryAccountsProvider & Sendable)? = nil,
         currentLibraryChanges: AnyPublisher<CurrentLibraryChange, Never>? = nil,
-        signInProgress: AnyPublisher<SignInProgress, Never>? = nil
+        signInProgress: AnyPublisher<SignInProgress, Never>? = nil,
+        errorLogger: (any ErrorLogging)? = nil,
+        outcomeRecorder: (any OutcomeEventRecording)? = nil,
+        profileFetcher: (@Sendable (Account) async -> ProfileDocumentFetch)? = nil,
+        tokenExistsCheck: ((String, URL, @escaping (Bool?) -> Void) -> Void)? = nil,
+        tokenSaver: ((String, URL, @escaping (Bool) -> Void) -> Void)? = nil
     ) {
         // Resolved here rather than as a default argument: default arguments
         // are evaluated at the call site, which can re-enter AppContainer's
@@ -185,6 +213,11 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         self.accountsManager = accountsManager ?? container.accountsManager
         self.networkExecutor = container.networkExecutor
         self.bookRegistry = container.bookRegistry
+        self.errorLogger = errorLogger ?? DefaultErrorLogger()
+        self.outcomeRecorder = outcomeRecorder ?? FirebaseOutcomeEventRecorder()
+        self.profileFetcherOverride = profileFetcher
+        self.tokenExistsCheckOverride = tokenExistsCheck
+        self.tokenSaverOverride = tokenSaver
         self.skipsProductionAuthSubscription = true
         super.init()
 
@@ -309,6 +342,9 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         case residual
         /// The authentication document will not arrive. Report it.
         case report
+        /// The document fetch failed, which is reported where it happens.
+        /// Counts toward the deferral limit.
+        case deferred
     }
 
     static func disposition(forReadinessFailure error: AccountLoadError) -> ReadinessFailureDisposition {
@@ -322,10 +358,84 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
             // Library switch. AuthDocumentLoader re-drives this, and the
             // incoming account registers on its own trigger.
             return .quiet
-        case .authDocumentFetchFailed, .malformedAuthDocument, .accountNotFound:
+        case .authDocumentFetchFailed:
+            // Already filed as 700 where the fetch failed, and the next trigger
+            // retries. Repeated deferrals are filed by `recordDeferral`.
+            return .deferred
+        case .malformedAuthDocument, .accountNotFound:
             // The document genuinely will not arrive for this account.
             return .report
         }
+    }
+
+    /// Deferrals for one account in this process after which registration
+    /// is filed as a failure.
+    static let deferralsBeforeFailure = 3
+
+    /// Records a confirmed registration and ends the account's run of
+    /// deferrals.
+    func recordRegistrationSuccess(accountUUID: String, reason: String) {
+        deferralLock.withLock { deferralCounts[accountUUID] = nil }
+        outcomeRecorder.record(OutcomeEvent(name: "fcm_registration", parameters: [
+            "outcome": "success", "reason": reason, "account_uuid": accountUUID
+        ]))
+    }
+
+    /// A nil profile document while signed in follows a /patrons/me/ failure
+    /// that the profile fetch reports itself, so it counts as a deferral.
+    func recordProfileFetchDeferral(for account: Account, authState: TPPAccountAuthState) {
+        recordDeferral(reason: "profile_fetch_nil", accountUUID: account.uuid, extra: [
+            "auth_state": String(describing: authState),
+            "has_updated_token": String(account.hasUpdatedToken)
+        ])
+    }
+
+    /// A nil profile document whose request was never sent: the stored
+    /// credentials cannot authenticate it and no refresh can repair them.
+    /// Nothing else reports that, so the first one in a launch is filed as
+    /// an error.
+    private func recordUnsentProfileFetchDeferral(for account: Account, authState: TPPAccountAuthState) {
+        recordDeferral(reason: "profile_fetch_not_attempted", accountUUID: account.uuid, extra: [
+            "auth_state": String(describing: authState)
+        ])
+        let isFirst = deferralLock.withLock { () -> Bool in
+            defer { didReportUnsentProfileFetch = true }
+            return !didReportUnsentProfileFetch
+        }
+        guard isFirst else { return }
+        errorLogger.logError(
+            nil,
+            summary: "[FCM_REG] token registration deferred: profile fetch not attempted, credentials cannot authenticate",
+            metadata: ["accountUUID": account.uuid, "authState": String(describing: authState)]
+        )
+    }
+
+    /// Records a designed deferral as an outcome event. The deferral that
+    /// reaches `deferralsBeforeFailure` for one account is filed as an error,
+    /// once, so registration that never succeeds in a session stays visible.
+    private func recordDeferral(reason: String, accountUUID: String, extra: [String: String] = [:]) {
+        let count = deferralLock.withLock { () -> Int in
+            let next = (deferralCounts[accountUUID] ?? 0) + 1
+            deferralCounts[accountUUID] = next
+            return next
+        }
+        var parameters = extra
+        parameters["outcome"] = "deferred"
+        parameters["reason"] = reason
+        parameters["account_uuid"] = accountUUID
+        parameters["attempt"] = String(count)
+        outcomeRecorder.record(OutcomeEvent(name: "fcm_registration", parameters: parameters))
+
+        guard count == Self.deferralsBeforeFailure else { return }
+        errorLogger.logError(
+            nil,
+            summary: "[FCM_REG] token registration failed: deferred repeatedly without success",
+            metadata: [
+                "accountUUID": accountUUID,
+                "deferrals": count,
+                "lastReason": reason
+            ]
+        )
     }
 
     static func sharedService() -> NotificationService {
@@ -500,7 +610,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
                     return
                 case .residual:
                     Log.warn(#file, "[FCM_REG] deferred: account still not ready after \(Self.accountReadinessTimeout)s — auth document wedged")
-                    TPPErrorLogger.logError(
+                    self.errorLogger.logError(
                         nil,
                         summary: "[FCM_REG] token registration deferred: account not ready within timeout",
                         metadata: [
@@ -510,11 +620,15 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
                         ]
                     )
                     return
+                case .deferred:
+                    Log.warn(#file, "[FCM_REG] deferred: account_load_failed — the authentication document fetch failed; the next trigger retries. error=\(error)")
+                    self.recordDeferral(reason: "account_load_failed", accountUUID: account.uuid)
+                    return
                 case .report:
                     break
                 }
                 Log.warn(#file, "[FCM_REG] FAIL: account_load_failed — the authentication document will not arrive, so registration cannot proceed. error=\(error)")
-                TPPErrorLogger.logError(
+                self.errorLogger.logError(
                     nil,
                     summary: "[FCM_REG] token registration deferred: account load failed",
                     metadata: [
@@ -549,7 +663,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
             }
             guard live.details != nil else {
                 Log.warn(#file, "[FCM_REG] FAIL: details_still_nil — the account reported ready but the live instance has no details")
-                TPPErrorLogger.logError(
+                self.errorLogger.logError(
                     nil,
                     summary: "[FCM_REG] token registration deferred: details nil after readiness",
                     metadata: ["accountUUID": account.uuid]
@@ -567,8 +681,21 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
     /// is otherwise unchanged; `self` no longer needs the weak dance because
     /// the awaiting frame holds it.
     private func performTokenRegistration(for account: Account) async {
-        let profileDocument = await account.getProfileDocument()
-        guard let profileDocument else {
+        let fetch: ProfileDocumentFetch
+        if let profileFetcherOverride {
+            fetch = await profileFetcherOverride(account)
+        } else {
+            // Repeated deferrals file their own error, so a 401 here is an outcome.
+            fetch = await account.fetchProfileDocument(unauthorizedIsOutcome: true)
+        }
+        if case .skippedNoProfileURL = fetch {
+            Log.warn(#file, "[FCM_REG] FAIL: no_profile_url — the library has no profile document, so it cannot register for push")
+            outcomeRecorder.record(OutcomeEvent(name: "fcm_registration", parameters: [
+                "outcome": "unsupported", "reason": "no_profile_url", "account_uuid": account.uuid
+            ]))
+            return
+        }
+        guard case .document(let profileDocument) = fetch else {
             // Resolve the auth state for the account this attempt is FOR.
             // Reading `currentUserAccount` here would report the wrong
             // library's state if a switch landed mid-fetch — the same
@@ -593,56 +720,71 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
             // authentication document that had not loaded yet, so this
             // method returned on its first guard without issuing a request.
             // That is now gated by a readiness wait in `updateToken()`, so
-            // reaching here means the profile fetch genuinely failed.
+            // reaching here means the profile fetch genuinely failed; the fetch
+            // reports that failure itself, and this attempt is a deferral.
             Log.warn(#file, "[FCM_REG] FAIL: profile_doc_missing — /patrons/me/ returned nil after the account was ready. Suspect credentials or the network. authState=\(currentAuthState)")
-            TPPErrorLogger.logError(
-                nil,
-                summary: "[FCM_REG] token registration deferred: profile fetch returned nil",
-                metadata: [
-                    // Same key spelling as every sibling non-fatal in this
-                    // file. Support triages these together, and a
-                    // Crashlytics query on `accountUUID` silently missed
-                    // the arms that spelled it `uuid` or omitted it.
-                    "accountUUID": account.uuid,
-                    "authState": String(describing: currentAuthState),
-                    "hasUpdatedToken": account.hasUpdatedToken
-                ]
-            )
+            if case .skippedCredentialsCannotAuthenticate = fetch {
+                recordUnsentProfileFetchDeferral(for: account, authState: currentAuthState)
+            } else {
+                self.recordProfileFetchDeferral(for: account, authState: currentAuthState)
+            }
             return
         }
         guard let endpointHref = profileDocument.linksWith(.deviceRegistration).first?.href,
               let endpointUrl = URL(string: endpointHref)
         else {
             Log.warn(#file, "[FCM_REG] FAIL: device_registration_link_missing — profile doc returned but had no deviceRegistration link. Library may not support push.")
+            outcomeRecorder.record(OutcomeEvent(name: "fcm_registration", parameters: [
+                "outcome": "unsupported", "reason": "device_registration_link_missing", "account_uuid": account.uuid
+            ]))
             return
         }
         Messaging.messaging().token { [weak self] token, error in
-            guard let self else { return }
-            guard let token else {
+            if token == nil {
                 Log.warn(#file, "[FCM_REG] FAIL: fcm_token_unavailable — Firebase Messaging returned no token. error=\(error?.localizedDescription ?? "nil")")
+            }
+            self?.continueRegistration(for: account, token: token, endpointUrl: endpointUrl)
+        }
+    }
+
+    /// The registration steps after Firebase Messaging answers: check the
+    /// token on the Circulation Manager, save it if missing, and record the
+    /// outcome. Internal so each arm can be tested without Firebase.
+    func continueRegistration(for account: Account, token: String?, endpointUrl: URL) {
+        guard let token else {
+            recordDeferral(reason: "fcm_token_unavailable", accountUUID: account.uuid)
+            return
+        }
+        let checkExists = tokenExistsCheckOverride ?? { [weak self] token, url, completion in
+            self?.checkTokenExists(token, endpointUrl: url) { exists, _ in completion(exists) }
+        }
+        let save = tokenSaverOverride ?? { [weak self] token, url, completion in
+            self?.saveToken(token, endpointUrl: url, completion: completion)
+        }
+        checkExists(token, endpointUrl) { [weak self] exists in
+            guard let self else { return }
+            guard let exists = exists else {
+                // Inconclusive (non-200/404 status). Leave flag false so
+                // the next sign-in / account-change observer retries.
+                Log.warn(#file, "[FCM_REG] FAIL: exists_check_inconclusive — token-exists check returned non-200/non-404 (likely 401 or 5xx). Will retry on next sign-in / account-change.")
+                self.recordDeferral(reason: "exists_check_inconclusive", accountUUID: account.uuid)
                 return
             }
-            self.checkTokenExists(token, endpointUrl: endpointUrl) { [weak self] exists, _ in
-                guard let self else { return }
-                guard let exists = exists else {
-                    // Inconclusive (non-200/404 status). Leave flag false so
-                    // the next sign-in / account-change observer retries.
-                    Log.warn(#file, "[FCM_REG] FAIL: exists_check_inconclusive — token-exists check returned non-200/non-404 (likely 401 or 5xx). Will retry on next sign-in / account-change.")
-                    return
-                }
-                if exists {
-                    Log.info(#file, "[FCM_REG] SUCCESS: token_already_registered — CM has the FCM token, no save needed")
-                    self.markTokenRegistered(for: account)
-                } else {
-                    self.saveToken(token, endpointUrl: endpointUrl) { [weak self] succeeded in
-                        guard let self else { return }
-                        guard succeeded else {
-                            Log.warn(#file, "[FCM_REG] FAIL: save_failed — PUT to deviceRegistration endpoint did not return 2xx. CM does not have the token. Will retry on next sign-in / account-change.")
-                            return
-                        }
-                        Log.info(#file, "[FCM_REG] SUCCESS: token_saved — CM accepted the new FCM token (PUT 2xx)")
-                        self.markTokenRegistered(for: account)
+            if exists {
+                Log.info(#file, "[FCM_REG] SUCCESS: token_already_registered — CM has the FCM token, no save needed")
+                self.markTokenRegistered(for: account)
+                self.recordRegistrationSuccess(accountUUID: account.uuid, reason: "token_already_registered")
+            } else {
+                save(token, endpointUrl) { [weak self] succeeded in
+                    guard let self else { return }
+                    guard succeeded else {
+                        Log.warn(#file, "[FCM_REG] FAIL: save_failed — PUT to deviceRegistration endpoint did not return 2xx. CM does not have the token. Will retry on next sign-in / account-change.")
+                        self.recordDeferral(reason: "save_failed", accountUUID: account.uuid)
+                        return
                     }
+                    Log.info(#file, "[FCM_REG] SUCCESS: token_saved — CM accepted the new FCM token (PUT 2xx)")
+                    self.markTokenRegistered(for: account)
+                    self.recordRegistrationSuccess(accountUUID: account.uuid, reason: "token_saved")
                 }
             }
         }
@@ -772,7 +914,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         let isHoldNotification = isHoldRelatedNotification(userInfo)
 
         // Sync to fetch fresh data from server
-        // Uses throttle shared with applicationDidBecomeActive to avoid duplicate syncs
+        // Throttled to avoid duplicate syncs
         // Note: Server may send notifications before OPDS feed reflects availability
         syncWithThrottle { [weak self] errorDocument, newBooks in
             if let errorDocument = errorDocument {
@@ -783,9 +925,10 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
             }
         }
 
-        // Navigate to Holds tab for hold-related notifications. Taps are
-        // user-initiated, so waiting on `awaitReady()` is acceptable; the
-        // decision lives in `decideHoldNavigation(...)` so it is testable.
+        // Navigate to Holds tab for hold-related notifications. The readiness
+        // wait is bounded, so the system completion handler below is always
+        // called; the decision lives in `decideHoldNavigation(...)` so it is
+        // testable.
         if isHoldNotification {
             // Box the non-`Sendable` UNUserNotificationCenter completion handler so
             // it can cross into the `@Sendable @MainActor` navigation Task; it is
@@ -827,7 +970,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         case skipUnsupportedReservations
         /// Skip navigation — no current account.
         case skipNoCurrentAccount
-        /// Skip navigation — awaitReady() failed (e.g. `.detailsFailed`).
+        /// Skip navigation — the readiness wait failed or timed out.
         case skipDetailsFailed
     }
 
@@ -838,17 +981,23 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
     /// account-state check here, then performs side-effecting navigation
     /// on the `.navigate` outcome.
     ///
-    /// - Parameter currentAccount: the account to check; pass
-    ///   `accountsManager.currentAccount` from production.
+    /// - Parameters:
+    ///   - currentAccount: the account to check; pass
+    ///     `accountsManager.currentAccount` from production.
+    ///   - readinessTimeout: bound on the readiness wait. The notification
+    ///     center's completion handler is called only after this returns.
     /// - Returns: navigation outcome; caller performs the actual
     ///   `tabRouterHub.navigate(to: .holds)` side effect on `.navigate`.
-    static func decideHoldNavigation(currentAccount: Account?) async -> HoldNavigationOutcome {
+    static func decideHoldNavigation(
+        currentAccount: Account?,
+        readinessTimeout: TimeInterval = Account.defaultReadinessTimeout
+    ) async -> HoldNavigationOutcome {
         guard let currentAccount = currentAccount else {
             return .skipNoCurrentAccount
         }
         let details: AccountDetails
         do {
-            details = try await currentAccount.awaitReady()
+            details = try await currentAccount.awaitReady(timeout: readinessTimeout)
         } catch {
             return .skipDetailsFailed
         }

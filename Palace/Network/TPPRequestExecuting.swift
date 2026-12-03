@@ -23,7 +23,7 @@ protocol TPPRequestExecuting: Sendable {
     ///   - req: the request to perform.
     ///   - enableTokenRefresh: refresh a near-expiry token before dispatching.
     ///   - accountId: the library this request was BUILT for; `nil` means the
-    ///     currently selected one. PP-4986: a 401 retry rebuilds the request
+    ///     currently selected one. A 401 retry rebuilds the request
     ///     from the account stamped on its task, so a caller that built for
     ///     another library — Settings sign-in and sign-out via
     ///     `TPPSignInBusinessLogic`, `NotificationService.deleteToken(for:)` —
@@ -33,8 +33,8 @@ protocol TPPRequestExecuting: Sendable {
     /// `(NYPLResult<Data>) -> Void` cannot say where it runs: the executor's
     /// sessions use `delegateQueue: nil`, so every completion arrives off the
     /// main actor, while a closure formed in a `@MainActor` context inherits
-    /// that isolation and type-checks anyway. That mismatch is the PP-5299
-    /// crash class, and at a completion call site the only remedies were a hop
+    /// that isolation and type-checks anyway. That mismatch traps at
+    /// runtime, and at a completion call site the only remedies were a hop
     /// the author had to remember or an `@unchecked Sendable` carrier. A
     /// continuation resumes on the awaiting caller's actor, so the hazard is
     /// unrepresentable here rather than merely avoided.

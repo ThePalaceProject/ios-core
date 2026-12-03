@@ -2,7 +2,7 @@
 //  PerBookRegistryModelTests.swift
 //  PalaceTests
 //
-//  PP-5507: seeded random operation sequences over several launches, with a
+//  Seeded random operation sequences over several launches, with a
 //  crash at a random write step, checked against a plain dictionary model of
 //  the shelf after every reload. Fixture: PerBookRegistryTestCase.
 //

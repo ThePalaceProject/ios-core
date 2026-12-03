@@ -9,7 +9,7 @@
 import Foundation
 
 public final class TPPBookContentTypeConverter {
-    /// PP-4161 / F-011: exhaustive — NO `default:` clause. The next enum-case
+    /// F-011: exhaustive — NO `default:` clause. The next enum-case
     /// addition to `TPPBookContentType` must compile-error here so the
     /// conversion stays honest. Do not reintroduce a default arm.
     public static func stringValue(of bookContentType: TPPBookContentType) -> String {

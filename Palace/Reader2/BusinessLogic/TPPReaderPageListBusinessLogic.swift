@@ -5,8 +5,8 @@
 //  Business logic for navigating a publication's print page-list (EPUB
 //  `page-list`). Surfaces the print page boundaries Readium parses into
 //  `publication.pageList`, independent of reflowed reading position. Shared by
-//  the print-page navigation UI (DAISY nav-110, PP-4529) and the "Where am I?"
-//  position report (DAISY nav-310, PP-4527).
+//  the print-page navigation UI (DAISY nav-110) and the "Where am I?"
+//  position report (DAISY nav-310).
 //
 
 import Foundation
@@ -119,7 +119,7 @@ class TPPReaderPageListBusinessLogic {
         return bestIndex
     }
 
-    // MARK: - Current position (DAISY nav-310, PP-4527)
+    // MARK: - Current position (DAISY nav-310)
 
     /// The print page label for the patron's current reading position, or nil.
     ///

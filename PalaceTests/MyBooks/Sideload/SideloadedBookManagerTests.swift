@@ -2,8 +2,8 @@
 //  SideloadedBookManagerTests.swift
 //  PalaceTests
 //
-//  Behaviour coverage for the side-loading import/remove/rehydrate flow
-//  (PP-2677). Drives the real `SideloadedBookManager` against a temp-dir
+//  Behaviour coverage for the side-loading import/remove/rehydrate flow.
+//  Drives the real `SideloadedBookManager` against a temp-dir
 //  `SideloadedBookRegistry`, a `TPPBookRegistryMock`, and a `BookFileManager`
 //  with a temp `directoryProvider` — no singletons, no network.
 //

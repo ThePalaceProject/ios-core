@@ -9,6 +9,8 @@
 import UIKit
 import PalaceBookRegistry
 import PalaceUtilities
+import PalaceLogging
+import PalaceCatalog
 
 extension TPPSignInBusinessLogic {
 
@@ -134,5 +136,51 @@ extension TPPSignInBusinessLogic {
 
             return alert
         }
+    }
+}
+
+// MARK: - Credential validation request
+
+extension TPPSignInBusinessLogic {
+    /// `Basic` credentials for the profile request, from the same values
+    /// sign-in persists. Sent up front because the network layer answers a
+    /// Basic challenge only from the library's own hosts; the URL
+    /// is the profile endpoint this library's authentication document names.
+    /// Sign-out with empty fields uses the stored card of the library being
+    /// signed out; sign-in validates only what was typed.
+    func profileRequestBasicAuthorization(for authType: TPPAuthRequestType) -> String? {
+        var username = capturedBarcode ?? uiDelegate?.username
+        var pin = capturedPin ?? uiDelegate?.pin
+        if authType == .signOut, username?.isEmpty != false {
+            username = userAccount.barcode
+            pin = userAccount.PIN
+        }
+        guard let username, !username.isEmpty,
+              let encoded = "\(username):\(pin ?? "")".data(using: .utf8)?.base64EncodedString() else {
+            return nil
+        }
+        return "Basic \(encoded)"
+    }
+
+    /// Reports a token-based validation request built with no token.
+    func logValidationWithoutAuthToken(_ selectedAuth: AccountDetails.Authentication,
+                                       authTypeStr: String,
+                                       context: String) {
+        Log.info(#file, "Auth token expected, but none is available.")
+        TPPErrorLogger.logError(withCode: .validationWithoutAuthToken,
+                                summary: "Error \(authTypeStr): No token available during OAuth/SAML/OIDC authentication validation",
+                                metadata: [
+                                    "isSAML": selectedAuth.isSaml,
+                                    "isOAuth": selectedAuth.isOauth,
+                                    "isOIDC": selectedAuth.isOidc,
+                                    "context": context,
+                                    "uiDelegate nil?": uiDelegate == nil ? "y" : "n"])
+    }
+
+    /// Metadata reported to Crashlytics when sign-in fails. It carries no
+    /// patron identifier, raw or hashed; `loggableString` drops the
+    /// Authorization header.
+    nonisolated static func signInLoggingContext(request: URLRequest, uiContext: String) -> [String: Any] {
+        ["Request": request.loggableString, "Context": uiContext]
     }
 }

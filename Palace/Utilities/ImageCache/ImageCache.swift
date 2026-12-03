@@ -139,7 +139,7 @@ public nonisolated final class ImageCache: ImageCacheType, @unchecked Sendable {
         memoryRelease: MemoryReleaseCoordinator = .shared
     ) {
         memoryImages = CountedCache(counter: decodedImageBytes)
-        // Compressed data stays on disk only (PP-5583): `memoryImages` already
+        // Compressed data stays on disk only: `memoryImages` already
         // holds the decoded copy, and a disk read is what a miss costs anyway.
         dataCache = GeneralCache<String, Data>(
             cacheName: cacheName,
@@ -185,7 +185,7 @@ public nonisolated final class ImageCache: ImageCacheType, @unchecked Sendable {
     /// disk are not written again, and when every key is on disk the image is
     /// not resized or encoded at all.
     public nonisolated func set(_ image: UIImage, for keys: [String], expiresIn: TimeInterval?) {
-        // A generated placeholder is not stored (PP-5583): read back from disk
+        // A generated placeholder is not stored: read back from disk
         // it loses its mark and outranks the real cover, and kept in memory it
         // answers the next fetch under the cover's key once the network is back.
         guard !image.isGeneratedCoverPlaceholder else { return }
@@ -469,10 +469,10 @@ public nonisolated final class ImageCache: ImageCacheType, @unchecked Sendable {
         processingQueue.isSuspended = false
     }
 
-    /// Bytes of decoded images held in memory now (PP-5509).
+    /// Bytes of decoded images held in memory now.
     var decodedImageBytes: Int { memoryImages.byteCount }
 
-    /// Bytes of compressed image data held in memory now (PP-5509).
+    /// Bytes of compressed image data held in memory now.
     var compressedDataMemoryBytes: Int { dataCache.memoryBytes }
 
     /// Evict decoded in-memory images without touching the compressed disk

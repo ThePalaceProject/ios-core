@@ -37,6 +37,10 @@
 #   * One wall-clock deadline for all of the above, from SHARD_STEP_SECONDS
 #     (the step's timeout-minutes). A recovery phase that would not finish
 #     before it is skipped, so the shard reaches its report (see phase_fits).
+#     Before it, a hard stop ends any xcodebuild still running, escalating to
+#     SIGKILL, and no pass starts after it (see the watchdog).
+#   * The budget does not interrupt a pass that has logged its last suite and
+#     is only saving its results (see the watchdog).
 #   * The simulator template is booted before xcodebuild clones it.
 #
 # Why not xcode-test-optimized.sh: it builds and tests in one `xcodebuild test`
@@ -67,7 +71,7 @@ rm -rf "$OUT/parallel.xcresult" "$OUT/serial.xcresult" "$OUT/rerun.xcresult" "$O
 # bodies of a shard take minutes; the warm-up, xcodebuild's start-up before the
 # first test, the serial pass and the merge are fixed cost per shard, and these
 # lines are what measures it. Each xcodebuild pass adds its own start, end, and
-# first and last test result line (see stamp_tests).
+# first and last test result line (see STAMP_FOLLOW).
 PHASES="$OUT/phases.txt"
 now() { perl -MTime::HiRes=time -e 'printf "%.3f\n", time'; }
 mark() { echo "$1 $(now)" >> "$PHASES"; }
@@ -81,6 +85,14 @@ if ! SIMULATOR_ID=$(python3 "$HERE/reference_toolchain.py" select-sim --profile 
 fi
 python3 "$HERE/reference_toolchain.py" report --profile reference \
     --udid "$SIMULATOR_ID" --configuration Debug --strict
+# xcodebuild starts in the background (see run_xcodebuild), where a
+# non-interactive bash leaves SIGINT ignored; perl restores the default so the
+# budget's SIGINT reaches it. No perl, no interrupt: refuse to run blind.
+PERL="${SHARD_PERL:-/usr/bin/perl}"   # by absolute path; the override is for this script's tests
+if [ ! -x "$PERL" ]; then
+    echo "🔴 ERROR: $PERL is missing on this runner; the shard budget could not interrupt xcodebuild"
+    exit 1
+fi
 WORKERS="${CI_TEST_WORKERS:-2}"
 echo "Shard $SHARD on simulator $SIMULATOR_ID, $WORKERS parallel worker(s)"
 
@@ -146,7 +158,7 @@ SAMPLER=$!
 # Bound the whole shard below the step's timeout-minutes, with SIGINT rather
 # than the runner's SIGKILL: xcodebuild finalizes the result bundle on SIGINT,
 # so a wedged run still uploads its spindumps and the tests that did finish.
-SHARD_BUDGET_SECONDS="${SHARD_BUDGET_SECONDS:-1800}"
+SHARD_BUDGET_SECONDS="${SHARD_BUDGET_SECONDS:-2100}"
 BUDGET_MARK="$OUT/budget-exceeded"  # written before the interrupt; see interrupted below
 
 # One wall-clock deadline for the whole script, derived from the step's
@@ -160,7 +172,7 @@ BUDGET_MARK="$OUT/budget-exceeded"  # written before the interrupt; see interrup
 # step's timeout-minutes in seconds, and the reserve is what the report, the
 # memory summary and the uploads after the step need. SHARD_START is read at
 # the top of the script, so the simulator warm-up spends this budget too.
-SHARD_STEP_SECONDS="${SHARD_STEP_SECONDS:-2400}"
+SHARD_STEP_SECONDS="${SHARD_STEP_SECONDS:-2700}"
 SHARD_REPORT_RESERVE_SECONDS="${SHARD_REPORT_RESERVE_SECONDS:-180}"
 SHARD_DEADLINE=$(( SHARD_START + SHARD_STEP_SECONDS - SHARD_REPORT_RESERVE_SECONDS ))
 # Observed phase costs, from the runs each recovery path came from: a relaunch
@@ -177,12 +189,74 @@ phase_fits() {  # $1 = seconds the phase needs, $2 = what it is -> 0 when it fit
     echo "::warning title=Recovery phase skipped at the step deadline::shard $SHARD: $what needs about ${needed}s and ${remaining}s of the ${SHARD_STEP_SECONDS}s step budget remain. Skipping it so the shard writes its report instead of being killed mid-flight; re-run the shard."
     return 1
 }
+# The watchdog, in two stages.
+#
+# At the budget it interrupts the pass that is running, unless that pass has
+# already logged its last test suite ("Test Suite 'Selected tests' passed|failed",
+# which only a serial pass prints): it is saving its bundle and coverage, and an
+# interrupt then sets aside a pass whose every test ran (#1922: 11 s after the
+# line; #1918: 17 s). Such a pass gets up to SHARD_FINISH_GRACE_SECONDS to end on
+# its own. A pass with no such line is interrupted at the budget as before.
+#
+# At the hard stop it ends whatever xcodebuild still runs: SIGINT, then SIGTERM,
+# then SIGKILL, each only if one is still alive. On #1923 shard 2, xcodebuild
+# kept testing for 5 minutes after the budget's SIGINT, and GitHub's step timeout
+# killed the step with no shard-report.json. The hard stop is placed so the
+# SIGKILL lands at SHARD_DEADLINE, which leaves SHARD_REPORT_RESERVE_SECONDS for
+# the report; no pass starts after it (see run_xcodebuild).
+SHARD_FINISH_GRACE_SECONDS="${SHARD_FINISH_GRACE_SECONDS:-120}"
+SHARD_INT_GRACE_SECONDS="${SHARD_INT_GRACE_SECONDS:-60}"
+SHARD_TERM_GRACE_SECONDS="${SHARD_TERM_GRACE_SECONDS:-30}"
+SHARD_HARD_STOP=$(( SHARD_DEADLINE - SHARD_INT_GRACE_SECONDS - SHARD_TERM_GRACE_SECONDS ))
+HARD_STOP_MARK="$OUT/hard-stop"     # written before the hard stop's first signal
+CURRENT_PASS="$OUT/current-pass"    # the running pass's log path; absent between passes
+XCB_PATTERN="xcodebuild test-without-building"
+XCB_RUN_FINISHED="^Test Suite '(Selected tests|All tests)' (passed|failed) at "
 ( trap 'kill "$sleeper" 2>/dev/null; exit 0' TERM
-  sleep "$SHARD_BUDGET_SECONDS" & sleeper=$!
-  wait "$sleeper"
-  echo "🔴 shard $SHARD exceeded ${SHARD_BUDGET_SECONDS}s; interrupting xcodebuild so the result bundle is written"
-  : > "$BUDGET_MARK"
-  pkill -INT -f "xcodebuild test-without-building" || true ) &
+  nap() { sleep "$1" & sleeper=$!; wait "$sleeper"; }
+  until_epoch() { local left=$(( $1 - $(date +%s) )); if [ "$left" -gt 0 ]; then nap "$left"; fi; }
+  running_log() { cat "$CURRENT_PASS" 2>/dev/null || true; }
+
+  until_epoch $(( SHARD_START + SHARD_BUDGET_SECONDS ))
+  pass=$(running_log)
+  if [ -n "$pass" ] && grep -qE "$XCB_RUN_FINISHED" "$pass" 2>/dev/null; then
+      echo "⏳ shard $SHARD reached ${SHARD_BUDGET_SECONDS}s after the running pass logged its last suite; giving it up to ${SHARD_FINISH_GRACE_SECONDS}s to save its results"
+      waited=0
+      while [ "$(running_log)" = "$pass" ] && [ "$waited" -lt "$SHARD_FINISH_GRACE_SECONDS" ] \
+            && [ "$(date +%s)" -lt "$SHARD_HARD_STOP" ]; do
+          nap 1; waited=$(( waited + 1 ))
+      done
+      [ "$(running_log)" = "$pass" ] || pass=""
+  fi
+  if [ -n "$pass" ]; then
+      echo "🔴 shard $SHARD exceeded ${SHARD_BUDGET_SECONDS}s; interrupting xcodebuild so the result bundle is written"
+      : > "$BUDGET_MARK"
+      pkill -INT -f "$XCB_PATTERN" || true
+  fi
+
+  until_epoch "$SHARD_HARD_STOP"
+  : > "$HARD_STOP_MARK"
+  if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
+      echo "🔴 shard $SHARD: xcodebuild still running at the hard stop, $(( SHARD_STEP_SECONDS - SHARD_REPORT_RESERVE_SECONDS - SHARD_INT_GRACE_SECONDS - SHARD_TERM_GRACE_SECONDS ))s into the ${SHARD_STEP_SECONDS}s step; stopping it so the shard can write its report"
+      pkill -INT -f "$XCB_PATTERN" || true
+      nap "$SHARD_INT_GRACE_SECONDS"
+      if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
+          echo "🔴 shard $SHARD: xcodebuild ignored SIGINT for ${SHARD_INT_GRACE_SECONDS}s; sending SIGTERM"
+          pkill -TERM -f "$XCB_PATTERN" || true
+          nap "$SHARD_TERM_GRACE_SECONDS"
+      fi
+      if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
+          echo "🔴 shard $SHARD: xcodebuild ignored SIGTERM for ${SHARD_TERM_GRACE_SECONDS}s; sending SIGKILL"
+          pkill -KILL -f "$XCB_PATTERN" || true
+      fi
+  fi
+  # A pass that checked for the mark just before it was written can start just
+  # after it; it is already past the hard stop, so a second look kills it.
+  nap 2
+  if pgrep -f "$XCB_PATTERN" >/dev/null 2>&1; then
+      echo "🔴 shard $SHARD: a pass started as the hard stop fell; sending SIGKILL"
+      pkill -KILL -f "$XCB_PATTERN" || true
+  fi ) &
 WATCHDOG=$!
 # A crashed pass leaves a bundle that may not be finalized, and a failing shard
 # exits before its bundles are merged into TestResults.xcresult. Either way the
@@ -225,10 +299,19 @@ cleanup() {
     # them. Written from whatever results exist: with no tests.json the report
     # lists every assigned class as missing, which is what happened.
     if [ ! -f "$OUT/shard-report.json" ]; then
-        [ -f "$OUT/tests.json" ] || echo '{"testNodes": []}' > "$OUT/tests.json"
+        # A bundle SIGKILLed at the hard stop cannot be read, and the read that
+        # failed may have left tests.json empty: that is no results, not a
+        # reason to write no report.
+        if ! python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$OUT/tests.json" 2>/dev/null; then
+            echo '{"testNodes": []}' > "$OUT/tests.json"
+        fi
         python3 "$SHARDS_PY" verify-shard --plan "$PLAN" --shard "$SHARD" \
             --tests-json "$OUT/tests.json" --out "$OUT/shard-report.json" || true
-        echo "Shard $SHARD: wrote shard-report.json from the results it had when it stopped"
+        if [ -f "$OUT/shard-report.json" ]; then
+            echo "Shard $SHARD: wrote shard-report.json from the results it had when it stopped"
+        else
+            echo "🔴 shard $SHARD: could not write shard-report.json"
+        fi
     fi
     mark report || true
     python3 "$SHARDS_PY" phases --marks "$PHASES" --into "$OUT/shard-report.json" \
@@ -288,49 +371,90 @@ XCB_INTERRUPTED='** TEST EXECUTE INTERRUPTED **'
 PASS_EXIT=0
 PASS_INTERRUPTED=0
 RECOVERED_BY=""  # each recovery that turned a failure into a pass, for the manifest
-# Passes the output through unchanged and appends "<pass>.first_test <epoch>"
-# when the first test result line goes by and "<pass>.last_test <epoch>" for
-# the last one at the end. The parallel log has no "started" lines, so a result
-# line is the first sign that tests are running. The pattern matches both
-# forms Xcode prints: "Test case 'C.m()' passed on 'Clone 1 ...'" and
-# "Test Case '-[B.C m]' passed (0.001 seconds).".
-stamp_tests() {  # $1 = pass name
-    STAMP_PASS="$1" STAMP_FILE="$PHASES" perl -MTime::HiRes=time -ne '
-        BEGIN { $| = 1 }
-        print;
-        if (/Test [Cc]ase \x27[^\x27]+\x27 (?:passed|failed|skipped)/) {
-            $last = time;
-            if (!defined $first) {
-                $first = $last;
-                if (open(my $f, ">>", $ENV{STAMP_FILE})) {
-                    printf $f "%s.first_test %.3f\n", $ENV{STAMP_PASS}, $first; close $f;
-                }
+# Echoes the pass log as xcodebuild writes it, and appends
+# "<pass>.first_test <epoch>" when the first test result line goes by and
+# "<pass>.last_test <epoch>" for the last one when it stops. On SIGTERM it
+# reads to the end of the log (for at most 5 s, in case a leftover child keeps
+# writing) before it stops, so the last line and the last_test mark are written
+# before `wait` returns. The parallel log has no
+# "started" lines, so a result line is the first sign that tests are running.
+# The pattern matches both forms Xcode prints: "Test case 'C.m()' passed on
+# 'Clone 1 ...'" and "Test Case '-[B.C m]' passed (0.001 seconds).".
+# A simple command, not a function, so that $! is perl itself and the kill in
+# run_xcodebuild reaches it rather than a subshell that would leave it running.
+# Run as: STAMP_PASS=<pass> STAMP_FILE=<phases> "$PERL" -MTime::HiRes=time,sleep -e "$STAMP_FOLLOW" <log>
+STAMP_FOLLOW='
+        $| = 1;
+        my $stop = 0; $SIG{TERM} = sub { $stop = time + 5 };
+        open(my $in, "<", $ARGV[0]) or die "open $ARGV[0]: $!\n";
+        my ($first, $last, $buf) = (undef, undef, "");
+        sub stamp {
+            my ($k, $t) = @_;
+            if (open(my $f, ">>", $ENV{STAMP_FILE})) {
+                printf $f "%s.%s %.3f\n", $ENV{STAMP_PASS}, $k, $t; close $f;
             }
         }
-        END {
-            if (defined $last && open(my $f, ">>", $ENV{STAMP_FILE})) {
-                printf $f "%s.last_test %.3f\n", $ENV{STAMP_PASS}, $last; close $f;
+        sub take {
+            my ($line) = @_;
+            print $line;
+            if ($line =~ /Test [Cc]ase \x27[^\x27]+\x27 (?:passed|failed|skipped)/) {
+                $last = time;
+                if (!defined $first) { $first = $last; stamp("first_test", $first); }
             }
-        }'
-}
+        }
+        while (!$stop || time < $stop) {
+            my $got = <$in>;
+            if (defined $got) {
+                $buf .= $got;
+                if ($buf =~ /\n\z/) { take($buf); $buf = ""; }
+                next;
+            }
+            last if $stop;
+            sleep 0.2;
+            seek($in, 0, 1);
+        }
+        take($buf) if length $buf;
+        stamp("last_test", $last) if defined $last;
+'
 run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
-    local bundle="$1" log="$2" fired_before=0 name; shift 2
+    local bundle="$1" log="$2" fired_before=0 xcb follower name; shift 2
     name="$(basename "$bundle" .xcresult)"
+    if [ -e "$HARD_STOP_MARK" ]; then
+        echo "::error title=No time left for another pass::shard $SHARD: the hard stop has passed, so $(basename "$bundle" .xcresult) does not start. The shard report records the classes it would have run as missing; re-run the shard."
+        exit 1
+    fi
     if [ -e "$BUDGET_MARK" ]; then fired_before=1; fi
     rm -rf "$bundle"
+    : > "$log"
+    echo "$log" > "$CURRENT_PASS"
     mark "$name.start"
+    # Into the log file, with a follower echoing it, rather than through a pipe
+    # to tee: a SIGKILLed xcodebuild can leave children holding a pipe open,
+    # and the pipeline would then never end. The script waits on xcodebuild only.
+    # Started in the background, it would inherit SIGINT (and SIGQUIT) ignored,
+    # and the budget's interrupt would do nothing; perl resets both to the
+    # default before it execs xcodebuild, in the same process.
     set +e
-    xcodebuild test-without-building \
+    "$PERL" -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n"' \
+        xcodebuild test-without-building \
         -xctestrun "$XCTESTRUN" \
         -destination "id=$SIMULATOR_ID" \
         -resultBundlePath "$bundle" \
         -enableCodeCoverage YES \
-        "$@" 2>&1 | stamp_tests "$name" | tee "$log"
-    PASS_EXIT=${PIPESTATUS[0]}
+        "$@" > "$log" 2>&1 &
+    xcb=$!
+    STAMP_PASS="$name" STAMP_FILE="$PHASES" "$PERL" -MTime::HiRes=time,sleep -e "$STAMP_FOLLOW" "$log" & follower=$!
+    wait "$xcb"
+    PASS_EXIT=$?
     set -e
+    sleep 1
+    kill "$follower" 2>/dev/null || true
+    wait "$follower" 2>/dev/null || true
+    rm -f "$CURRENT_PASS"
     mark "$name.end"
     PASS_INTERRUPTED=0
     if [ "$fired_before" -eq 0 ] && [ -e "$BUDGET_MARK" ]; then PASS_INTERRUPTED=1; fi
+    if [ -e "$HARD_STOP_MARK" ]; then PASS_INTERRUPTED=1; fi
     if grep -qF "$XCB_INTERRUPTED" "$log"; then PASS_INTERRUPTED=1; fi
 }
 xcodebuild_crashed() {  # $1 = log; exit status of the pass in PASS_EXIT
@@ -420,14 +544,28 @@ merge_into_results() {  # bundles... -> $OUT/TestResults.xcresult; absent paths 
 # relaunch below runs all of them again, coverage included. When it recorded a
 # test failure, or its results cannot be read, it is merged as before and the
 # shard fails, so a failure is never dropped with the bundle.
+# The same holds for a pass that was not interrupted but whose bundle xcodebuild
+# did not finish saving (exit 73, "Could not write the 1_Test action log", run
+# 46961702529), or that has no coverage report for another reason: it is set
+# aside the same way, and in its message "unsaved" replaces "interrupted".
 INTERRUPTED_FAILED=0
-set_aside_if_interrupted() {  # $1 = bundle, $2 = the log of the run that wrote it, $3 = 1 if interrupted
-    local bundle="$1" log="$2" interrupted="$3" name status=0
+set_aside_if_interrupted() {  # $1 = bundle, $2 = log, $3 = 1 if interrupted, $4 = exit code
+    local bundle="$1" log="$2" interrupted="$3" rc="${4:-0}" name status=0 unsaved=""
     name="$(basename "$bundle" .xcresult)"
-    [ "$interrupted" -eq 1 ] && [ -d "$bundle" ] || return 0
+    [ -d "$bundle" ] || return 0
+    if [ "$interrupted" -ne 1 ]; then
+        if [ "$rc" -eq 73 ]; then unsaved="xcodebuild exit 73: it did not finish saving the bundle"
+        elif ! xcrun xccov view --report --only-targets "$bundle" >/dev/null 2>&1; then unsaved="its bundle has no coverage report"
+        fi
+        [ -n "$unsaved" ] || return 0
+    fi
     if ! xcrun xcresulttool get test-results tests --path "$bundle" > "$OUT/$name-tests.json"; then
         INTERRUPTED_FAILED=1
-        echo "::error title=Interrupted pass unreadable::shard $SHARD, $name pass: xcodebuild was interrupted and its result bundle cannot be read, so whether a test failed is unknown. Failing the shard."
+        if [ -n "$unsaved" ]; then
+            echo "::error title=Unsaved pass unreadable::shard $SHARD, $name pass: ${unsaved}, and its result bundle cannot be read, so whether a test failed is unknown. Failing the shard."
+        else
+            echo "::error title=Interrupted pass unreadable::shard $SHARD, $name pass: xcodebuild was interrupted and its result bundle cannot be read, so whether a test failed is unknown. Failing the shard."
+        fi
         return 0
     fi
     local verdict in_flight failed discounted=""
@@ -435,7 +573,17 @@ set_aside_if_interrupted() {  # $1 = bundle, $2 = the log of the run that wrote 
     if [ "$status" -ne 0 ]; then
         INTERRUPTED_FAILED=1
         failed=$(printf '%s\n' "$verdict" | sed -n 's/^failed //p' | paste -sd, -)
-        echo "::error title=Interrupted pass recorded a test failure::shard $SHARD, $name pass: xcodebuild was interrupted after a test failed (${failed:-unreadable verdict, status $status}). Its bundle stays in the results, and the shard fails."
+        if [ -n "$unsaved" ]; then
+            echo "::error title=Unsaved pass recorded a test failure::shard $SHARD, $name pass: ${unsaved}, after a test failed (${failed:-unreadable verdict, status $status}). Its bundle stays in the results, so the shard's coverage is incomplete, and the shard fails."
+        else
+            echo "::error title=Interrupted pass recorded a test failure::shard $SHARD, $name pass: xcodebuild was interrupted after a test failed (${failed:-unreadable verdict, status $status}). Its bundle stays in the results, and the shard fails."
+        fi
+        return 0
+    fi
+    if [ -n "$unsaved" ]; then
+        echo "::warning title=Pass not saved; its classes run again::shard $SHARD, $name pass: ${unsaved}, with no test failure recorded. A bundle without a coverage report would leave the run's coverage unreadable, so it is kept in partial/ instead of the shard results, and every class it was given is relaunched below."
+        mv "$bundle" "$OUT/$name-unsaved.xcresult"
+        keep_partial "$OUT/$name-unsaved.xcresult" "$log"
         return 0
     fi
     in_flight=$(printf '%s\n' "$verdict" | sed -n 's/^in-flight //p' | paste -sd, -)
@@ -472,8 +620,8 @@ if [ ${#SERIAL_ARGS[@]} -gt 0 ]; then
     SERIAL_LOG="$PASS_LOG"
     SERIAL_INTERRUPTED=$PASS_INTERRUPTED
 fi
-if [ ${#PARALLEL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/parallel.xcresult" "$PARALLEL_LOG" "$PARALLEL_INTERRUPTED"; fi
-if [ ${#SERIAL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/serial.xcresult" "$SERIAL_LOG" "$SERIAL_INTERRUPTED"; fi
+if [ ${#PARALLEL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/parallel.xcresult" "$PARALLEL_LOG" "$PARALLEL_INTERRUPTED" "$PARALLEL_EXIT"; fi
+if [ ${#SERIAL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/serial.xcresult" "$SERIAL_LOG" "$SERIAL_INTERRUPTED" "$SERIAL_EXIT"; fi
 
 mark merge_start
 merge_into_results "$OUT/parallel.xcresult" "$OUT/serial.xcresult"
@@ -486,6 +634,41 @@ mark merge_end
 
 TEST_EXIT=0
 if [ "$PARALLEL_EXIT" -ne 0 ] || [ "$SERIAL_EXIT" -ne 0 ]; then TEST_EXIT=1; fi
+
+# A relaunch bundle that xcodebuild did not finish saving (exit 73, "Could not
+# write the 1_Test action log", run 46961702529) has its results but no coverage
+# report, and merging it leaves the whole run's coverage unreadable. Such a
+# bundle is kept in partial/ instead of merged, so its classes stay missing from
+# the shard results and verify-shard fails the shard; this names them first,
+# with any test that failed in it.
+keep_relaunch_if_saved() {  # $1 = bundle, $2 = log, $3 = exit, rest = its -only-testing args
+    local bundle="$1" log="$2" rc="$3" pass name why="" failed=""
+    shift 3
+    [ -d "$bundle" ] || return 0
+    if [ "$rc" -eq 73 ]; then why="xcodebuild exit 73: it did not finish saving the bundle"
+    elif ! xcrun xccov view --report --only-targets "$bundle" >/dev/null 2>&1; then why="its bundle has no coverage report"
+    fi
+    if [ -z "$why" ]; then RELAUNCH_BUNDLES+=("$bundle"); return 0; fi
+    # Its own name in partial/, so it does not replace a crashed bundle of the same pass.
+    pass="$(basename "$bundle" .xcresult)"
+    name="$pass-unsaved"
+    mv "$bundle" "$OUT/$name.xcresult"
+    bundle="$OUT/$name.xcresult"
+    local results="Its test results could not be read."
+    if xcrun xcresulttool get test-results tests --path "$bundle" > "$OUT/$name-tests.json" 2>/dev/null; then
+        results=""
+        failed=$(python3 -c 'import json,sys
+def walk(n):
+    if n.get("nodeType") == "Test Case" and n.get("result") == "Failed":
+        yield n.get("nodeIdentifier") or n.get("name")
+    for c in n.get("children", []): yield from walk(c)
+d = json.load(open(sys.argv[1]))
+print(",".join(f for t in d.get("testNodes", []) for f in walk(t)))' "$OUT/$name-tests.json" 2>/dev/null)
+    fi
+    local classes="${*#-only-testing:}"
+    echo "::error title=Relaunch results not saved::shard $SHARD, $pass: ${why}. Its results are kept in partial/$name.xcresult, not merged, so these classes count as not run: ${classes// /, }.${failed:+ Tests failed in it: $failed.}${results:+ $results}"
+    keep_partial "$bundle" "$log"
+}
 
 # relaunch: a test runner that never connects or dies ("The test runner hung
 # before establishing connection", "(ipc/mig) server died") takes the classes it
@@ -526,14 +709,14 @@ if [ "$LOST_COUNT" -gt 0 ] && [ "$RELAUNCH_SKIPPED" -eq 0 ]; then
         e=$PASS_EXIT
         if [ "$e" -ne 0 ]; then RELAUNCH_EXIT=$e; fi
         if [ "$PASS_INTERRUPTED" -eq 1 ]; then RELAUNCH_INTERRUPTED=1; fi
-        if [ -d "$OUT/relaunch-parallel.xcresult" ]; then RELAUNCH_BUNDLES+=("$OUT/relaunch-parallel.xcresult"); fi
+        keep_relaunch_if_saved "$OUT/relaunch-parallel.xcresult" "$PASS_LOG" "$e" "${LOST_PARALLEL[@]}"
     fi
     if [ ${#LOST_SERIAL[@]} -gt 0 ]; then
         run_pass "$OUT/relaunch-serial.xcresult" retry -parallel-testing-enabled NO "${LOST_SERIAL[@]}"
         e=$PASS_EXIT
         if [ "$e" -ne 0 ]; then RELAUNCH_EXIT=$e; fi
         if [ "$PASS_INTERRUPTED" -eq 1 ]; then RELAUNCH_INTERRUPTED=1; fi
-        if [ -d "$OUT/relaunch-serial.xcresult" ]; then RELAUNCH_BUNDLES+=("$OUT/relaunch-serial.xcresult"); fi
+        keep_relaunch_if_saved "$OUT/relaunch-serial.xcresult" "$PASS_LOG" "$e" "${LOST_SERIAL[@]}"
     fi
     echo "Relaunch exit code: $RELAUNCH_EXIT"
     if [ ${#RELAUNCH_BUNDLES[@]} -gt 0 ]; then

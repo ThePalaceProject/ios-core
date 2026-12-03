@@ -24,10 +24,16 @@ protocol CrawlerNetworkFetching {
 }
 
 /// Default fetcher using URLSession directly — no auth tokens, no custom
-/// cache policies. Registry crawling is a public unauthenticated endpoint.
+/// cache policies. Registry crawling is a public unauthenticated endpoint,
+/// so requests carry the app User-Agent and never credentials.
 struct URLSessionCrawlerFetcher: CrawlerNetworkFetching {
+    var session: URLSession = .shared
+    var clientIdentity: ClientIdentity = .app
+
     func fetchData(from url: URL) async throws -> (Data, HTTPURLResponse?) {
-        let (data, response) = try await URLSession.shared.data(for: URLRequest.withoutHTTP3Assumption(url: url))
+        var request = URLRequest.withoutHTTP3Assumption(url: url)
+        request.applyCustomUserAgent(clientIdentity)
+        let (data, response) = try await session.data(for: request)
         return (data, response as? HTTPURLResponse)
     }
 }
@@ -100,6 +106,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
     private let stateDirectory: URL
     private let currentAppVersion: String?
     private let nowProvider: @Sendable () -> Date
+    private let maxPages: Int
 
     weak var delegate: LibraryRegistryCrawlerDelegate?
 
@@ -108,9 +115,11 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
         hash: String,
         stateDirectory: URL? = nil,
         currentAppVersion: String? = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = Date.init,
+        maxPages: Int = CrawlPaginationGuard.defaultMaxPages
     ) {
         self.fetcher = fetcher
+        self.maxPages = maxPages
         self.hash = hash
         self.stateDirectory = stateDirectory ?? {
             (try? FileManager.default.url(
@@ -190,6 +199,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             var currentPage = firstPage
             var pageCount = 0
             var reachedEnd = false
+            var pagination = CrawlPaginationGuard(maxPages: maxPages, startURL: startURL)
 
             while true {
                 // Cooperative cancellation checkpoint at the top of every page
@@ -246,6 +256,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
                     break
                 }
 
+                try pagination.admit(nextURL)
                 let (nextData, _) = try await fetcher.fetchData(from: nextURL)
                 try Task.checkCancellation()
                 currentPage = try OPDS2CatalogsFeed.fromData(nextData)
@@ -275,7 +286,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             )
 
             // Serialize
-            // PP-5191 RULE: `numberOfItems` is NEVER carried forward from cache — it
+            // Rule: `numberOfItems` is NEVER carried forward from cache — it
             // always comes from the response just fetched. `feedMetadata` here is the
             // CACHED feed's metadata, so inheriting it would republish a stale total.
             // On the deletion-reconcile path that is fatal in the quiet direction: a
@@ -336,7 +347,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             saveCrawlState(state)
 
             // Serialize first page as a partial catalog for immediate display
-            // PP-5191: carry the declared total so a page-1 feed is identifiable as
+            // Carry the declared total so a page-1 feed is identifiable as
             // PARTIAL once it reaches disk. Dropping it here is what made a 100-row
             // page and a 1457-row crawl indistinguishable to every later reader.
             let meta = OPDS2CatalogsFeed.Metadata(
@@ -377,7 +388,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             state.lastCrawlAppVersion = currentAppVersion
             saveCrawlState(state)
 
-            // PP-5191 RULE: declared total from the freshly-fetched first page, never
+            // Rule: declared total from the freshly-fetched first page, never
             // from the cached `feedMetadata`.
             let meta = OPDS2CatalogsFeed.Metadata(
                 adobe_vendor_id: feedMetadata?.adobe_vendor_id,
@@ -408,11 +419,13 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
             } else {
                 // Fall back to sequential pagination
                 var currentNextURL: URL? = nextURL
+                var pagination = CrawlPaginationGuard(maxPages: maxPages, startURL: nil)
                 while let url = currentNextURL {
                     // Cooperative cancellation at the top of each pagination step
                     // and immediately after the fetch — same DEBUG/XCTest-only
                     // effect as the crawl() checkpoints above.
                     try Task.checkCancellation()
+                    try pagination.admit(url)
                     let (data, _) = try await fetcher.fetchData(from: url)
                     try Task.checkCancellation()
                     let page = try OPDS2CatalogsFeed.fromData(data)
@@ -421,7 +434,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
                 }
             }
 
-            // PP-5191 shrink vector 2. Page offsets are derived from the server's
+            // Second way the list can shrink: page offsets are derived from the server's
             // declared `numberOfItems`. If the server UNDER-reports it, too few
             // offsets are computed, no child task throws, and this would merge with
             // `isFullCrawl: true` and stamp `lastFullCrawlDate` — publishing a short
@@ -437,7 +450,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
                 isFullCrawl: reachedDeclaredTotal
             )
 
-            // PP-5191 RULE: declared total from the freshly-fetched first page, never
+            // Rule: declared total from the freshly-fetched first page, never
             // from the cached `feedMetadata`.
             let meta = OPDS2CatalogsFeed.Metadata(
                 adobe_vendor_id: feedMetadata?.adobe_vendor_id,
@@ -586,7 +599,7 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
         stateDirectory.appendingPathComponent("crawl_state_\(hash).json")
     }
 
-    /// PP-5191. Clear the completed-crawl markers so the NEXT `crawl()` takes the
+    /// Clear the completed-crawl markers so the NEXT `crawl()` takes the
     /// FULL branch rather than the incremental one.
     ///
     /// Called after a partial page is merged into the cache. Without it the cache
@@ -626,12 +639,41 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
 
     enum CrawlerError: Error, LocalizedError {
         case serializationFailed
+        /// The feed's `next` links led back to a page already read, or past
+        /// the page budget. The crawl fails and the cached registry is kept.
+        case paginationDidNotEnd
 
         var errorDescription: String? {
             switch self {
             case .serializationFailed:
                 return "Failed to serialize merged catalog feed"
+            case .paginationDidNotEnd:
+                return "Registry feed pagination did not end"
             }
+        }
+    }
+}
+
+/// Stops a `next`-link walk that never ends: a link back to a page already
+/// read, or more pages than the registry can hold. Without it a looping feed
+/// keeps the crawl fetching for as long as the app runs.
+struct CrawlPaginationGuard {
+    /// Far above the registry's real page count, so it only ends a runaway walk.
+    static let defaultMaxPages = 1_000
+
+    private let maxPages: Int
+    private var visited: Set<URL> = []
+
+    init(maxPages: Int, startURL: URL?) {
+        self.maxPages = maxPages
+        if let startURL { visited.insert(startURL) }
+    }
+
+    /// Records `url` as the next page to fetch, or throws when it was already
+    /// fetched or the page budget is spent.
+    mutating func admit(_ url: URL) throws {
+        guard visited.count < maxPages, visited.insert(url).inserted else {
+            throw LibraryRegistryCrawler.CrawlerError.paginationDidNotEnd
         }
     }
 }

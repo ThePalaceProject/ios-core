@@ -102,9 +102,9 @@ final class SignInRequestServiceCharacterizationTests: XCTestCase {
         try super.tearDownWithError()
     }
 
-    // A1 — sign-OUT request for basic auth: URL present, NO bearer header.
-    // Catches a change that adds a bearer header for non-token auth on sign-out,
-    // or that drops the userProfileUrl → returns nil.
+    // A1 — sign-OUT request for basic auth: URL present, Basic (never Bearer)
+    // credentials from the delegate. Catches a Bearer header for non-token
+    // auth on sign-out, or a dropped userProfileUrl → returns nil.
     func test_makeRequest_signOut_basicAuth_hasProfileURL_andNoBearerHeader() {
         businessLogic.selectedAuthentication = libraryMock.barcodeAuthentication
 
@@ -113,8 +113,8 @@ final class SignInRequestServiceCharacterizationTests: XCTestCase {
         XCTAssertNotNil(req, "sign-out request must be built from the loaded userProfileUrl")
         XCTAssertTrue(req?.url?.absoluteString.contains(profilePath) ?? false,
                       "sign-out request must target the /patrons/me user-profile URL")
-        XCTAssertNil(req?.value(forHTTPHeaderField: "Authorization"),
-                     "basic-auth sign-out must NOT attach a Bearer header")
+        XCTAssertEqual(req?.value(forHTTPHeaderField: "Authorization"), Self.basic("username", "pin"),
+                       "basic-auth sign-out sends the card up front and never a Bearer header")
     }
 
     // A2 — GAP: validateCredentials when the request cannot be built.
@@ -195,13 +195,59 @@ final class SignInRequestServiceCharacterizationTests: XCTestCase {
                        "validating flag must be cleared after a failed validation")
     }
 
-    // A5 — makeRequest header contract: basic auth carries NO Authorization.
-    func test_makeRequest_signIn_basicAuth_omitsBearerHeader() {
+    // A5 — makeRequest header contract: basic auth carries the typed card as
+    // Basic, sent up front because a Basic challenge is answered only from the
+    // library's own hosts. Never a Bearer token.
+    func test_makeRequest_signIn_basicAuth_sendsTypedCardAsBasic() {
         businessLogic.selectedAuthentication = libraryMock.barcodeAuthentication
+        uiDelegate.username = "23456789012345"
+        uiDelegate.pin = "1234"
+        let req = businessLogic.makeRequest(for: .signIn, context: "basic")
+        XCTAssertEqual(req?.value(forHTTPHeaderField: "Authorization"), Self.basic("23456789012345", "1234"))
+    }
+
+    // A5b — an empty barcode field sends no Authorization rather than an
+    // empty user.
+    func test_makeRequest_signIn_basicAuth_withEmptyBarcode_omitsAuthorization() {
+        businessLogic.selectedAuthentication = libraryMock.barcodeAuthentication
+        uiDelegate.username = ""
         let req = businessLogic.makeRequest(for: .signIn, context: "basic")
         XCTAssertNotNil(req)
-        XCTAssertNil(req?.value(forHTTPHeaderField: "Authorization"),
-                     "basic auth must never attach a Bearer token")
+        XCTAssertNil(req?.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    // A5c — a PIN-less library sends the barcode with an empty password.
+    func test_makeRequest_signIn_basicAuth_withNoPIN_sendsEmptyPassword() {
+        businessLogic.selectedAuthentication = libraryMock.barcodeAuthentication
+        uiDelegate.username = "23456789012345"
+        uiDelegate.pin = nil
+        let req = businessLogic.makeRequest(for: .signIn, context: "basic")
+        XCTAssertEqual(req?.value(forHTTPHeaderField: "Authorization"), Self.basic("23456789012345", ""))
+    }
+
+    // A5d — sign-out with empty fields sends the stored card of the library
+    // being signed out.
+    func test_makeRequest_signOut_basicAuth_withEmptyFields_sendsStoredCard() {
+        businessLogic.selectedAuthentication = libraryMock.barcodeAuthentication
+        businessLogic.userAccount.setBarcode("stored-bc", PIN: "stored-pin")
+        uiDelegate.username = ""
+        uiDelegate.pin = ""
+        let req = businessLogic.makeRequest(for: .signOut, context: "signout-basic")
+        XCTAssertEqual(req?.value(forHTTPHeaderField: "Authorization"), Self.basic("stored-bc", "stored-pin"))
+    }
+
+    // A5e — sign-in never falls back to a stored card: the typed one is
+    // what is being validated.
+    func test_makeRequest_signIn_basicAuth_withEmptyFields_ignoresStoredCard() {
+        businessLogic.selectedAuthentication = libraryMock.barcodeAuthentication
+        businessLogic.userAccount.setBarcode("stored-bc", PIN: "stored-pin")
+        uiDelegate.username = ""
+        let req = businessLogic.makeRequest(for: .signIn, context: "basic")
+        XCTAssertNil(req?.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    private static func basic(_ user: String, _ password: String) -> String {
+        "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
     }
 
     // A6 — makeRequest header contract: OAuth attaches "Bearer <in-flight token>".

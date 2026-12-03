@@ -2,7 +2,7 @@
 //  DownloadAuthChallengeWitnessTests.swift
 //  PalaceTests
 //
-//  PP-4895. URLSession calls the download center's auth-challenge delegate
+//  URLSession calls the download center's auth-challenge delegate
 //  method only if `respondsToSelector:` says it exists. An Xcode 26.2
 //  ClangImporter defect can import this block as `@MainActor @Sendable`
 //  (WebKit's `WK_SWIFT_UI_ACTOR` annotation winning over Foundation's), so the
@@ -77,7 +77,7 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
     }
 
     private func makeCenter(account: TPPUserAccount) -> MyBooksDownloadCenter {
-        MyBooksDownloadCenter(
+        let center = MyBooksDownloadCenter(
             userAccount: account,
             bookRegistry: TPPBookRegistryMock(),
             stateManager: DownloadStateManager(),
@@ -87,7 +87,12 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
             // invokes the delegate callback directly.
             urlSession: URLSession(configuration: .ephemeral)
         )
+        center.challengeLibraryHostsOverride = { _ in [Self.libraryHost] }
+        return center
     }
+
+    /// The challenging host every library in this suite serves from.
+    private static let libraryHost = "circulation.palace-test.invalid"
 
     // MARK: - Runtime registration
 
@@ -117,6 +122,30 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
         XCTAssertEqual(disposition, .useCredential)
         XCTAssertEqual(credential?.user, barcode)
         XCTAssertEqual(credential?.password, pin)
+    }
+
+    /// A CDN or vendor host serving the book file gets no card when it
+    /// answers with a Basic challenge.
+    func testBasicAuthChallenge_fromThirdPartyHost_cancelsWithoutCredential() async {
+        let (disposition, credential) = await respond(
+            signedInCenter, to: challenge(method: NSURLAuthenticationMethodHTTPBasic, host: "cdn.vendor.test"))
+
+        XCTAssertEqual(disposition, .cancelAuthenticationChallenge)
+        XCTAssertNil(credential)
+    }
+
+    /// The allowed hosts are those of the library whose card answers.
+    func testBasicAuthChallenge_looksUpTheHostsOfTheAnsweringAccountsLibrary() async throws {
+        let center = signedInCenter
+        let requested = LockIsolated<[String]>([])
+        center.challengeLibraryHostsOverride = { id in
+            requested.withValue { $0.append(id) }
+            return [Self.libraryHost]
+        }
+
+        _ = await respond(center, to: basicAuthChallenge())
+
+        XCTAssertEqual(requested.value, [try XCTUnwrap(center.userAccount.libraryUUID)])
     }
 
     func testBasicAuthChallenge_whenSignedOut_cancelsRatherThanRetrying() async {
@@ -160,7 +189,7 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
         XCTAssertNil(credential)
     }
 
-    // MARK: - Which account answers (PP-4969)
+    // MARK: - Which account answers
 
     /// Builds a center whose state manager persists to a temp file, so a started-
     /// task record can be seeded without touching the real download store.
@@ -191,6 +220,7 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
             stateManager: stateManager,
             reachability: MockReachability(initiallyConnected: true),
             urlSession: URLSession(configuration: .ephemeral))
+        center.challengeLibraryHostsOverride = { _ in [Self.libraryHost] }
         return (center, stateManager)
     }
 
@@ -248,7 +278,7 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
     }
 
     func testChallengeOnDownload_usesTheAccountTheDownloadStartedFor_notTheCurrentOne() async throws {
-        // The heart of PP-4969's download arm. The patron started this download
+        // The core download case. The patron started this download
         // while library A was selected and has since switched libraries. The
         // challenge must still be answered with A's card — answering with
         // whatever is current now hands library A's server another library's
@@ -291,6 +321,145 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
         XCTAssertEqual(credential?.user, "started-library-card",
                        "the challenge must be answered with the account the download started for")
         XCTAssertEqual(credential?.password, "started-pin")
+    }
+
+    /// The allowed hosts are looked up for the library the download started
+    /// for, not the selected one.
+    func testChallengeOnDownload_looksUpTheStartedLibrarysHosts() async throws {
+        let persistenceURL = tempPersistenceURL()
+        defer { try? FileManager.default.removeItem(at: persistenceURL) }
+        let startedLibraryID = "test-uuid-\(UUID().uuidString)"
+        _ = makeLibraryAccount(id: startedLibraryID, barcode: "started-library-card", pin: "started-pin")
+        let (center, stateManager) = makeCenterWithPersistence(persistenceURL)
+        let requested = LockIsolated<[String]>([])
+        center.challengeLibraryHostsOverride = { id in
+            requested.withValue { $0.append(id) }
+            return [Self.libraryHost]
+        }
+        let task = try await seedStartedDownload(stateManager, account: startedLibraryID,
+                                                 url: "https://library-a.palace-test.invalid/book")
+
+        _ = await center.urlSession(URLSession(configuration: .ephemeral), task: task,
+                                    didReceive: basicAuthChallenge())
+
+        XCTAssertEqual(requested.value, [startedLibraryID])
+    }
+
+    /// At launch the started library's details may not be loaded, so the
+    /// accounts manager knows none of its hosts. The host the download
+    /// started from (that library's own feed link) still gets its card; any
+    /// other host does not. No host override: the real lookup runs.
+    func testChallengeOnDownload_libraryNotLoadedYet_answersTheStartedHostOnly() async throws {
+        let persistenceURL = tempPersistenceURL()
+        defer { try? FileManager.default.removeItem(at: persistenceURL) }
+        let startedLibraryID = "test-uuid-\(UUID().uuidString)"
+        _ = makeLibraryAccount(id: startedLibraryID, barcode: "started-library-card", pin: "started-pin")
+        let (center, stateManager) = makeCenterWithPersistence(persistenceURL)
+        center.challengeLibraryHostsOverride = nil
+        XCTAssertTrue(center.libraryServiceHosts(ofLibrary: startedLibraryID).isEmpty,
+                      "precondition: the started library's hosts are unknown")
+        let task = try await seedStartedDownload(stateManager, account: startedLibraryID,
+                                                 url: "https://library-a.palace-test.invalid/book")
+
+        let (ownDisposition, ownCredential) = await center.urlSession(
+            URLSession(configuration: .ephemeral), task: task,
+            didReceive: challenge(method: NSURLAuthenticationMethodHTTPBasic, host: "library-a.palace-test.invalid"))
+        let (cdnDisposition, cdnCredential) = await center.urlSession(
+            URLSession(configuration: .ephemeral), task: task,
+            didReceive: challenge(method: NSURLAuthenticationMethodHTTPBasic, host: "cdn.vendor.test"))
+
+        XCTAssertEqual(ownDisposition, .useCredential)
+        XCTAssertEqual(ownCredential?.user, "started-library-card")
+        XCTAssertEqual(cdnDisposition, .cancelAuthenticationChallenge)
+        XCTAssertNil(cdnCredential)
+    }
+
+    /// A re-issued task (a vendor link) keeps the host the download started
+    /// from; the vendor host is never added.
+    func testChallengeOnDownload_libraryNotLoadedYet_reissuedToVendor_keepsOnlyTheStartedHost() async throws {
+        let persistenceURL = tempPersistenceURL()
+        defer { try? FileManager.default.removeItem(at: persistenceURL) }
+        let startedLibraryID = "test-uuid-\(UUID().uuidString)"
+        _ = makeLibraryAccount(id: startedLibraryID, barcode: "started-library-card", pin: "started-pin")
+        let (center, stateManager) = makeCenterWithPersistence(persistenceURL)
+        center.challengeLibraryHostsOverride = nil
+        let task = try await seedStartedDownload(stateManager, account: startedLibraryID,
+                                                 url: "https://library-a.palace-test.invalid/book")
+        let mapped = await stateManager.taskIdentifierToBook.get(task.taskIdentifier)
+        let book = try XCTUnwrap(mapped)
+        stateManager.persistReissuedTask(bookID: book.identifier, taskIdentifier: task.taskIdentifier,
+                                         downloadURL: URL(string: "https://vendor.palace-test.invalid/file")!)
+
+        let (vendorDisposition, _) = await center.urlSession(
+            URLSession(configuration: .ephemeral), task: task,
+            didReceive: challenge(method: NSURLAuthenticationMethodHTTPBasic, host: "vendor.palace-test.invalid"))
+        let (ownDisposition, ownCredential) = await center.urlSession(
+            URLSession(configuration: .ephemeral), task: task,
+            didReceive: challenge(method: NSURLAuthenticationMethodHTTPBasic, host: "library-a.palace-test.invalid"))
+
+        XCTAssertEqual(vendorDisposition, .cancelAuthenticationChallenge)
+        XCTAssertEqual(ownDisposition, .useCredential)
+        XCTAssertEqual(ownCredential?.user, "started-library-card")
+    }
+
+    /// Maps a fresh task to a book and records it as started for `account`.
+    /// Maps a fresh task to a book and records it as started for `account`,
+    /// whose hosts at persist time are `libraryHosts`.
+    private func seedStartedDownload(_ stateManager: DownloadStateManager,
+                                     account: String,
+                                     url: String,
+                                     libraryHosts: Set<String> = ["library-a.palace-test.invalid"]
+    ) async throws -> URLSessionDownloadTask {
+        let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+        let task = fakeDownloadTask()
+        await stateManager.taskIdentifierToBook.set(task.taskIdentifier, value: book)
+        stateManager.persistStartedTask(bookID: book.identifier, taskIdentifier: task.taskIdentifier,
+                                        downloadURL: try XCTUnwrap(URL(string: url)),
+                                        account: account, expectedBytes: nil, libraryHosts: libraryHosts)
+        return task
+    }
+
+    /// A download that starts on a vendor or CDN link (an open-access href, an
+    /// OverDrive manifest) records no started URL, so while its library is not
+    /// loaded the vendor's Basic challenge is cancelled.
+    func testChallengeOnDownload_libraryNotLoadedYet_startedOnVendorHost_cancelsVendorChallenge() async throws {
+        let persistenceURL = tempPersistenceURL()
+        defer { try? FileManager.default.removeItem(at: persistenceURL) }
+        let startedLibraryID = "test-uuid-\(UUID().uuidString)"
+        _ = makeLibraryAccount(id: startedLibraryID, barcode: "started-library-card", pin: "started-pin")
+        let (center, stateManager) = makeCenterWithPersistence(persistenceURL)
+        center.challengeLibraryHostsOverride = nil
+        let task = try await seedStartedDownload(stateManager, account: startedLibraryID,
+                                                 url: "https://cdn.vendor.test/open-access.epub")
+
+        let (disposition, credential) = await center.urlSession(
+            URLSession(configuration: .ephemeral), task: task,
+            didReceive: challenge(method: NSURLAuthenticationMethodHTTPBasic, host: "cdn.vendor.test"))
+
+        XCTAssertNil(stateManager.persistedRecords().first?.startedURL)
+        XCTAssertEqual(disposition, .cancelAuthenticationChallenge)
+        XCTAssertNil(credential)
+    }
+
+    /// The transfer-retry path persists the retried task again; a vendor URL
+    /// there must not replace the library link the download started from.
+    func testTransferRetryOnVendorURL_keepsTheLibraryStartedURL() async throws {
+        let persistenceURL = tempPersistenceURL()
+        defer { try? FileManager.default.removeItem(at: persistenceURL) }
+        let (center, stateManager) = makeCenterWithPersistence(persistenceURL)
+        center.challengeLibraryHostsOverride = { _ in ["library-a.palace-test.invalid"] }
+        let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+        let libraryURL = try XCTUnwrap(URL(string: "https://library-a.palace-test.invalid/book"))
+        let vendorURL = try XCTUnwrap(URL(string: "https://cdn.vendor.test/book"))
+        let first = fakeDownloadTask(url: libraryURL)
+        center.persistStartedTaskRecord(task: first, book: book, request: URLRequest(url: libraryURL))
+
+        let retried = fakeDownloadTask(url: vendorURL)
+        center.persistStartedTaskRecord(task: retried, book: book, request: URLRequest(url: vendorURL))
+
+        let record = try XCTUnwrap(stateManager.persistedRecords().first { $0.bookID == book.identifier })
+        XCTAssertEqual(record.downloadURL, vendorURL)
+        XCTAssertEqual(record.startedURL, libraryURL)
     }
 
     func testChallengeOnDownload_forATaskWithNoLiveMapping_fallsBackToTodaysBehaviour() async {
@@ -541,10 +710,11 @@ final class DownloadAuthChallengeWitnessTests: PalaceWiringTestCase {
 
     private func challenge(
         method: String,
+        host: String = DownloadAuthChallengeWitnessTests.libraryHost,
         previousFailureCount: Int = 0
     ) -> URLAuthenticationChallenge {
         let protectionSpace = URLProtectionSpace(
-            host: "circulation.palace-test.invalid",
+            host: host,
             port: 443,
             protocol: "https",
             realm: "Palace",

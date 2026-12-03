@@ -29,6 +29,13 @@ struct PersistedDownloadRecord: Codable, Sendable, Equatable {
     let account: String
     let expectedBytes: Int64?
     let startedAt: Date
+    /// The link the download started from, from the library's own feed.
+    /// Carried forward on a re-issue; nil in records written before it existed.
+    var startedURL: URL?
+    /// Whether the starting library held credentials when the download
+    /// started. Carried forward on a re-issue; nil in records written before it
+    /// existed.
+    var startedWithCredentials: Bool? = nil
 }
 
 /// The decision the launch reconciler makes for a single persisted record.
@@ -64,7 +71,7 @@ enum DownloadReconciliation {
     /// one carries this record's exact identifier.
     ///
     /// A book id in `URLSessionTask.taskDescription` would be an exact
-    /// discriminator, but that field holds the dispatching account (PP-4986).
+    /// discriminator, but that field holds the dispatching account.
     /// Add a `book=` key through `TaskProvenance`; assigning `taskDescription`
     /// directly would erase the account and reopen a credential leak.
     private static func adoptableTask(
@@ -81,7 +88,7 @@ enum DownloadReconciliation {
     /// - Parameter liveTasks: still-running download tasks, keyed by task
     ///   identifier, valued by the URL that task is actually fetching.
     ///
-    ///   PP-4997: identifiers alone are not enough. `taskIdentifier` is unique
+    ///   Identifiers alone are not enough. `taskIdentifier` is unique
     ///   only within its session and restarts from 1 after relaunch, so a stale
     ///   record could adopt a different book's task and deliver the wrong title.
     ///   The URL is the discriminator; the identifier is only a hint.
@@ -96,7 +103,7 @@ enum DownloadReconciliation {
     ///   records with a contested URL are refused adoption. This is enforced
     ///   for records only: `contestedURLs` cannot see a live task with no
     ///   record, so every path that starts a download must persist a record
-    ///   (PP-5023 covers `followAcquisitionLink` and the bearer-token hop;
+    ///   (`followAcquisitionLink` and the bearer-token hop do;
     ///   `persistStartedTaskRecord` still writes nothing when it resolves no
     ///   URL). `DownloadReissuePersistenceTests` pins the known re-issue paths.
     ///
@@ -190,7 +197,7 @@ enum DownloadReconciliation {
 
 /// Crash-durable mirror of the in-flight download records, in its own JSON file
 /// in Application Support (not the registry file). Read at launch
-/// reconciliation and, since PP-4978, once per re-issue by
+/// reconciliation and once per re-issue by
 /// `BackgroundDownloadHandler.startedForAccount(for:delegate:)`, so its read
 /// cost matters at runtime.
 ///

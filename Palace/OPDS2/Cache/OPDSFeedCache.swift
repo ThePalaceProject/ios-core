@@ -100,7 +100,7 @@ actor OPDS2FeedCache: OPDSFeedCaching {
 
     static let shared = OPDS2FeedCache(dataByteCounter: AppCacheCounters.opdsFeedData)
 
-    /// Bytes of feed data held in memory now (PP-5509).
+    /// Bytes of feed data held in memory now.
     nonisolated var dataMemoryBytes: Int { diskCache?.memoryBytes ?? 0 }
 
     // MARK: - Initialization

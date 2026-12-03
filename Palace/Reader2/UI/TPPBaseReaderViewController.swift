@@ -52,7 +52,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     // Side margins for long labels
     static let overlayLabelMargin: CGFloat = 20
 
-    // TODO: SIMPLY-2656 See if we still need this.
+    // TODO: See if we still need this.
     weak var moduleDelegate: ModuleDelegate?
 
     // Models and business logic references
@@ -67,18 +67,16 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     // `makeNavigationBarButtons()` sets this button's `accessibilityLabel` on
     // creation and `updateBookmarkButton(withState:)` re-sets it on every
     // toggle; the declaration itself carries no title to read.
-    // accesslint:disable A11Y.UIKIT.BUTTON_MISSING_LABEL
     /// The bookmark bar button is hosted as a custom-view `UIButton` so the
     /// add-confirmation bounce can animate its view (a plain `UIBarButtonItem`
     /// exposes no animatable view). Same asset art / target-action as before.
     private var bookmarkButton: UIButton?
-    // accesslint:enable A11Y.UIKIT.BUTTON_MISSING_LABEL
     private(set) var stackView: UIStackView!
     private(set) var navigatorContainer: UIView!
     private(set) lazy var positionLabel = UILabel()
     private(set) lazy var bookTitleLabel = UILabel()
 
-    /// PP-5006 prototype: the drag-to-navigate chapter scrubber. Nil unless the
+    /// Prototype: the drag-to-navigate chapter scrubber. Nil unless the
     /// Testing-menu flag is on, so with the flag off the reader's view
     /// hierarchy and layout are byte-for-byte what they were before.
     private(set) var chapterScrubber: ChapterScrubberView?
@@ -263,7 +261,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
         // it starts `fixedTopInset` below the container, so a tap in either
         // letterbox reached no handler at all — including the top strip the
         // toolbar occupies, which left the patron tapping a visible control
-        // with no effect (PP-5394). `shouldReceive` keeps this recognizer away
+        // with no effect. `shouldReceive` keeps this recognizer away
         // from the web view and the scrubber, so neither has to arbitrate.
         let letterboxTap = UITapGestureRecognizer(target: self,
                                                   action: #selector(handleLetterboxTap))
@@ -457,7 +455,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     }
 
     // ----------------------------------------------------------------------------
-    // MARK: - Chapter scrubber (PP-5006 prototype)
+    // MARK: - Chapter scrubber (prototype)
 
     /// Builds the scrubber and hangs it in the bottom letterbox, just above the
     /// position label. Does nothing at all when the Testing-menu flag is off.
@@ -603,7 +601,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
             voiceOverRunning: UIAccessibility.isVoiceOverRunning)
         let targetAlpha: CGFloat = hidden ? 0 : 1
 
-        // PP-5006: the scrubber is part of the same chrome, so it arrives and
+        // The scrubber is part of the same chrome, so it arrives and
         // leaves with the labels — the tap that reveals the navigation bar
         // reveals the scrubber too. Unlike the labels it stays visible under
         // VoiceOver, because it is the only one of the three a non-visual
@@ -935,6 +933,14 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     /// Subclasses can override to react to page changes.
     func didChangeLocation(_ locator: Locator) {}
 
+    /// Called when the patron follows a link in the publication content,
+    /// before the navigator jumps to it.
+    func willFollowLink(_ link: ReadiumShared.Link) {}
+
+    /// Called after the navigator jumps to a location (a followed link, the
+    /// table of contents, or a restore).
+    func didJump(to locator: Locator) {}
+
     // MARK: - Keyboard Handling
 
     @MainActor
@@ -1017,6 +1023,12 @@ extension TPPBaseReaderViewController: NavigatorDelegate {
         }
     }
 
+    // Declared here, not in a subclass: the protocol conformance belongs to
+    // this class, so a subclass method would not replace the default witness.
+    func navigator(_ navigator: Navigator, didJumpTo locator: Locator) {
+        didJump(to: locator)
+    }
+
     func navigator(_ navigator: Navigator, presentExternalURL url: URL) {
         // SFSafariViewController crashes when given an URL without an HTTP scheme.
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
@@ -1038,6 +1050,11 @@ extension TPPBaseReaderViewController: NavigatorDelegate {
 // MARK: - VisualNavigatorDelegate
 
 extension TPPBaseReaderViewController: VisualNavigatorDelegate {
+
+    func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
+        willFollowLink(link)
+        return true
+    }
 
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
         // Subclasses using Readium's input observer system handle taps there.

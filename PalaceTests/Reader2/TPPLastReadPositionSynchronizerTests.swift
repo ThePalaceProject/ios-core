@@ -106,7 +106,7 @@ struct SyncDecisionHelper {
             return false
         }
 
-        // PP-5138: this used to be a hand-written copy of the production rule,
+        // This used to be a hand-written copy of the production rule,
         // annotated "mirrors the logic in syncReadPosition". It did not — and
         // could not fail when production drifted, because the copy was the only
         // thing under test. Every case below now drives the shipped rule.
@@ -441,7 +441,7 @@ final class TPPLastReadPositionSynchronizerTests: XCTestCase {
         XCTAssertTrue(shouldSync, "Should sync when local device ID is nil but server has device")
     }
 
-    /// INVERTED 2026-09-21 (PP-5138 review) — same reasoning as above, for
+    /// Same reasoning as above, for
     /// the nil spelling. `nil`, `""` and the spec's shared `"null"` are three
     /// spellings of one fact: this device did not identify itself. Fixing one
     /// and leaving the others would keep the rejected assumption alive.
@@ -626,15 +626,13 @@ final class TPPLastReadPositionSynchronizerTests: XCTestCase {
 
     // MARK: - Edge Cases
 
-    /// INVERTED 2026-09-21 (PP-5138 review). This used to assert `false`, on
-    /// the comment "Same device (both empty) with local position = no sync
-    /// needed". That is an assumption, not an observation: an empty stamp
-    /// does not name a device, so two DIFFERENT devices both reporting ""
-    /// were read as one and the patron would be silently never offered the
-    /// other's position.
+    /// "Same device (both empty)" is an assumption, not an observation: an
+    /// empty stamp does not name a device, so two DIFFERENT devices both
+    /// reporting "" would be read as one and the patron would never be
+    /// offered the other's position.
     ///
-    /// PRECISION ON THE EVIDENCE (corrected after review): the FIELD report
-    /// behind PP-5138 is the dialect mismatch, not this collision. Both
+    /// The field report of cross-device sync failing is the dialect
+    /// mismatch, not this collision. Both
     /// production call sites pass `AnnotationDevice.currentID()`, which is
     /// non-optional and never "", and the `"null"` arm needs
     /// `FirebaseManager.deviceID` empty when it is a generated-if-absent
@@ -1789,7 +1787,7 @@ final class TPPLastReadPositionSynchronizer_WriterDelegationTests: XCTestCase {
     }
 }
 
-// MARK: - PP-5138 follow-up: a non-identifying stamp is not a device identity
+// MARK: - Follow-up: a non-identifying stamp is not a device identity
 
 /// Rule 1 of `shouldPresentServerPosition` suppresses the prompt when the
 /// server's position came from THIS device. It compares two `String?` values,
@@ -1799,7 +1797,7 @@ final class TPPLastReadPositionSynchronizer_WriterDelegationTests: XCTestCase {
 /// of those look like the same device, so the patron is silently never
 /// offered the other device's position.
 ///
-/// That is the inverse of the defect PP-5138 fixes, and worse: an over-prompt
+/// That is the inverse of the cross-dialect over-prompt, and worse: an over-prompt
 /// is visible and irritating; an under-prompt is invisible. Found in review.
 ///
 /// Every case below uses two DIFFERENT positions so rule 2 (`samePosition`)

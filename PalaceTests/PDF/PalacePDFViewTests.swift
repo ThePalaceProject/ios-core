@@ -2,7 +2,7 @@
 //  PalacePDFViewTests.swift
 //  PalaceTests
 //
-//  PP-4297: Pin the PDFView subclass that gates the system text-selection
+//  Pin the PDFView subclass that gates the system text-selection
 //  edit menu (Copy, Cut, Paste, Look Up, Share, Select All, …) on a per-
 //  instance `allowsCopy` flag. The PDF reader sets the flag from
 //  `TPPBook.isDRMProtected` so DRM-protected titles never expose Copy on

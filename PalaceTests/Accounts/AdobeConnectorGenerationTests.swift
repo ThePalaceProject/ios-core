@@ -7,7 +7,7 @@ import Combine
 @testable import Palace
 
 /// Pins the per-library marker that records which DRM connector performed a
-/// device activation (PP-5251).
+/// device activation.
 ///
 /// Why a marker and not the licensor: `removeAll()` clears every other credential
 /// key but never `_licensor`, whose only writer is `setLicensor`. `hasLicensor()`

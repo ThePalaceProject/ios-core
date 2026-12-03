@@ -18,7 +18,7 @@ import PalaceLogging
 /// for the duration.
 ///
 /// The spinner is raised BEFORE activation rather than after. Activation can
-/// wait for a licensor that sign-in is still writing (PP-5025), and
+/// wait for a licensor that sign-in is still writing, and
 /// `BookCellModel.didSelectDownload` sets no `isLoading` of its own — so
 /// without this the catalog's Get button sits unchanged and tappable for the
 /// whole wait, while `DownloadStartCoordinator`'s duplicate-tap guard keys on

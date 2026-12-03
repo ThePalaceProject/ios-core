@@ -5,7 +5,7 @@
 //  Copyright © 2025 The Palace Project. All rights reserved.
 //
 //  View model backing the Testing (developer settings) screen and the
-//  app-level Advanced screen (PP-4788).
+//  app-level Advanced screen.
 //
 
 import Foundation
@@ -96,7 +96,7 @@ final class DeveloperSettingsViewModel: ObservableObject {
         didSet { overrideDefaults.set(continuationCardsEnabled, forKey: RemoteFeatureFlags.continuationCardsLocalOverrideKey) }
     }
 
-    /// PP-4957: local override for LCP audiobook streaming-from-license. Lets QA
+    /// Local override for LCP audiobook streaming-from-license. Lets QA
     /// force streaming on/off without a Firebase round-trip.
     @Published var lcpAudiobookStreamingEnabled: Bool {
         didSet { overrideDefaults.set(lcpAudiobookStreamingEnabled, forKey: RemoteFeatureFlags.lcpAudiobookStreamingLocalOverrideKey) }
@@ -106,13 +106,13 @@ final class DeveloperSettingsViewModel: ObservableObject {
         didSet { overrideDefaults.set(appRatingForceEligible, forKey: RemoteFeatureFlags.appRatingForceEligibleLocalOverrideKey) }
     }
 
-    /// PP-5006: shows the EPUB reader's drag-to-navigate chapter scrubber.
+    /// Shows the EPUB reader's drag-to-navigate chapter scrubber.
     /// Prototype only — local override, no remote flag behind it.
     @Published var chapterScrubberEnabled: Bool {
         didSet { overrideDefaults.set(chapterScrubberEnabled, forKey: RemoteFeatureFlags.chapterScrubberLocalOverrideKey) }
     }
 
-    /// PP-2677: test-only side loading. The remote flag `side_loading_enabled`
+    /// Test-only side loading. The remote flag `side_loading_enabled`
     /// defaults to false and is GLOBAL (it does not opt into the per-device
     /// override), so flipping it in Firebase would expose a test affordance to
     /// every patron. This local override is the intended QA switch — it shipped
@@ -121,7 +121,7 @@ final class DeveloperSettingsViewModel: ObservableObject {
         didSet { overrideDefaults.set(sideLoadingEnabled, forKey: RemoteFeatureFlags.sideLoadingLocalOverrideKey) }
     }
 
-    /// Local override for MDM library pre-selection (PP-5070). Defaults OFF,
+    /// Local override for MDM library pre-selection. Defaults OFF,
     /// and the Firebase flag is global rather than per-device, so this toggle is
     /// the intended QA switch — exactly as with side loading above, whose
     /// override shipped in 3.3.0 with no writer and left the feature
@@ -142,7 +142,7 @@ final class DeveloperSettingsViewModel: ObservableObject {
     /// `TPPSettings.customLibraryRegistryServer`.
     @Published var customRegistryInput: String
 
-    // MARK: - MDM Managed App Configuration (PP-5070)
+    // MARK: - MDM Managed App Configuration
 
     /// Identifier or catalog URL to push as a stand-in MDM payload.
     @Published var managedLibraryInput: String = ""
@@ -158,14 +158,14 @@ final class DeveloperSettingsViewModel: ObservableObject {
         didSet { debugSettings.isBadgeLoggingEnabled = badgeLoggingEnabled }
     }
 
-    /// PP-4963 — per-book local position trace. Off by default; see
+    /// Per-book local position trace. Off by default; see
     /// `DebugSettings.isAudiobookPositionTraceEnabled` for why this is not the
     /// triage-bot diagnostics toggle.
     @Published var audiobookPositionTraceEnabled: Bool {
         didSet { debugSettings.isAudiobookPositionTraceEnabled = audiobookPositionTraceEnabled }
     }
 
-    /// PP-5285 — format and DRM labels on catalog covers.
+    /// Format and DRM labels on catalog covers.
     @Published var coverFormatAndDRMLabelsEnabled: Bool {
         didSet { debugSettings.showsCoverFormatAndDRMLabels = coverFormatAndDRMLabelsEnabled }
     }
@@ -274,7 +274,7 @@ final class DeveloperSettingsViewModel: ObservableObject {
         case lcpPassphraseManually
     }
 
-    /// PP-5382: operations staff check test-mode libraries in the App Store
+    /// Operations staff check test-mode libraries in the App Store
     /// build before launch, so the hidden-libraries toggle stays on that build.
     nonisolated static func librarySettingsRows(showEngineeringTools: Bool) -> [LibrarySettingsRow] {
         showEngineeringTools ? [.hiddenLibraries, .lcpPassphraseManually] : [.hiddenLibraries]
@@ -344,7 +344,7 @@ final class DeveloperSettingsViewModel: ObservableObject {
 
     /// Clears all app-rating engagement state, then confirms.
     func resetRatingState(from presenter: UIViewController) {
-        // PP-4788: destructive action → confirm before acting (all destructive
+        // Destructive action → confirm before acting (all destructive
         // actions prompt, even engineering-only ones).
         let alert = UIAlertController(
             title: "Reset Rating State?",
@@ -361,7 +361,7 @@ final class DeveloperSettingsViewModel: ObservableObject {
         presenter.present(alert, animated: true, completion: nil)
     }
 
-    // MARK: - MDM Managed App Configuration actions (PP-5070)
+    // MARK: - MDM Managed App Configuration actions
 
     /// Writes the entered value into the real `com.apple.configuration.managed`
     /// key, then runs the production apply path and reports what it did.
@@ -473,7 +473,7 @@ final class DeveloperSettingsViewModel: ObservableObject {
 
     /// Clears the cache + image cache and confirms.
     func clearCachedData(from presenter: UIViewController) {
-        // PP-4788: Clear Cached Data is now patron-reachable via the always-visible
+        // Clear Cached Data is now patron-reachable via the always-visible
         // Advanced menu, so it must confirm before acting — no destructive action
         // fires on a single accidental tap.
         let confirm = UIAlertController(
@@ -952,7 +952,7 @@ final class DeveloperSettingsViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Reset Account Testing (DEBUG, PP-4282)
+    // MARK: - Reset Account Testing (DEBUG)
 
     /// Step 1: force the patron's app into the broken state.
     func simulateResetAccountStuckState(from presenter: UIViewController) {

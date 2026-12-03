@@ -33,7 +33,7 @@ class TPPLastReadPositionPoster {
 
     /// Server-post `Task`s that are still running. Each one removes itself when
     /// it finishes, so a long reading session does not keep a handle per page
-    /// turn (PP-5554), and tests can still join the live work.
+    /// turn, and tests can still join the live work.
     private let writeTasks = OwnedTaskRegistry()
 
     init(book: TPPBook,
@@ -60,10 +60,10 @@ class TPPLastReadPositionPoster {
         // Save location locally
         let location = TPPBookLocation(locator: locator, type: "LocatorHrefProgression", publication: publication)
         // Page turns arrive in bursts; the registry keeps memory current and
-        // limits the file rewrite to once per 15 s (PP-5507).
+        // limits the file rewrite to once per 15 s.
         bookRegistryProvider.setLocation(location, forIdentifier: book.identifier, persistence: .coalesced)
 
-        // PP-5138: post the SAME bytes we just stored. See `makeSnapshot`.
+        // Post the SAME bytes we just stored. See `makeSnapshot`.
         guard let snapshot = makeSnapshot(from: location) else { return }
         let token = UUID()
         let registry = writeTasks
@@ -78,7 +78,7 @@ class TPPLastReadPositionPoster {
     /// for its disk write. Called when the reader closes.
     ///
     /// Then asks the writer to post its queued position now rather than when
-    /// the throttle window ends (PP-5595). The writer runs that post in a
+    /// the throttle window ends. The writer runs that post in a
     /// background task, so closing never waits on the network.
     func storeFinalPositionAndFlush(locator: Locator?) {
         if let locator {
@@ -171,7 +171,7 @@ class TPPLastReadPositionPoster {
     ///
     ///     {"@type":"LocatorHrefProgression","href":…,"progressWithinChapter":…}
     ///
-    /// PP-5138: a raw Readium `Locator` has no `@type`, which Android reads as
+    /// A raw Readium `Locator` has no `@type`, which Android reads as
     /// `LocatorLegacyCFI` and discards for EPUBs. Extra keys (`position`,
     /// `progressWithinBook`, `title`, `cssSelector`) are allowed by the schema
     /// and ignored by Android.

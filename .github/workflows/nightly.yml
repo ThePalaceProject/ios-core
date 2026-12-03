@@ -1,0 +1,42 @@
+name: Nightly CI
+
+# Starts the full macOS lanes on develop once a night: Unit Tests (every
+# shard), Thread Sanitizer and UI Journeys. Pull requests into
+# develop run the last two only with the `full-ci` label, so this is where
+# develop gets them every day. Night (US Eastern) is when the macOS queue is
+# idle. Each lane is started by workflow_dispatch, which GITHUB_TOKEN may
+# trigger, so the lanes keep their own files and checks.
+#
+# GitHub runs a schedule only from the default branch (main), so the nightly
+# run starts once this file is on main; workflow_dispatch works from develop.
+
+on:
+  schedule:
+    - cron: '17 7 * * *'   # 07:17 UTC, 02:17 US Eastern
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the full macOS lanes on develop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -u
+          rc=0
+          for wf in unit-testing.yml tsan.yml ui-journeys.yml; do
+            if gh workflow run "$wf" --repo "$REPO" --ref develop; then
+              echo "started $wf on develop"
+            else
+              echo "::error::could not start $wf on develop"
+              rc=1
+            fi
+          done
+          exit $rc

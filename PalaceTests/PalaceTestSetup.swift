@@ -37,6 +37,26 @@ class PalaceTestSetup: NSObject {
         set { _observer.value = newValue }
     }
 
+    /// The auditor every test's requests go through: the one the
+    /// host app installed at launch, so launch requests count too. Built here
+    /// only if the app did not install one.
+    static let egressAuditor: EgressAuditor = MainActor.assumeIsolated {
+        let auditor = EgressAuditURLProtocol.auditor ?? EgressAuditor(knownAccounts: { [] })
+        auditor.setAllowance({ EgressAuditAllowlist.allows($0) },
+                             isWarnOnly: { EgressGatePolicy.isWarnOnly($0) })
+        auditor.beginRun()
+        EgressAuditing.install(auditor)
+        return auditor
+    }
+
+    /// Held because XCTest holds observers weakly.
+    private static let egressGate = EgressAuditBundleObserver()
+
+    private static func installEgressAudit() {
+        _ = egressAuditor
+        XCTestObservationCenter.shared.addTestObserver(egressGate)
+    }
+
     override init() {
         super.init()
         _ = Self.bootstrap()
@@ -81,7 +101,7 @@ class PalaceTestSetup: NSObject {
         AccountsManager.deferInitialLoadCatalogsForTesting = true
         #endif
 
-        // PP-4957: pin the LCP-audiobook-streaming flag for the whole test run.
+        // Pin the LCP-audiobook-streaming flag for the whole test run.
         // MyBooksDownloadCenter / LCPFulfillmentHandler / AudiobookSessionManager
         // default their streaming provider to `RemoteFeatureFlags.shared`, whose
         // value in the test host is otherwise non-deterministic (FirebaseManager
@@ -104,6 +124,8 @@ class PalaceTestSetup: NSObject {
         XCTestObservationCenter.shared.addTestObserver(obs)
         observer = obs
 
+        installEgressAudit()
+
         registerBuiltInResetters()
 
         // #3 (cont.): the host Palace app has ALREADY built the cached
@@ -123,6 +145,10 @@ class PalaceTestSetup: NSObject {
         // launch-built session with no stub. `_rebuildCachedForTestProtocols()`
         // is a plain internal seam (no #if DEBUG), reachable via @testable import.
         AppContainer._rebuildCachedForTestProtocols()
+
+        // Off unless the run asks for a test-impact map. Last, so the bundle
+        // setup above is in the launch record, not the first class's.
+        CoverageMapObserver.install()
 
         return obs
     }
@@ -218,6 +244,18 @@ class PalaceTestSetup: NSObject {
             HTTPStubURLProtocol.removeAllHandlers()
         }
 
+        // An egress test that aborts before tearDown would leave the recorder
+        // injected into every session configuration.
+        registry.register("EgressRecorder.resetForTesting") {
+            EgressRecorder.resetForTesting()
+        }
+
+        // A test that swaps in its own auditor and aborts before tearDown
+        // would leave the rest of the run unchecked.
+        registry.register("EgressAuditURLProtocol.restore") {
+            EgressAuditURLProtocol.auditor = PalaceTestSetup.egressAuditor
+        }
+
         registry.register("URLSession._resetStubbedSession") {
             URLSession._resetStubbedSession()
         }
@@ -262,7 +300,7 @@ class PalaceTestSetup: NSObject {
             ChaosURLProtocol.reset()
         }
 
-        // PP-4957: re-pin the LCP-audiobook-streaming flag to the selected value
+        // Re-pin the LCP-audiobook-streaming flag to the selected value
         // after every test, so a test that flips it (e.g. the DeveloperSettings
         // toggle) cannot leak into the next test's default streaming providers.
         // See the bootstrap-time pin above for the rationale.

@@ -2,7 +2,7 @@
 //  ManagedLibraryTestingGuide.swift
 //  Palace
 //
-//  PP-5070: in-app explanation of the Testing screen's MDM row and what an
+//  In-app explanation of the Testing screen's MDM row and what an
 //  administrator would type for the same result. `examplePayloadXML` is generated
 //  from `exampleConfiguration` (the value the parser reads) so the displayed
 //  example cannot go stale; `ManagedLibraryTestingGuideTests` parses it.
@@ -69,6 +69,7 @@ enum ManagedLibraryTestingGuide {
                 "\(ManagedAppConfiguration.Key.libraryId) — the registry identifier of the library to SELECT. Accepted with or without the urn:uuid: prefix, in any case, with surrounding whitespace.",
                 "\(ManagedAppConfiguration.Key.libraryCatalogURL) — an https catalog root URL, as an alternative to the identifier.",
                 "\(ManagedAppConfiguration.Key.additionalLibraryIds) — further identifiers to ADD without selecting. An array, or a single string.",
+                "\(ManagedAppConfiguration.Key.restrictToConfiguredLibraries) — optional. When true, the Add Library list offers only the libraries above. Off or not set, students can add any library. Libraries already added stay; a removed configured library can be added back.",
                 "A value that is not a UUID is refused rather than stored, so a typo reads as 'nothing configured' instead of as a library nothing can resolve. Find a library's identifier in the Palace registry feed."
             ]),
             Section("Example", [

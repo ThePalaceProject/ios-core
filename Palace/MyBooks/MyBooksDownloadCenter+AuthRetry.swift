@@ -41,7 +41,7 @@ extension MyBooksDownloadCenter {
             currentAccountHostsProvider: {
                 accountScope.currentAccountAuthSurfaceHosts
             },
-            // PP-5397: a returned book's stored acquisitions are fulfillment
+            // A returned book's stored acquisitions are fulfillment
             // links scoped to the loan that ended, so the no-active-loan retry
             // asked the link that had just answered 400. This lets it re-read
             // the catalog entry, whose links are not loan-scoped, first.

@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Each cache that used to observe the memory warning itself is now wired to
-//  the one handler (PP-5580). These tests fail if a registration is dropped.
+//  the one handler. These tests fail if a registration is dropped.
 //
 
 import UIKit
@@ -66,7 +66,7 @@ final class MemoryReleaseWiringTests: PalaceWiringTestCase {
     }
 
     /// The container wires its cover store to the warning once, however many
-    /// containers share the store (PP-5583).
+    /// containers share the store.
     func testAppContainers_registerTheirBookCoverStoreOnce() {
         let coordinator = MemoryReleaseCoordinator(center: NotificationCenter())
         let store = BookCoverStore(limits: .init(byteLimit: .max, keepRecent: 0))

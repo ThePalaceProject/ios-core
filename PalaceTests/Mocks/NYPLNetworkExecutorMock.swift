@@ -97,7 +97,7 @@ class TPPRequestExecutorMock: TPPRequestExecuting, @unchecked Sendable {
     /// The `accountId` each awaited request named, in order. Recorded because
     /// nothing else can see it: this double answers from its own stubs, so a
     /// caller passing the wrong library — or nil, meaning "whichever library is
-    /// selected" — produces an identical response. PP-4986 is that defect, and
+    /// selected" — produces an identical response. That defect is real:
     /// Settings signs in and out for a library that is not the selected one.
     private(set) var executedAccountIds: [String?] {
         get { lock.withLock { _executedAccountIds } }
@@ -146,7 +146,7 @@ class TPPRequestExecutorMock: TPPRequestExecuting, @unchecked Sendable {
     /// The protocol's only request entry point. Implemented over this double's
     /// own callback machinery so the off-main delivery below is preserved: the
     /// real executor's sessions use `delegateQueue: nil`, and a double that
-    /// delivered on main could not observe the PP-5299 class at all.
+    /// delivered on main could not observe off-main delivery defects at all.
     func execute(_ req: URLRequest,
                  enableTokenRefresh: Bool,
                  accountId: String?) async -> NYPLResult<Data> {

@@ -32,10 +32,9 @@ struct ReadiumPDFLoadingView: View {
             // to the screen rather than to body copy: it already shrinks to 50%
             // to fit four lines, and the same title is repeated below in a
             // Dynamic-Type .headline.
-            // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - fixed display geometry
+            // Fixed size: fixed display geometry
             Text(book.title)
                 .font(.system(size: 56, weight: .heavy, design: .serif))
-                // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
                 .foregroundStyle(.white.opacity(0.08))
                 .multilineTextAlignment(.center)
                 .lineLimit(4)
@@ -55,10 +54,8 @@ struct ReadiumPDFLoadingView: View {
                     // The enclosing ZStack combines its children and supplies
                     // one label, so this Text is not its own element: `.isHeader`
                     // here lands on the whole loading overlay.
-                    // accesslint:disable A11Y.SWIFTUI.HEADING_STRUCTURE
                     Text(book.title)
                         .font(.headline)
-                        // accesslint:enable A11Y.SWIFTUI.HEADING_STRUCTURE
                         .foregroundStyle(.white.opacity(0.95))
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
@@ -93,7 +90,7 @@ struct ReadiumPDFLoadingView: View {
     }
 
     /// Asks for the cover when the view appears without one, through the book's
-    /// cover path, which reads the disk caches first (PP-5583).
+    /// cover path, which reads the disk caches first.
     static func requestCoverIfMissing(for book: TPPBook) {
         guard book.coverImage == nil else { return }
         book.fetchCoverImage(forDisplayHeight: coverHeight)

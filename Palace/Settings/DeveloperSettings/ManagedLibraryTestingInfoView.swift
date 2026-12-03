@@ -2,7 +2,7 @@
 //  ManagedLibraryTestingInfoView.swift
 //  Palace
 //
-//  PP-5070 — "How this works", reachable from the Testing screen's MDM row.
+//  "How this works", reachable from the Testing screen's MDM row.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

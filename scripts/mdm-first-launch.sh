@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# PP-5219 — drive a GENUINE first launch with an MDM configuration already
+# Drive a GENUINE first launch with an MDM configuration already
 # waiting, on a simulator.
 #
 # It seeds Apple's managed-configuration dictionary into an app's data

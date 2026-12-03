@@ -56,6 +56,13 @@ struct AppContainer: @unchecked Sendable {
     /// dispatch. Held for app lifetime.
     let authCoordinator: AuthCoordinator
 
+    /// Whether the app's own catalog tab loads its feed, at launch and after.
+    /// That request runs a token refresh first when the token is near expiry.
+    /// `false` only in the unit-test host, whose launch would otherwise send a
+    /// signed-in simulator's library credentials to the real library while
+    /// tests run.
+    let sendsLaunchRequests: Bool
+
     /// Test-only override for `signInModalSheetPresenter`; `nil` in
     /// production. Set via `withSignInModalSheetPresenter(_:)`.
     private var _signInModalSheetPresenterOverride: SignInModalSheetPresenter?
@@ -417,6 +424,19 @@ struct AppContainer: @unchecked Sendable {
         return bootstrapper
     }
 
+    /// The rating prompt's clean-exit marker: a process that ends while it is
+    /// set counts as a crash, and a crash holds the prompt back. One per
+    /// process, so its launch reading is taken once, before this process
+    /// changes the marker.
+    @MainActor
+    var cleanExitMarker: CleanExitMarker {
+        let services = processServices
+        if let cached = services.cleanExitMarker { return cached }
+        let marker = CleanExitMarker(fileURL: CleanExitMarker.defaultFileURL())
+        services.cleanExitMarker = marker
+        return marker
+    }
+
     /// App-rating service (Epic PP-4086). Owns engagement tracking + eligibility
     /// evaluation; persists through `self.settings` and reads thresholds from
     /// Remote Config. Lazy + cached like the audiobook services above.
@@ -425,6 +445,10 @@ struct AppContainer: @unchecked Sendable {
         let services = processServices
         if let cached = services.appRatingService { return cached }
         let flags = self.featureFlags
+        let crashProbe = LastSessionCrashProbe.make(
+            crashlyticsSaysLastSessionCrashFree: { FirebaseManager.shared.wasLastSessionCrashFree() },
+            marker: self.cleanExitMarker
+        )
         let service = AppRatingService(
             tracker: RatingEngagementTracker(settings: self.settings),
             // appRatingConfig returns RatingConfig (an app-target type), so it
@@ -433,7 +457,7 @@ struct AppContainer: @unchecked Sendable {
             configProvider: { RemoteFeatureFlags.shared.appRatingConfig },
             promptEnabledProvider: { flags.isAppRatingPromptEnabled },
             forceEligibleProvider: { flags.isAppRatingForceEligible },
-            crashFreeProbe: { FirebaseManager.shared.wasLastSessionCrashFree() },
+            crashFreeProbe: { crashProbe.wasLastSessionCrashFree() },
             now: Date.init
         )
         services.appRatingService = service
@@ -475,8 +499,13 @@ struct AppContainer: @unchecked Sendable {
             bookOpen: bookOpenDependencies,
             signInPresenter: signInModalSheetPresenter,
             bookCompletion: ratingPromptPresenter,
-            signInNetwork: networkExecutor
+            signInNetwork: networkExecutor,
+            circulationAnalytics: circulationAnalytics
         )
+    }
+
+    var circulationAnalytics: CirculationAnalyticsSending {
+        TPPCirculationAnalytics(network: networkExecutor, offlineQueue: networkQueue)
     }
 
     /// Process-wide visibility, thermal and power state (PP-5508). The scene
@@ -583,8 +612,10 @@ struct AppContainer: @unchecked Sendable {
         downloadNetworkLossMonitor: DownloadNetworkLossMonitor? = nil,
         processServices: ProcessServices = ProcessServices(),
         memoryRelease: MemoryReleaseCoordinator = .shared,
-        bookCoverStore: BookCoverStore = .shared
+        bookCoverStore: BookCoverStore = .shared,
+        sendsLaunchRequests: Bool = true
     ) {
+        self.sendsLaunchRequests = sendsLaunchRequests
         self.memoryRelease = memoryRelease
         self.bookCoverStore = bookCoverStore
         self.bookRegistry = bookRegistry
@@ -673,6 +704,12 @@ struct AppContainer: @unchecked Sendable {
     /// static is race-free without pinning `AppContainer` to an actor.
     private static let _cachedLock = OSAllocatedUnfairLock<AppContainer?>(initialState: nil)
 
+    /// The cached graph if one has been built; never builds it. Waits while
+    /// another thread is building it.
+    static func cachedIfBuilt() -> AppContainer? {
+        _cachedLock.withLock { $0 }
+    }
+
     private static func _cachedValue() -> AppContainer {
         _cachedLock.withLock { slot in
             if let existing = slot { return existing }
@@ -701,16 +738,17 @@ struct AppContainer: @unchecked Sendable {
     /// `testExecutorProtocolClasses` is empty and this is the default
     /// `.fallback` executor; otherwise the test protocol classes are prepended
     /// onto a normal `.fallback` session configuration.
-    private static func makeNetworkExecutor() -> TPPNetworkExecutor {
+    private static func makeNetworkExecutor(clientIdentity: ClientIdentity) -> TPPNetworkExecutor {
         let extra = testExecutorProtocolClasses
         guard !extra.isEmpty else {
-            return TPPNetworkExecutor(cachingStrategy: .fallback)
+            return TPPNetworkExecutor(cachingStrategy: .fallback, clientIdentity: clientIdentity)
         }
         let config = TPPCaching.makeURLSessionConfiguration(
             caching: .fallback,
             requestTimeout: TPPNetworkExecutor.defaultRequestTimeout)
         config.protocolClasses = extra + (config.protocolClasses ?? [])
-        return TPPNetworkExecutor(cachingStrategy: .fallback, sessionConfiguration: config)
+        return TPPNetworkExecutor(cachingStrategy: .fallback, sessionConfiguration: config,
+                                  clientIdentity: clientIdentity)
     }
 
     /// Test seam that production never calls. Rebuilds the cached graph so its
@@ -725,7 +763,7 @@ struct AppContainer: @unchecked Sendable {
     /// Internal so a test can build a graph through the production wiring
     /// without replacing the cached one.
     static func _buildCachedAppContainer() -> AppContainer {
-        let executor = makeNetworkExecutor()
+        let executor = makeNetworkExecutor(clientIdentity: .app)
         let reachability = Reachability()
         // Every collaborator is constructed inline and passed explicitly: a
         // default argument that reads `AppContainer.production()` while this
@@ -849,10 +887,18 @@ struct AppContainer: @unchecked Sendable {
             authCoordinator: authCoordinator,
             downloadNetworkLossMonitor: downloadNetworkLossMonitor,
             // The app's one set; every `production()` read and copy shares it.
-            processServices: ProcessServices()
+            processServices: ProcessServices(),
+            sendsLaunchRequests: sendsLaunchRequests(environment: ProcessInfo.processInfo.environment)
         )
         container.routeDownloadCenterSignIn()
         return container
+    }
+
+    /// `false` when XCTest hosts the app. The egress gate fails a credentialed
+    /// request to a library it does not know, and a launch request has no fixed
+    /// time relative to the run, so the test host's catalog tab does not send one.
+    static func sendsLaunchRequests(environment: [String: String]) -> Bool {
+        environment["XCTestConfigurationFilePath"] == nil
     }
 
     #if DEBUG

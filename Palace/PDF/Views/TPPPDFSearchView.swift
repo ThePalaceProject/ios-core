@@ -37,7 +37,7 @@ struct TPPPDFSearchView: View {
                 .padding()
             }
             Divider()
-            // PP-4421: explicit prompt with `.secondary` foreground overrides
+            // Explicit prompt with `.secondary` foreground overrides
             // the default `.placeholderText` (~30% gray) that reads as
             // disabled. Entered text retains its own .foregroundColor.
             TextField(Strings.Generic.search,

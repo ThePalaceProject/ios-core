@@ -23,16 +23,16 @@ import PalaceCatalog
 /// `AudiobookPlaybackOutcome.suppressFollowOnFailure`.
 enum AudiobookPlaybackRecovery: Equatable {
     /// Auth-required signal on a SAML account with credentials — dispatch a
-    /// credential refresh and re-open on success (PP-3703).
+    /// credential refresh and re-open on success.
     case samlReauth
 
     /// OverDrive signed-URL expiry — re-fulfill through the download centre and
-    /// re-open (PP-4800).
+    /// re-open.
     case overdriveRefulfill
 
     /// OverDrive signed-URL expiry after this open's one re-fulfilment: the
     /// fresh link did not play either. Dismiss the player and tell the patron
-    /// what to do (PP-4967).
+    /// what to do.
     case overdriveRefulfillExhausted
 
     /// Bearer-token vendor entitlement expiry — re-open with `forceRefulfill`
@@ -57,13 +57,13 @@ enum AudiobookPlaybackRecovery: Equatable {
 /// What the session does with one `.playbackFailed` signal.
 enum AudiobookPlaybackOutcome: Equatable {
     /// The session is already waiting on this book's content download, so this is
-    /// a follow-on failure from the streaming player and is swallowed (PP-4542).
+    /// a follow-on failure from the streaming player and is swallowed.
     /// The book is already held in `.loading` by the arm that started the wait.
     case suppressFollowOnFailure
 
     /// Publish `.loading` (when `keepsPlayerLoading`) or `.error`, then run
     /// `recovery`. Holding `.loading` while a recovery is in flight avoids the
-    /// error-then-recover flicker (PP-4800); an `.error` also makes
+    /// error-then-recover flicker; an `.error` also makes
     /// `AudiobookSessionPresenter` call `clearActiveSession()`.
     case publish(keepsPlayerLoading: Bool, recovery: AudiobookPlaybackRecovery)
 }
@@ -121,7 +121,7 @@ enum AudiobookPlaybackRecoveryReducer {
     static func decide(_ context: AudiobookPlaybackFailureContext) -> AudiobookPlaybackOutcome {
         // An OverDrive re-fulfilment in flight is the same situation as a
         // content wait: the old player's further failures are follow-ons, and
-        // acting on one would race the recovery's own re-open (PP-4967).
+        // acting on one would race the recovery's own re-open.
         if context.isAwaitingContentDownload || context.isOverdriveRefulfillInFlight {
             return .suppressFollowOnFailure
         }
@@ -196,7 +196,7 @@ enum AudiobookPlaybackRecoveryReducer {
         }
         // The one re-fulfilment ran and the fresh link failed the same way.
         // Ahead of the cold-load re-open: that re-open reads the manifest the
-        // re-fulfilment just wrote and fails identically (PP-4967).
+        // re-fulfilment just wrote and fails identically.
         if context.overdriveRefulfillAlreadyAttempted,
            isOverdriveLinkExpiry(error: context.error, book: context.book) {
             return .overdriveRefulfillExhausted
@@ -246,7 +246,7 @@ enum AudiobookPlaybackRecoveryReducer {
             && currentBook != nil
     }
 
-    /// PP-3703: Returns true when playback failed due to bearer token refresh (e.g. 401 on CM fulfill)
+    /// Returns true when playback failed due to bearer token refresh (e.g. 401 on CM fulfill)
     /// and the account is SAML with credentials, so we should trigger re-auth and re-open the audiobook.
     static func shouldTriggerSAMLReauthForPlaybackFailure(error: Error?, userAccount: TPPUserAccount, currentBook: TPPBook?) -> Bool {
         let nsError = error as NSError?
@@ -262,7 +262,7 @@ enum AudiobookPlaybackRecoveryReducer {
     private static let openAccessPlayerErrorAuthenticationRequiredCode = 5 // OpenAccessPlayerError.authenticationRequired
 
 #if FEATURE_OVERDRIVE
-    /// PP-4800: OverDrive audiobooks stream from time-limited signed URLs in the
+    /// OverDrive audiobooks stream from time-limited signed URLs in the
     /// on-disk manifest. Returns true when the failure is a signed-URL expiry a
     /// fresh re-fulfill can fix: an OverDrive book, a 410 / resource-unavailable
     /// signal, and no prior re-fulfill this session.

@@ -114,7 +114,7 @@ import ReadiumLCP
                 // LCPAudiobooks reaches the local .lcpl licence read and not one archive
                 // byte, which is why retaining ranges there changed nothing on device.
                 // Requests without a Range header pass straight through, so LCP EPUB and
-                // PDF fulfilment are unaffected (PP-5367).
+                // PDF fulfilment are unaffected.
                 self._lcpService = LCPService(
                     client: TPPLCPClient(),
                     licenseRepository: licenseRepo,

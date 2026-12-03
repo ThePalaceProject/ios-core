@@ -2,7 +2,7 @@
 //  PerBookRegistryStorageTests.swift
 //  PalaceTests
 //
-//  PP-5507: migration, flag on and off, write errors and the empty-shelf rule
+//  Migration, flag on and off, write errors and the empty-shelf rule
 //  of the per-book shelf layout. Fixture: PerBookRegistryTestCase.
 //
 

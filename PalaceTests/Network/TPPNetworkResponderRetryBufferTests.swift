@@ -2,15 +2,13 @@
 //  TPPNetworkResponderRetryBufferTests.swift
 //  PalaceTests
 //
-//  PP-5065.
-//
 
 import XCTest
 @testable import Palace
 
 /// Pins that a token-refresh retry starts with an EMPTY response buffer.
 ///
-/// PP-5065: `TPPNetworkResponder` accumulates each task's response body in
+/// `TPPNetworkResponder` accumulates each task's response body in
 /// `TPPNetworkTaskInfo.progressData`. On a 401 it refreshes the token and remaps
 /// the preserved completion onto the retry task via `updateCompletionId`, which
 /// MOVES the whole info struct — carrying the 401's body with it. The retry's

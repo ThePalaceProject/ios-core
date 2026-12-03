@@ -351,6 +351,42 @@ final class LibrariesSectionViewModelTests: XCTestCase {
         XCTAssertFalse(sut.isSwitching, "Skipping the work should also skip the overlay state.")
     }
 
+    // MARK: - addedLibraryUUIDs (PP-5591)
+
+    /// The Add Library list leaves out every library in MY LIBRARIES.
+    func test_addedLibraryUUIDs_isEveryLibraryInTheList() {
+        let alpha = makeAccount(uuid: "alpha", name: "Alpha Library")
+        let beta = makeAccount(uuid: "beta", name: "Beta Library")
+        let env = FakeLibrariesEnvironment(currentUUID: alpha.uuid, persisted: [alpha, beta])
+        env.lookupResponses = [alpha.uuid: alpha, beta.uuid: beta]
+        let sut = LibrariesSectionViewModel(environment: env, currentLibraryChanges: Empty().eraseToAnyPublisher())
+
+        XCTAssertEqual(sut.addedLibraryUUIDs(), ["alpha", "beta"])
+    }
+
+    /// A removed library can be added again.
+    func test_addedLibraryUUIDs_afterDeleteSecondary_leavesItOut() {
+        let alpha = makeAccount(uuid: "alpha", name: "Alpha Library")
+        let beta = makeAccount(uuid: "beta", name: "Beta Library")
+        let env = FakeLibrariesEnvironment(currentUUID: alpha.uuid, persisted: [alpha, beta])
+        env.lookupResponses = [alpha.uuid: alpha, beta.uuid: beta]
+        let sut = LibrariesSectionViewModel(environment: env, currentLibraryChanges: Empty().eraseToAnyPublisher())
+
+        sut.deleteSecondary(beta)
+
+        XCTAssertEqual(sut.addedLibraryUUIDs(), ["alpha"])
+    }
+
+    /// The current library is left out even when the saved list lacks it.
+    func test_addedLibraryUUIDs_includesCurrentLibraryMissingFromSavedList() {
+        let alpha = makeAccount(uuid: "alpha", name: "Alpha Library")
+        let env = FakeLibrariesEnvironment(currentUUID: "gamma", persisted: [alpha])
+        env.lookupResponses = [alpha.uuid: alpha]
+        let sut = LibrariesSectionViewModel(environment: env, currentLibraryChanges: Empty().eraseToAnyPublisher())
+
+        XCTAssertEqual(sut.addedLibraryUUIDs(), ["alpha", "gamma"])
+    }
+
     // MARK: - presentAddLibrary
 
     func test_presentAddLibrary_flipsSheetBool() {

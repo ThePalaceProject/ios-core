@@ -32,7 +32,7 @@ public enum TicketEmailComposition {
     /// Email body. Short by design — the full payload is in the JSON
     /// attachment. Keeps the support inbox readable.
     public static func body(for rawDraft: TicketDraft) -> String {
-        // PP-4807: honor the patron's omit choices at the source so an omitted
+        // Honor the patron's omit choices at the source so an omitted
         // field never reaches the wire, not just the UI.
         let draft = rawDraft.sanitizedForSubmission()
         var lines: [String] = []
@@ -106,9 +106,9 @@ public enum TicketEmailComposition {
     /// payload for automation; text file carries the log tail in a form
     /// support can scan without un-zipping.
     public static func attachments(for rawDraft: TicketDraft) -> [Attachment] {
-        // PP-4807: encode the sanitized draft so omitted fields are ABSENT from
+        // Encode the sanitized draft so omitted fields are ABSENT from
         // the JSON attachment (nil optionals are dropped by encodeIfPresent).
-        // PP-4883: serialize via the shared TicketWirePayload so the email
+        // Serialize via the shared TicketWirePayload so the email
         // attachment and the clipboard copy path produce byte-identical bytes.
         // Pass the RAW draft to jsonData and let TicketWirePayload be the sole
         // sanitize owner for the JSON — `draft` below is only for the log file.

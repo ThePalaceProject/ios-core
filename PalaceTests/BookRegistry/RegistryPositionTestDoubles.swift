@@ -12,6 +12,7 @@ import Combine
 @testable import Palace
 import PalaceBookModel
 import PalaceCatalog
+import PalaceReadingPosition
 @_spi(Testing) @testable import PalaceBookRegistry
 
 final class PositionTestClock: @unchecked Sendable {
@@ -241,6 +242,24 @@ struct PositionRegistryFixture: @unchecked Sendable {
         try? FileManager.default.removeItem(at: root)
     }
 
+    /// Selects `account` and waits until the registry holds its shelf.
+    /// Returns false if the load never finished.
+    func select(_ account: String) async -> Bool {
+        scope.switchTo(account)
+        for _ in 0..<1000 {
+            if registry.loadedAccountID == account {
+                await registry._awaitPendingPersistenceForTesting()
+                return true
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
+    }
+
+    func awaitPersistence() async {
+        await registry._awaitPendingPersistenceForTesting()
+    }
+
     static func location(_ value: String) -> TPPBookLocation? {
         TPPBookLocation(locationString: value, renderer: "test-renderer")
     }
@@ -252,5 +271,73 @@ func waitOffMain(_ semaphore: DispatchSemaphore, timeout: TimeInterval) async ->
         DispatchQueue.global().async {
             continuation.resume(returning: semaphore.wait(timeout: .now() + timeout) == .success)
         }
+    }
+}
+
+/// A position writer whose first post is answered only when the test releases
+/// it, modelling a server acknowledgement that arrives late. Later saves answer
+/// at once with nil, as the real writer does for a position it queues inside
+/// its throttle window. Records sends, answers, flushes and cancels in order.
+actor HeldFirstAnswerWriter: PositionWriter {
+    private let firstAnswer: ServerPositionID?
+    private(set) var events: [String] = []
+    private var saveCount = 0
+    private var answerReleased = false
+    private var heldAnswer: CheckedContinuation<Void, Never>?
+    private var sentWaiters: [CheckedContinuation<Void, Never>] = []
+    private var answeredWaiters: [CheckedContinuation<Void, Never>] = []
+
+    init(firstAnswer: ServerPositionID?) {
+        self.firstAnswer = firstAnswer
+    }
+
+    func save(_ snapshot: PositionSnapshot) async throws -> ServerPositionID? {
+        saveCount += 1
+        guard saveCount == 1 else {
+            events.append("save")
+            return nil
+        }
+        events.append("send:first")
+        resume(&sentWaiters)
+        if !answerReleased {
+            await withCheckedContinuation { heldAnswer = $0 }
+        }
+        events.append("answer:first")
+        resume(&answeredWaiters)
+        return firstAnswer
+    }
+
+    /// Returns once the first post has reached the writer.
+    func untilFirstSent() async {
+        guard saveCount == 0 else { return }
+        await withCheckedContinuation { sentWaiters.append($0) }
+    }
+
+    /// Returns once the first post has been answered.
+    func untilFirstAnswered() async {
+        guard !events.contains("answer:first") else { return }
+        await withCheckedContinuation { answeredWaiters.append($0) }
+    }
+
+    func releaseFirstAnswer() {
+        answerReleased = true
+        heldAnswer?.resume()
+        heldAnswer = nil
+    }
+
+    func load(for bookID: String) async throws -> PositionSnapshot? { nil }
+
+    func cancel(for bookID: String) async {
+        events.append("cancel:\(bookID)")
+    }
+
+    func flush(for bookID: String) async {
+        events.append("flush:\(bookID)")
+    }
+
+    private func resume(_ waiters: inout [CheckedContinuation<Void, Never>]) {
+        let pending = waiters
+        waiters.removeAll()
+        pending.forEach { $0.resume() }
     }
 }

@@ -2,7 +2,7 @@ import XCTest
 @testable import TriageBotCore
 
 /// Structural invariants on the bundled catalog. These are cheap guards that
-/// pin the data contradictions PP-4825 fixed so they can't silently return —
+/// pin known data contradictions so they can't silently return —
 /// e.g. KI-001 once carried status:open AND fixed_in_version:3.2.0, which made
 /// the gate show a "fix shipping next release" card to patrons who already had
 /// the fix.

@@ -33,7 +33,7 @@ extension CPInterfaceController: CarPlayTemplateNavigating {}
 ///
 /// `CPInterfaceController` raises `NSGenericException` ("An error was
 /// encountered during a template operation, but no completion block was
-/// specified") when an operation fails and its completion is nil (PP-5276).
+/// specified") when an operation fails and its completion is nil.
 /// Failures here are expected: stack changes apply asynchronously, so a burst
 /// of playback errors can queue several pops of Now Playing before the first
 /// lands, and the system can close Now Playing itself when playback fails.

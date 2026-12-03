@@ -337,8 +337,7 @@ final class BookButtonMapperTests: XCTestCase {
         }
         XCTAssertTrue(defaultLines.isEmpty,
                       "BookButtonMapper.swift must remain an exhaustive switch with NO `default:` clauses. " +
-                      "Found: \(defaultLines). Adding `default:` re-opens the F-011 silent fall-through trap " +
-                      "(see .forgeos/audits/phase7-synthesis-2026-05-26.md).")
+                      "Found: \(defaultLines). Adding `default:` lets a new state fall through to an unintended button set.")
 
         // (2) `case .SAMLStarted:` must remain explicit. PR #1006 shipped this
         // case because the prior if-cascade silently mapped it to .unsupported.
@@ -353,7 +352,7 @@ final class BookButtonMapperTests: XCTestCase {
         )
     }
 
-    // MARK: - PP-4161 streaming-HTML button-type mapping
+    // MARK: - Streaming-HTML button-type mapping
     //
     // These tests pin the Option (c) presentation-layer semantic: a streaming-
     // HTML book in `.downloadNeeded` maps to `[.readStreaming, .return]`

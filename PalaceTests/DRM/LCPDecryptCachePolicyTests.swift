@@ -1,6 +1,6 @@
 //
 //  Audiobook licences read their tracks once, in order, so their decrypts skip
-//  LCPDecryptCache; EPUB and PDF licences keep it (PP-5584).
+//  LCPDecryptCache; EPUB and PDF licences keep it.
 //
 
 #if LCP

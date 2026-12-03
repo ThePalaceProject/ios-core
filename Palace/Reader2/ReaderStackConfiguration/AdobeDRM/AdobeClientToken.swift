@@ -17,7 +17,7 @@ enum AdobeClientToken {
     ///
     /// Returns `nil` when the token carries no separator, or when either half
     /// is empty, so a malformed token is distinguishable from a credential
-    /// Adobe rejected (PP-3649).
+    /// Adobe rejected.
     ///
     /// The username half is rejoined with "|" because a well-formed token
     /// legitimately contains separators before the final one.

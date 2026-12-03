@@ -2,7 +2,7 @@
 //  PerBookRegistryCrashTests.swift
 //  PalaceTests
 //
-//  PP-5507: crashes, kills and flag changes around the per-book shelf layout.
+//  Crashes, kills and flag changes around the per-book shelf layout.
 //  After any of them each book loads as it was before or after the interrupted
 //  save, and no saved position is lost. Fixture: PerBookRegistryTestCase.
 //
@@ -294,7 +294,7 @@ final class PerBookRegistryCrashTests: PerBookRegistryTestCase {
         XCTAssertEqual(try singleFileLocation(of: "\(second)-a", account: second), "second-a-2", "the switch flushed the second library")
     }
 
-    /// PP-5578: with per-book files in use, a position written to a library
+    /// With per-book files in use, a position written to a library
     /// after the patron switched away from it is the one that library loads,
     /// and its other books keep their positions.
     func testPositionWrittenAfterSwitchingAway_IsTheOneTheLibraryLoads() async throws {

@@ -3,7 +3,7 @@ import SwiftUI
 import TriageBotCore
 
 struct CategoryChipsView: View {
-    /// PP-4844: chips are only a live affordance while the conversation is
+    /// Chips are only a live affordance while the conversation is
     /// actually awaiting a category. Once the log moves on (a ticket was sent,
     /// the flow advanced), the earlier chip row is historical — tapping it is a
     /// reducer no-op. Render those inactive chips dimmed + disabled so they
@@ -16,7 +16,7 @@ struct CategoryChipsView: View {
 
     // Emoji per category; the label comes from `KBCategory.displayName` so the
     // chip wording and the ticket-preview "Category" field share one source of
-    // truth and can't drift (PP-4847).
+    // truth and can't drift.
     private let categories: [(KBCategory, String)] = [
         (.audiobook, "🎧"),
         (.reader, "📖"),
@@ -27,7 +27,7 @@ struct CategoryChipsView: View {
     ]
 
     var body: some View {
-        // PP-4823 (chaos F-004): the fixed-width adaptive grid squeezed chip
+        // Chaos F-004: the fixed-width adaptive grid squeezed chip
         // labels into unreadable single-character columns at the largest
         // accessibility Dynamic Type sizes. At those sizes, stack the chips one
         // per row (full width) so labels stay legible and tappable; keep the

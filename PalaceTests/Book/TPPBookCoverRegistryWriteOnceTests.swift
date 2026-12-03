@@ -1,7 +1,7 @@
 //  TPPBookCoverRegistryWriteOnceTests.swift
 //
 //  A cover fetched once is encoded once, though the registry stores it under
-//  both its sized key and the bare identifier (PP-5499).
+//  both its sized key and the bare identifier.
 
 import XCTest
 import UIKit

@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The full player's loading overlays are opaque and cover its top row, so the
-//  close control is drawn again above them (PP-5302). These tests mount the real
+//  close control is drawn again above them. These tests mount the real
 //  player and check the accessibility tree while it loads: one Close, first in
 //  VoiceOver order, that stops playback. They cannot see z-order; the UI journey
 //  `AudiobookCloseMidLoadJourneyTests` guards that the ✕ is tappable.

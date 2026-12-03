@@ -2,7 +2,7 @@
 //  AudiobookAutosaveRegistryWriteTests.swift
 //  PalaceTests
 //
-//  PP-5500: each audiobook autosave persists the registry once, whatever the
+//  Each audiobook autosave persists the registry once, whatever the
 //  annotation post returns, and the stored location still ends up carrying the
 //  server annotation id when the post succeeds.
 //

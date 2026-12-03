@@ -1,5 +1,5 @@
 //
-//  PP-3649. A client token with no "|" separator used to split into an empty
+//  A client token with no "|" separator used to split into an empty
 //  username, which Adobe answers with `authenticationFailed`, the same result as
 //  a genuinely rejected credential. These pin the split so the malformed case is
 //  representable (nil) instead of producing credentials that cannot succeed.

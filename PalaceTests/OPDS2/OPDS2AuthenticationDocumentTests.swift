@@ -57,7 +57,7 @@ final class OPDS2AuthenticationDocumentTests: XCTestCase {
     /// ignores still parses.
     ///
     /// The screen that stops `JSONDecoder` trapping on a malformed KEY
-    /// (PP-5412) is stricter than the decoder about values, and the difference
+    /// is stricter than the decoder about values, and the difference
     /// shows only in fields the model does not read, which an authentication
     /// document has many of. Screening unconditionally would cost the patron
     /// the whole sign-in surface for a library over one character the app never

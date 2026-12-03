@@ -24,7 +24,7 @@ public struct ClipboardTicketGateway: TicketGateway {
     }
 
     public func submit(_ draft: TicketDraft) async throws -> TicketReceipt {
-        // PP-4883: serialize the WIRE-READY draft via the shared
+        // Serialize the WIRE-READY draft via the shared
         // TicketWirePayload — the same serializer the email path uses — so the
         // patron's "don't include this" choices are honored on the copy path
         // too. Previously this encoded the raw draft and shipped fields the

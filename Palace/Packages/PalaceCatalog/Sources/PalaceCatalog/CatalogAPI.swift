@@ -71,7 +71,7 @@ public final class DefaultCatalogAPI: CatalogAPI, Sendable {
                 // A search link discovered inside a browsed feed carries that
                 // feed's facets, `order` among them. Forwarding the browse sort
                 // ranks the search by it, so an exact-title match can land off
-                // the first page (PP-5391). Dropping the item lets the server
+                // the first page. Dropping the item lets the server
                 // apply its own search ordering. The scope facets
                 // (`available`, `distributor`, `collectionName`, `entrypoint`)
                 // stay: they describe the shelf the patron chose to search in.

@@ -1,6 +1,6 @@
 # scripts/
 
-Build, test, release, and quality-gate automation for the Palace iOS app. Most scripts in here are invoked by GitHub Actions workflows under `.github/workflows/`. A handful are developer-facing (run locally before opening a PR) and a handful are maintainer-internal (ForgeOS governance).
+Build, test, release, and quality-gate automation for the Palace iOS app. Most scripts in here are invoked by GitHub Actions workflows under `.github/workflows/`. A handful are developer-facing (run locally before opening a PR) and a handful are maintainer-internal.
 
 If you are an outside contributor, the only scripts you generally need to run by hand are listed under [Quick reference](#quick-reference). Everything else is invoked by CI on your behalf.
 
@@ -92,7 +92,7 @@ These five scripts handle most of the day-to-day work. Read these first if you o
 | Script | What it does | Called by |
 |--------|--------------|-----------|
 | `snapshot-library-registry.py` | Snapshots the library registry JSON and diffs against live; surfaces account/auth-doc drift. | dev/local, drift-investigation |
-| `check_registry_snapshot_freshness.sh` | CI guard that fails if the committed registry snapshot is older than the live registry. | `ledger.yml` |
+| `check_registry_snapshot_freshness.sh` | CI guard that fails if the committed registry snapshot is older than the live registry. | Xcode build phase (`Palace.xcodeproj`) |
 | `crashlytics-sentinel.py` | Compares Crashlytics issue counts week-over-week and alerts on new top issues. | `crashlytics-sentinel.yml` |
 | `check-swift-sources-compiled.py` | Fails when a tracked Swift file under `Palace/`, `PalaceTests/` or `PalaceUITests/` is not compiled by a target, or a Swift reference in `Palace.xcodeproj` is dangling or duplicated. `--list-compiled TARGET` prints the Swift files a target compiles. | `tooling-checks.yml`, `verify-pr.sh`, `pre-commit-phase35-detectors.sh`, `pre-push-test-gate.sh` |
 
@@ -118,43 +118,20 @@ These five scripts handle most of the day-to-day work. Read these first if you o
 | `jira-integration.sh` | Helpers for transitioning Jira tickets and adding fix comments from CI. | `jira-pr-opened.yml`, `jira-update-on-merge.yml` |
 | `test-push-notifications.py` | Test harness for sending push notifications to a development build. | dev/local |
 
-### ForgeOS governance — moved out of this repo (2026-08-26)
+### Maintainer-local tooling
 
-The five `forgeos-*` scripts that used to live here now live in the maintainer's
-local harness at `~/harness/stacks/ios/forgeos/`.
-
-They were never runnable from a clone: every one of them talks to a private
-ForgeOS API instance via `FORGEOS_API_URL` and a key no outside contributor has.
-Keeping 1,330 lines of them in a public repository advertised a workflow nobody
-reading this could follow, and cost every doc-reference sweep and shell-syntax
-gate a walk through code that could not execute. ForgeOS is also currently
-switched off for this project, so they were not running for maintainers either.
-
-The rule they failed is the one this repository already states: only tooling any
-contributor can run unaided belongs here. `verify-pr.sh`, the standalone
-detectors, and `palace_mutate.py` pass that test and stay.
-
-On 2026-09-30 the `.forgeos/` records themselves (intent files, wall-failures,
-changesets, reviews, module contracts) followed, to
-`~/harness/projects/ios-core/forgeos/`, along with the two scripts that only
-read or write them: `check-intent-recorded.py` and `export-module-contracts.py`
-(now in `~/harness/stacks/ios/forgeos/`). The config files CI reads moved to
-`config/ci/`; see its README.
-
-
-The previous one-shot bootstrap scripts (`forgeos-bootstrap-palace-evolution.sh`,
-`forgeos-apply-palace-gate-template.sh`, `forgeos-full-suite.sh`,
-`palace-agentic-readiness-scan.sh`) were removed as zombie scripts —
-they had zero callers in CI, fastlane, or other scripts and had not run
-since the original Palace evolution bootstrap. If you need the bootstrap
-flow again, replay it via the ForgeOS MCP (`mcp__forgeos__forge_init`).
+Some maintainers run extra local tooling (governance hooks, simulator pools,
+journey replays) that is not part of this repository and is not needed to build,
+test, or open a PR. Scripts here that call into it check for it first and skip
+when it is absent. Only tooling any contributor can run unaided belongs here:
+`verify-pr.sh`, the standalone detectors, and `palace_mutate.py` pass that test.
 
 ### git hooks
 
 There are two hook directories with different audiences. Do not confuse them.
 
 - **`scripts/git-hooks/`** — portable, committed to the repo. Outside contributors install these by running `git config core.hooksPath scripts/git-hooks` (see `CONTRIBUTING.md`). They run lint and basic sanity checks. Safe on any clone.
-- **`scripts/hooks/`** — symlinks into Maurice's local `~/harness/` workspace. **Do not run, copy, or wire these on a fresh clone** — they hard-depend on the harness, ForgeOS API keys, and a specific dev-machine layout. They will fail loudly on any other machine. Listed here only for transparency.
+- **`scripts/hooks/`** — gitignored; on a maintainer machine it points at that maintainer's local tooling. It does not exist on a fresh clone, and nothing here needs it.
 
 If `scripts/git-hooks/` does not exist in your clone, see `CONTRIBUTING.md` for the current hook-install instructions.
 

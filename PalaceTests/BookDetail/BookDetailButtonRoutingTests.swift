@@ -2,15 +2,13 @@
 //  BookDetailButtonRoutingTests.swift
 //  PalaceTests
 //
-//  PP-5059.
-//
 
 import XCTest
 @testable import Palace
 
 /// Pins which book-detail buttons open content.
 ///
-/// PP-5059: `.read` and `.listen` sat in the same `switch` arm as the
+/// `.read` and `.listen` sat in the same `switch` arm as the
 /// half-sheet-local actions (`.retry` / `.cancel` / `.returning` / `.close`),
 /// so tapping them only toggled `showHalfSheet`. On iPhone that was survivable
 /// — the toggle presents the half-sheet, whose own Read/Listen calls

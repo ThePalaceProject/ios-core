@@ -2,7 +2,7 @@
 //  AudiobookPositionTraceRecorder.swift
 //  Palace
 //
-//  PP-4963: the live half of the position instrumentation (decisions are in
+//  The live half of the position instrumentation (decisions are in
 //  `AudiobookPositionTrace.swift`). Crashlytics receives only findings, with a
 //  duration and app state but no book, title, or patron identity. The per-book
 //  file trace and the last-live marker store are gated on

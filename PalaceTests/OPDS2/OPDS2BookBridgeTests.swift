@@ -109,13 +109,11 @@ final class OPDS2BookBridgeTests: XCTestCase {
 
     // MARK: - Acquisition Filter
     //
-    // Pre-PP-4161, books whose only acquisition was application/opds-publication+json
-    // with a text/html streaming-media indirect were filtered out at parse time —
-    // iOS had no in-app web reader, so they appeared button-less and crashed into
-    // a "format not supported" alert if tapped. PP-4161 (PR #1034) shipped the
-    // in-app WKWebView streaming reader and added `ContentTypeStreamingHTML` to
-    // `TPPOPDSAcquisitionPath.supportedTypes()`, so streaming-only books are
-    // now first-class catalog content and must be KEPT, not dropped.
+    // Books whose only acquisition is application/opds-publication+json with a
+    // text/html streaming-media indirect open in the in-app WKWebView streaming
+    // reader (PR #1034), and `ContentTypeStreamingHTML` is in
+    // `TPPOPDSAcquisitionPath.supportedTypes()`. Streaming-only books are
+    // first-class catalog content and must be KEPT, not dropped.
 
     func testToBook_keepsPublicationWhenOnlyAcquisitionIsStreamingHTMLIndirect() {
         let links = [

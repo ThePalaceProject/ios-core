@@ -3,7 +3,7 @@
 //  PalaceBookRegistry
 //
 //  One account's shelf as a record file and a position file per book, kept
-//  next to `registry.json` while `per_book_registry_storage` is on (PP-5507).
+//  next to `registry.json` while `per_book_registry_storage` is on.
 //  Layout, trust rule and migration: docs/architecture/per-book-registry-storage.md.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.

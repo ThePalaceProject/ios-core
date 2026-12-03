@@ -4,7 +4,7 @@
 //
 //  Two bookmarks saved in the same chapter were indistinguishable in the list:
 //  the subtitle carried a short date with no seconds and a chapter percentage,
-//  so two saves in the same minute rendered the same string (PP-5395).
+//  so two saves in the same minute rendered the same string.
 //
 
 import XCTest

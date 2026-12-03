@@ -57,7 +57,7 @@ enum DownloadStartReducer {
     }
 
     enum CredentialsRoute: Equatable {
-        /// Streaming-HTML title — no downloadable asset (PP-4161).
+        /// Streaming-HTML title — no downloadable asset.
         case noop
         /// `.unregistered` / `.holding` → borrow before download.
         case startBorrow
@@ -70,7 +70,7 @@ enum DownloadStartReducer {
     }
 
     /// A download from this state starts with a borrow request. The detail
-    /// screen's sign-in gate reads the same rule (PP-5449).
+    /// screen's sign-in gate reads the same rule.
     static func borrowsBeforeDownload(_ state: TPPBookState) -> Bool {
         state == .unregistered || state == .holding
     }

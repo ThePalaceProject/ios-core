@@ -103,6 +103,15 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
         TPPPresentationUtils.safelyPresent(alert, animated: true)
     }
 
+    /// Files a sign-in failure as a Crashlytics non-fatal. Replaceable so tests
+    /// can observe what reaches the error channel.
+    var loginErrorLogger: (NSError?, Account?, URLResponse?, TPPProblemDocument?, [String: Any]?) -> Void = {
+        TPPErrorLogger.logLoginError($0, library: $1, response: $2, problemDocument: $3, metadata: $4)
+    }
+
+    /// Records expected sign-in outcomes outside the error channel.
+    var outcomeRecorder: any OutcomeEventRecording = FirebaseOutcomeEventRecorder()
+
     /// Makes a business logic object with a network request executor that
     /// performs no persistent storage for caching.
     convenience init(libraryAccountID: String,
@@ -133,6 +142,8 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// - Parameter appNetwork: the app-wide executor. Bearer-token exchanges
     ///   and the sign-out and reset cache clears go through it rather than
     ///   through `networkExecutor`, which is this flow's own ephemeral one.
+    /// - Parameter websiteDataClearing: wipes the web data store during a
+    ///   full account reset.
     init(libraryAccountID: String,
          libraryAccountsProvider: TPPLibraryAccountsProvider,
          urlSettingsProvider: NYPLUniversalLinksSettings & NYPLFeedURLProvider,
@@ -142,9 +153,11 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
          networkExecutor: TPPRequestExecuting,
          uiDelegate: TPPSignInOutBusinessLogicUIDelegate?,
          drmAuthorizer: TPPDRMAuthorizing?,
-         appNetwork: SignInAppNetworking) {
+         appNetwork: SignInAppNetworking,
+         websiteDataClearing: WebsiteDataClearing = WebKitWebsiteDataClearer()) {
         self.uiDelegate = uiDelegate
         self.appNetwork = appNetwork
+        self.websiteDataClearing = websiteDataClearing
         self.libraryAccountID = libraryAccountID
         self.libraryAccountsProvider = libraryAccountsProvider
         self.urlSettingsProvider = urlSettingsProvider
@@ -192,13 +205,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
     private var uiContext: String {
         return uiDelegate?.context ?? "Unknown"
-    }
-
-    /// Metadata reported to Crashlytics when sign-in fails. PP-5381: it carries
-    /// no patron identifier, raw or hashed; `loggableString` drops the
-    /// Authorization header.
-    nonisolated static func signInLoggingContext(request: URLRequest, uiContext: String) -> [String: Any] {
-        ["Request": request.loggableString, "Context": uiContext]
     }
 
     // MARK: - Auth state machine
@@ -323,6 +329,9 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// See `init(...appNetwork:)`.
     let appNetwork: SignInAppNetworking
 
+    /// See `init(...websiteDataClearing:)`.
+    let websiteDataClearing: WebsiteDataClearing
+
     @objc var libraryAccount: Account? {
         return libraryAccountsProvider.account(libraryAccountID)
     }
@@ -403,7 +412,15 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// `logIn()` that arrives before the auth document has loaded waits for
     /// readiness exactly once. Without this, a `.detailsFailed` terminal
     /// (where `selectedAuthentication` stays nil) could loop the retry.
-    private var isAwaitingReadinessForLogIn = false
+    var isAwaitingReadinessForLogIn = false
+
+    /// Bound on the account-readiness waits in sign-in and card creation. On
+    /// timeout the patron sees the sign-in error and can tap again.
+    var accountReadinessTimeout: TimeInterval = Account.defaultReadinessTimeout
+
+    /// The wait started by the latest deferred sign-in tap. Tests join it
+    /// instead of waiting on a deadline.
+    var readinessRetryTask: Task<Void, Never>?
 
     @objc var selectedAuthentication: AccountDetails.Authentication? {
         get {
@@ -463,21 +480,14 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
                 // in iOS but it does work. It is necessary because the officially
                 // supported method of providing authorization info to a request is via
                 // `URLAuthenticationChallenge`, which has no api for Bearer token
-                // authentication. Basic auth via username + password works fine with
-                // challenges (see `NYPLSignInURLSessionChallengeHandler`).
+                // authentication. Basic credentials are set up front below.
                 let authorization = "Bearer \(authToken)"
                 req.addValue(authorization, forHTTPHeaderField: "Authorization")
             } else {
-                Log.info(#file, "Auth token expected, but none is available.")
-                TPPErrorLogger.logError(withCode: .validationWithoutAuthToken,
-                                        summary: "Error \(authTypeStr): No token available during OAuth/SAML/OIDC authentication validation",
-                                        metadata: [
-                                            "isSAML": selectedAuth.isSaml,
-                                            "isOAuth": selectedAuth.isOauth,
-                                            "isOIDC": selectedAuth.isOidc,
-                                            "context": context,
-                                            "uiDelegate nil?": uiDelegate == nil ? "y" : "n"])
+                logValidationWithoutAuthToken(selectedAuth, authTypeStr: authTypeStr, context: context)
             }
+        } else if selectedAuthentication?.isBasic == true, let basic = profileRequestBasicAuthorization(for: authType) {
+            req.setValue(basic, forHTTPHeaderField: "Authorization")
         }
 
         return req
@@ -596,11 +606,16 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
         // TPPNetworkExecutor already logged the error, but this is more
         // informative
-        TPPErrorLogger.logLoginError(error,
-                                     library: libraryAccount,
-                                     response: response,
-                                     problemDocument: problemDoc,
-                                     metadata: loggingContext)
+        if let problemDoc, Self.isInvalidCredentialsRefusal(problemDoc) {
+            // A wrong barcode or PIN is the patron's input, not an app failure.
+            outcomeRecorder.record(OutcomeEvent(name: "signin_rejected", parameters: [
+                "problem_type": problemDoc.type ?? "",
+                "status": problemDoc.status.map(String.init) ?? "",
+                "library_uuid": libraryAccountID
+            ]))
+        } else {
+            loginErrorLogger(error, libraryAccount, response, problemDoc, loggingContext)
+        }
 
         let (title, message) = Self.userFacingSignInError(for: error, problemDocument: problemDoc)
         dispatch(.credentialsValidationFailed(title: title, message: message))
@@ -610,75 +625,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
                                            didEncounterValidationError: error,
                                            userFriendlyErrorTitle: title,
                                            andMessage: message)
-        }
-    }
-
-    /// Classifies a sign-in failure into a user-facing (title, message) pair.
-    /// Precedence: server-supplied problem document > network-connectivity
-    /// error > default "invalid credentials". Without the connectivity check,
-    /// a dropped Wi-Fi or LTE during sign-in was misreported as bad creds.
-    ///
-    /// A returned title of `""` means the server asked for no title at all
-    /// (`show_title: false`); `nil` means it supplied none and the caller may
-    /// substitute its own. Callers must keep those two cases distinct.
-    // `nonisolated`: pure error classifier over an `NSError` + optional
-    // problem document, no actor state. Kept off `@MainActor` so nonisolated
-    // callers (and the PalaceAuth `AuthReducer` mirror) can invoke it directly.
-    nonisolated static func userFacingSignInError(
-        for error: NSError,
-        problemDocument: TPPProblemDocument?
-    ) -> (title: String?, message: String?) {
-        if let problemDocument {
-            // `show_title: false` marks a `detail` that should stand on its own
-            // — a library's patron-blocking-rule message, where the standard
-            // "Blocked by library policy." title is framing the library asked
-            // us to drop. Empty rather than nil: nil means "the server gave us
-            // no title" and the display layer substitutes its own
-            // ("Login Failed"), which is exactly what suppression must avoid.
-            return (problemDocument.shouldShowTitle ? problemDocument.title : TPPProblemDocument.suppressedTitle, problemDocument.detail)
-        }
-        if isNetworkConnectivityError(error) {
-            return (Strings.Error.networkUnavailableErrorTitle,
-                    Strings.Error.networkUnavailableErrorMessage)
-        }
-        // A transient server hiccup surfaced by TokenRequest after retries were
-        // exhausted (5xx / 429 / 408) is NOT bad credentials — show the
-        // "try again" message rather than misreporting it as invalid creds
-        // (HelpSpot 18046). Reuses the existing network-unavailable copy.
-        if isTransientServerError(error) {
-            return (Strings.Error.networkUnavailableErrorTitle,
-                    Strings.Error.networkUnavailableErrorMessage)
-        }
-        return (Strings.Error.invalidCredentialsErrorTitle,
-                Strings.Error.invalidCredentialsErrorMessage)
-    }
-
-    /// True when the error is a transient HTTP failure surfaced by
-    /// `TokenRequest` after its bounded retry was exhausted (5xx / 429 / 408).
-    /// A genuine 401/403 has a different code and is NOT matched here, so it
-    /// still falls through to the "Invalid Credentials" message.
-    nonisolated static func isTransientServerError(_ error: NSError) -> Bool {
-        guard error.domain == TokenRequest.httpErrorDomain else { return false }
-        return error.code == 408 || error.code == 429 || (500...599).contains(error.code)
-    }
-
-    /// True when the error is from URLSession indicating the request never
-    /// reached the server (lost connection, DNS failure, TLS handshake, etc).
-    nonisolated static func isNetworkConnectivityError(_ error: NSError) -> Bool {
-        guard error.domain == NSURLErrorDomain else { return false }
-        switch error.code {
-        case NSURLErrorNotConnectedToInternet,
-             NSURLErrorTimedOut,
-             NSURLErrorNetworkConnectionLost,
-             NSURLErrorCannotFindHost,
-             NSURLErrorCannotConnectToHost,
-             NSURLErrorDNSLookupFailed,
-             NSURLErrorDataNotAllowed,
-             NSURLErrorInternationalRoamingOff,
-             NSURLErrorSecureConnectionFailed:
-            return true
-        default:
-            return false
         }
     }
 
@@ -737,81 +683,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
             getBearerToken(username: username, password: password, tokenURL: tokenURL, tokenRefresher: appNetwork)
         case .basic, .coppa, .anonymous, .none:
             await validateCredentials()
-        }
-    }
-
-    /// Awaits the library account's readiness gate, then re-invokes
-    /// `logIn(with:)` once details are loaded so a sign-in tap that raced the
-    /// `authentication_document` fetch is honored instead of silently dropped.
-    ///
-    /// This is the user-initiated entry point the `Account.LoadState` /
-    /// `awaitReady()` machine was designed to gate (per
-    /// `docs/architecture/account-state-machine.md`); the sync read sites keep
-    /// their nil-tolerance, but the *action* of signing in waits for readiness.
-    ///
-    /// - Fast path: when details are already `.detailsLoaded`, `awaitReady()`
-    ///   returns immediately and we re-enter `logIn` on the same run loop turn,
-    ///   so manual sign-in (where details have long since loaded) is unchanged.
-    /// - Failure path: if readiness resolves to `.detailsFailed` /
-    ///   `.detailsEvicted` (or `selectedAuthentication` is still nil after a
-    ///   successful load — e.g. a genuinely auth-less library), we clear the
-    ///   "signing in" state so the UI is not left spinning. The re-entrancy
-    ///   guard makes this await-then-retry happen at most once per tap.
-    private func awaitReadyThenRetryLogIn(with tokenURL: URL?) {
-        guard !isAwaitingReadinessForLogIn else { return }
-        guard let account = libraryAccount else { return }
-        isAwaitingReadinessForLogIn = true
-
-        // The post-`awaitReady()` work touches main-actor-only state
-        // (`selectedAuthentication`, `logIn`, the sign-in progress report) on a
-        // class that is NOT `@MainActor`. Hopping back via `await MainActor.run {
-        // … self … }` captures non-Sendable `self` in that `@Sendable` body and
-        // trips the `targeted` "capture of 'self' in @Sendable closure"
-        // diagnostic. Use the file's existing `TPPMainThreadRun.asyncIfNeeded`
-        // main-thread hop (a plain, non-`@Sendable` closure) instead. The
-        // re-entrancy guard (`isAwaitingReadinessForLogIn`) is cleared at the END
-        // of the main-thread work on both paths — preserving the "at most once
-        // per tap" window the `defer` previously provided.
-        //
-        // FLAGGED (shared-type dependency): the residual `complete`-mode warning
-        // "passing closure as a 'sending' parameter" on this `Task` fires
-        // because the body captures non-Sendable `account` (`Account`, owned by
-        // the Accounts module) and non-Sendable `self` (`TPPSignInBusinessLogic`).
-        // Closing it requires either `Account: Sendable` or
-        // `TPPSignInBusinessLogic: @MainActor`. Runtime is
-        // correct: `awaitReady()` is awaited, then all state mutation hops to the
-        // main thread via the non-`@Sendable` `asyncIfNeeded`.
-        // `progressReporter` is held strongly so the finished report still goes
-        // out if this object is released while readiness is awaited.
-        Task { [weak self, progressReporter = libraryAccountsProvider] in
-            do {
-                _ = try await account.awaitReady()
-            } catch {
-                Log.warn(#file, "Sign-in awaited readiness but the auth document did not load: \(error)")
-                progressReporter.reportSignInProgress(.finished)
-                self?.isAwaitingReadinessForLogIn = false
-                return
-            }
-
-            // Both arms previously hopped through `TPPMainThreadRun`. That hop
-            // was redundant: this `Task` is formed in a `@MainActor` type, so it
-            // inherits that isolation and its body already runs there. Removing
-            // it is also what lets the re-entry below be awaited (PP-5301).
-            do {
-                guard let self else { return }
-                // Details are loaded now; `selectedAuthentication` resolves via
-                // `loadedAccountDetails?.auths`. Re-enter the normal path. If it
-                // is STILL nil (auth-less library / single-auth edge), clear the
-                // signing-in state rather than recurse — the guard already
-                // prevents a second await, so a nil here falls through to the
-                // (now harmless) silent return on the recursive call.
-                if self.selectedAuthentication != nil {
-                    await self.logIn(with: tokenURL)
-                } else {
-                    progressReporter.reportSignInProgress(.finished)
-                }
-                self.isAwaitingReadinessForLogIn = false
-            }
         }
     }
 

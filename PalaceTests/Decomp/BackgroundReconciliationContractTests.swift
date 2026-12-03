@@ -9,7 +9,7 @@
 //  The MBDC adapter is thin, so pinning the engine holds wherever it moves
 //  (docs/architecture/god-class-decomposition-plan.md §3a-3). Related invariants
 //  live in DownloadTransferRetryTests, BackgroundSessionRoutingTests and
-//  MyBooksDownloadCenterOfflineTests (PP-4114).
+//  MyBooksDownloadCenterOfflineTests.
 //
 
 import XCTest

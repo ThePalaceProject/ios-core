@@ -2,7 +2,7 @@
 //  MediaServicesResetRecovery.swift
 //  Palace
 //
-//  PP-5241: recover an audiobook session after iOS resets its media services.
+//  Recover an audiobook session after iOS resets its media services.
 //  After a mediaserverd restart every AVFoundation object is invalid; the player
 //  fails with AVError -11819, often followed by playerNotReady, and the session
 //  posts mediaServicesWereResetNotification, in either order. A playing patron is
@@ -257,7 +257,7 @@ final class MediaServicesResetRecovery {
             ? .resetFailure(bookId: book.identifier)
             : .otherFailure(bookId: book.identifier)
         let effect = apply(event, book: book, resumePlaying: resumePlaying)
-        // One report per episode: PP-5242's deduplicator keys on the error's
+        // One report per episode: the error deduplicator keys on the error's
         // structure, and one reset arrives both as -11819 and as -11800 with
         // -11819 underneath, which are two keys to it.
         if case .resetFailure = event, effect != .passThrough, effect != .none,

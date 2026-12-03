@@ -114,7 +114,7 @@ final class ReaderService {
 
     /// The navigation stack each in-flight open pushed onto.
     ///
-    /// PP-5022 — a completion must act on the stack the open TARGETED, never on
+    /// A completion must act on the stack the open TARGETED, never on
     /// whatever happens to be visible when it lands. An LCP open runs for
     /// seconds or minutes; the patron can back out of the loading view (which
     /// restores the tab bar) and change tabs while the extract is still going.
@@ -171,7 +171,7 @@ final class ReaderService {
         openGenerationByBookId[identifier, default: 0] += 1
         openInFlightBookIds.remove(identifier)
         extractTaskByBookId.removeValue(forKey: identifier)?.cancel()
-        // PP-5022 — tear down on the stack the open TARGETED when one was
+        // Tear down on the stack the open TARGETED when one was
         // recorded; fall back to the visible stack when none is.
         let target = openCoordinatorByBookId[identifier]?.value
             ?? AppContainer.production().navigationCoordinatorHub.coordinator
@@ -295,7 +295,7 @@ final class ReaderService {
     private func openLCPPDF(_ book: TPPBook, isRetry: Bool, onFinish: (() -> Void)? = nil) {
         guard let presenter = topPresenter() else { onFinish?(); return }
 
-        // PP-5022 — resolve the destination stack BEFORE taking out any
+        // Resolve the destination stack BEFORE taking out any
         // bookkeeping. There is nothing to unwind if we bail here, and the
         // patron is told rather than left with a button that did nothing.
         guard let coordinator = AppContainer.production().navigationCoordinatorHub.coordinator else {
@@ -468,7 +468,7 @@ final class ReaderService {
     /// Pops the route an LCP-PDF open pushed — but ONLY when that route is still
     /// the one `coordinator` is showing for this book.
     ///
-    /// PP-5022 — an LCP open runs for seconds or minutes and its completions are
+    /// An LCP open runs for seconds or minutes and its completions are
     /// async. The patron can back out of the loading view (which restores the tab
     /// bar) and push something else on the same stack before the open finishes.
     /// An unconditional `path.removeLast()` at that point removes THEIR screen,
@@ -853,7 +853,7 @@ final class ReaderService {
 
     /// Only the EPUB open and the LCP PDF open start the re-download (a plain
     /// PDF open has no recovery), so a PDF here is an LCP PDF and reopens
-    /// through the LCP PDF open; everything else reopens as an EPUB (PP-5494).
+    /// through the LCP PDF open; everything else reopens as an EPUB.
     nonisolated static func redownloadReopen(for book: TPPBook) -> RedownloadReopen {
         book.defaultBookContentType == .pdf ? .lcpPDF : .epub
     }
@@ -900,7 +900,7 @@ final class ReaderService {
         presentAlert("Content Protection Error", error.localizedDescription)
     }
 
-    /// PP-5022 — the last resort when an open cannot reach a navigation stack.
+    /// The last resort when an open cannot reach a navigation stack.
     ///
     /// After the tab-scoped hub fix this is close to unreachable: it needs the
     /// selected tab's `NavigationHostView` to have never appeared. It exists
@@ -945,7 +945,7 @@ final class ReaderService {
         // Samples don't need sync since they have no persisted position.
         if !forSample {
             let synchronizer = TPPLastReadPositionSynchronizer(bookRegistry: bookRegistry)
-            // PP-5138: same identity the annotation is stamped with — see the
+            // Same identity the annotation is stamped with — see the
             // note in `ReaderModule`.
             let deviceID = AnnotationDevice.currentID()
             await synchronizer.sync(for: publication, book: book, drmDeviceID: deviceID)

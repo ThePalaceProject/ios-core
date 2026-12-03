@@ -2,7 +2,7 @@
 //  TPPReaderBlockNavigation.swift
 //  Palace
 //
-//  PP-4533 (DAISY reading-810): block-by-block VoiceOver navigation (paragraph,
+//  DAISY reading-810: block-by-block VoiceOver navigation (paragraph,
 //  heading, list item, quote …). Blocks live inline in the spine HTML, so they
 //  are marked in the rendered DOM (see TPPEPUBViewController). This pure core
 //  owns the block selector and builds the JavaScript that marks the outermost

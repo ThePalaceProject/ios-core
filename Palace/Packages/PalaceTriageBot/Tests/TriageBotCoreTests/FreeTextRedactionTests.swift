@@ -1,7 +1,7 @@
 import XCTest
 @testable import TriageBotCore
 
-/// PP-4805 — the highest-value privacy leak is a patron TYPING a PIN /
+/// The highest-value privacy leak is a patron TYPING a PIN /
 /// password / barcode into the free-text description or the follow-up answer.
 /// These tests pin each new redaction pattern (positive + decoy-negative so a
 /// pattern that's too greedy fails just as loudly as one that's too weak) and
@@ -34,7 +34,7 @@ final class FreeTextRedactionTests: XCTestCase {
         XCTAssertEqual(redactor.redactLine(input), input)
     }
 
-    // Fix 1 (PP-4805): the delimiter'd `pin:` rule matches \d{3,8}, but the
+    // Fix 1: the delimiter'd `pin:` rule matches \d{3,8}, but the
     // prose rule only matched \d{3,4} — so "my pin is 12345" / "123456" shipped
     // RAW into the ticket. Widen the prose rule to \d{3,8} to match.
 
@@ -70,7 +70,7 @@ final class FreeTextRedactionTests: XCTestCase {
     }
 
     func testRedactsPasswordStatedInProse() {
-        // PP-4817 chaos F-002: a prose password (no ':' / '=') leaked into the
+        // Chaos F-002: a prose password (no ':' / '=') leaked into the
         // ticket + the real clipboard payload. The "is|was <token>" prose form
         // must be stripped, mirroring pin_prose.
         let output = redactor.redactLine("hey my password is hunter2abc thanks")
@@ -95,7 +95,7 @@ final class FreeTextRedactionTests: XCTestCase {
         XCTAssertEqual(redactor.redactLine(input), input)
     }
 
-    // Fix 3 (PP-4805): a reading app's patrons routinely type a book's 13-digit
+    // Fix 3: a reading app's patrons routinely type a book's 13-digit
     // ISBN (978/979 prefix) into a report. The standalone-barcode rule redacted
     // it as if it were a card number. Carve out exactly a 978/979 + 10-digit ISBN
     // — without weakening real 10-14 digit barcode redaction.

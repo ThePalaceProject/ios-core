@@ -169,9 +169,11 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
     }
 
     /// Test-only read of whether a UUID currently occupies the loader's single-flight map.
-    func _inflightAuthDocContainsForTesting(uuid: String) -> Bool {
-        authDocLoader._inflightAuthDocContainsForTesting(uuid: uuid)
-    }
+    func _inflightAuthDocContainsForTesting(uuid: String) -> Bool { authDocLoader._inflightAuthDocContainsForTesting(uuid: uuid) }
+
+    /// Test-only: holds the library-switch flag so callers that skip work
+    /// during a switch can be driven without running a switch.
+    func _setAccountSwitchingForTesting(_ switching: Bool) { isAccountSwitching = switching }
 
     /// The loader's `isTornDown` binding; release binds `{ false }` (the flag is DEBUG-only).
     static func tornDownProbe(_ owner: AccountsManagerOwnerRef) -> @Sendable () -> Bool {
@@ -193,7 +195,7 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
     /// Test-observability forwarder: count of `fetchFromNetwork` entries.
     var fetchFromNetworkCountForTesting: Int { registryLoader.fetchFromNetworkCountForTesting }
 
-    /// Test-only whole-quiescence JOIN seam forwarder (PP-4754).
+    /// Test-only whole-quiescence JOIN seam forwarder.
     func _awaitCatalogLoadForTesting(maxRounds: Int = 8) async {
         await registryLoader._awaitCatalogLoadForTesting(maxRounds: maxRounds)
     }
@@ -216,8 +218,7 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
     ///   so production callers stay green; tests pass a per-suite instance.
     /// - Parameter borrowReauthResetter: account-switch borrow-reauth reset seam
     ///   Tests inject a spy; `AppContainer` passes it explicitly.
-    /// - Parameter crawlScheduler: injectable background-crawl spawn seam
-    ///   (PP-4754).
+    /// - Parameter crawlScheduler: injectable background-crawl spawn seam.
     /// - Parameter switchDependencies: account-switch cleanup collaborators;
     ///   `.production` binds the live ones, tests spy.
     /// - Parameter processEnvironment: read once to decide whether the disk-cache
@@ -316,7 +317,7 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
             return
         }
         #endif
-        // Owned, drainable background load (PP-4754).
+        // Owned, drainable background load.
         registryLoader.spawnInitialBackgroundLoad()
     }
 
@@ -374,8 +375,10 @@ final class AccountsManagerBoolFlag: @unchecked Sendable {
             // On a library switch, give lingering `awaitReady()` callers on the
             // prior account a definitive terminal. `.notLoaded` would leave them
             // hanging; `.detailsFailed(.accountNotFound)` would read as a real
-            // 404 (PR #1021). Awaiters throw `AccountLoadError.evicted`. The marker
-            // is overwritten via `.basicInfoLoaded` if the UUID becomes current again.
+            // 404 (PR #1022). Awaiters throw `AccountLoadError.evicted`. If the UUID
+            // becomes current again, `driveCurrentAccountAuthDocIfNeeded` treats the
+            // marker as stale and re-fetches, which moves it to `.detailsLoading` and
+            // then a terminal state.
             if let prev = previousAccountId, prev != newAccountId {
                 switchDeps.accountStateStore.setState(.detailsEvicted(.libraryDeselected(uuid: prev)),
                                                       for: prev)

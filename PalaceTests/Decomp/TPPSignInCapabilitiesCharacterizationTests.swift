@@ -255,7 +255,9 @@ final class TPPSignInCapabilitiesCharacterizationTests: XCTestCase {
         // makes them discriminate: only the captured value can still be
         // "login-bc" afterwards. The mock is `@unchecked Sendable` with
         // lock-guarded properties, and this fires inline on the calling thread.
-        networkExecutor.onExecuteRequest = { [uiDelegate] _ in
+        let sent = LockIsolated<URLRequest?>(nil)
+        networkExecutor.onExecuteRequest = { [uiDelegate] request in
+            sent.value = request
             uiDelegate?.username = "not-the-captured-barcode"
             uiDelegate?.pin = "not-the-captured-pin"
         }
@@ -264,12 +266,17 @@ final class TPPSignInCapabilitiesCharacterizationTests: XCTestCase {
 
         // `capturedBarcode`, `capturedPin` and `isValidatingCredentials` are
         // in-flight reducer state that a completed validation clears, so they
-        // say nothing once `logIn()` has returned. Basic auth also sends no
-        // Authorization header — credentials go via URLAuthenticationChallenge
-        // — so the request itself cannot carry them either. What survives is
-        // the account the validation persisted.
+        // say nothing once `logIn()` has returned. What survives is the
+        // request that was sent and the account the validation persisted.
         XCTAssertEqual(networkExecutor.executedRequestURLs.count, 1,
                        "basic logIn must fire exactly one validation request")
+        // The captured card is sent up front to the library's own profile host
+        // The network layer no longer answers a Basic challenge for
+        // other hosts, so the request itself must carry it.
+        let libraryHosts = EgressHostClassifier.libraryServiceHosts(of: libraryMock.tppAccount)
+        XCTAssertEqual(EgressHostClassifier { libraryHosts }.role(for: sent.value?.url), .libraryService)
+        XCTAssertEqual(sent.value?.value(forHTTPHeaderField: "Authorization"),
+                       "Basic " + Data("login-bc:login-pin".utf8).base64EncodedString())
         XCTAssertEqual(businessLogic.userAccount.barcode, "login-bc",
                        "the persisted barcode must be the one logIn captured, "
                        + "not whatever the delegate holds at persist time")

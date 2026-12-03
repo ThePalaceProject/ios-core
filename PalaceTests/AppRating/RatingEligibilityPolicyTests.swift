@@ -2,7 +2,7 @@
 //  RatingEligibilityPolicyTests.swift
 //  PalaceTests
 //
-//  Exhaustive behavior tests for the app-rating eligibility policy (PP-4088).
+//  Exhaustive behavior tests for the app-rating eligibility policy.
 //  Each criterion is exercised individually + at its boundary so a flipped
 //  comparison or negated guard in the policy is caught.
 //
@@ -136,5 +136,31 @@ final class RatingEligibilityPolicyTests: XCTestCase {
     let stricter = RatingConfig(minSessions: 10, minBooksCompleted: 1, cooldownDays: 90, lifetimePromptCap: 3)
     XCTAssertFalse(evaluate(eligibleState(sessionCount: 5), config: stricter))
     XCTAssertTrue(evaluate(eligibleState(sessionCount: 10), config: stricter))
+  }
+
+  // MARK: - Zero books threshold
+
+  private let zeroBooks = RatingConfig(minSessions: 5, minBooksCompleted: 0, cooldownDays: 90, lifetimePromptCap: 3)
+
+  func testEvaluate_zeroBooksThreshold_withNoBooksFinished_isEligible() {
+    XCTAssertTrue(evaluate(eligibleState(booksCompleted: 0), config: zeroBooks))
+  }
+
+  /// With the books threshold at 0, every other rule must still block on its own.
+  func testEvaluate_zeroBooksThreshold_otherRulesStillApply() {
+    let firstSession = RatingConfig(minSessions: 1, minBooksCompleted: 0, cooldownDays: 90, lifetimePromptCap: 3)
+    XCTAssertFalse(evaluate(eligibleState(sessionCount: 1, booksCompleted: 0), config: firstSession),
+                   "first session")
+    XCTAssertFalse(evaluate(eligibleState(sessionCount: 4, booksCompleted: 0), config: zeroBooks),
+                   "minimum sessions")
+    XCTAssertFalse(evaluate(eligibleState(booksCompleted: 0, crashFreeLastSession: false), config: zeroBooks),
+                   "crash-free last session")
+    XCTAssertFalse(evaluate(eligibleState(booksCompleted: 0, lastPromptDate: now.addingTimeInterval(-89 * 86_400),
+                                          promptDisplayCount: 1), config: zeroBooks),
+                   "90-day cooldown")
+    XCTAssertFalse(evaluate(eligibleState(booksCompleted: 0, promptDisplayCount: 3), config: zeroBooks),
+                   "lifetime cap")
+    XCTAssertFalse(evaluate(eligibleState(booksCompleted: 0, optedOut: true), config: zeroBooks),
+                   "Don't ask again")
   }
 }

@@ -206,7 +206,7 @@ class PalaceWiringTestCase: PalaceTestCase {
     }
 
     /// DI-aware overload that injects the background-crawl spawn seam
-    /// (`CrawlTaskScheduler`, PP-4754). Lets a test install a recording scheduler
+    /// (`CrawlTaskScheduler`). Lets a test install a recording scheduler
     /// to pin the crawl scheduling contract while keeping the same opt-out flag
     /// pin + tearDown drain as the other helpers (so it stays off the
     /// `AccountsManagerIsolationLint` bare-construction ban).

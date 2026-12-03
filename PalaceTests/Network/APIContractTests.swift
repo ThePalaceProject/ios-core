@@ -106,7 +106,7 @@ final class OPDS2FeedContractTests: XCTestCase {
     // crashes libdispatch with Abort Cause 27021687958628205 during decodeFeed
     // under test parallelism. The crash takes down the whole xctest process,
     // not just the one test. Tracked for reintroduction once the concurrency
-    // root cause is diagnosed — see PP-4168 (XCTSkip sweep initiative).
+    // root cause is diagnosed.
 }
 
 // MARK: - Problem Document Contract Tests

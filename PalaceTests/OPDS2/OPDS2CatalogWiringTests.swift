@@ -317,7 +317,7 @@ final class OPDS2CatalogWiringTests: XCTestCase {
         XCTAssertEqual(mapped.facetGroups.first?.name, "Sort By")
     }
 
-    // MARK: - PP-4553: low-title-count lanes must render their covers
+    // MARK: - Low-title-count lanes must render their covers
 
     // A lane built from a fully-parsed grouped feed has a FINAL book count —
     // it is not "loading." Deriving `isLoading` from `books.count < 3` left

@@ -89,12 +89,12 @@ read -r -d '' ALLOWLIST <<'EOF'
 # when the book-open tracker's recording call was removed, then -> 1168
 # when the open-failure alert moved to AudiobookOpenFailureAlert, then -> 1129
 # when the cover-art load moved to AudiobookSessionManager+CoverArt.
-1113 Palace/Audiobooks/AudiobookSessionManager.swift
+1094 Palace/Audiobooks/AudiobookSessionManager.swift
 # 1213 -> 1172 when the mid-download network-loss handler moved to
 # DownloadNetworkLossMonitor.swift; 1172 -> 1161 when the borrow-failed alert
 # moved to BorrowErrorAlert.swift; 1161 -> 1160 when the auth-retry handler's
 # composition moved to MyBooksDownloadCenter+AuthRetry.swift.
-1148 Palace/MyBooks/MyBooksDownloadCenter.swift
+1147 Palace/MyBooks/MyBooksDownloadCenter.swift
 898 Palace/AppInfrastructure/AudiobookMorphingPlayerView.swift
 # 867 -> 861 when the download-error admission rules moved to
 # BookDetailErrorAdmission.swift; 861 -> 840 when PP-5402 moved openBook and
@@ -119,8 +119,8 @@ read -r -d '' ALLOWLIST <<'EOF'
 # 429 lines of headroom, TPPSignInBusinessLogic 162 and BorrowOperation 279 —
 # 870 in total, on two CLAUDE.md critical paths (sign-in, borrow). The allowlist
 # only ratchets down, so pinning them costs nothing and closes the regression.
-348  Palace/Accounts/Library/AccountsManager.swift
-596  Palace/SignInLogic/TPPSignInBusinessLogic.swift
+347  Palace/Accounts/Library/AccountsManager.swift
+537  Palace/SignInLogic/TPPSignInBusinessLogic.swift
 411  Palace/MyBooks/BorrowOperation.swift
 # Package source is in scope (see THE RULE). This one was already over the
 # ceiling inside the old blind spot; pinned here at its measured size so the
@@ -198,8 +198,7 @@ allowed_max() {  # echoes the cap for a path, or nothing
 # B2: the scan is driven by `find`, so an allowlist entry whose file has moved
 # or been deleted is simply never consulted — the cap evaporates with no signal.
 # Combined with a relocation into a package that was the whole silent-laundering
-# path. Absence must not render as success (.forgeos/wall-failures/
-# 2026-08-24-exemption-spanning-absence-categories.md).
+# path. Absence must not render as success.
 # A DUPLICATE path is a silent weakening, and it defeated the live-allowlist
 # test: `allowed_max()` is first-match-wins while the test's parser is
 # last-match-wins, so an entry with a raised cap placed ABOVE the real one gave

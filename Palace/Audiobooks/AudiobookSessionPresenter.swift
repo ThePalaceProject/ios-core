@@ -151,7 +151,7 @@ class AudiobookSessionPresenter: ObservableObject {
 
     /// Playback-model-scoped subscriptions. Cleared in
     /// `adoptPlaybackModel(_:)` BEFORE installing new ones so the audiobook-
-    /// switch path (PP-3783) doesn't leak the prior `$currentLocation` sink.
+    /// switch path doesn't leak the prior `$currentLocation` sink.
     /// Kept separate so clearing it does not cancel the long-lived
     /// `playbackStatePublisher` sink.
     private var playbackModelCancellables = Set<AnyCancellable>()
@@ -281,7 +281,7 @@ class AudiobookSessionPresenter: ObservableObject {
     /// Called by `AudiobookSessionManager.presentCoverArtAndNavigation` on
     /// a fresh open so the cover art + loading state are visible during
     /// the readiness-gate wait. Must run synchronously before the readiness
-    /// Task (PP-4436).
+    /// Task.
     func presentOnFirstOpen() {
         isPlayerExpanded = true
         // A fresh open always shows the full chrome — never the leftover
@@ -318,7 +318,7 @@ class AudiobookSessionPresenter: ObservableObject {
     }
 
     /// Feeds *pre-bind* download progress into the loading shell during the
-    /// PP-4542 content-local wait — the window after `presentLoadingShell` but
+    /// content-local wait — the window after `presentLoadingShell` but
     /// before `adoptPlaybackModel`, when there is no toolkit playback model yet
     /// to mirror `$overallDownloadProgress` from. Without this the shell shows a
     /// static skeleton for the whole `.lcpa` download and reads as hung.
@@ -390,7 +390,7 @@ class AudiobookSessionPresenter: ObservableObject {
         progress.chapterOffset = 0
         progress.chapterTimeLeft = 0
         progress.chapterProgress = 0
-        // PP-5205: reset with the offsets so a new book never shows the
+        // Reset with the offsets so a new book never shows the
         // previous book's chapter name.
         progress.chapterTitle = ""
         heldTick = nil
@@ -420,7 +420,7 @@ class AudiobookSessionPresenter: ObservableObject {
     /// position, chapter) and chrome (cover art) from a single source.
     ///
     /// Always clears `playbackModelCancellables` first so an audiobook switch
-    /// (PP-3783) does not leave the prior model's `$currentLocation` sink alive.
+    /// does not leave the prior model's `$currentLocation` sink alive.
     func adoptPlaybackModel(_ model: AudiobookPlaybackModel) {
         // Drop prior playback-model subscriptions BEFORE writing the new
         // model so a `$playbackModel` subscriber won't briefly see the old
@@ -559,7 +559,7 @@ class AudiobookSessionPresenter: ObservableObject {
     /// The player's progress views observe `progress`, so every write
     /// re-evaluates them. In the background (including a locked screen) nothing
     /// is on screen to read it, so the latest tick is held and applied on
-    /// foreground entry instead (PP-4970).
+    /// foreground entry instead.
     func applyPlaybackTick(_ tick: PlaybackTick) {
         if applicationStateProvider() == .background {
             heldTick = tick
@@ -699,7 +699,7 @@ final class AudiobookPlaybackProgress: ObservableObject {
     @Published var chapterTimeLeft: TimeInterval = 0
 
     /// The chapter name, mirrored on the same tick as the offsets above so the
-    /// name and timecodes cannot disagree after a chapter selection (PP-5205).
+    /// name and timecodes cannot disagree after a chapter selection.
     @Published var chapterTitle: String = ""
 
     /// CHAPTER-relative scrubber progress (0…1 within the current chapter),

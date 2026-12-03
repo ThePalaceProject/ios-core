@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Token sign-in and token refresh reach the network and the current account
-//  only through what the business logic was built with (PP-5544).
+//  only through what the business logic was built with.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

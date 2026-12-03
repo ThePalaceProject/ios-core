@@ -2,7 +2,7 @@
 //  AudiobookColdLoadRecoveryTests.swift
 //  PalaceTests
 //
-//  Regression coverage for PP-4542: the LCP audiobook first-cold-open
+//  Regression coverage for the LCP audiobook first-cold-open
 //  "Audiobook Unavailable" failure. The toolkit-side fix
 //  (LCPResourceLoaderDelegate cold-load retry) is the primary repair; this
 //  pins the APP-side belt-and-suspenders guard — a bounded one-shot silent

@@ -10,7 +10,7 @@ import PalaceBookModel
 /// `appContainer.accountsManager.currentAccount` synchronously at the moment of
 /// dispatch, not inside the async barrier — otherwise a save queued here could
 /// land in the wrong account's registry file if the user switched libraries
-/// while the async work was in flight (PP-4129 regression).
+/// while the async work was in flight.
 class BookmarkManager {
 
   private let store: BookRegistryStore
@@ -56,10 +56,10 @@ class BookmarkManager {
   /// playback, and the EPUB and PDF readers as the reader moves. It is
   /// persisted, but not announced as a shelf change and not copied to the
   /// last-good backup: every reader of a location pulls it on demand, and
-  /// nothing that observes the shelf renders one (PP-5268).
+  /// nothing that observes the shelf renders one.
   ///
   /// The in-memory record changes on every call in both modes; `persistence`
-  /// decides only when the registry file is written (PP-5507).
+  /// decides only when the registry file is written.
   func setLocation(
     _ location: TPPBookLocation?,
     forIdentifier identifier: String,
@@ -180,11 +180,31 @@ class BookmarkManager {
     }, onComplete: { [save] in if let account { save(account) } })
   }
 
+  /// Matches the stored instance first, then a record with the same server ID,
+  /// never the location: `==` falls back to location, so it also matches a
+  /// different bookmark at the same place. A missing record is not re-added,
+  /// so a bookmark deleted locally during its upload is not written back.
+  ///
+  /// Other records that carry the new record's server ID are dropped: the server
+  /// answers an upload at an already-bookmarked target with that annotation's ID.
   func replaceReadiumBookmark(_ oldBookmark: TPPReadiumBookmark, with newBookmark: TPPReadiumBookmark, forIdentifier identifier: String, account: String?) {
+    var didMutate = false
     store.mutateRegistry({ registry in
-      registry[identifier]?.readiumBookmarks?.removeAll { $0 == oldBookmark }
-      registry[identifier]?.readiumBookmarks?.append(newBookmark)
-    }, onComplete: { [save] in if let account { save(account) } })
+      guard var stored = registry[identifier]?.readiumBookmarks,
+            let index = stored.firstIndex(where: { $0 === oldBookmark })
+              ?? oldBookmark.annotationId.flatMap({ id in stored.firstIndex { $0.annotationId == id } }) else {
+        Log.info(#function, "No stored bookmark to replace for \(identifier); leaving bookmarks unchanged")
+        return
+      }
+      stored[index] = newBookmark
+      if let serverId = newBookmark.annotationId {
+        stored = stored.enumerated()
+          .filter { $0.offset == index || $0.element.annotationId != serverId }
+          .map(\.element)
+      }
+      registry[identifier]?.readiumBookmarks = stored
+      didMutate = true
+    }, onComplete: { [save] in if didMutate, let account { save(account) } })
   }
 
   // MARK: - Generic bookmarks

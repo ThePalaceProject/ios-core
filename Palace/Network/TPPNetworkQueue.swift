@@ -86,6 +86,10 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// `authorizationHeaderProvider`.
     private let challengeCredentialsProvider: @Sendable (String) -> NYPLBasicAuthCredentialsProvider?
 
+    /// The hosts of a row's library; a Basic challenge from any other host is
+    /// not answered. Empty (the default) answers none.
+    private let challengeHostsProvider: @Sendable (String) -> Set<String>
+
     /// Whether a library's credentials can be exchanged for a new token. A
     /// 401 for a library that cannot is kept without asking the executor.
     private let canRefreshToken: @Sendable (String) -> Bool
@@ -95,6 +99,8 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// a `task: nil` caller back, so without this bound a lost completion
     /// would hold `retryRequestCount` above zero and stop every later drain.
     private let refreshTimeout: TimeInterval
+    /// Stamped on every replayed row; `live` passes the executor's.
+    private let clientIdentity: ClientIdentity
 
     /// Above the executor's 75s refresh watchdog, so a slow refresh that is
     /// still making progress is not abandoned.
@@ -117,15 +123,19 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
          authorizationHeaderProvider: @escaping @Sendable (String) -> String? = { _ in nil },
          tokenRefresher: OfflineQueueTokenRefreshing? = nil,
          challengeCredentialsProvider: @escaping @Sendable (String) -> NYPLBasicAuthCredentialsProvider? = { _ in nil },
+         challengeHostsProvider: @escaping @Sendable (String) -> Set<String> = { _ in [] },
          canRefreshToken: @escaping @Sendable (String) -> Bool = { _ in true },
-         refreshTimeout: TimeInterval = NetworkQueue.defaultRefreshTimeout) {
+         refreshTimeout: TimeInterval = NetworkQueue.defaultRefreshTimeout,
+         clientIdentity: ClientIdentity = .app) {
         self.path = databaseDirectory
+        self.clientIdentity = clientIdentity
         self.transport = transport
         self.reachability = reachability
         self.errorLogger = errorLogger
         self.authorizationHeaderProvider = authorizationHeaderProvider
         self.tokenRefresher = tokenRefresher
         self.challengeCredentialsProvider = challengeCredentialsProvider
+        self.challengeHostsProvider = challengeHostsProvider
         self.canRefreshToken = canRefreshToken
         self.refreshTimeout = refreshTimeout
         super.init()
@@ -204,8 +214,21 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// "the credential never reaches `simplified.db`" is a security property,
     /// and proving it by reading the code is not proving it. Matched
     /// case-insensitively because HTTP header names are.
+    /// `User-Agent` is dropped too: each send stamps the identity of the build
+    /// sending it, and a saved one would name the build that queued the row.
+    /// Stored with a row that must never recover authorization on replay (an
+    /// analytics event). The queue reads it and never sends it.
+    static let skipsAuthRecoveryHeader = "X-Palace-Queue-Skips-Auth-Recovery"
+
     static func headersSafeToPersist(_ headers: [String: String]) -> [String: String] {
-        headers.filter { $0.key.caseInsensitiveCompare("Authorization") != .orderedSame }
+        headers.filter {
+            $0.key.caseInsensitiveCompare("Authorization") != .orderedSame
+                && !isUserAgent($0.key)
+        }
+    }
+
+    private static func isUserAgent(_ headerName: String) -> Bool {
+        headerName.caseInsensitiveCompare("User-Agent") == .orderedSame
     }
 
     /// Drops any `Authorization` header left in the store by an older build.
@@ -294,6 +317,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     func challengeCredentialsForTesting(libraryID: String) -> NYPLBasicAuthCredentialsProvider? {
         challengeCredentialsProvider(libraryID)
     }
+    func challengeHostsForTesting(libraryID: String) -> Set<String> { challengeHostsProvider(libraryID) }
     func canRefreshTokenForTesting(libraryID: String) -> Bool { canRefreshToken(libraryID) }
 
     /// Rows the current drain has sent but not yet settled, including rows
@@ -554,6 +578,50 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Sends only the row queued for (library, update ID), so a retry for one
+    /// book does not spend the other rows' retries. Skipped while a drain runs.
+    func retryRequest(_ libraryID: String, _ updateID: String) {
+        self.serialQueue.async {
+            if self.retryRequestCount > 0 {
+                Log.debug(#file, "Retry requests are still in progress. Cancelling this attempt.")
+                return
+            }
+            guard let db = self.startDatabaseConnection() else {
+                Log.error(#file, "Failed to start database connection for a retry attempt.")
+                return
+            }
+            self.drainRefreshes.removeAll()
+            let rows = self.sqlTable.filter(self.sqlLibraryID == libraryID
+                                            && self.sqlUpdateID == updateID
+                                            && self.sqlRetries <= self.MaxRetriesInQueue)
+            do {
+                let matched = Array(try db.prepare(rows))
+                self.retryRequestCount = matched.count
+                for row in matched {
+                    self.retry(db, requestRow: row)
+                }
+            } catch {
+                Log.error(#file, "SQLite Error: Failure to prepare the row retry")
+            }
+        }
+    }
+
+    /// Drops the row queued for (library, update ID). A newer write for the
+    /// same key reached the server, so sending this one would undo it.
+    func removeRequest(_ libraryID: String, _ updateID: String) {
+        self.serialQueue.async {
+            guard let db = self.startDatabaseConnection() else {
+                Log.error(#file, "Failed to start database connection to remove a queued row.")
+                return
+            }
+            do {
+                try db.run(self.sqlTable.filter(self.sqlLibraryID == libraryID && self.sqlUpdateID == updateID).delete())
+            } catch {
+                Log.error(#file, "SQLite Error: could not remove the queued row")
+            }
+        }
+    }
+
     private func retry(_ db: Connection, requestRow: Row) {
         do {
             let ID = Int(requestRow[sqlID])
@@ -569,7 +637,16 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
             retryRequestCount -= 1
             return
         }
-        send(db, requestRow: requestRow, urlRequest, mayRefreshToken: true)
+        let recoversAuth = !skipsAuthRecovery(requestRow)
+        send(db, requestRow: requestRow, urlRequest, mayRefreshToken: recoversAuth, dropsOn401: !recoversAuth)
+    }
+
+    private func skipsAuthRecovery(_ requestRow: Row) -> Bool {
+        guard let headerData = requestRow[sqlHeader],
+              let headers = (try? NSKeyedUnarchiver.unarchivedObject(
+                ofClasses: [NSDictionary.self, NSString.self], from: headerData
+              )) as? [String: String] else { return false }
+        return headers[Self.skipsAuthRecoveryHeader] != nil
     }
 
     /// Rebuilds the request for a row, attaching the credential current NOW
@@ -577,19 +654,24 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// carries the new token.
     private func makeRequest(for requestRow: Row) -> URLRequest? {
         guard let url = URL(string: requestRow[sqlUrl]) else { return nil }
-        var urlRequest = URLRequest(url: url)
+        // A queued request must reach the server; a cached response to an
+        // earlier identical GET (an analytics event) would drop it.
+        var urlRequest = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         urlRequest.httpMethod = requestRow[sqlMethod]
         urlRequest.httpBody = requestRow[sqlParameters]
-        urlRequest.applyCustomUserAgent()
 
         if let headerData = requestRow[sqlHeader],
            let headers = (try? NSKeyedUnarchiver.unarchivedObject(
               ofClasses: [NSDictionary.self, NSString.self], from: headerData
            )) as? [String: String] {
-            for (headerKey, headerValue) in headers {
+            // Rows written before the User-Agent was stripped still hold one.
+            for (headerKey, headerValue) in headers
+            where !Self.isUserAgent(headerKey) && headerKey != Self.skipsAuthRecoveryHeader {
                 urlRequest.setValue(headerValue, forHTTPHeaderField: headerKey)
             }
         }
+        // After the saved headers, so nothing from the row replaces it.
+        urlRequest.applyCustomUserAgent(clientIdentity)
 
         // Attach the credential current for THIS ROW'S LIBRARY (PP-4987).
         // Rows carry no `Authorization` by design — see
@@ -607,13 +689,19 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     /// Completion-handler tasks never reach the session delegate's
     /// `didCompleteWithError`, so the responder's 401 refresh does not run for
     /// them; a 401 is handled here instead.
-    private func send(_ db: Connection, requestRow: Row, _ urlRequest: URLRequest, mayRefreshToken: Bool) {
+    private func send(_ db: Connection, requestRow: Row, _ urlRequest: URLRequest,
+                      mayRefreshToken: Bool, dropsOn401: Bool = false) {
         let libraryID = requestRow[sqlLibraryID]
         let task = transport.urlSession.dataTask(with: urlRequest) { (_, response, _) in
             self.serialQueue.async {
                 let code = (response as? HTTPURLResponse)?.statusCode ?? -1
                 if (200...299).contains(code) {
                     Log.info(#file, "Queued Request Upload: Success (\(code))")
+                    self.deleteRowIfUnchanged(db, sent: requestRow)
+                } else if code == 401, dropsOn401 {
+                    // Refreshing could mark the credentials stale, which an
+                    // analytics event must never do; the event is dropped.
+                    Log.info(#file, "Queued request without auth recovery got 401; dropping it")
                     self.deleteRowIfUnchanged(db, sent: requestRow)
                 } else if code == 401, mayRefreshToken, self.tokenRefresher != nil,
                           self.canRefreshToken(libraryID) {
@@ -628,7 +716,9 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
         // Authentication challenges DO reach a completion-handler task's
         // delegate. Without a task delegate the session's responder answers
         // with the selected library's credentials, not this row's.
-        task.delegate = RowChallengeResponder(credentials: challengeCredentialsProvider(libraryID))
+        task.delegate = RowChallengeResponder(credentials: challengeCredentialsProvider(libraryID),
+                                              libraryServiceHosts: challengeHostsProvider(libraryID),
+                                              libraryId: libraryID)
         task.resume()
     }
 
@@ -765,14 +855,18 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
 }
 
 /// Answers an authentication challenge on one queued request with its own
-/// library's credentials. Set as the task's delegate, which URLSession consults
+/// library's credentials, and only from that library's hosts. Set as the task's delegate, which URLSession consults
 /// before the session delegate; the session's responder would answer with the
 /// selected library's credentials.
 final class RowChallengeResponder: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let credentials: NYPLBasicAuthCredentialsProvider
+    private let libraryServiceHosts: Set<String>
+    private let libraryId: String?
 
-    init(credentials: NYPLBasicAuthCredentialsProvider?) {
+    init(credentials: NYPLBasicAuthCredentialsProvider?, libraryServiceHosts: Set<String>, libraryId: String? = nil) {
         self.credentials = credentials ?? NoRowCredentials()
+        self.libraryServiceHosts = libraryServiceHosts
+        self.libraryId = libraryId
     }
 
     func urlSession(
@@ -780,7 +874,9 @@ final class RowChallengeResponder: NSObject, URLSessionTaskDelegate, @unchecked 
         task: URLSessionTask,
         didReceive challenge: URLAuthenticationChallenge
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        TPPBasicAuth(credentialsProvider: credentials).response(to: challenge)
+        BasicChallengeScope.warnIfDeclined(challenge, libraryServiceHosts: libraryServiceHosts, libraryId: libraryId)
+        return TPPBasicAuth(credentialsProvider: credentials, libraryServiceHosts: libraryServiceHosts)
+            .response(to: challenge)
     }
 }
 
@@ -825,6 +921,9 @@ extension NetworkQueue {
             challengeCredentialsProvider: { libraryID in
                 accounts.value.userAccount(for: libraryID)
             },
+            challengeHostsProvider: { libraryID in
+                accounts.value.account(libraryID).map(EgressHostClassifier.libraryServiceHosts(of:)) ?? []
+            },
             // Same test as the responder's `canRefreshToken`: only token and
             // OAuth libraries with a stored card and PIN can get a new token.
             canRefreshToken: { libraryID in
@@ -834,7 +933,8 @@ extension NetworkQueue {
                     && auth.tokenURL != nil
                     && snapshot.barcode != nil
                     && snapshot.pin != nil
-            }
+            },
+            clientIdentity: executor.clientIdentity
         )
     }
 }
@@ -864,6 +964,10 @@ extension NetworkQueue: OfflineRequestEnqueuing {
         let mappedMethod = HTTPMethodType(rawValue: method.rawValue)
         assert(mappedMethod != nil,
                "OfflineRequestEnqueuing: HTTPMethod.\(method.rawValue) has no HTTPMethodType mapping — would silently degrade to .GET")
-        addRequest(libraryID, updateID, url, mappedMethod ?? .GET, parameters, headers)
+        // Rows from this seam (circulation analytics) never recover
+        // authorization on replay; see `skipsAuthRecoveryHeader`.
+        var marked = headers ?? [:]
+        marked[NetworkQueue.skipsAuthRecoveryHeader] = "1"
+        addRequest(libraryID, updateID, url, mappedMethod ?? .GET, parameters, marked)
     }
 }

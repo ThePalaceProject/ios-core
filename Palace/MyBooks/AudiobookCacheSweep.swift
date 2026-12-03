@@ -4,7 +4,7 @@
 //
 //  Removes decrypted audiobook chapters from the system Caches directory.
 //
-//  Extracted from BookContentResetService (PP-5127) so the per-book delete
+//  Extracted from BookContentResetService so the per-book delete
 //  path can reach it too. LocalBookContentService cannot depend on
 //  BookContentResetService — that service already owns a
 //  LocalBookContentService, and the reverse edge would close a cycle — so the

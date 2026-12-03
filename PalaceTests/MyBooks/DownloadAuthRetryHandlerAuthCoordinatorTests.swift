@@ -253,7 +253,7 @@ final class DownloadAuthRetryHandlerAuthCoordinatorTests: XCTestCase {
 
     // MARK: - Coordinator-routed: no-active-loan as session expiry
 
-    /// PP-3716 path: `no-active-loan` problem doc with browser auth +
+    /// Session-expiry path: `no-active-loan` problem doc with browser auth +
     /// credentials. Must route through coordinator the same way as the
     /// 401 case. SAML lands in `.SAMLStarted`; other browser flavors
     /// land in `.downloadNeeded`.
@@ -280,7 +280,7 @@ final class DownloadAuthRetryHandlerAuthCoordinatorTests: XCTestCase {
 
         let problemDoc = try makeProblemDoc(type: TPPProblemDocument.TypeNoActiveLoan)
         // Use a 200 status so the 401-detection branch is bypassed — the
-        // no-active-loan PP-3716 branch fires off the problem-doc type alone.
+        // no-active-loan branch fires off the problem-doc type alone.
         let task = makeFakeTask(statusCode: 200)
         let handled = handler.handleAuthFailureIfApplicable(book: book, task: task, problemDoc: problemDoc, failureError: nil)
         XCTAssertTrue(handled)

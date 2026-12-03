@@ -31,7 +31,7 @@ enum AudiobookPlaybackLifecycleSignal: CaseIterable {
     /// Whether this signal means the player is now playing (`true`), paused
     /// (`false`), or says nothing about play state at all (`nil`).
     ///
-    /// `.chapterCompleted` is the `nil`, and that is PP-4951. It used to pause.
+    /// `.chapterCompleted` is the `nil`.
     /// The signal does not mean the patron stopped listening — it means one
     /// chapter ended and the next is starting, and nothing on that path calls
     /// `player.pause()`; the audio runs straight through. On Findaway it fires
@@ -85,7 +85,7 @@ enum AudiobookPlaybackLifecycleSignal: CaseIterable {
     ///
     /// Keyed on the manager state rather than left to each `switch` arm on
     /// purpose. With the arm choosing its own signal, the mapping that actually
-    /// carries the PP-4951 defect — "a completed chapter means stopped" — sat
+    /// carries the pause-at-chapter-end defect — "a completed chapter means stopped" — sat
     /// outside anything a test could reach: swapping the arm's argument to
     /// `.stopped` reintroduced the bug with the whole suite green.
     static func signal(for managerState: AudiobookManagerState) -> Self? {

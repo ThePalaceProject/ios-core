@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Decide whether a pull request's changes can affect the unit-test result.
 
-The Unit Tests workflow costs ~50 macOS runner-minutes. A PR that changes only
+The Unit Tests workflow costs about 146 macOS job-minutes per push (build,
+four shards, report and the noDRM build; six green runs measured 2026-12). A PR that changes only
 a different workflow, tooling pytests, docs or agent metadata cannot change what
 the Swift suite does, so the build and test jobs are skipped for it and the
 `build-and-test` gate reports success. Everything else runs.
@@ -47,11 +48,11 @@ SKIPPABLE = (
     "docs/*",
     ".github/*",            # other workflows, templates, dependabot — see ALWAYS_RELEVANT
     "scripts/*",            # tooling — see relevant_scripts() for the exceptions
-    ".claude/*", ".cursor/*", ".forgeos/*", ".regression/*", ".palace-state/*",
+    ".claude/*", ".cursor/*", ".forgeos/*", ".palace-state/*",
     ".simdrive/*",
     "tools/*",              # local orchestration helpers, not invoked by CI tests
     "fastlane/*", "Gemfile", "Gemfile.lock",   # release lanes; the test path does not use fastlane
-    "LICENSE", "qaatlas.yml", "muter.conf.yml", ".jira-config.template",
+    "LICENSE", "muter.conf.yml", ".jira-config.template",
 )
 
 # Relevant even though a SKIPPABLE pattern matches them.

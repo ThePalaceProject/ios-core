@@ -2,7 +2,7 @@
 //  TPPPDFReaderSearchBindingTests.swift
 //  PalaceTests
 //
-//  Bug PP-4748: the PDF search sheet used `.sheet(isPresented: .constant(...))`,
+//  The PDF search sheet used `.sheet(isPresented: .constant(...))`,
 //  a binding that cannot write back on an interactive (swipe-down) dismiss — so
 //  `readerMode` stayed `.search` and the search sheet could never be reopened.
 //  The fix routes the sheet's binding through the pure seam

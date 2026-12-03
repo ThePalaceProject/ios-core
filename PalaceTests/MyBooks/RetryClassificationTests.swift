@@ -8,7 +8,7 @@
 import XCTest
 @testable import Palace
 
-/// Tests for DownloadErrorRecovery.isRetryableForUser() — PP-3707
+/// Tests for DownloadErrorRecovery.isRetryableForUser()
 /// Verifies that errors are correctly classified as retryable or non-retryable
 /// for user-facing "Retry" button presentation.
 @MainActor

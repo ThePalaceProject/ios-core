@@ -2,7 +2,7 @@
 //  CoverDebugLabelsTests.swift
 //  PalaceTests
 //
-//  PP-5285: the format and DRM labels drawn on covers when the Testing menu
+//  The format and DRM labels drawn on covers when the Testing menu
 //  toggle is on. Format comes from the last content type of each acquisition
 //  path; DRM from any type along the path, then the link's licensor.
 //

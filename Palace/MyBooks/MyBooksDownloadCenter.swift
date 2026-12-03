@@ -120,7 +120,8 @@ private final class RedirectCompletionBox: @unchecked Sendable {
 
     private let reauthenticator: Reauthenticator
     let bookRegistry: TPPBookRegistryProvider
-    private let accountsManager: AccountsManager
+    /// Internal, not private, so the extension files can look a library up.
+    let accountsManager: AccountsManager
     // account-scope read seam — see MyBooksDownloadCenter+AccountScope.swift
     private let accountScope: any DownloadAccountScopeProviding
     private let networkExecutor: TPPNetworkExecutor
@@ -337,6 +338,10 @@ private final class RedirectCompletionBox: @unchecked Sendable {
     /// with a production default so tests can override it per-instance without
     /// touching `.shared`/`.standard` or threading the large init.
     var lcpStreamingEnabledProvider: () -> Bool = { RemoteFeatureFlags.shared.isLCPAudiobookStreamingEnabled }
+
+    /// Replaces the accounts-manager lookup of a library's hosts for a Basic
+    /// challenge. Set only by tests, before any download runs.
+    var challengeLibraryHostsOverride: ((String) -> Set<String>)?
 
     init(
         // Test-only override. Production code passes nil so `userAccount`
@@ -1462,7 +1467,7 @@ extension MyBooksDownloadCenter: URLSessionDownloadDelegate {
         // landed, and fetching the archive for a book just marked
         // `.downloadFailed` would keep moving gigabytes behind an error alert.
         // `failureRequiringAlert` is the dispatcher's final verdict by this line.
-        await startLCPContentFetchIfNeeded(for: book, account: accountsManager.currentAccountId ?? "", afterFailedDownload: failureRequiringAlert)
+        await startLCPContentFetchIfNeeded(for: book, account: startedAccountID(for: book) ?? accountsManager.currentAccountId ?? "", afterFailedDownload: failureRequiringAlert)
         // Terminal outcome: drop the durable record and reset the retry counter,
         // unless the bearer hop left a follow-up task running (PP-5023; the OPDS
         // follow-up early-returns above). The rest of this cleanup, including
@@ -1492,12 +1497,6 @@ extension MyBooksDownloadCenter: URLSessionDownloadDelegate {
         }
     }
 
-    /// Synchronous accessor for legacy compatibility (@objc, UIKit delegates).
-    /// Reads from SafeDictionary's lock-protected synchronous mirror — no async
-    /// bridging, no semaphores, no data races.
-    @objc func downloadInfo(forBookIdentifier bookIdentifier: String) -> MyBooksDownloadInfo? {
-        bookIdentifierToDownloadInfo.syncGet(bookIdentifier)
-    }
 
 }
 
@@ -1540,7 +1539,8 @@ extension MyBooksDownloadCenter: URLSessionTaskDelegate {
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         // PP-4969: the account the download was STARTED for, not whichever is
         // current now — see MyBooksDownloadCenter+ChallengeAccount.swift.
-        TPPBasicAuth(credentialsProvider: await challengeAccount(for: task, challenge: challenge)).response(to: challenge)
+        // PP-5639: answered only from that account's own library hosts.
+        await challengeResponse(to: challenge, on: task)
     }
 
     func urlSession(
@@ -1940,11 +1940,9 @@ extension MyBooksDownloadCenter {
     /// `startedForAccount` reads. `persistReissuedTask` carries that field forward
     /// instead of restamping it.
     ///
-    /// KNOWN BOUND, unchanged by PP-5023 and stated so it is not mistaken for
-    /// closed: the transfer-retry re-issue below DOES come through here, so a
-    /// retry after a library switch still overwrites the captured account with the
-    /// then-current one. That is the narrowing documented at
-    /// `BackgroundDownloadHandler.startedForAccount` and it is out of scope here.
+    /// The transfer-retry re-issue does not come through here: it keeps its
+    /// record's account through `persistReissuedTransferRecord`, so a retry after
+    /// a library switch does not restamp the record with the current library.
     func persistStartedTaskRecord(task: URLSessionDownloadTask, book: TPPBook, request: URLRequest) {
         guard let url = task.originalRequest?.url ?? request.url else { return }
         // PP-4986: `stampingAccountOn` puts the SAME account on the live task, so
@@ -1953,15 +1951,15 @@ extension MyBooksDownloadCenter {
         // `TPPNetworkExecutor.performDataTask`, so without it the rebuild falls
         // back to whichever library is current at refresh time.
         //
-        // This covers the two producers routing through here — `addDownloadTask`
-        // and the transfer-resume path. The other two, named in the doc comment
-        // above, stamp in `persistReissuedTask`.
+        // This covers `addDownloadTask`. The re-issue paths, including the
+        // transfer retry, stamp in `persistReissuedTask`.
+        let account = accountScope.currentAccountID ?? ""
         stateManager.persistStartedTask(
             bookID: book.identifier,
             taskIdentifier: task.taskIdentifier,
             downloadURL: url,
-            account: accountScope.currentAccountID ?? "",
-            expectedBytes: nil, stampingAccountOn: task)
+            account: account,
+            expectedBytes: nil, startedWithCredentials: startedWithCredentials(forAccount: account), stampingAccountOn: task, libraryHosts: libraryServiceHosts(ofLibrary: account))
     }
 
     // MARK: Transient-transfer retry (INV-6 — content transfer only)
@@ -2021,7 +2019,7 @@ extension MyBooksDownloadCenter {
             Log.warn(#file, "Transfer retry: could not re-issue download for '\(book.title)' (\(exception?.name.rawValue ?? "task=nil"))")
             return
         }
-        persistStartedTaskRecord(task: newTask, book: book, request: previousRequest ?? URLRequest(url: URL(fileURLWithPath: "/dev/null")))
+        persistReissuedTransferRecord(task: newTask, book: book, request: previousRequest)
         Task {
             await self.taskLifecycleService.registerStartedTask(
                 newTask,

@@ -4,7 +4,7 @@
 //
 //  The parts of the audiobook player that follow the playback tick (four times
 //  a second). Each observes `AudiobookPlaybackProgress` itself, so a tick
-//  re-evaluates these views and not the whole player (PP-5505).
+//  re-evaluates these views and not the whole player.
 //
 //  Copyright (c) 2026 The Palace Project. All rights reserved.
 //
@@ -88,7 +88,7 @@ struct AudiobookPlayerSeekBar: View {
     private var remaining: String { AudiobookPlayerProgressText.remainingText(timeLeft: progress.chapterTimeLeft) }
 
     /// The name and the timecodes read the same object, so they cannot show
-    /// different chapters after a chapter selection (PP-5205).
+    /// different chapters after a chapter selection.
     private var chapterTitle: String {
         AudiobookMorphingPlayerView.chapterDisplayTitle(chapterTitle: progress.chapterTitle, bookTitle: bookTitle)
     }
@@ -104,7 +104,7 @@ struct AudiobookPlayerSeekBar: View {
                     set: { _ in }
                 ),
                 onChange: onSeek,
-                // PP-5280: VoiceOver swipes step by the patron's skip intervals.
+                // VoiceOver swipes step by the patron's skip intervals.
                 chapterDuration: chapterDuration,
                 forwardStepSeconds: forwardStepSeconds,
                 backStepSeconds: backStepSeconds,
@@ -122,7 +122,7 @@ struct AudiobookPlayerSeekBar: View {
             // flanking timecodes change width; the times pin to the edges.
             ZStack {
                 // Dimmed while the chapter it names is not yet playing; on a long
-                // wait it says so instead (PP-5399).
+                // wait it says so instead.
                 Text(audioWaitPhase == .slow ? Strings.Generic.audiobookLoading : chapterTitle)
                     .font(.subheadline).fontWeight(.semibold)
                     .lineLimit(1).truncationMode(.tail)
@@ -142,7 +142,7 @@ struct AudiobookPlayerSeekBar: View {
     }
 }
 
-/// "N min remaining" under the title, at the patron's speed (PP-4971).
+/// "N min remaining" under the title, at the patron's speed.
 struct AudiobookPlayerBookRemainingText: View {
     @ObservedObject var progress: AudiobookPlaybackProgress
     let rate: PlaybackRate
@@ -174,11 +174,10 @@ struct AudiobookPlayerSleepTimerLabel: View {
         HStack(spacing: metrics.narrow ? 4 : 6) {
             AudiobookMorphingPlayerView.abGlyph(AudiobookMorphingPlayerView.icSleep, size: glyph)
             if isActive {
-                // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - countdown inside the same fixed-height capsule as the row's other controls
+                // Fixed size: countdown inside the same fixed-height capsule as the row's other controls
                 Text(AudiobookMorphingPlayerView.formatTime(session.sleepTimerRemaining))
                     .font(.system(size: metrics.fontSize, weight: .medium, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.6)
-                // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
             }
         }
         .padding(.horizontal, isActive ? metrics.chipPadH : 0)

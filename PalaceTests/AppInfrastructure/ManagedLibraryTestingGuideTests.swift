@@ -2,7 +2,7 @@
 //  ManagedLibraryTestingGuideTests.swift
 //  PalaceTests
 //
-//  PP-5070 — the in-app guide documents a payload someone will copy into an
+//  The in-app guide documents a payload someone will copy into an
 //  MDM. These tests exist because documentation drift is silent: the guide
 //  keeps rendering, the administrator keeps copying, and nothing configures.
 //

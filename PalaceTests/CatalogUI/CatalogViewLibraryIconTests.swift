@@ -2,7 +2,7 @@
 //  CatalogViewLibraryIconTests.swift
 //  PalaceTests
 //
-//  PP-4821 — the top-left Palace icon on the catalog screen is static branding,
+//  The top-left Palace icon on the catalog screen is static branding,
 //  not a library switcher. Library switching now lives solely in Settings.
 //
 //  These are source-level contract guards, the same technique (and for the same

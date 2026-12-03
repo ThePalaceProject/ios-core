@@ -2,7 +2,7 @@
 //  PlaytimeUploadPlaybackStateTests.swift
 //  PalaceTests
 //
-//  Which session states let background play-time ticks run (PP-5508).
+//  Which session states let background play-time ticks run.
 //
 
 import Combine

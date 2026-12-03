@@ -7,7 +7,7 @@
 //  > BearerToken > OpenAccess, with `.manifestFetchFailed` when none claims.
 //  `load` is awaited by AudiobookSessionManager, which is its only caller.
 //  Every loader here gets its own account through `makeLoader`, so the
-//  pre-chain token gate never reads the shared container (PP-5295).
+//  pre-chain token gate never reads the shared container.
 //  See also AudiobookLoaderOPDSShapeMatrixTests and AudiobookLoaderPredicateTests.
 //
 
@@ -71,7 +71,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
     }
 
     /// Loader whose token gate reads `account` instead of the shared
-    /// container's current account (PP-5295). The default is a keychain-free
+    /// container's current account. The default is a keychain-free
     /// mock with no credentials, so the gate passes and the chain runs no
     /// matter what an earlier test left on the shared account.
     private func makeLoader(
@@ -95,7 +95,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
         await loader.load(book)
     }
 
-    // MARK: - Token gate reads the injected account (PP-5295)
+    // MARK: - Token gate reads the injected account
 
     /// An expired token with no token URL to refresh against fails the load
     /// with `.missingCredentialsForTokenRefresh` before any adapter is asked.
@@ -348,7 +348,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
         func increment() { value += 1 }
     }
 
-    // MARK: - PP-5299 — the refresh outcome must reach the main actor
+    // MARK: - The refresh outcome must reach the main actor
     //
     // These drive `load` itself rather than a carrier. While `refreshTokenIfNeeded`
     // resolved its own dependencies from the shared container, its two
@@ -431,7 +431,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
                        "a failed refresh must not reach the adapter chain")
     }
 
-    /// PP-4542: another refresh already owns the single-flight slot, so the
+    /// Another refresh already owns the single-flight slot, so the
     /// refresh fails immediately with that signal. The loader waits for the
     /// in-flight one and proceeds once the token is valid.
     func testLoad_whenRefreshIsAlreadyInProgressAndTokenBecomesValid_proceeds() async {
@@ -476,7 +476,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
                        "the load must not proceed on a token that never became valid")
     }
 
-    /// The wait has to actually wait. PP-4542's whole purpose is to give the
+    /// The wait has to actually wait. The wait exists to give the
     /// in-flight refresh time to land, and a token that only becomes valid on a
     /// later poll must still let the load proceed.
     ///
@@ -522,7 +522,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
     }
 
     /// The library the refresh authenticates as is the one the loader was
-    /// asked about (PP-4986): a refresh stamped with the selected library
+    /// asked about: a refresh stamped with the selected library
     /// re-authenticates the wrong account when a non-current library is open.
     func testLoad_passesTheCurrentAccountIdToTheRefresh() async {
         let expiredAccount = Self.refreshableExpiredAccount()

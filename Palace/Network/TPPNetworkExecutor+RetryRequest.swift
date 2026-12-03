@@ -69,8 +69,15 @@ extension TPPNetworkExecutor {
                                                 userInfo: [NSLocalizedDescriptionKey: message]))
     }
 
-    /// A data task on this executor's session, marked as sent on it.
+    /// A data task on this executor's session, marked as sent on it. Every
+    /// data task passes here, so requests built without `request(for:)` (a
+    /// bare `URLRequest(url:)`, a retry) still carry the app User-Agent.
+    /// Stamped per request rather than through the session's
+    /// `httpAdditionalHeaders`: a request's own User-Agent replaces the
+    /// session's, so a caller's product token could not be kept alongside it.
     func makeSessionDataTask(with request: URLRequest) -> URLSessionDataTask {
+        var request = request
+        request.applyCustomUserAgent(clientIdentity)
         let task = transport.urlSession.dataTask(with: request)
         markSentOnOwnSession(task)
         return task

@@ -17,7 +17,7 @@ import PalaceLogging
 
 extension AudiobookSessionManager {
 
-    /// PP-4542: decides whether a `.playbackFailed` should trigger one silent
+    /// Decides whether a `.playbackFailed` should trigger one silent
     /// auto-reopen before surfacing the "Audiobook Unavailable" alert.
     /// Distributor-agnostic: the cold-load race (Readium 3.9.0 rangeOutOfBounds
     /// on a not-yet-materialized LCP package) can hit any first open.
@@ -65,7 +65,7 @@ extension AudiobookSessionManager {
     /// polling existence of the local package.
     ///
     /// While the download centre reports a running `.lcpa` transfer the wait has
-    /// no fixed end (PP-5451): an archive of a gigabyte or more can take longer
+    /// no fixed end: an archive of a gigabyte or more can take longer
     /// than any fixed window and still finish. It ends when that transfer ends:
     /// it completed, failed, or went quiet past
     /// `DownloadProgressReporter.contentTransferIdleTimeout`, the window the
@@ -128,7 +128,7 @@ extension AudiobookSessionManager {
         }
     }
 
-    /// PP-4542: predicate for the upfront LCP content gate. With streaming off,
+    /// Predicate for the upfront LCP content gate. With streaming off,
     /// an openable LCP audiobook whose content is not on disk must trigger a
     /// content download and await it. Cold-load re-opens skip the gate.
     static func shouldTriggerContentDownloadBeforeOpen(
@@ -137,7 +137,7 @@ extension AudiobookSessionManager {
         contentIsLocal: Bool,
         streamingEnabled: Bool
     ) -> Bool {
-        // PP-4957: with streaming on, an LCP audiobook plays from its license
+        // With streaming on, an LCP audiobook plays from its license
         // alone (swift-toolkit #579), so never force a download first.
         if streamingEnabled { return false }
         return shouldFetchContentBeforeOpen(
@@ -147,7 +147,7 @@ extension AudiobookSessionManager {
         )
     }
 
-    /// PP-5191: what a missing registry row means for an auth verdict. A nil
+    /// What a missing registry row means for an auth verdict. A nil
     /// `currentAccount` means the registry has no row for the selected library,
     /// not that the patron is signed out; the keychain answers that
     /// (HelpSpot 19030). With no stored credentials this returns false as before.
@@ -162,7 +162,7 @@ extension AudiobookSessionManager {
         return hasStoredCredentials
     }
 
-    /// PP-5135: what a failed readiness await means for a local open.
+    /// What a failed readiness await means for a local open.
     /// `awaitReady()` resolves the authentication document, which needs the
     /// network; offline it fails, and a signed-in patron holding a downloaded
     /// book must not be told to sign in. `.evicted` is excluded: it marks the
@@ -172,7 +172,7 @@ extension AudiobookSessionManager {
         return hasStoredCredentials
     }
 
-    /// PP-5135: whether the open path should fetch the missing `.lcpa` at all.
+    /// Whether the open path should fetch the missing `.lcpa` at all.
     /// `shouldTriggerContentDownloadBeforeOpen` means "fetch and wait"; with
     /// streaming it returns false, but the audio still belongs on the device for
     /// offline use. Flag-independent; the caller decides whether to await.
@@ -185,7 +185,7 @@ extension AudiobookSessionManager {
     }
 
     /// Whether the `.lcpl` beside `contentURL` was issued before the book's
-    /// current loan began and has not been checked against it (PP-5440).
+    /// current loan began and has not been checked against it.
     static func lcpLicenceNeedsCheck(_ book: TPPBook, contentURL: URL?) -> Bool {
         #if LCP
         guard let contentURL else { return false }
@@ -196,5 +196,44 @@ extension AudiobookSessionManager {
         #else
         return false
         #endif
+    }
+}
+
+extension AudiobookSessionManager {
+
+    /// Awaits account readiness so nil `Account.details` during cold launch is
+    /// not read as "no auth required" (see
+    /// docs/architecture/account-state-machine.md). The wait is bounded by
+    /// `accountReadinessTimeout`; a timeout takes the stored-credentials
+    /// fallback below, like any other readiness failure.
+    // `internal` for AudiobookPositionRestoreTests.
+    func isUserAuthenticated() async -> Bool {
+        guard let account = accountsManager.currentAccount else {
+            return Self.missingRegistryRowAuthFallback(libraryID: accountsManager.currentAccountId, hasStoredCredentials: accountsManager.currentUserAccount.hasCredentials())
+        }
+
+        let details: AccountDetails
+        do {
+            details = try await account.awaitReady(timeout: accountReadinessTimeout)
+        } catch {
+            // PP-5135: readiness usually fails because the device is offline.
+            // Fall back to stored credentials (keychain, no network) so a
+            // signed-in patron can play a downloaded book; see
+            // `offlineAuthFallback`.
+            let hasCredentials = accountsManager.userAccount(for: account.uuid).hasCredentials()
+            let authed = Self.offlineAuthFallback(error: error, hasStoredCredentials: hasCredentials)
+            Log.warn(#file, "isUserAuthenticated: awaitReady failed (\(error)) — falling back to stored credentials: hasCredentials=\(hasCredentials) authed=\(authed)")
+            return authed
+        }
+
+        guard let defaultAuth = details.defaultAuth else {
+            return true // No auth required
+        }
+
+        if !defaultAuth.needsAuth {
+            return true
+        }
+
+        return accountsManager.currentUserAccount.hasCredentials()
     }
 }

@@ -2,7 +2,7 @@
 //  StreamableLoanListenTests.swift
 //  PalaceTests
 //
-//  PP-5402: a loan that has not been fulfilled yet offers Listen when its
+//  A loan that has not been fulfilled yet offers Listen when its
 //  audiobook can stream, and a Listen tap opens the player once the license lands.
 //
 
@@ -56,7 +56,7 @@ final class StreamableLoanListenTests: XCTestCase {
         )
     }
 
-    /// The registry shape of the PP-5402 loans: LCP license acquisition, LCP audiobook inside.
+    /// The registry shape of the loans under test: LCP license acquisition, LCP audiobook inside.
     private func lcpAudiobook() -> TPPBook {
         makeBook(acquisitionType: "application/vnd.readium.lcp.license.v1.0+json",
                  indirectType: "application/audiobook+lcp")

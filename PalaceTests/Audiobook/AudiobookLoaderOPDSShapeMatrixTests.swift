@@ -1,7 +1,7 @@
 //
 //  AudiobookLoaderOPDSShapeMatrixTests.swift
 //
-//  PP-4407 regression matrix: each row is a production OPDS feed shape, routed
+//  Regression matrix: each row is a production OPDS feed shape, routed
 //  through an adapter chain mirroring production (LCP > LocalFile > BearerToken
 //  > OpenAccess). The key row is `testMatrix_OPDS2JSONFeedNestedLCP_routesToLCP`:
 //  Marketplace's `/groups/` feed nests the LCP MIME in
@@ -191,7 +191,7 @@ final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
         let openAccess = PredicateSpyAdapter(label: "open", predicate: { _ in true })
 
 #if LCP
-        // Property-check predicate — TOP-LEVEL only (the PP-4407 misroute).
+        // Property-check predicate — TOP-LEVEL only (the Marketplace misroute).
         let lcp = PredicateSpyAdapter(label: "lcp-property-check", predicate: { book in
             LCPAudiobooks.canOpenBook(book)
         })
@@ -213,7 +213,7 @@ final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
 #if LCP
     /// Row 1 — `/loans/` XML feed shape: LCP license MIME is at the
     /// acquisition's TOP-LEVEL `type`. This is the legacy / classic path
-    /// PP-4407 worked fine on. Both the recursive predicate and the
+    /// that always routed correctly. Both the recursive predicate and the
     /// property-check predicate agree on TRUE here, so routing is
     /// identical: LCP wins.
     func testMatrix_OPDS1XMLFeedTopLevelLCP_routesToLCP() async {
@@ -239,12 +239,12 @@ final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
     /// predicate (`hasLCPAcquisition`) catches this; the property-check
     /// predicate misses it. The production chain MUST route to LCP.
     ///
-    /// **THIS IS THE PP-4407 REGRESSION KILL POINT** — commit `ca2ff13b6`
+    /// **This is the Marketplace regression kill point** — commit `ca2ff13b6`
     /// on the 3.0.3 release branch (never forward-merged to develop). If
     /// this test ever fails, the Marketplace audiobook open regression has
     /// reopened.
     func testMatrix_OPDS2JSONFeedNestedLCP_routesToLCP() async {
-        // PP-4407 / commit ca2ff13b6: Marketplace OPDS-2 JSON shape.
+        // Commit ca2ff13b6: Marketplace OPDS-2 JSON shape.
         let book = makeBook(acquisitions: [
             acquisition(
                 type: opdsPublicationMIME,
@@ -266,7 +266,7 @@ final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
     }
 
     /// Row 3 — retired. It pinned `canOpenBook`'s narrow top-level
-    /// predicate misrouting Marketplace fixtures to OpenAccess (PP-4407);
+    /// predicate misrouting Marketplace fixtures to OpenAccess;
     /// `canOpenBook` now delegates to `hasLCPAcquisition`, so Row 2
     /// (`testMatrix_OPDS2JSONFeedNestedLCP_routesToLCPAdapter`) covers it.
 #endif
@@ -316,13 +316,13 @@ final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
                        "BearerToken MIME-gate wins before OpenAccess fallback")
     }
 
-    /// Row 5b — PP-4631 (bearer / Unlimited-Listens sub-case). The bearer-token
+    /// Row 5b — bearer / Unlimited-Listens sub-case. The bearer-token
     /// MIME is NESTED in `indirectAcquisitions[*].type`, not at the top level
     /// (the OPDS-2 OverDrive/Unlimited-Listens loan shape). The production
     /// BearerTokenMIMEGate checks ONLY the top-level `type`, so it does NOT
     /// claim the book — it falls through to OpenAccess, whose restored
     /// body-based bearer recovery (OpenAccessAdapter) then follows the wrapper.
-    /// This pins the exact routing fact the PP-4631 fix relies on; if the gate
+    /// This pins the exact routing fact the OpenAccess bearer recovery relies on; if the gate
     /// is ever broadened to match nested bearer MIME, revisit this test AND the
     /// OpenAccess fallback together.
     func testMatrix_nestedBearerTokenMIME_fallsThroughToOpenAccess() async {
@@ -398,7 +398,7 @@ final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
                        "With auth state cleared, the loader's token gate passes and the adapter chain routes (no longer skipped)")
     }
 
-    // MARK: - PP-4542: token-refresh-in-progress classifier
+    // MARK: - Token-refresh-in-progress classifier
 
     /// The audiobook open's pre-fetch token refresh returns a "Token refresh in
     /// progress" error when another refresh (typically the proactive launch

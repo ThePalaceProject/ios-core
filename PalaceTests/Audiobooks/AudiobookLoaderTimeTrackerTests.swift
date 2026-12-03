@@ -2,7 +2,7 @@
 //  AudiobookLoaderTimeTrackerTests.swift
 //  PalaceTests
 //
-//  PP-5508: the loader gives each audiobook's time tracker the app's one
+//  The loader gives each audiobook's time tracker the app's one
 //  play-time uploader, so every book's entries reach the same queue.
 //
 

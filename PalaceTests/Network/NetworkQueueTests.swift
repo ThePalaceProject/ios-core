@@ -322,6 +322,92 @@ class NetworkQueueTests: XCTestCase {
                        "…and library B's with B's. Sending one library's token to the other's server is a cross-tenant disclosure")
     }
 
+    /// A queued GET (an analytics event) is resent past the response cache, so
+    /// a cached answer to an earlier identical event cannot stand in for it.
+    func testDrain_SendsQueuedRequestsPastTheResponseCache() {
+        let policies = LockIsolated<[URLRequest.CachePolicy]>([])
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard request.url?.host == "analytics.queue.example.org" else { return nil }
+            policies.withValue { $0.append(request.cachePolicy) }
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+
+        queue.addRequest("lib-A", nil,
+                         URL(string: "https://analytics.queue.example.org/works/1/analytics/open_book")!,
+                         HTTPMethodType.GET, nil, nil)
+        queue.serialQueue.sync {}
+        queue.retryQueue()
+        expectEventually("the row to be resent") { !policies.value.isEmpty }
+
+        XCTAssertEqual(policies.value.first, .reloadIgnoringLocalCacheData)
+    }
+
+    private static let injectedIdentity = ClientIdentity(appName: "Palace-noDRM", marketingVersion: "9.8.7",
+                                                         build: "1", osVersion: "1.2")
+
+    /// Plants a row the way an older build saved it, with its User-Agent, drains
+    /// `queue`, and returns the User-Agent that reached the server.
+    private func replayRowSavedWithOldUserAgent(_ queue: NetworkQueue) -> String? {
+        let seen = LockIsolated<String??>(nil)
+        let url = URL(string: "https://ua.example.org/\(UUID().uuidString)/annotations/")!
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard request.url == url else { return nil }
+            seen.value = .some(request.value(forHTTPHeaderField: "User-Agent"))
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        queue.insertLegacyRowForTesting(libraryID: "lib-A", updateID: "book-1", url: url,
+                                        headers: ["User-Agent": "Palace/3.4.0 (iOS)",
+                                                  "Content-Type": "application/json"])
+
+        queue.retryQueue()
+        expectEventually("the row to be sent") { seen.value != nil }
+        return seen.value ?? nil
+    }
+
+    private func makeQueueDirectory() -> String {
+        let dir = NSTemporaryDirectory() + "queue-ua-" + UUID().uuidString
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// A replayed row carries the identity of the build sending it, not the
+    /// User-Agent an older build saved with the row.
+    func testDrain_RowSavedWithAnOldUserAgent_SendsTheInjectedIdentity() {
+        let dir = makeQueueDirectory()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let queue = NetworkQueue(transport: makeTransport(), reachability: Reachability(),
+                                 databaseDirectory: dir, clientIdentity: Self.injectedIdentity)
+        queue.migrate()
+
+        XCTAssertEqual(replayRowSavedWithOldUserAgent(queue), "Palace-noDRM/9.8.7 (iOS; 1.2)")
+    }
+
+    /// The production queue sends the identity of the executor it replays for.
+    func testLive_ReplaysWithTheExecutorsIdentity() {
+        let dir = makeQueueDirectory()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HTTPStubURLProtocol.self]
+        let accounts = TPPLibraryAccountMock()
+        let executor = TPPNetworkExecutor(cachingStrategy: .ephemeral, sessionConfiguration: config,
+                                          accountsManager: accounts, clientIdentity: Self.injectedIdentity)
+        let queue = NetworkQueue.live(executor: executor, reachability: Reachability(),
+                                      accountsManager: accounts, databaseDirectory: dir)
+        queue.migrate()
+
+        XCTAssertEqual(replayRowSavedWithOldUserAgent(queue), "Palace-noDRM/9.8.7 (iOS; 1.2)")
+    }
+
+    /// The User-Agent is rebuilt on every send, so it is not written to disk.
+    func testHeadersSafeToPersist_RemovesTheUserAgent() {
+        for spelling in ["User-Agent", "user-agent"] {
+            let sanitized = NetworkQueue.headersSafeToPersist([spelling: "Palace/3.4.0 (iOS)", "X-Keep": "1"])
+            XCTAssertEqual(sanitized, ["X-Keep": "1"], spelling)
+        }
+    }
+
     /// Records the `Authorization` each host actually received. The stub
     /// handler is `@Sendable` and runs off the test's thread, so this has to be
     /// safe to cross that boundary.
@@ -624,5 +710,134 @@ class NetworkQueueTests: XCTestCase {
         XCTAssertEqual(queue.MaxRetriesInQueue, 5, "MaxRetriesInQueue must be unchanged after double migrate")
         XCTAssertTrue(NetworkQueue.StatusCodes.contains(NSURLErrorNotConnectedToInternet),
                       "StatusCodes must remain valid after double migrate")
+    }
+
+    // MARK: - Per-row retry and removal (audiobook final position posts)
+
+    /// Removing a book's row leaves every other row in place.
+    func testRemoveRequest_DropsOnlyThatBooksRow() {
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let url = URL(string: "https://a.example.org/annotations/")!
+        queue.addRequest("lib-A", "book-1", url, .POST, Data("{}".utf8), nil)
+        queue.addRequest("lib-A", "book-2", url, .POST, Data("{}".utf8), nil)
+        queue.addRequest("lib-B", "book-1", url, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+
+        queue.removeRequest("lib-A", "book-1")
+        queue.serialQueue.sync {}
+
+        let keys = queue.persistedRowsForTesting().map { "\($0.libraryID)/\($0.updateID ?? "")" }.sorted()
+        XCTAssertEqual(keys, ["lib-A/book-2", "lib-B/book-1"])
+    }
+
+    /// Retrying one row sends only that row, so other rows do not spend a retry.
+    func testRetryRequest_SendsOnlyThatRow() {
+        let seen = SeenAuthorizations()
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard let host = request.url?.host else { return nil }
+            seen.record(host: host, authorization: nil)
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        queue.addRequest("lib-A", "book-1", URL(string: "https://a.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.addRequest("lib-A", "book-2", URL(string: "https://b.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+
+        queue.retryRequest("lib-A", "book-1")
+        expectEventually("the row to be sent and removed") {
+            queue.serialQueue.sync {}
+            return queue.persistedRowsForTesting().count == 1
+        }
+
+        XCTAssertEqual(seen.hosts, ["a.example.org"])
+        let remaining = queue.persistedRowsForTesting()
+        XCTAssertEqual(remaining.map(\.updateID), ["book-2"])
+        XCTAssertEqual(remaining.first?.retries, 0, "the other row spent no retry")
+    }
+
+    /// A row whose retry failed stays queued until a direct success removes it.
+    func testRemoveRequest_AfterAFailedRetry_RemovesTheRow() {
+        HTTPStubURLProtocol.register { @Sendable _ in
+            .init(statusCode: 504, headers: nil, body: Data("<html>".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        queue.addRequest("lib-A", "book-1", URL(string: "https://a.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+        queue.retryRequest("lib-A", "book-1")
+        expectEventually("the failed retry to be counted") {
+            queue.serialQueue.sync {}
+            return queue.persistedRowsForTesting().first?.retries == 1
+        }
+
+        queue.removeRequest("lib-A", "book-1")
+        queue.serialQueue.sync {}
+
+        XCTAssertEqual(queue.persistedRowsForTesting().count, 0)
+    }
+
+    /// While a row is on the wire, neither another row retry nor a full drain sends it again.
+    func testRetryRequest_WhileARetryIsInFlight_SendsTheRowOnce() {
+        let hits = HitCounter()
+        let release = DispatchSemaphore(value: 0)
+        HTTPStubURLProtocol.register { @Sendable _ in
+            hits.increment()
+            _ = release.wait(timeout: .now() + 5)
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        queue.addRequest("lib-A", "book-1", URL(string: "https://a.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+        queue.retryRequest("lib-A", "book-1")
+        expectEventually("the first send") { hits.value == 1 }
+
+        queue.retryRequest("lib-A", "book-1")
+        queue.retryQueue()
+        queue.serialQueue.sync {}
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        release.signal()
+        expectEventually("the row to be removed") {
+            queue.serialQueue.sync {}
+            return queue.persistedRowsForTesting().isEmpty
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        release.signal()
+
+        XCTAssertEqual(hits.value, 1)
+    }
+
+    /// A row past its retry budget is not sent by a row retry.
+    func testRetryRequest_RowPastItsRetryBudget_IsNotSent() {
+        let hits = HitCounter()
+        HTTPStubURLProtocol.register { @Sendable _ in
+            hits.increment()
+            return .init(statusCode: 504, headers: nil, body: Data("<html>".utf8))
+        }
+        let (queue, dir) = makeWritableQueue()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        queue.addRequest("lib-A", "book-1", URL(string: "https://a.example.org/annotations/")!, .POST, Data("{}".utf8), nil)
+        queue.serialQueue.sync {}
+
+        for attempt in 1...(queue.MaxRetriesInQueue + 2) {
+            queue.retryRequest("lib-A", "book-1")
+            let expected = min(attempt, queue.MaxRetriesInQueue + 1)
+            expectEventually("attempt \(attempt) to settle") {
+                queue.serialQueue.sync {}
+                return hits.value == expected && queue.persistedRowsForTesting().first?.retries == expected
+            }
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
+        XCTAssertEqual(hits.value, queue.MaxRetriesInQueue + 1, "sent while retries <= MaxRetriesInQueue, then never again")
+    }
+
+    private final class HitCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var value: Int { lock.withLock { count } }
+        func increment() { lock.withLock { count += 1 } }
     }
 }

@@ -4,7 +4,7 @@
 //
 //  The per-book bounds on the automatic playback recoveries, as a transition
 //  table. Every (state, event) cell for the OverDrive re-fulfilment is asserted,
-//  plus the re-arm rules for the bearer-token and cold-load bounds (PP-4967).
+//  plus the re-arm rules for the bearer-token and cold-load bounds.
 //
 //  OverDrive re-fulfilment states: available, inFlight, spent.
 //  Events: begin, finish, patron open. An automatic re-open is not an event on

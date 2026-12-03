@@ -9,9 +9,9 @@ import Foundation
 ///
 /// An activation made by one connector generation is not usable by the next: the
 /// Wipro connector reports `E_ACT_NOT_READY` for a device activated under the
-/// Adobe-era binaries until the device is activated again (PP-5026). The app
+/// Adobe-era binaries until the device is activated again. The app
 /// therefore records the generation at activation time so it can tell an
-/// activation it can use from one it must redo (PP-5251).
+/// activation it can use from one it must redo.
 ///
 /// A generation is deliberately coarse. The connector's own `hobbes.build` counter
 /// moves on every vendor drop, so keying the decision off it directly would
@@ -57,7 +57,7 @@ enum AdobeConnectorGeneration {
     /// would move every existing patron's first post-upgrade Adobe borrow off
     /// the fast path and onto the full activation path, which needs a licensor
     /// whose client token expires after 60 minutes. A failed re-mint there
-    /// (PP-5025's race, a 401, an expired certificate) fails a borrow that
+    /// (a race with the licensor save, a 401, an expired certificate) fails a borrow that
     /// previously succeeded, on a build where the connector did not change.
     /// Backfilling costs nothing today and still fires the migration for
     /// exactly the affected population once `current` moves past 1.
@@ -84,7 +84,7 @@ extension TPPDRMAuthorizing {
     /// `isUserAuthorized` answers a weaker question — "did some connector
     /// activate this device" — and across a connector change it lies: the Wipro
     /// binaries report an Adobe-era activation as authorized and then fail every
-    /// operation with `E_ACT_NOT_READY` (PP-5026).
+    /// operation with `E_ACT_NOT_READY`.
     ///
     /// Every site that decides whether to SKIP activation must ask this instead.
     /// A site that skips on `isUserAuthorized` alone keeps an Adobe-era
@@ -111,7 +111,7 @@ extension TPPDRMAuthorizing {
     /// by one account. Letting a caller pair them by hand is the single mistake
     /// the predicate above cannot catch — passing
     /// `recordedGeneration: AdobeConnectorGeneration.current` next to a stale
-    /// userID restores PP-5026 while keeping the call and the name. Reading all
+    /// userID keeps a stale activation in use while keeping the call and the name. Reading all
     /// three off the account makes that unrepresentable rather than linted.
     ///
     /// `ensureDeviceActivated` still uses the explicit form: it must test the

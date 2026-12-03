@@ -2,7 +2,7 @@
 //  SignInLoggingContextTests.swift
 //  PalaceTests
 //
-//  PP-5381: what a failed sign-in reports to Crashlytics.
+//  What a failed sign-in reports to Crashlytics.
 //
 
 import XCTest

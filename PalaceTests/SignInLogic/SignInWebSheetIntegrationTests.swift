@@ -9,6 +9,7 @@
 
 import XCTest
 import WebKit
+import SwiftUI
 import Combine
 @testable import Palace
 
@@ -45,19 +46,29 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
         // initial page contains an auto-redirect to the universal-links URL.
         let loginExpectation = expectation(description: "loginCompletion fires")
         var capturedURL: URL?
+        var capturedCookies: [HTTPCookie] = []
+        let sessionCookie = HTTPCookie(properties: [
+            .domain: "idp.test.local",
+            .path: "/",
+            .name: "idp_session",
+            .value: "s1",
+        ])!
 
         let viewModel = SignInWebSheetViewModel(
-            cookies: [],
+            cookies: [sessionCookie],
             request: URLRequest(url: initialPage),
             universalLinksURL: universalLinks,
-            loginCompletionHandler: { url, _ in
+            loginCompletionHandler: { url, cookies in
                 capturedURL = url
+                capturedCookies = cookies
                 loginExpectation.fulfill()
             }
         )
 
         let coordinator = SignInWebViewCoordinator(viewModel: viewModel)
-        let webView = WKWebView(frame: window.bounds)
+        // The production factory, so the login completes on the same private
+        // data store the sign-in sheet uses.
+        let webView = SignInWebView.makeWebView(frame: window.bounds)
         webView.navigationDelegate = coordinator
         coordinator.webView = webView
         window.addSubview(webView)
@@ -67,7 +78,7 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
         // redirect, so `didFinish` fires inside the wait this test performs
         // anyway — the observation is free, and it is what proves the
         // `didFinish` witness is registered with WebKit rather than merely
-        // present on the coordinator (PP-5251's sibling hazard, #1205).
+        // present on the coordinator (the `@objc` witness hazard, #1205).
         // A flag rather than a second expectation: the redirect is cancelled in
         // `decidePolicyFor`, so whether a later navigation re-raises the
         // overlay is a timing detail this test must not depend on.
@@ -93,8 +104,11 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
         </body></html>
         """
 
-        // ACT
-        webView.loadHTMLString(html, baseURL: URL(string: "https://idp.test.local"))
+        // ACT: inject through the web view's store as `makeUIView` does, then
+        // load the fixture page in place of the real request.
+        await viewModel.injectCookiesAndLoad(into: webView.configuration.websiteDataStore.httpCookieStore) { _ in
+            webView.loadHTMLString(html, baseURL: URL(string: "https://idp.test.local"))
+        }
 
         // ASSERT — wait up to 30s for the redirect navigation to be intercepted.
         // 5s wasn't enough on shared GH macOS runners; 15s still intermittently
@@ -107,10 +121,50 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
         await fulfillment(of: [loginExpectation], timeout: 30.0) // FLAKE-003-OK: real WKWebView cold-start (WebContent + GPU + Networking helpers) + JS-setTimeout + nav IPC under memory-pressured CI nodes.
         XCTAssertEqual(capturedURL?.absoluteString, "\(universalLinks.absoluteString)?token=test123")
         XCTAssertTrue(
+            capturedCookies.contains { $0.name == "idp_session" && $0.value == "s1" },
+            "Cookies injected into the private store must reach the app at login completion"
+        )
+        XCTAssertTrue(
             overlayEverCleared,
             "didFinish must reach the view model and hide the overlay; a witness "
             + "that WebKit never calls leaves the sheet showing a spinner forever"
         )
+    }
+
+    // MARK: - Private data store
+
+    /// Institution sign-in cookies must stay in memory, so they are not left on
+    /// a shared device after the sheet closes.
+    func test_makeWebView_usesNonPersistentDataStore() {
+        let webView = SignInWebView.makeWebView()
+
+        XCTAssertFalse(webView.configuration.websiteDataStore.isPersistent)
+    }
+
+    /// The view SwiftUI builds for the sheet must be the private-store web view,
+    /// not one created some other way inside `makeUIView`.
+    func test_signInWebView_hostedInWindow_usesNonPersistentDataStore() throws {
+        let viewModel = SignInWebSheetViewModel(
+            cookies: [],
+            request: URLRequest(url: URL(string: "about:blank")!),
+            universalLinksURL: universalLinks
+        )
+        let host = UIHostingController(rootView: SignInWebView(viewModel: viewModel))
+        window.rootViewController = host
+        host.view.frame = window.bounds
+
+        host.view.layoutIfNeeded()
+
+        let webView = try XCTUnwrap(Self.firstWebView(in: host.view))
+        XCTAssertFalse(webView.configuration.websiteDataStore.isPersistent)
+    }
+
+    private static func firstWebView(in view: UIView) -> WKWebView? {
+        if let webView = view as? WKWebView { return webView }
+        for subview in view.subviews {
+            if let found = firstWebView(in: subview) { return found }
+        }
+        return nil
     }
 
     // MARK: - End-to-end: cookies are injected before load fires
@@ -201,11 +255,11 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
         // appeared. That removes the flake and ALSO removes the signal: a bridge
         // that resumes early and lands 50ms later would then pass. Since this
         // test cannot fully separate them, it is left asserting strictly and
-        // flaking rather than made quiet. Deliberately NOT switched to a
-        // `.nonPersistent()` data store either: that would remove cross-test
-        // leakage, but if the commit lag is a property of the persistent store
-        // it would also remove the phenomenon — the same
-        // `deflake-destroys-the-signal` trap in a subtler form.
+        // flaking rather than made quiet. This test keeps the default
+        // persistent store on purpose, although the sheet itself now uses a
+        // `.nonPersistent()` store (`SignInWebView.makeWebView`): it records
+        // the persistent-store behaviour, and the end-to-end test above covers
+        // inject -> login completion on the private store.
         //
         // Do not "de-flake" this by waiting. Answer which cause it is first.
         // Registered as `deflake-destroys-the-signal` in
@@ -217,8 +271,8 @@ final class SignInWebSheetIntegrationTests: XCTestCase {
         XCTAssertTrue(cookieNames.contains("csrf"))
     }
 
-    // The standalone real-WKWebView overlay test that lived here was removed in
-    // PP-5297. It waited on a fresh navigation purely to observe
+    // The standalone real-WKWebView overlay test that lived here was removed.
+    // It waited on a fresh navigation purely to observe
     // `isLoading`, and WebKit's cold start (WebContent + GPU + Networking
     // helpers) landed inside its deadline on CI: 5s, then 15s, then 30s each
     // proved insufficient in turn, and it failed at 27.836s with parallelism

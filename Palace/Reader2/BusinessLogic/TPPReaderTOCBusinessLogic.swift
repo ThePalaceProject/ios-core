@@ -50,8 +50,8 @@ class TPPReaderTOCBusinessLogic {
                 if self.tocElements.isEmpty {
                     // The condition that can actually occur, and the one worth
                     // recording: a publication whose TOC really is empty looks
-                    // identical on screen to a regression of PP-5128 (Contents
-                    // blank because the load had not landed). Without this line
+                    // identical on screen to Contents showing blank because the
+                    // load had not landed. Without this line
                     // there is nothing to tell the two apart in the field.
                     Log.error(#file, "Table of contents resolved to no entries")
                 }

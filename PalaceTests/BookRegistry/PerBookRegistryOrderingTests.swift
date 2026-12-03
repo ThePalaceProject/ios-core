@@ -2,7 +2,7 @@
 //  PerBookRegistryOrderingTests.swift
 //  PalaceTests
 //
-//  PP-5507: which per-book file wins at load, and when the last-good backup is
+//  Which per-book file wins at load, and when the last-good backup is
 //  written. Layout and rules: docs/architecture/per-book-registry-storage.md.
 //
 

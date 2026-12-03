@@ -191,6 +191,24 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
     //   2. Mark the user account's authState as `.credentialsStale`.
     //   3. NOT loop the refresh — refreshAttemptCount stays at exactly 1.
 
+    /// The Adobe licensor refresh relies on the request's cache policy reaching
+    /// the session task unchanged.
+    func testExecute_PassesTheRequestCachePolicyToTheSession() async {
+        let url = URL(string: "https://example.invalid/patrons/me/")!
+        let seenPolicies = LockIsolated<[URLRequest.CachePolicy]>([])
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard request.url == url else { return nil }
+            seenPolicies.withValue { $0.append(request.cachePolicy) }
+            return .init(statusCode: 200, headers: nil, body: Data("{}".utf8))
+        }
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+
+        _ = await executor.execute(request, enableTokenRefresh: false, accountId: nil)
+
+        XCTAssertEqual(seenPolicies.value, [.reloadIgnoringLocalCacheData])
+    }
+
     func testRefresh_TokenEndpointReturns401_MarksCredentialsStaleAndDoesNotLoop() async throws {
         await executor.resetRefreshAttemptCount()
 
@@ -1098,6 +1116,207 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         XCTAssertEqual(executor.heldTaskCount, 0, "the account switch leaves nothing held")
     }
 
+    /// An annotation-shaped POST for library A is waiting on a token refresh
+    /// when the patron switches library: the switch's cancellation retires it,
+    /// so the refresh that lands afterwards does not send it again, and its
+    /// caller hears one cancellation.
+    func testRefreshStillPending_WhenAccountSwitches_RetiredPostIsNotReplayed() async throws {
+        let run = try await runPendingRefreshPost(switchesWhileRefreshing: true)
+
+        XCTAssertEqual(run.apiPosts, 1, "the retired POST must not be sent again after the switch")
+        XCTAssertEqual(run.log.all.count, 1, "the caller must be completed exactly once")
+        guard case .failure(let error, _)? = run.log.all.first else {
+            return XCTFail("the retired POST must fail its caller, got \(String(describing: run.log.all.first))")
+        }
+        XCTAssertEqual((error as NSError).code, NSURLErrorCancelled)
+        XCTAssertEqual(executor.heldTaskCount, 0, "the account switch leaves nothing held")
+    }
+
+    /// An audiobook request waiting on a token refresh survives a switch from
+    /// library A to library B and is replayed once with A's refreshed token.
+    /// B's token and refresh endpoint are never used:
+    /// signing the replay with the library current at retry time would send
+    /// B's credential to A's server.
+    func testRefreshStillPending_WhenAccountSwitches_AudiobookRequestIsStillReplayed() async throws {
+        let runID = UUID().uuidString
+        let tokenURLA = URL(string: "https://token.example.com/\(UUID().uuidString)/oauth/token")!
+        let tokenURLB = URL(string: "https://token.example.com/\(UUID().uuidString)/oauth/token")!
+        let audiobookURL = URL(string: "https://api.example.com/\(runID)/protected/audiobook/position")!
+
+        let accountA = TPPUserAccountMock(libraryUUID: "account-A")
+        accountA._authDefinition = Self.makeTokenAuth(tokenURL: tokenURLA)
+        accountA._credentials = .token(authToken: "stale-A", barcode: "patron-a", pin: "1111",
+                                       expirationDate: Date().addingTimeInterval(3600))
+        accountA.markLoggedIn()
+        let accountB = TPPUserAccountMock(libraryUUID: "account-B")
+        accountB._authDefinition = Self.makeTokenAuth(tokenURL: tokenURLB)
+        accountB._credentials = .token(authToken: "token-B", barcode: "patron-b", pin: "2222",
+                                       expirationDate: Date().addingTimeInterval(3600))
+        accountB.markLoggedIn()
+        let libraries = SwitchableLibraryAccountMock(current: "account-A")
+        libraries.userAccountResolver = { @Sendable id in id == "account-B" ? accountB : accountA }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HTTPStubURLProtocol.self]
+        executor = TPPNetworkExecutor(credentialsProvider: nil, cachingStrategy: .ephemeral,
+                                      sessionConfiguration: config, accountsManager: libraries,
+                                      delegateQueue: nil)
+        executor.presentSignInAfterRefusedRefresh = {}
+
+        let posts = LockIsolated<[(host: String?, authorization: String?)]>([])
+        let refreshesOfB = LockIsolated(0)
+        let tokenRequested = DispatchSemaphore(value: 0)
+        let releaseToken = DispatchSemaphore(value: 0)
+        addTeardownBlock { releaseToken.signal() }
+        HTTPStubURLProtocol.register { @Sendable request in
+            if request.url == tokenURLA {
+                tokenRequested.signal()
+                _ = releaseToken.wait(timeout: .now() + 10.0)
+                return .init(statusCode: 200, headers: nil, body: Self.tokenResponseJSON(accessToken: "fresh-A"))
+            }
+            if request.url == tokenURLB {
+                refreshesOfB.withValue { $0 += 1 }
+                return .init(statusCode: 200, headers: nil, body: Self.tokenResponseJSON(accessToken: "fresh-B"))
+            }
+            guard request.httpMethod == "POST" else { return nil }
+            let count = posts.withValue {
+                $0.append((request.url?.host, request.value(forHTTPHeaderField: "Authorization")))
+                return $0.count
+            }
+            return .init(statusCode: count == 1 ? 401 : 200, headers: nil, body: Data("ok".utf8))
+        }
+
+        var post = executor.request(for: audiobookURL, accountId: "account-A")
+        post.httpMethod = "POST"
+        post.httpBody = Self.annotationBody
+        post.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let log = CompletionLog()
+        _ = executor.executeRequest(post, enableTokenRefresh: false,
+                                    accountId: "account-A") { @Sendable result in log.record(result) }
+        await awaitSemaphore(tokenRequested)
+        executor.cancelNonEssentialTasks()
+        libraries.switchCurrent(to: "account-B")
+        releaseToken.signal()
+        await awaitSemaphore(log.delivered)
+        await drainRefreshAndDelivery()
+
+        let sent = posts.value
+        XCTAssertEqual(sent.count, 2, "the audiobook request survives the switch and is replayed once")
+        XCTAssertEqual(sent.last?.authorization, "Bearer fresh-A", "the replay carries A's refreshed token")
+        XCTAssertFalse(sent.contains { ($0.authorization ?? "").contains("-B") }, "B's token is never sent")
+        XCTAssertEqual(refreshesOfB.value, 0, "B's token is never refreshed for A's request")
+        XCTAssertEqual(log.all.count, 1, "the caller must be completed exactly once")
+        guard case .success? = log.all.first else {
+            return XCTFail("the audiobook replay must succeed, got \(String(describing: log.all.first))")
+        }
+        XCTAssertEqual(executor.heldTaskCount, 0)
+    }
+
+    /// A retry for a request the account switch retired is not registered, in
+    /// the same step that checks it, so no switch can fall in between.
+    func testAddRetry_forARetiredRequest_registersNothing() {
+        let store = executor.transport.activeTasksStore
+        let session = URLSession(configuration: .ephemeral)
+        addTeardownBlock { session.invalidateAndCancel() }
+        let original = session.dataTask(with: URLRequest(url: apiURL))
+        store.add(original)
+        store.cancelNonEssential()
+
+        let added = store.addRetry(session.dataTask(with: URLRequest(url: apiURL)), replacing: original)
+
+        XCTAssertFalse(added)
+        XCTAssertEqual(store.heldTaskCount, 0)
+    }
+
+    func testAddRetry_forALiveRequest_registersTheRetry() {
+        let store = executor.transport.activeTasksStore
+        let session = URLSession(configuration: .ephemeral)
+        addTeardownBlock { session.invalidateAndCancel() }
+        let original = session.dataTask(with: URLRequest(url: apiURL))
+        store.add(original)
+        let retry = session.dataTask(with: URLRequest(url: apiURL))
+
+        let added = store.addRetry(retry, replacing: original)
+
+        XCTAssertTrue(added)
+        XCTAssertEqual(store.heldTaskCount, 2)
+    }
+
+    /// Control for the case above: with no switch, the refresh replays the POST
+    /// once with its body and content type and A's fresh token.
+    func testRefreshPending_WithoutSwitch_ReplaysThePostOnceWithFreshToken() async throws {
+        let run = try await runPendingRefreshPost(switchesWhileRefreshing: false)
+
+        XCTAssertEqual(run.apiPosts, 2, "the original POST and one replay")
+        XCTAssertEqual(run.replay?.body, Self.annotationBody)
+        XCTAssertEqual(run.replay?.contentType, "application/json")
+        XCTAssertEqual(run.replay?.authorization, "Bearer fresh")
+        XCTAssertEqual(run.log.all.count, 1)
+        guard case .success(let data, _)? = run.log.all.first else {
+            return XCTFail("the replay must succeed, got \(String(describing: run.log.all.first))")
+        }
+        XCTAssertEqual(data, Data("ok".utf8))
+        XCTAssertEqual(executor.heldTaskCount, 0)
+    }
+
+    private nonisolated static let annotationBody = Data(#"{"motivation":"http://librarysimplified.org/terms/annotation/idling"}"#.utf8)
+
+    private struct Replay: Sendable {
+        let body: Data?
+        let contentType: String?
+        let authorization: String?
+    }
+
+    /// Sends a POST for an explicit account that is answered 401 and queued
+    /// behind the token refresh it starts, whose response is held; optionally
+    /// runs the account-switch cancellation while the refresh is still pending,
+    /// then releases the token response and waits for the caller.
+    private func runPendingRefreshPost(
+        to url: URL? = nil,
+        switchesWhileRefreshing: Bool
+    ) async throws -> (apiPosts: Int, replay: Replay?, log: CompletionLog) {
+        let apiURL: URL = url ?? self.apiURL
+        let apiPosts = LockIsolated(0)
+        let replay = LockIsolated<Replay?>(nil)
+        let tokenRequested = DispatchSemaphore(value: 0)
+        let releaseToken = DispatchSemaphore(value: 0)
+        addTeardownBlock { releaseToken.signal() }
+        HTTPStubURLProtocol.register { @Sendable [tokenURL, apiURL] request in
+            if request.url == tokenURL {
+                tokenRequested.signal()
+                _ = releaseToken.wait(timeout: .now() + 10.0)
+                return .init(statusCode: 200, headers: nil, body: Self.tokenResponseJSON(accessToken: "fresh"))
+            }
+            guard request.url == apiURL, request.httpMethod == "POST" else { return nil }
+            if apiPosts.withValue({ $0 += 1; return $0 }) == 1 {
+                return .init(statusCode: 401, headers: nil, body: nil)
+            }
+            replay.value = Replay(body: request.bodyData,
+                                  contentType: request.value(forHTTPHeaderField: "Content-Type"),
+                                  authorization: request.value(forHTTPHeaderField: "Authorization"))
+            return .init(statusCode: 200, headers: nil, body: Data("ok".utf8))
+        }
+        var post = executor.request(for: apiURL)
+        post.httpMethod = "POST"
+        post.httpBody = Self.annotationBody
+        post.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        // The POST is answered 401, and the responder queues it behind a
+        // refresh of A's token, as it does for an annotation post.
+        let log = CompletionLog()
+        _ = executor.executeRequest(post, enableTokenRefresh: false,
+                                    accountId: "account-A") { @Sendable result in log.record(result) }
+        await awaitSemaphore(tokenRequested)
+        if switchesWhileRefreshing {
+            executor.cancelNonEssentialTasks()
+        }
+        releaseToken.signal()
+
+        await awaitSemaphore(log.delivered)
+        await drainRefreshAndDelivery()
+        return (apiPosts.value, replay.value, log)
+    }
+
     /// A background download from another session that triggers a refresh is
     /// left to that session: it is neither cancelled nor resent as a data task
     /// here, which would drop its bytes. The caller still hears the outcome.
@@ -1393,4 +1612,21 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
                         "the live request's completion must stay under its own task")
         XCTAssertTrue(liveLog.all.isEmpty, "the live request must not receive another session's retry")
     }
+}
+
+/// A library provider whose current library can change during a test, so a
+/// switch is modelled in the app's order: the cancellation of non-essential
+/// requests, then a new current library.
+private final class SwitchableLibraryAccountMock: TPPLibraryAccountMock, @unchecked Sendable {
+    private let switchLock = NSLock()
+    private var current: String
+
+    init(current: String) {
+        self.current = current
+        super.init()
+    }
+
+    func switchCurrent(to id: String) { switchLock.withLock { current = id } }
+
+    override var currentAccountId: String? { switchLock.withLock { current } }
 }

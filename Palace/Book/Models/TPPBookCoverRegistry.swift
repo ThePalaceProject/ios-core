@@ -82,7 +82,7 @@ actor TPPBookCoverRegistry {
     static let shared = TPPBookCoverRegistry(imageCache: ImageCache.shared, sourceCache: launchSourceCache)
 
     /// Raw image bytes by URL, so one source decoded at several sizes (cell,
-    /// detail, player) costs one network round-trip. On disk only (PP-5583):
+    /// detail, player) costs one network round-trip. On disk only:
     /// a memory warning does not cost a second download.
     ///
     /// `nonisolated let`: `GeneralCache` serializes its own access, and the
@@ -137,7 +137,7 @@ actor TPPBookCoverRegistry {
     let hostFailureTracker: HostFailureTracker
 
     /// How long a URL that answered with a non-image is left alone before being
-    /// asked again (PP-4968).
+    /// asked again.
     ///
     /// The refusal below already stops bad bytes being cached, so the cover
     /// recovers when the host does. What it does not do is stop us ASKING: a
@@ -214,10 +214,14 @@ actor TPPBookCoverRegistry {
     /// and the fetch reads it from a detached `Task`.
     nonisolated let urlSession: URLSession
 
+    /// Cover hosts are CDNs: the app User-Agent, never the patron's credentials.
+    nonisolated let clientIdentity: ClientIdentity
+
     init(
         imageCache: ImageCacheType,
         hostFailureTracker: HostFailureTracker = HostFailureTracker(),
         urlSession: URLSession = TPPBookCoverRegistry.imageSession,
+        clientIdentity: ClientIdentity = .app,
         now: @escaping @Sendable () -> Date = Date.init,
         sourceCache: GeneralCache<String, Data> = TPPBookCoverRegistry.makeInstanceSourceCache(),
         sourcePrunePolicy: SourcePrunePolicy = .production
@@ -227,6 +231,7 @@ actor TPPBookCoverRegistry {
         self.sourcePrunePolicy = sourcePrunePolicy
         self.hostFailureTracker = hostFailureTracker
         self.urlSession = urlSession
+        self.clientIdentity = clientIdentity
         self.now = now
 
         let deviceMemoryMB = ProcessInfo.processInfo.physicalMemory / (1024 * 1024)
@@ -363,7 +368,7 @@ actor TPPBookCoverRegistry {
     func coverImage(for book: TPPBook, displayPoints: CGFloat) async -> UIImage? {
         // A non-finite / non-positive display size (a view mid-layout) would trap at
         // `Int(neededPixels)` below and in the downstream TenPrint size math. Drop to
-        // the unsized cover path instead. PP-4772 / 077218fc.
+        // the unsized cover path instead (Crashlytics 077218fc).
         guard let displayPoints = displayPoints.finitePositiveDimension else {
             return await coverImage(for: book)
         }
@@ -539,7 +544,7 @@ actor TPPBookCoverRegistry {
             return nil
         }
 
-        // PP-4968: this URL answered with something that cannot be an image
+        // This URL answered with something that cannot be an image
         // recently enough that asking again is not worth a round trip. Checked
         // AFTER the positive cache, so a URL that has since been fetched
         // successfully is served from cache rather than suppressed, and BEFORE
@@ -560,9 +565,9 @@ actor TPPBookCoverRegistry {
             defer { Task { await self.releaseFetchSlot() } }
 
             do {
-                let (data, response) = try await self.urlSession.data(
-                    for: URLRequest.withoutHTTP3Assumption(url: url)
-                )
+                var request = URLRequest.withoutHTTP3Assumption(url: url)
+                request.applyCustomUserAgent(self.clientIdentity)
+                let (data, response) = try await self.urlSession.data(for: request)
                 // Refuse non-2xx and empty bodies so they are not cached: cached
                 // bad bytes would pin the TenPrint placeholder for the process
                 // lifetime (this session has no URLCache underneath). A truncated
@@ -574,7 +579,7 @@ actor TPPBookCoverRegistry {
                 guard statusIsUsable, !data.isEmpty else {
                     Log.error(#file, "Unusable image response from \(url) — status \(status.map(String.init) ?? "none"), \(data.count) bytes; not cached")
                     TPPErrorLogger.logImageDecodeFail(url: url)
-                    // Remember the refusal, not the bytes (PP-4968). Without
+                    // Remember the refusal, not the bytes. Without
                     // this the next appearance of the same dead cover repeats
                     // the whole exchange, which is what made one unusable cover
                     // cost 14.7 reports per affected patron.
@@ -664,7 +669,7 @@ actor TPPBookCoverRegistry {
     nonisolated static func downsampleImage(data: Data, maxDimension: CGFloat) -> UIImage? {
         // A non-finite / non-positive max dimension yields a bogus
         // `kCGImageSourceThumbnailMaxPixelSize` and can propagate into `Int`
-        // conversions upstream; treat it as an unusable request. PP-4772.
+        // conversions upstream; treat it as an unusable request.
         guard let maxDimension = maxDimension.finitePositiveDimension else { return nil }
         return autoreleasepool {
             let options: [CFString: Any] = [

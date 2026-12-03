@@ -247,7 +247,7 @@ rm -rf Palace/AppInfrastructure/Leaky.swift
 git add -A Palace 2>/dev/null || true
 
 # --- Assert 7: AUTH_CHALLENGE_ASYNC_FORM detector fires on its fixture ---
-# (PP-4895) An authentication-challenge delegate callback written in the
+# An authentication-challenge delegate callback written in the
 # completion-handler form must block: the Xcode 26.2 ClangImporter can leave it
 # unmatched, which strips it from the ObjC runtime, and URLSession then never
 # calls it — the challenge goes unanswered with no error. Rewriting it in the
@@ -298,8 +298,8 @@ if [ "$ACF_CLEAN_EXIT" -ne 0 ]; then
   exit 1
 fi
 
-# --- Assert 9: COMMENT_HYGIENE fires on a run ID in an added comment, and ---
-# clears when the comment explains the code instead.
+# --- Assert 9: COMMENT_HYGIENE fires on a run ID or a Jira key in an added ---
+# comment, and clears when the comment explains the code instead.
 cat > Palace/Commented.swift <<'EOF'
 import Foundation
 // Extracted in swarm_47883816 B3.
@@ -315,9 +315,25 @@ if [ "$CH_EXIT" -eq 0 ] || ! echo "$CH_OUT" | grep -q "COMMENT_HYGIENE"; then
   echo "$CH_OUT" | sed 's/^/    /'
   exit 1
 fi
+# A Jira key in an added comment blocks too; the comment states the reason.
 cat > Palace/Commented.swift <<'EOF'
 import Foundation
 // Retries once because the server returns 503 on a cold start (PP-1234).
+struct Commented {}
+EOF
+git add Palace/Commented.swift
+set +e
+CH_KEY_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+CH_KEY_EXIT=$?
+set -e
+if [ "$CH_KEY_EXIT" -eq 0 ] || ! echo "$CH_KEY_OUT" | grep -q "Jira key in a comment"; then
+  echo "FAIL: a Jira key in an added comment did not block (exit $CH_KEY_EXIT)"
+  echo "$CH_KEY_OUT" | sed 's/^/    /'
+  exit 1
+fi
+cat > Palace/Commented.swift <<'EOF'
+import Foundation
+// Retries once because the server returns 503 on a cold start.
 struct Commented {}
 EOF
 git add Palace/Commented.swift
@@ -331,8 +347,97 @@ if [ "$CH_CLEAN_EXIT" -ne 0 ]; then
   exit 1
 fi
 
+# --- Assert 13: FIXED_FONT_SIZE blocks a new fixed font size, and clears ---
+# when the text uses a text style that grows with the patron's setting.
+cat > Palace/Title.swift <<'EOF'
+import SwiftUI
+struct Title: View {
+    var body: some View { Text("Hi").font(.system(size: 22, weight: .bold)) }
+}
+EOF
+git add Palace/Title.swift
+set +e
+FF_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+FF_EXIT=$?
+set -e
+if [ "$FF_EXIT" -eq 0 ] || ! echo "$FF_OUT" | grep -q "FIXED_FONT_SIZE" \
+   || ! echo "$FF_OUT" | grep -q "Palace/Title.swift:3: fixed font size"; then
+  echo "FAIL: a new fixed font size did not block (exit $FF_EXIT)"
+  echo "$FF_OUT" | sed 's/^/    /'
+  exit 1
+fi
+cat > Palace/Title.swift <<'EOF'
+import SwiftUI
+struct Title: View {
+    var body: some View { Text("Hi").font(.title2.bold()) }
+}
+EOF
+git add Palace/Title.swift
+set +e
+FF_CLEAN_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+FF_CLEAN_EXIT=$?
+set -e
+if [ "$FF_CLEAN_EXIT" -ne 0 ] || echo "$FF_CLEAN_OUT" | grep -q "FIXED_FONT_SIZE"; then
+  echo "FAIL: a text style spuriously blocked (exit $FF_CLEAN_EXIT)"
+  echo "$FF_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git rm -q --cached Palace/Title.swift
+rm -f Palace/Title.swift
+
+# --- Assert 13b: the same check blocks a new screen with no navigation title ---
+# and a new animation that ignores Reduce Motion, and clears once each is fixed.
+cat > Palace/Pushed.swift <<'EOF2'
+import SwiftUI
+struct Host: View {
+    var body: some View {
+        NavigationStack { Text("Root").navigationTitle("Root").navigationDestination(for: Int.self) { _ in Pushed() } }
+    }
+}
+struct Pushed: View {
+    @State var on = false
+    var body: some View { Text("Hi").animation(.easeIn, value: on) }
+}
+EOF2
+git add Palace/Pushed.swift
+set +e
+A11Y_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+A11Y_EXIT=$?
+set -e
+if [ "$A11Y_EXIT" -eq 0 ] || ! echo "$A11Y_OUT" | grep -q "FIXED_FONT_SIZE" \
+   || ! echo "$A11Y_OUT" | grep -q "Palace/Pushed.swift:7: screen title: SwiftUI view Pushed" \
+   || ! echo "$A11Y_OUT" | grep -q "Palace/Pushed.swift:9: reduce motion: .animation(_:)"; then
+  echo "FAIL: an untitled screen and an unguarded animation did not both block (exit $A11Y_EXIT)"
+  echo "$A11Y_OUT" | sed 's/^/    /'
+  exit 1
+fi
+cat > Palace/Pushed.swift <<'EOF2'
+import SwiftUI
+struct Host: View {
+    var body: some View {
+        NavigationStack { Text("Root").navigationTitle("Root").navigationDestination(for: Int.self) { _ in Pushed() } }
+    }
+}
+struct Pushed: View {
+    @State var on = false
+    var body: some View { Text("Hi").accessibleAnimation(.easeIn, value: on).navigationTitle("Pushed") }
+}
+EOF2
+git add Palace/Pushed.swift
+set +e
+A11Y_CLEAN_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+A11Y_CLEAN_EXIT=$?
+set -e
+if [ "$A11Y_CLEAN_EXIT" -ne 0 ] || echo "$A11Y_CLEAN_OUT" | grep -q "FIXED_FONT_SIZE"; then
+  echo "FAIL: a titled screen with an accessible animation spuriously blocked (exit $A11Y_CLEAN_EXIT)"
+  echo "$A11Y_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git rm -q --cached Palace/Pushed.swift
+rm -f Palace/Pushed.swift
+
 # --- Assert 11: FORMATTER_IN_FUNCTION blocks a date formatter built inside a ---
-# function body (PP-5498), and clears when the formatter moves to a configured-
+# function body, and clears when the formatter moves to a configured-
 # once static.
 cat > Palace/Stamp.swift <<'EOF'
 import Foundation
@@ -438,9 +543,61 @@ if [ "$SSC_BYPASS_EXIT" -ne 0 ]; then
   exit 1
 fi
 
-echo "PASS: 11 assertions — hook blocks violations, identifies detector, honors both"
+# --- Assert 12: NO_RAW_URLSESSION blocks a new URLSession.shared, and clears on the fix ---
+# The gate scans the whole tree; the fixture repo holds none of the
+# allowlisted sites, so this also proves stale allowlist entries do not block
+# the hook (it runs the gate with the default --stale warn).
+cat > Palace/RawSession.swift <<'EOF'
+import Foundation
+enum RawSession {
+    static func ping(_ url: URL) {
+        URLSession.shared.dataTask(with: url).resume()
+    }
+}
+EOF
+git add Palace/RawSession.swift
+set +e
+RAW_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+RAW_EXIT=$?
+set -e
+if [ "$RAW_EXIT" -eq 0 ] || ! echo "$RAW_OUT" | grep -q "NO_RAW_URLSESSION" \
+   || ! echo "$RAW_OUT" | grep -q "Palace/RawSession.swift:4"; then
+  echo "FAIL: a new URLSession.shared did not block (exit $RAW_EXIT)"
+  echo "$RAW_OUT" | sed 's/^/    /'
+  exit 1
+fi
+set +e
+RAW_BYPASS_OUT=$(echo "$JSON_INPUT" | SKIP_PHASE35_NO_RAW_URLSESSION=1 bash "$HOOK" 2>&1)
+set -e
+if echo "$RAW_BYPASS_OUT" | grep -q "NO_RAW_URLSESSION.*BLOCK"; then
+  echo "FAIL: SKIP_PHASE35_NO_RAW_URLSESSION=1 did not skip the detector"
+  echo "$RAW_BYPASS_OUT" | sed 's/^/    /'
+  exit 1
+fi
+# Clean path: the same call written as a comment and a string literal must not block.
+cat > Palace/RawSession.swift <<'EOF'
+import Foundation
+enum RawSession {
+    // Do not call URLSession.shared here; use the network layer.
+    static let note = "URLSession.shared"
+}
+EOF
+git add Palace/RawSession.swift
+set +e
+RAW_CLEAN_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+set -e
+if echo "$RAW_CLEAN_OUT" | grep -q "NO_RAW_URLSESSION"; then
+  echo "FAIL: NO_RAW_URLSESSION blocked a comment and a string literal"
+  echo "$RAW_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git rm -q --cached Palace/RawSession.swift
+rm -f Palace/RawSession.swift
+
+echo "PASS: 13 assertions — hook blocks violations, identifies detector, honors both"
 echo "      bypass envvars, passes a clean diff (no detector spuriously blocks),"
 echo "      and the unsynchronized-sendable-mock, auth-challenge-async-form,"
-echo "      opaque-blob-egress, formatter-in-function and swift-sources-compiled"
+echo "      opaque-blob-egress, formatter-in-function, fixed-font-size (with screen-title and reduce-motion), no-raw-urlsession"
+echo "      and swift-sources-compiled"
 echo "      detectors each fire on a violation and clean-pass on the fix."
 exit 0

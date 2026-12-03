@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The PDF loading screen asks for a missing cover through the book's cover
-//  path, which reads the disk caches first (PP-5583).
+//  path, which reads the disk caches first.
 //
 
 import XCTest

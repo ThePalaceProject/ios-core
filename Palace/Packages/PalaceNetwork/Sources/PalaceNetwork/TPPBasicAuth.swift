@@ -22,9 +22,20 @@ import Foundation
     /// challenge.
     private var credentialsProvider: NYPLBasicAuthCredentialsProvider
 
-    @objc(initWithCredentialsProvider:)
-    public init(credentialsProvider: NYPLBasicAuthCredentialsProvider) {
+    /// Lowercased hosts of the library whose credentials `credentialsProvider`
+    /// holds. A Basic challenge from any other host, or over plain http, is
+    /// cancelled.
+    private let libraryServiceHosts: Set<String>
+
+    /// - Parameter libraryServiceHosts: the hosts of the library the
+    ///   credentials belong to. Required, so no caller can answer a Basic
+    ///   challenge from an arbitrary host.
+    @objc(initWithCredentialsProvider:libraryServiceHosts:)
+    // PUBLIC_INTENT: replaces the public one-argument init; the app's three challenge sites call it.
+    public init(credentialsProvider: NYPLBasicAuthCredentialsProvider,
+                libraryServiceHosts: Set<String>) {
         self.credentialsProvider = credentialsProvider
+        self.libraryServiceHosts = Set(libraryServiceHosts.map { $0.lowercased() })
         super.init()
     }
 
@@ -32,7 +43,7 @@ import Foundation
     /// - Parameters:
     ///   - challenge: The authentication challenge to respond to.
     ///   - completion: Always called, synchronously.
-    /// COUPLED (PP-4969): `MyBooksDownloadCenter+ChallengeAccount.swift` skips its
+    /// COUPLED: `MyBooksDownloadCenter+ChallengeAccount.swift` skips its
     /// account lookup for any protection space this switch answers WITHOUT
     /// reading `credentialsProvider` — today everything except HTTP basic. Adding
     /// a credential-consuming space here means updating that guard too, or the
@@ -41,6 +52,15 @@ import Foundation
                                       completion: BasicAuthCompletionHandler) {
         switch challenge.protectionSpace.authenticationMethod {
         case NSURLAuthenticationMethodHTTPBasic:
+            // A CDN or vendor host that answers 401 with a Basic challenge must
+            // not receive the card, and Basic over plain http sends it readable,
+            // so host and scheme are both checked before the card is read.
+            let space = challenge.protectionSpace
+            guard space.protocol == NSURLProtectionSpaceHTTPS,
+                  libraryServiceHosts.contains(space.host.lowercased()) else {
+                completion(.cancelAuthenticationChallenge, nil)
+                return
+            }
             guard
                 let username = credentialsProvider.username,
                 let password = credentialsProvider.pin,
@@ -68,7 +88,7 @@ import Foundation
     /// Those callbacks return their disposition rather than passing it to a
     /// completion handler — deliberately, because the completion-handler form of
     /// the delegate requirement can silently fail to register at all under the
-    /// Xcode 26.2 ClangImporter (PP-4895; see the callbacks in
+    /// Xcode 26.2 ClangImporter (see the callbacks in
     /// `MyBooksDownloadCenter` / `TPPNetworkResponder` for the full reasoning).
     /// This is the one place that adapts between the two shapes, so both sites
     /// stay identical and the assumption they rest on is stated once.

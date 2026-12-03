@@ -12,6 +12,10 @@ name: Thread Sanitizer
 #     status; the log scan is what catches it;
 #   * a selected suite is missing from the result bundle. -only-testing
 #     ignores a name that matches nothing.
+# A pull request into develop runs this macOS lane only with the `full-ci`
+# label; pull requests into main, release/* and hotfix/* always run it, and
+# nightly.yml runs it on develop every night. Each run took a macOS runner
+# from a pool of about five on every push.
 on:
   pull_request:
     # Pull requests into a feature/** branch skip this macOS workflow; the
@@ -31,6 +35,7 @@ on:
       - 'docs/**'
       - 'scripts/tests/**'
       - '.github/workflows/**'
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 concurrency:
   group: tsan-${{ github.event.pull_request.number || github.ref }}
@@ -63,6 +68,7 @@ jobs:
       github.actor != 'dependabot[bot]'
       && (github.event_name != 'pull_request'
           || github.event.pull_request.head.repo.full_name == github.repository)
+      && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') || github.base_ref == 'main' || startsWith(github.base_ref, 'release/') || startsWith(github.base_ref, 'hotfix/'))
     runs-on: macos-26
     # A TSan build does not share products with the plain Debug build, so this
     # is a full build plus a 5-15x slower test run.
@@ -149,7 +155,7 @@ jobs:
           # With 0 the run completes, every race is logged, and the log check
           # below fails the job.
           TEST_RUNNER_TSAN_OPTIONS: 'ignore_interceptors_accesses=1:color=never:halt_on_error=0'
-          # Same as scripts/xcode-test-optimized.sh (PP-5273): os_log mirrors
+          # Same as scripts/xcode-test-optimized.sh: os_log mirrors
           # to a blocking stderr pipe that can stall the test host. TSan writes
           # its reports to stderr directly, so they are unaffected.
           TEST_RUNNER_OS_ACTIVITY_MODE: disable
@@ -225,12 +231,15 @@ jobs:
           retention-days: 7
 
   tsan-skipped:
-    name: tsan skipped (no secrets)
+    name: tsan skipped
+    # Exactly the negation of the tsan job's condition, so every run reports
+    # one of the two (scripts/tests/test_tsan_lane.py checks it).
     if: >-
-      github.actor == 'dependabot[bot]'
-      || (github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name != github.repository)
+      !(github.actor != 'dependabot[bot]'
+      && (github.event_name != 'pull_request'
+          || github.event.pull_request.head.repo.full_name == github.repository)
+      && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') || github.base_ref == 'main' || startsWith(github.base_ref, 'release/') || startsWith(github.base_ref, 'hotfix/')))
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "::notice::ThreadSanitizer lane skipped — this run cannot read CI_GITHUB_ACCESS_TOKEN, so the private submodules, the certificates and the Adobe RMSDK cannot be checked out. The lane has not reported on these changes. Run it from a branch in this repository, or with workflow_dispatch, for a verdict."
+          echo "::notice::ThreadSanitizer lane skipped. Either this run cannot read CI_GITHUB_ACCESS_TOKEN (a Dependabot or fork pull request), so the private submodules, the certificates and the Adobe RMSDK cannot be checked out; or it is a pull request into develop without the full-ci label, and the lane runs nightly on develop instead. The lane has not reported on these changes. Add the full-ci label, run it from a branch in this repository, or use workflow_dispatch, for a verdict."

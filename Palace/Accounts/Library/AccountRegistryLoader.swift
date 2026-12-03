@@ -84,8 +84,8 @@ final class AccountRegistryLoader: @unchecked Sendable {
 
     /// Fetcher the registry crawls run on. Production binds `URLSessionCrawlerFetcher`;
     /// tests inject a stub so the first-page fast path can be driven at its real call
-    /// site. PP-5191 — before this seam existed the only way to test that path was to
-    /// test the pure helper and grep the call site, which is not the same thing.
+    /// site, rather than testing the pure helper and grepping the call site, which is
+    /// not the same thing.
     ///
     /// `@unchecked Sendable` invariant (see the file header): the production conformer
     /// is a stateless struct over `URLSession.shared`; test doubles are confined to a
@@ -98,7 +98,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
     private var loadingCompletionHandlers = [String: [(Bool) -> Void]]()
     private let loadingHandlersQueue = DispatchQueue(label: "com.tpp.loadingHandlers", attributes: .concurrent)
 
-    /// Owns every background catalog-crawl Task (PP-4754) so the reset choreography can
+    /// Owns every background catalog-crawl Task so the reset choreography can
     /// cancel + await them. Self-pruning + internally synchronized.
     private let ownedCrawlTasks = OwnedTaskRegistry()
 
@@ -201,7 +201,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
         _trackedCrawlTasksLock.unlock()
     }
 
-    /// Test-only whole-quiescence JOIN seam (PP-4754). Grows-until-stable; NO wall-clock.
+    /// Test-only whole-quiescence JOIN seam. Grows-until-stable; NO wall-clock.
     func _awaitCatalogLoadForTesting(maxRounds: Int = 8) async {
         guard Self._isRunningUnderXCTest else { return }
         var awaited = Set<UUID>()
@@ -319,7 +319,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
             let accounts = feed.catalogs.map {
                 Account(publication: $0, imageCache: imageCache)
             }
-            // INV-2 (PP-5191): the launch preload is the SECOND whole-bucket
+            // INV-2: the launch preload is the SECOND whole-bucket
             // replacement, and a guard that lives only in the network path is a
             // patch on one caller rather than an invariant. The on-disk bytes can
             // legitimately be partial (that is the state a short crawl leaves), so
@@ -552,11 +552,10 @@ final class AccountRegistryLoader: @unchecked Sendable {
 
             switch firstPageResult {
             case .success(let firstPageData, let firstPage):
-                // PP-5191. This used to write `firstPageData` VERBATIM — to disk and
-                // over the whole in-memory bucket — which discarded every library not
-                // on page 1 (100 of ~1457, ordered by `modified`). The bundled
-                // snapshot written moments earlier by `loadCatalogs` path 3 was the
-                // usual casualty: 1142 libraries down to 100.
+                // Writing `firstPageData` VERBATIM — to disk and over the whole
+                // in-memory bucket — discards every library not on page 1 (100 of
+                // ~1457, ordered by `modified`). The bundled snapshot written moments
+                // earlier by `loadCatalogs` path 3 would drop from 1142 libraries to 100.
                 //
                 // Overlay it onto what we already hold instead, and let INV-2 decide.
                 let existingData = self.registryCache.readCatalogData(hash: hash)
@@ -569,7 +568,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
                     key: hash,
                     didApplyBucketWrite: { [weak self] applied in
                         guard let self else { return }
-                        // S-1 (PP-5191): the cache write is GATED on the bucket write.
+                        // S-1: the cache write is GATED on the bucket write.
                         // It used to run unconditionally and FIRST, so a refused write
                         // protected memory for one session while the short bytes sat on
                         // disk — and the next launch hydrated them into an empty bucket
@@ -783,11 +782,11 @@ final class AccountRegistryLoader: @unchecked Sendable {
         }
     }
 
-    // MARK: - Partial-page merge (PP-5191)
+    // MARK: - Partial-page merge
 
     /// Overlay a partial crawl page onto the bytes already cached for its hash.
     ///
-    /// PP-5191. Page 1 holds only the ~100 most recently modified libraries, so
+    /// Page 1 holds only the ~100 most recently modified libraries, so
     /// writing it alone would drop most of the cached registry. The overlay is
     /// `isFullCrawl: false`: it updates the rows it carries and removes nothing.
     ///
@@ -828,7 +827,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
     ///     caller that omits it (e.g. a short crawl write-back, or a direct-GET fallback
     ///     with no `numberOfItems`) cannot delete libraries.
     ///   - didApplyBucketWrite: fired with whether INV-2 accepted the bucket write.
-    ///     Separate from `completion` (PP-5191), whose `Bool` means "the feed parsed":
+    ///     Separate from `completion`, whose `Bool` means "the feed parsed":
     ///     a refused write still parsed and still completes `true`.
     ///   - completion: always runs asynchronously on the main queue, on every path.
     ///     Callers announce the catalog load from it, and that announcement's
@@ -881,7 +880,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
             didApplyBucketWrite?(applied)
 
             guard applied else {
-                // S-3 (PP-5191): a refusal must refuse COMPLETELY. Running the
+                // S-3: a refusal must refuse COMPLETELY. Running the
                 // state-machine loop, the auth-doc drive and the account-changed
                 // notification for accounts that never entered the bucket would leave
                 // `AccountStateStore` holding `.basicInfoLoaded` for uuids `account(_:)`

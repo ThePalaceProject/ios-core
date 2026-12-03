@@ -92,9 +92,18 @@ struct SignInWebView: UIViewRepresentable {
         SignInWebViewCoordinator(viewModel: viewModel)
     }
 
+    /// Builds the sign-in web view on an in-memory data store, so institution
+    /// login cookies are not written to disk. The store must be set on the
+    /// configuration passed to the initializer: `WKWebView.configuration`
+    /// returns a copy, so assigning to it afterwards has no effect.
+    static func makeWebView(frame: CGRect = .zero) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        return WKWebView(frame: frame, configuration: configuration)
+    }
+
     func makeUIView(context: Context) -> WKWebView {
-        let webView = WKWebView()
-        webView.configuration.websiteDataStore = WKWebsiteDataStore.nonPersistent()
+        let webView = Self.makeWebView()
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
 

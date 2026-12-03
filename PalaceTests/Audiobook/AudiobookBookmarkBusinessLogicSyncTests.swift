@@ -455,7 +455,7 @@ final class AudiobookBookmarkBusinessLogicSyncTests: XCTestCase {
         XCTAssertEqual(localBookmarks.map(\.annotationId), ["srv-1"])
     }
 
-    // MARK: - Bookmarks already on the server (PP-5577)
+    // MARK: - Bookmarks already on the server
 
     /// A bookmark annotation as the server returns one this app uploaded: the
     /// selector holds the app's encoding, including its empty `annotationId`.
@@ -477,7 +477,7 @@ final class AudiobookBookmarkBusinessLogicSyncTests: XCTestCase {
         ]
     }
 
-    /// The v1 bookmark from the PP-5577 report, as uploaded by an earlier version.
+    /// The v1 bookmark from a patron report, as uploaded by an earlier version.
     private var authorsNoteSelector: [String: Any] {
         ["@type": "LocatorAudioBookTime", "@version": 1, "annotationId": "", "chapter": 1, "part": 0,
          "title": "Author's Note ", "time": 85_000, "readingOrderItemOffsetMilliseconds": 85_000,

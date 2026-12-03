@@ -2,7 +2,7 @@
 //  Reachability+StreamingReader.swift
 //  Palace
 //
-//  PP-4161: protocol seam that lets `StreamingReaderViewModel` ask "are we
+//  Protocol seam that lets `StreamingReaderViewModel` ask "are we
 //  online?" without depending on the concrete `PalaceNetwork.Reachability`
 //  class. Tests inject a `FakeReachability`; production wires the
 //  AppContainer-provided `Reachability` through the conformance below.

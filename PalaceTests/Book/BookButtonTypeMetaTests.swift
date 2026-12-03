@@ -1,6 +1,6 @@
 //  BookButtonTypeMetaTests.swift
 //
-//  PP-4161: every BookButtonType case must produce a non-empty localized title, a
+//  Every BookButtonType case must produce a non-empty localized title, a
 //  ButtonStyleType, and `displaysIndicator` / `isDisabled` values. Exhaustive
 //  switches catch a missing arm at compile time; this test catches a new case
 //  wired up with an empty title or a style that hides the button.
@@ -23,7 +23,7 @@ final class BookButtonTypeMetaTests: XCTestCase {
         .return, .returning, .readStreaming
     ]
 
-    /// PP-4161: pin the new case to the hand-maintained allCases list. If
+    /// Pin the new case to the hand-maintained allCases list. If
     /// a future contributor removes it accidentally, all the per-case META
     /// assertions below will silently skip it. This early sentinel makes
     /// the omission fail loudly.
@@ -63,7 +63,7 @@ final class BookButtonTypeMetaTests: XCTestCase {
         }
     }
 
-    /// PP-4161: the new case must use the same primary button style as
+    /// The new case must use the same primary button style as
     /// .read / .listen — anything else means the user sees a
     /// secondary/destructive Read button, which would be a visible UX bug.
     func testBookButtonType_readStreaming_usesPrimaryButtonStyle() {
@@ -72,7 +72,7 @@ final class BookButtonTypeMetaTests: XCTestCase {
                        "any other style would render the Read button as secondary/destructive")
     }
 
-    /// PP-4161: the new case must display an indicator (spinner) like the
+    /// The new case must display an indicator (spinner) like the
     /// other "open content" actions. Without it, the user gets no feedback
     /// between tap and reader presentation.
     func testBookButtonType_readStreaming_displaysIndicatorTrue() {
@@ -81,7 +81,7 @@ final class BookButtonTypeMetaTests: XCTestCase {
                       "without it the user sees no feedback during the tap → present transition")
     }
 
-    /// PP-4161: ensure title localizes to the "Read" label. Cross-checks
+    /// Ensure title localizes to the "Read" label. Cross-checks
     /// the Strings.swift addition.
     func testBookButtonType_readStreaming_titleIsRead() {
         XCTAssertEqual(BookButtonType.readStreaming.title, Strings.BookButton.readStreaming,

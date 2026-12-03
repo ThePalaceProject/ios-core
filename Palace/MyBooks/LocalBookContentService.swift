@@ -205,8 +205,10 @@ class LocalBookContentService {
         // A library switch is not a loan ending, but the registry is scoped to
         // the current account and reports `.unregistered` for a book the other
         // library still holds. When the account has moved we cannot judge the
-        // loan, so write: `fileUrl(for:)` is account-pinned, and retention is
-        // recoverable where deletion is not.
+        // loan, so write: each writer resolves its destination under the library
+        // the transfer started in (`BackgroundDownloadHandler.contentDestination`;
+        // the `.lcpa` fetch resolves its destination when it starts, under the
+        // account it is given), and retention is recoverable where deletion is not.
         //
         // Known residual: a switch away and back mid-transfer can read
         // `accountUnchanged == true` while the registry still says

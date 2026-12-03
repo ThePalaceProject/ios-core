@@ -2,7 +2,7 @@
 //  ManagedLibraryFeatureFlagTests.swift
 //  PalaceTests
 //
-//  PP-5070 — the flag gating MDM library pre-selection.
+//  The flag gating MDM library pre-selection.
 //
 //  The failure this guards against is specific and has happened here before:
 //  side loading shipped in 3.3.0 with a local-override key that nothing outside

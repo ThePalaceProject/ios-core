@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  The book detail screen's sign-in sheet, end-of-book prompt and rating
-//  prompt go through the `BookDetailDependencies` it was built with (PP-5544).
+//  prompt go through the `BookDetailDependencies` it was built with.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
@@ -70,6 +70,58 @@ final class BookDetailInjectedDependenciesTests: XCTestCase {
 
         XCTAssertEqual(signInSheet.presentForCurrentAccountCount, 1)
         XCTAssertEqual(started, 0, "the download waits for sign-in")
+    }
+
+    // MARK: - Open-book analytics
+
+    /// Opening a book reports open_book once through the injected sender, for
+    /// the library selected when the patron opened it.
+    func testOpenBook_postsOpenBookForTheSelectedLibrary() throws {
+        let library = try makeBasicAuthLibrary()
+        let cleanup = appContainer.accountsManager._seedAccountForTesting(library)
+        defer { cleanup() }
+        let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+        let analytics = CirculationAnalyticsSpy()
+        let vm = makeAnalyticsViewModel(book: book, analytics: analytics)
+
+        vm.openBook(book, completion: nil)
+
+        XCTAssertEqual(analytics.events, [.init(event: "open_book", bookID: book.identifier,
+                                                libraryAccountID: library.uuid)])
+    }
+
+    /// The streaming reader path reports open_book the same way.
+    func testDidSelectReadStreaming_postsOpenBookForTheSelectedLibrary() throws {
+        let library = try makeBasicAuthLibrary()
+        let cleanup = appContainer.accountsManager._seedAccountForTesting(library)
+        defer { cleanup() }
+        let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+        let analytics = CirculationAnalyticsSpy()
+        let vm = makeAnalyticsViewModel(book: book, analytics: analytics)
+
+        vm.didSelectReadStreaming(for: book)
+
+        XCTAssertEqual(analytics.events, [.init(event: "open_book", bookID: book.identifier,
+                                                libraryAccountID: library.uuid)])
+    }
+
+    private func makeAnalyticsViewModel(book: TPPBook, analytics: CirculationAnalyticsSpy) -> BookDetailViewModel {
+        let registry = TPPBookRegistryMock()
+        registry.addBook(book, location: nil, state: .downloadSuccessful,
+                         fulfillmentId: nil, readiumBookmarks: nil, genericBookmarks: nil)
+        return BookDetailViewModel(
+            book: book,
+            registry: registry,
+            downloadCenter: appContainer.downloadCenter,
+            accountsManager: appContainer.accountsManager,
+            settings: TPPSettings(),
+            opdsFeedService: appContainer.opdsFeedService,
+            samplePreviewManager: appContainer.samplePreviewManager,
+            readerService: appContainer.readerService,
+            metadataHydrator: { _ in nil },
+            relatedBooksFetcher: { _ in throw URLError(.notConnectedToInternet) },
+            dependencies: .testDouble(circulationAnalytics: analytics)
+        )
     }
 
     // MARK: - End of book

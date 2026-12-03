@@ -2,7 +2,7 @@
 //  RegistryPositionOnlySaveTests.swift
 //  PalaceTests
 //
-//  PP-5268: a reading or listening position is saved every ~15 seconds of
+//  A reading or listening position is saved every ~15 seconds of
 //  playback. A position-only save still persists the registry file, but it does
 //  not refresh the last-good backup and does not announce a shelf change, which
 //  the shelf, holds, detail and CarPlay screens all react to.
@@ -236,7 +236,7 @@ final class RegistryPositionOnlySaveTests: PalaceWiringTestCase {
                        "setLocation through the registry must not rewrite the backup")
     }
 
-    /// PP-5500: the audiobook autosave's annotation-id commit goes through
+    /// The audiobook autosave's annotation-id commit goes through
     /// `setLocationDeferringSave`. It must not write the registry file, and the
     /// next save must carry the new location to disk.
     func test_registrySetLocationDeferringSave_writesNothing_untilTheNextSave() async throws {

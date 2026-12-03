@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  A load that `stopPlayback` cancels can still complete afterwards with
-//  `.cancelled` (PP-5302). That late completion must return to its own
+//  `.cancelled`. That late completion must return to its own
 //  `openAudiobook` caller without moving the session state or publishing an
 //  error over the stop, or over a newer open that is still validating.
 //

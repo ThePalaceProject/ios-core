@@ -4,8 +4,7 @@
 //
 //  Settings signs in and out for ANY library, not only the selected one. A
 //  library the patron switched away from is pinned at `.detailsEvicted`, so
-//  these pin the request and the auth-method selection against that state
-//  (PP-5390).
+//  these pin the request and the auth-method selection against that state.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

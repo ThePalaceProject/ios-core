@@ -9,7 +9,7 @@ import XCTest
 @testable import Palace
 import PalaceBookModel
 
-/// PP-5473 — a book that fails to open must stop showing as processing. The
+/// A book that fails to open must stop showing as processing. The
 /// open clears the flag through the registry, which tells the screens.
 @MainActor
 final class LibraryServiceProcessingTests: XCTestCase {

@@ -2,7 +2,7 @@
 //  StreamingReaderViewModel.swift
 //  Palace
 //
-//  PP-4161: state machine + progress-store coordinator for the WKWebView
+//  State machine + progress-store coordinator for the WKWebView
 //  streaming reader. Owns the URL the web view should load, tracks the
 //  latest scroll offset reported by the view controller, and persists the
 //  offset on dismiss so reopens land at the saved position.
@@ -44,7 +44,6 @@ public final class StreamingReaderViewModel: ObservableObject {
 
     private let store: StreamingReaderProgressStoring
     private let reachability: ReachabilityProviding
-    private let urlSession: URLSession
 
     // MARK: - State
 
@@ -58,13 +57,11 @@ public final class StreamingReaderViewModel: ObservableObject {
     public init(
         book: TPPBook,
         store: StreamingReaderProgressStoring,
-        reachability: ReachabilityProviding,
-        urlSession: URLSession = .shared
+        reachability: ReachabilityProviding
     ) {
         self.book = book
         self.store = store
         self.reachability = reachability
-        self.urlSession = urlSession
         self.state = computeInitialState()
     }
 

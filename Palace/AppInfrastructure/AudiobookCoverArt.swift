@@ -65,7 +65,7 @@ struct AudiobookCoverArt: View {
     /// The artwork is laid out `.fit`, so anything but a square cover leaves
     /// bars. Laying the artwork out `.fill` instead would cover them, but a
     /// `.fill` image overflows the square and the clip removes the overhang,
-    /// which costs the top and bottom of every portrait cover (PP-5441).
+    /// which costs the top and bottom of every portrait cover.
     ///
     /// `opaque: true` keeps the blur from fading to transparent at its own
     /// edges, which are the square's edges — the bars are exactly the region a

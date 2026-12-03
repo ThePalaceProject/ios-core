@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Tests the URL.excludeFromBackup() primitive used at directory-creation
-//  sites and by the 3.1.0 upgrade pass (PP-4179).
+//  sites and by the 3.1.0 upgrade pass.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

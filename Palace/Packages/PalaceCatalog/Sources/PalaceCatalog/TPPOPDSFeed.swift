@@ -26,7 +26,7 @@ import PalaceLogging
   @objc public private(set) var authorizationIdentifier: String?
   /// One element per `entry` that `TPPOPDSEntry(xml:)` rejected: its `id`
   /// text, or nil when the entry has none. A loans sync must not read a
-  /// rejected entry as a loan that ended (PP-5452).
+  /// rejected entry as a loan that ended.
   // PUBLIC_INTENT: read by PalaceBookRegistry and the app target's loans sync.
   public private(set) var unparsedEntryIdentifiers: [String?] = []
 

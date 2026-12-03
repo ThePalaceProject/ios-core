@@ -32,6 +32,21 @@ Mutation operators:
     - retval: return true   <-> return false       (only inside Bool funcs)
     - cond:   if x          ->  if !x              (only top-level)
     - assign: += 1          ->  -= 1               and vice versa
+    - not:    !x            ->  x                  (prefix not; not `!=`, `x!`, `try!`)
+    - guard:  guard c else  ->  guard !(c) else    (single line, no binding, one clause)
+    - stmt:   a.b(c) / a = b ->  ()                (one-line call or assignment statement)
+
+Not derived: dropping a labelled argument. Whether `f(a: 1)` compiles
+without `a:` depends on the callee having a default for it, which a line-level
+scan cannot see; most such mutants would not compile and would only add
+errored results. Write those by hand and label them as such.
+
+Known noise: `stmt` can delete a call inside a SwiftUI ViewBuilder body, where
+`()` is not a View. That mutant does not compile and is reported errored, never
+killed. So can a closure stored as a value without a visible `-> T` (for
+example `let n = { x in compute(x) }`), which the scan treats as Void, and a
+closure whose result a generic call returns (for example
+`let v = try await withTimeout { await load() }`).
 """
 
 from __future__ import annotations
@@ -55,17 +70,16 @@ import sim_lock  # noqa: E402  (shared with verify-pr.sh)
 # Derive REPO_ROOT from this script's location (scripts/palace_mutate.py) so the
 # tool works on any host — local dev, GitHub Actions runners, contributors'
 # clones. The previous absolute path silently broke CI: palace_mutate.py would
-# try to read files at `/Users/mauricework/...`, fail with exit 2, and verify-pr's
+# try to read files under one developer's home directory, fail with exit 2, and verify-pr's
 # `|| true` masked the failure so the mutation gate "passed" with zero reports.
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # The Xcode project this script drives. Overridable via --project/--scheme/
 # --repo-root so the tool can mutate code in a SIBLING checkout — notably
 # ios-audiobooktoolkit, which is the audiobook playback/download critical
-# path and could not be mutated at all while these were literals. That gap
-# is why PP-4724 wave 3 was "verified" with hand-authored mutants, which
-# inherit the author's blind spots: a reviewer's mechanically-derived
-# mutant later survived a suite those hand-written ones had passed.
+# path and could not be mutated at all while these were literals. Hand-authored
+# mutants are a poor stand-in: they inherit the author's blind spots, and a
+# mechanically derived mutant can survive a suite they all passed.
 PROJECT = "Palace.xcodeproj"
 SCHEME = "Palace"
 
@@ -181,7 +195,8 @@ DEFAULT_MUTANT_CACHE_DIR = os.path.join(DEFAULT_CACHE_DIR, "mutants")
 # v3: per-mutant keys include the MUTATED LINE, and the run's fingerprint now
 #     actually reaches them. Entries written under v2 can carry a verdict that
 #     another mutant on the same line earned, or one whose test no longer exists.
-CACHE_VERSION = 3
+# v4: killed entries carry `killed_by`; a v3 kill would replay with no name.
+CACHE_VERSION = 4
 
 # Coverage-gating support is OPTIONAL — palace_mutate must still run if Component
 # A's mutate_coverage.py is somehow absent (fresh checkout before that file lands,
@@ -240,8 +255,11 @@ CRITICAL_PATH_REGEX = re.compile(
 # Mutation operators whose survival on a critical path is CONSEQUENTIAL. An
 # `assign` flip (+= 1 -> -= 1) surviving is far less alarming than a cmp/bool/
 # bound/retval/cond flip surviving on an auth decision, so the critical-path
-# gate counts only these ops. (assign is intentionally excluded.)
-CONSEQUENTIAL_OPS = frozenset({"cmp", "bool", "bound", "retval", "cond"})
+# gate counts only these ops. (assign is intentionally excluded.) `not` and
+# `guard` flip a decision the same way `cond` does. `stmt` is excluded: deleting
+# a call whose only effect is a UI refresh, analytics or a notification gives
+# many equivalent mutants, and a gate that fails on those stops being read.
+CONSEQUENTIAL_OPS = frozenset({"cmp", "bool", "bound", "retval", "cond", "not", "guard"})
 
 
 # ---------------------------------------------------------------------------
@@ -252,7 +270,7 @@ CONSEQUENTIAL_OPS = frozenset({"cmp", "bool", "bound", "retval", "cond"})
 class Mutation:
     line: int
     col: int
-    op: str           # category: cmp, bool, bound, retval, cond, assign
+    op: str           # category: cmp, bool, bound, retval, cond, assign, not, guard, stmt
     original: str     # text in the source
     mutated: str      # text we replace with
     line_text: str    # original full line for context
@@ -318,8 +336,154 @@ _LOG_LINE_PATTERN = re.compile(
 _TEST_DETECTION_PATTERN = re.compile(
     r"XCTestConfigurationFilePath|"
     r"environment\[\s*[\"']XCTest|"
-    r"NSClassFromString\(\s*[\"']XCTest"
+    r"NSClassFromString\(\s*[\"']XCTest|"
+    r"\b_?isRunningUnderXCTest\b|\bisRunningTests\b"
 )
+
+
+def code_mask(source: str) -> list[bool]:
+    """Per-character flag: True where `source` is code, False inside a comment
+    or a string literal (interpolations included, conservatively). Handles
+    `//`, nested `/* */`, `"..."` with escapes and `\"\"\"` multi-line strings.
+    """
+    mask = [True] * len(source)
+    i, n, depth = 0, len(source), 0
+    while i < n:
+        if depth:
+            if source.startswith("/*", i):
+                depth, step = depth + 1, 2
+            elif source.startswith("*/", i):
+                depth, step = depth - 1, 2
+            else:
+                step = 1
+            mask[i:i + step] = [False] * step
+            i += step
+        elif source.startswith("//", i):
+            end = source.find("\n", i)
+            end = n if end < 0 else end
+            mask[i:end] = [False] * (end - i)
+            i = end
+        elif source.startswith("/*", i):
+            depth = 1
+            mask[i:i + 2] = [False, False]
+            i += 2
+        elif source[i] == '"':
+            quote = '"""' if source.startswith('"""', i) else '"'
+            j = i + len(quote)
+            while j < n and not source.startswith(quote, j):
+                j += 2 if source[j] == "\\" else 1
+            j = min(n, j + len(quote))
+            mask[i:j] = [False] * (j - i)
+            i = j
+        else:
+            i += 1
+    return mask
+
+
+# Logical-not removal: a prefix `!` (not `!=`, not a force-unwrap `x!`, not
+# `try!`/`as!`, whose `!` follows a word character).
+_NOT_RE = re.compile(r"(?<![\w)\]!?.])!(?!=)(?=[A-Za-z_$(])")
+
+# Single-line `guard <cond> else`. Conditions that bind (`let`/`var`/`case`)
+# or hold several top-level clauses cannot be wrapped in `!( )`.
+_GUARD_RE = re.compile(r"^(\s*guard\s+)(.+?)(\s+else\s*\{.*)$")
+_GUARD_BINDING_RE = re.compile(r"\b(?:let|var|case)\b|#available|#unavailable")
+
+# Statement deletion. A line qualifies when, with strings and comments masked,
+# it is a whole call (`a.b(c)`) or assignment (`a.b = c`, `a += c`) with
+# balanced brackets, no braces, and no continuation from or into its
+# neighbours. It is replaced by `()`, an empty statement that keeps a `case`
+# body or a Void closure body non-empty.
+_STMT_CALL_RE = re.compile(r"^(?:(?:try[?!]?|await)\s+)*([A-Za-z_$][\w.$?!]*)\(.*\)$")
+_STMT_ASSIGN_RE = re.compile(r"^[A-Za-z_$][\w.$?!\[\]]*\s*(?:[-+*/|&]?=)(?!=)\s*\S")
+_STMT_KEYWORDS = frozenset(
+    "let var return throw defer guard if else for while switch case default func "
+    "class struct enum extension import break continue fallthrough repeat do catch "
+    "init deinit protocol typealias associatedtype private public internal "
+    "fileprivate open static final override lazy weak unowned nonisolated "
+    "mutating some any super self.init super.init".split())
+_CONTINUES_RE = re.compile(r"[,(\[.=+\-*/&|?:<>]$")
+_CASE_LABEL_RE = re.compile(r"^(?:case\b|default\b|@unknown\b)")
+# Openers whose single-statement body is the block's value: deleting that
+# statement leaves a closure or getter with no result.
+_VALUE_BLOCK_RE = re.compile(r"->\s*(?!Void\b|\(\))\S|\.(?:map|flatMap|compactMap|filter|first|"
+                             r"contains|sorted|reduce|allSatisfy|min|max)\b|^\s*(?:\w+\s+)*var\s+\w+\s*:[^=]*\{$")
+_VALUE_OPENER_RE = re.compile(r"^return\b|\b(?:withMemoryRebound|autoreleasepool)\b")
+_NEVER_RETURNS_RE = re.compile(r"^(?:fatalError|preconditionFailure|assertionFailure)\(")
+_DEFERRED_LET_RE = re.compile(r"^let\s+(\w+)\s*:\s*[^=]+$")
+_INIT_OPENER_RE = re.compile(r"^(?:@\w+\s+|\w+\s+)*init[?!]?\s*[(<]")
+
+
+def _strip_noncode(line: str, mask: list[bool], start: int) -> str:
+    """`line` with every non-code character replaced by a space."""
+    return "".join(c if mask[start + k] else " " for k, c in enumerate(line))
+
+
+def _statement_deletions(lines: list[str], code_lines: list[str]) -> list[tuple[int, int, str]]:
+    """(line_no, col, original) for each line `stmt` may delete. See _STMT_*."""
+    out: list[tuple[int, int, str]] = []
+    depth = 0
+    init_depths: list[int] = []
+    init_parens: int | None = None
+    deferred: dict[str, int] = {}  # `let name: T` with no `=` -> its depth
+    nonblank = [i for i, c in enumerate(code_lines) if c.strip()]
+    for pos, idx in enumerate(nonblank):
+        code = code_lines[idx].strip()
+        prev = code_lines[nonblank[pos - 1]].strip() if pos else ""
+        nxt = code_lines[nonblank[pos + 1]].strip() if pos + 1 < len(nonblank) else ""
+        # In an init, a deleted assignment can leave a stored property
+        # uninitialised; `self?.x = y` can only sit in an escaping closure.
+        in_init = bool(init_depths) and not code.startswith("self?.")
+        first = re.split(r"[\s(.]", code, maxsplit=1)[0]
+        balanced = all(code.count(a) == code.count(b) for a, b in ("()", "[]"))
+        call = _STMT_CALL_RE.match(code)
+        # `Text("x")`, `Spacer()`: a bare initializer, usually a ViewBuilder
+        # element, where `()` does not type-check.
+        is_call = bool(call) and not (call.group(1)[0].isupper() and "." not in call.group(1))
+        is_assign = bool(_STMT_ASSIGN_RE.match(code))
+        prev_continues = bool(_CONTINUES_RE.search(prev)) and not _CASE_LABEL_RE.match(prev)
+        # The only statement of a closure may be its value when the opener is
+        # a value context (`.map {`, `return … {`, `-> T in`, a computed `var`).
+        # A `$0` closure needs its body to use the parameter.
+        sole = nxt.startswith("}") and (prev.endswith("{") or bool(re.search(r"\bin$", prev)))
+        value_closure = sole and (bool(_VALUE_BLOCK_RE.search(prev))
+                                  or bool(_VALUE_OPENER_RE.search(prev))
+                                  or bool(re.search(r"\$\d", code)))
+        target = re.match(r"^(\w+)\s*=", code)
+        ok = (
+            (is_call or is_assign) and balanced and "{" not in code and "}" not in code
+            and first not in _STMT_KEYWORDS and "super.init" not in code and "self.init" not in code
+            and not prev_continues and not _CONTINUES_RE.search(code)
+            and not re.match(r"^[.?:+\-*/&|={]", nxt)
+            and not (is_assign and in_init)
+            and not value_closure
+            # A deferred `let` must be assigned on every path before use.
+            and not (target and target.group(1) in deferred)
+            and not _NEVER_RETURNS_RE.match(code)
+            and not _LOG_LINE_PATTERN.match(lines[idx])
+            and not _TEST_DETECTION_PATTERN.search(lines[idx])
+        )
+        if ok:
+            text = lines[idx]
+            col = len(text) - len(text.lstrip()) + 1
+            out.append((idx + 1, col, text.strip()))
+        # The init body is the first `{` after the parameter list closes, so a
+        # default-argument closure (`now: () -> Date = { Date() }`) is not it.
+        depth += code.count("{") - code.count("}")
+        if init_parens is None and _INIT_OPENER_RE.search(code):
+            init_parens = 0
+        if init_parens is not None:
+            init_parens += code.count("(") - code.count(")")
+            if init_parens <= 0 and "{" in code[code.rfind(")") + 1:]:
+                init_depths.append(depth - 1)
+                init_parens = None
+        while init_depths and depth <= init_depths[-1]:
+            init_depths.pop()
+        decl = _DEFERRED_LET_RE.match(code)
+        if decl:
+            deferred[decl.group(1)] = depth
+        deferred = {k: d for k, d in deferred.items() if depth >= d}
+    return out
 
 
 def changed_lines(file_relpath: str, base_ref: str) -> set[int] | None:
@@ -384,6 +548,8 @@ def discover_mutations(source: str) -> list[Mutation]:
     for ln in lines:
         pos += len(ln) + 1  # +1 for newline
         line_starts.append(pos)
+    mask = code_mask(source)
+    code_lines = [_strip_noncode(ln, mask, line_starts[i]) for i, ln in enumerate(lines)]
 
     def offset_to_line(o: int) -> tuple[int, int]:
         # binary-search style; small files so linear is fine
@@ -392,48 +558,75 @@ def discover_mutations(source: str) -> list[Mutation]:
                 return (i + 1, o - line_starts[i] + 1)
         return (1, 1)
 
+    def add(ln_no: int, col: int, op: str, orig: str, repl: str) -> None:
+        if ln_no - 1 >= len(lines):
+            return
+        line_text = lines[ln_no - 1]
+        # Skip if line looks like a comment or doc
+        stripped = line_text.lstrip()
+        if stripped.startswith("//") or stripped.startswith("///") or stripped.startswith("*"):
+            return
+        # Skip mutations whose entire host line is a diagnostic call (see
+        # _LOG_LINE_PATTERN comment): they flip string interpolations without
+        # changing observable behavior, so they are inherently unkillable.
+        if _LOG_LINE_PATTERN.match(line_text):
+            return
+        # Skip test-environment-detection guard lines (see
+        # _TEST_DETECTION_PATTERN comment) — unkillable by design.
+        if _TEST_DETECTION_PATTERN.search(line_text):
+            return
+        # Build the mutated line by replacing at the column
+        start_in_line = col - 1
+        end_in_line = start_in_line + len(orig)
+        if line_text[start_in_line:end_in_line] != orig:
+            return  # alignment lost; skip
+        mutated_line = line_text[:start_in_line] + repl + line_text[end_in_line:]
+        # Capture stripped neighbouring lines for the per-mutant cache
+        # key (see Mutation.context_before/after). Boundaries -> "".
+        context_before = lines[ln_no - 2].strip() if ln_no - 2 >= 0 else ""
+        context_after = lines[ln_no].strip() if ln_no < len(lines) else ""
+        out.append(Mutation(
+            line=ln_no,
+            col=col,
+            op=op,
+            original=orig,
+            mutated=repl,
+            line_text=line_text,
+            mutated_line=mutated_line,
+            context_before=context_before,
+            context_after=context_after,
+        ))
+
     for pattern, pairs, op in _MUTATORS:
         for m in pattern.finditer(source):
             for orig, repl in pairs:
-                ln_no, col = offset_to_line(m.start())
-                if ln_no - 1 >= len(lines):
-                    continue
-                line_text = lines[ln_no - 1]
-                # Skip if line looks like a comment or doc
-                stripped = line_text.lstrip()
-                if stripped.startswith("//") or stripped.startswith("///") or stripped.startswith("*"):
-                    continue
-                # Skip mutations whose entire host line is a diagnostic
-                # call (see _LOG_LINE_PATTERN comment). Those mutants flip
-                # string interpolations without changing observable
-                # behavior — they are inherently unkillable.
-                if _LOG_LINE_PATTERN.match(line_text):
-                    continue
-                # Skip test-environment-detection guard lines (see
-                # _TEST_DETECTION_PATTERN comment) — unkillable by design.
-                if _TEST_DETECTION_PATTERN.search(line_text):
-                    continue
-                # Build the mutated line by replacing at the column
-                start_in_line = col - 1
-                end_in_line = start_in_line + len(orig)
-                if line_text[start_in_line:end_in_line] != orig:
-                    continue  # alignment lost; skip
-                mutated_line = line_text[:start_in_line] + repl + line_text[end_in_line:]
-                # Capture stripped neighbouring lines for the per-mutant cache
-                # key (see Mutation.context_before/after). Boundaries -> "".
-                context_before = lines[ln_no - 2].strip() if ln_no - 2 >= 0 else ""
-                context_after = lines[ln_no].strip() if ln_no < len(lines) else ""
-                out.append(Mutation(
-                    line=ln_no,
-                    col=col,
-                    op=op,
-                    original=orig,
-                    mutated=repl,
-                    line_text=line_text,
-                    mutated_line=mutated_line,
-                    context_before=context_before,
-                    context_after=context_after,
-                ))
+                add(*offset_to_line(m.start()), op, orig, repl)
+
+    # The operators below skip matches inside strings and comments.
+    for m in _NOT_RE.finditer(source):
+        if mask[m.start()]:
+            add(*offset_to_line(m.start()), "not", "!", "")
+    for i, code in enumerate(code_lines):
+        g = _GUARD_RE.match(code)
+        if not g:
+            continue
+        # The masked match ends early when a string sits before `else`; take
+        # the span up to `else` and read the text from the unmasked line.
+        end = g.start(3) + len(g.group(3)) - len(g.group(3).lstrip())
+        cond = lines[i][g.start(2):end].rstrip()
+        depth, top_comma = 0, False
+        for c in code[g.start(2):end]:
+            depth += (c in "([") - (c in ")]")
+            top_comma = top_comma or (c == "," and depth == 0)
+        # `guard !x` is already covered by the `not` mutant `guard x`.
+        simple_not = cond.startswith("!") and "&&" not in cond and "||" not in cond
+        if top_comma or simple_not or _GUARD_BINDING_RE.search(g.group(2)):
+            continue
+        col = len(g.group(1)) + 1
+        orig = lines[i][col - 1:col - 1 + len(cond)]
+        add(i + 1, col, "guard", orig, f"!({orig})")
+    for ln_no, col, orig in _statement_deletions(lines, code_lines):
+        add(ln_no, col, "stmt", orig, "()")
     return out
 
 
@@ -469,15 +662,103 @@ def revert_file(file_path: str, original_content: str) -> None:
         f.write(original_content)
 
 
+# Test classes that run in every PalaceTests bundle run whatever `--tests`
+# selects (EgressAuditGateCase appends itself; PalaceTests/Egress/EgressAuditGate.swift).
+# They neither count as executed tests nor kill a mutant; the same set as
+# scripts/ci-test-shards.py PER_RUN_CLASSES.
+PER_RUN_CLASSES = frozenset({"EgressAuditGateCase"})
+
+_CASE_LINE = re.compile(
+    r"^Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' (passed|failed|skipped)", re.MULTILINE)
+
+
+def _case_results(output: str) -> list[tuple[str, str, str]]:
+    """(class, method, result) for each completed per-case line."""
+    return [m.groups() for m in _CASE_LINE.finditer(output)]
+
+
+def executed_test_count(output: str) -> int:
+    """Tests executed, not counting PER_RUN_CLASSES.
+
+    Per-case lines are counted when the output has them. Otherwise the largest
+    `Executed N tests` rollup (the run's total) is used, minus nothing: without
+    per-case lines a per-run case cannot be seen.
+    """
+    cases = _case_results(output)
+    if cases:
+        return sum(1 for cls, _, _ in cases if cls not in PER_RUN_CLASSES)
+    totals = [int(n) for n in re.findall(r"Executed (\d+) test", output)]
+    return max(totals, default=0)
+
+
 def any_tests_ran(output: str) -> bool:
     """
-    True if xcodebuild's output contains at least one `Executed N tests` line
-    with N >= 1. A misconfigured `--tests` arg (e.g. a directory instead of an
-    XCTestCase class name) silently matches no class and produces only zero-
-    count summaries, while still printing `** TEST SUCCEEDED **`. Without this
-    check the caller would grade every mutant as SURVIVED.
+    True if at least one test outside PER_RUN_CLASSES executed. A misconfigured
+    `--tests` arg (e.g. a directory instead of an XCTestCase class name)
+    silently matches no class and produces only zero-count summaries (or only
+    the per-run gate case), while still printing `** TEST SUCCEEDED **`.
+    Without this check the caller would grade every mutant as SURVIVED.
     """
-    return bool(re.search(r"Executed [1-9]\d* test", output))
+    return executed_test_count(output) > 0
+
+
+def named_failures(output: str) -> list[str]:
+    """`Class.method` of each failed case outside PER_RUN_CLASSES."""
+    return [f"{cls}.{method}" for cls, method, result in _case_results(output)
+            if result == "failed" and cls not in PER_RUN_CLASSES]
+
+
+def only_per_run_classes_failed(output: str) -> bool:
+    """True when failed cases exist and every one is in PER_RUN_CLASSES: the
+    selected tests all passed, so the mutant was not killed by a named test."""
+    failed = [cls for cls, _, result in _case_results(output) if result == "failed"]
+    return bool(failed) and all(cls in PER_RUN_CLASSES for cls in failed)
+
+
+_FAILED_TEST_RE = re.compile(
+    r"^\s*(?:"
+    r"Test [Cc]ase '-\[(?:\w+\.)?(\w+) (\w+)\]' failed"
+    r"|Test [Cc]ase '(?:\w+\.)?(\w+)\.(\w+)\(\)' failed)", re.M)
+_TEST_EVENT_RE = re.compile(
+    r"^\s*Test [Cc]ase '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+)\(\))' "
+    r"(started|passed|failed|skipped)", re.M)
+_RESTART_RE = re.compile(r"^\s*Restarting after .*? in (?:\w+\.)?(\w+)\.(\w+)\(\)", re.M)
+
+
+def failing_tests(output: str) -> tuple[list[str], str]:
+    """(`Class.method` names that failed, how they were found) from xcodebuild
+    output. A crash names the test from its `Restarting after ... in X.y()`
+    line; failing that, the last test that started and never finished is
+    named with the reason `in-flight`, which is unconfirmed. An empty list
+    comes with the reason no name was found, so a kill is never reported as
+    named when it is not.
+    """
+    names: list[str] = []
+    kinds: list[str] = []
+
+    def note(cls: str, method: str, kind: str) -> None:
+        # A per-run class runs whatever --tests selects, so it never names a kill.
+        if cls in PER_RUN_CLASSES:
+            return
+        name = f"{cls}.{method}"
+        if name not in names:
+            names.append(name)
+        if kind not in kinds:
+            kinds.append(kind)
+
+    for m in _FAILED_TEST_RE.finditer(output):
+        note(m.group(1) or m.group(3), m.group(2) or m.group(4), "failed")
+    for m in _RESTART_RE.finditer(output):
+        note(m.group(1), m.group(2), "crash")
+    in_flight: str | None = None
+    for m in _TEST_EVENT_RE.finditer(output):
+        name = f"{m.group(1) or m.group(3)}.{m.group(2) or m.group(4)}"
+        in_flight = name if m.group(5) == "started" else None
+    if in_flight and in_flight not in names:
+        note(*in_flight.split("."), "in-flight")
+    if not names:
+        return [], "no failing test named in xcodebuild output"
+    return names, "+".join(kinds)
 
 
 def classify_test_outcome(*, timed_out: bool, tests_ran: bool, succeeded: bool) -> str:
@@ -545,10 +826,12 @@ def build_xcodebuild_command(test_class_paths: list[str],
 
 
 def run_targeted_tests(test_class_paths: list[str], timeout: int = _DEFAULT_TARGETED_TEST_TIMEOUT,
-                       coverage_bundle_path: str | None = None) -> tuple[bool, str]:
+                       coverage_bundle_path: str | None = None
+                       ) -> tuple[bool, str, str, tuple[list[str], str]]:
     """
     Run xcodebuild test scoped to the given test classes.
-    Returns (all_passed, outcome, last_lines_of_output) where outcome is
+    Returns (all_passed, outcome, last_lines_of_output, failing_tests(output))
+    where outcome is
     "passed" | "failed" | "errored" (see classify_test_outcome). A timeout or a
     run that executed zero tests (build failure / misconfiguration) returns
     outcome="errored" so callers grade it as errored, not KILLED, and don't
@@ -585,7 +868,7 @@ def run_targeted_tests(test_class_paths: list[str], timeout: int = _DEFAULT_TARG
         )
     except subprocess.TimeoutExpired:
         # A wedged/hung run is NOT the mutant being caught — grade errored.
-        return (False, "errored", f"TIMEOUT after {timeout}s")
+        return (False, "errored", f"TIMEOUT after {timeout}s", ([], "timeout"))
     output = result.stdout + result.stderr
     last = "\n".join(output.splitlines()[-15:])
     if not any_tests_ran(output):
@@ -605,10 +888,16 @@ def run_targeted_tests(test_class_paths: list[str], timeout: int = _DEFAULT_TARG
             f"---- end xcodebuild output ----"
         )
         # No tests executed = build failure / misconfiguration, not a caught mutant.
-        return (False, "errored", diagnostic)
+        return (False, "errored", diagnostic, ([], "no tests executed"))
     passed = result.returncode == 0 and "** TEST SUCCEEDED **" in output
+    if not passed and only_per_run_classes_failed(output):
+        # The selected tests all passed; only the per-run gate failed, so no
+        # named test killed this mutant.
+        passed = True
+        last = (f"NOTE: only {', '.join(sorted(PER_RUN_CLASSES))} failed; "
+                f"no named test failed.\n{last}")
     outcome = classify_test_outcome(timed_out=False, tests_ran=True, succeeded=passed)
-    return (passed, outcome, last)
+    return (passed, outcome, last, failing_tests(output))
 
 
 # ---------------------------------------------------------------------------
@@ -1170,7 +1459,7 @@ def main() -> int:
 
     print("baseline: running tests with no mutations...")
     t0 = time.time()
-    baseline_ok, _, baseline_out = run_targeted_tests(args.tests, coverage_bundle_path=coverage_bundle)
+    baseline_ok, _, baseline_out, _ = run_targeted_tests(args.tests, coverage_bundle_path=coverage_bundle)
     t1 = time.time()
     baseline_elapsed = t1 - t0
     # Bound each per-mutant run at 3x the baseline (baseline includes the cold
@@ -1310,12 +1599,18 @@ def main() -> int:
             if cached_status in ("killed", "survived"):
                 if not args.quiet:
                     print(f"  {cached_status.upper()} (cached)")
-                results.append({
+                entry = {
                     "mutation": dataclasses.asdict(m),
                     "status": cached_status,
                     "elapsed_sec": cached_entry.get("elapsed_sec", 0.0),
                     "from_cache": True,
-                })
+                }
+                if cached_status == "killed":
+                    entry["killed_by"] = cached_entry.get("killed_by", [])
+                    entry["killed_by_reason"] = cached_entry.get("killed_by_reason", "")
+                    if not args.quiet:
+                        print(f"    killed by: {', '.join(entry['killed_by']) or '(unnamed)'}")
+                results.append(entry)
                 _flush(partial=True)
                 continue
 
@@ -1336,7 +1631,8 @@ def main() -> int:
 
         try:
             t0 = time.time()
-            passed, outcome, last = run_targeted_tests(selected_tests, timeout=per_mutant_timeout)
+            passed, outcome, last, (killed_by, killed_by_reason) = run_targeted_tests(
+                selected_tests, timeout=per_mutant_timeout)
             elapsed = time.time() - t0
         finally:
             revert_file(file_path, original)
@@ -1354,12 +1650,18 @@ def main() -> int:
             if outcome == "errored":
                 note = " — timeout/build-failure; not counted as killed"
             print(f"  {display}  ({elapsed:.1f}s){note}")
+            if status_l == "killed":
+                unconfirmed = " (unconfirmed: started, never finished)" if "in-flight" in killed_by_reason else ""
+                print(f"    killed by: {', '.join(killed_by) or '(unnamed: ' + killed_by_reason + ')'}{unconfirmed}")
 
         result_entry = {
             "mutation": dataclasses.asdict(m),
             "status": status_l,
             "elapsed_sec": round(elapsed, 1),
         }
+        if status_l == "killed":
+            result_entry["killed_by"] = killed_by
+            result_entry["killed_by_reason"] = killed_by_reason
         if outcome == "errored":
             result_entry["reason"] = last
         results.append(result_entry)
@@ -1370,6 +1672,8 @@ def main() -> int:
         if not cache_disabled and status_l in ("killed", "survived"):
             mutant_cache[mkey] = {
                 "status": status_l,
+                "killed_by": result_entry.get("killed_by", []),
+                "killed_by_reason": result_entry.get("killed_by_reason", ""),
                 "elapsed_sec": round(elapsed, 1),
                 "stored_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             }

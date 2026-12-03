@@ -122,8 +122,8 @@ extension TPPSignInBusinessLogic {
 
         Log.debug(#file, "OIDC logout: calling CM end-session endpoint: \(request.url?.absoluteString ?? "")")
 
-        // PP-4986: built for `libraryAccountID`, not necessarily the current library.
-        // PP-5301: `await`, not a completion — a completion arrives off the main
+        // Built for `libraryAccountID`, not necessarily the current library.
+        // `await`, not a completion — a completion arrives off the main
         // actor while this closure inherits the enclosing `@MainActor`
         // isolation, which is the shape that crashed in 3.3.0. The `Task`
         // inherits that isolation and the await resumes inside it, which the
@@ -279,7 +279,7 @@ extension TPPSignInBusinessLogic {
             } else {
                 session.presentationContextProvider = self
             }
-            // PP-4282 (HelpSpot 17716): the patron-driven "Reset Account"
+            // HelpSpot 17716: the patron-driven "Reset Account"
             // button sets a one-shot UserDefaults flag. When set, force this
             // session to use ephemeral cookies — defeats the Safari-shared-
             // cookie reuse that otherwise survives app deletion for OIDC

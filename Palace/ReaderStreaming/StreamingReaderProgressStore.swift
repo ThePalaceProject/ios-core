@@ -2,7 +2,7 @@
 //  StreamingReaderProgressStore.swift
 //  Palace
 //
-//  PP-4161: per-book scroll/fragment persistence for the streaming-media
+//  Per-book scroll/fragment persistence for the streaming-media
 //  reader. UserDefaults-backed by default; protocol-fronted so tests
 //  inject a fake without hitting the standard defaults.
 //

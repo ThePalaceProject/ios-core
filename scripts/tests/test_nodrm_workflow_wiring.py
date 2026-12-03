@@ -28,6 +28,7 @@ repository.
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -59,8 +60,12 @@ def _triggers() -> dict:
 
 def _steps() -> list[dict]:
     jobs = _doc()["jobs"]
-    assert len(jobs) == 1, f"expected one job, found {list(jobs)}"
-    return next(iter(jobs.values()))["steps"]
+    assert set(jobs) == {"changes", "preflight", "build"}, f"expected changes, preflight and build, found {list(jobs)}"
+    return jobs["build"]["steps"]
+
+
+def _decide_step() -> dict:
+    return next(s for s in _doc()["jobs"]["changes"]["steps"] if s.get("id") == "decide")
 
 
 def _step_running(fragment: str) -> dict:
@@ -80,9 +85,23 @@ def test_workflow_runs_on_pull_request():
     )
 
 
-def test_pull_request_trigger_is_scoped_to_build_inputs():
+def test_pull_request_trigger_has_no_path_filter():
+    """`build-nodrm` is a required check; a filtered-out workflow reports none."""
     pr = _triggers()["pull_request"] or {}
-    paths = pr.get("paths") or []
+    assert "paths" not in pr and "paths-ignore" not in pr, pr
+
+
+def test_build_runs_unless_the_changes_job_found_no_input():
+    build = _doc()["jobs"]["build"]
+    assert build["needs"] == ["changes", "preflight"]
+    cond = " ".join(build["if"].split())
+    assert cond == ("github.event_name != 'merge_group' "
+                    "&& !cancelled() && (needs.changes.result != 'success' "
+                    "|| needs.changes.outputs.run == 'true' || github.event_name != 'pull_request')")
+
+
+def test_the_changes_job_matches_the_build_inputs():
+    paths = _decide_step()["env"]["NODRM_PATHS"].split()
     for required in ("Palace/**", "Palace.xcodeproj/**", "ios-audiobooktoolkit"):
         assert required in paths, f"pull_request.paths lacks {required!r}: {paths}"
     # The scripts the job runs are inputs too: a change that breaks them must
@@ -90,8 +109,48 @@ def test_pull_request_trigger_is_scoped_to_build_inputs():
     for script in (_BUILD, _DEPS, _CHECK, "scripts/build-carthage.sh",
                    "scripts/fetch-audioengine.sh", "scripts/setup-repo-nodrm.sh",
                    "scripts/fetch-nodrm-submodules.sh"):
-        assert script in paths, f"pull_request.paths lacks {script!r}"
+        assert script in paths, f"NODRM_PATHS lacks {script!r}"
     assert ".github/workflows/non-drm-build.yml" in paths
+
+
+def _decide(tmp_path, changed: list[str], event: str = "pull_request") -> str:
+    """Runs the decide step in a repo whose HEAD changes `changed` over HEAD^1."""
+    def git(*a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                       cwd=tmp_path, check=True, capture_output=True)
+    git("init", "-q")
+    (tmp_path / "base.txt").write_text("base")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    for f in changed:
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x")
+    git("add", "-A")
+    git("commit", "-qm", "change")
+    out = tmp_path / "out"
+    out.write_text("")
+    step = _decide_step()
+    env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out), "EVENT": event,
+           "NODRM_PATHS": step["env"]["NODRM_PATHS"]}
+    subprocess.run(["bash", "-c", step["run"]], cwd=tmp_path, env=env, check=True,
+                   capture_output=True)
+    return out.read_text().strip()
+
+
+@pytest.mark.parametrize("changed,expected", [
+    (["docs/README.md", "scripts/tests/test_x.py"], "run=false"),
+    (["docs/a.md", "Palace/Book/Book.swift"], "run=true"),
+    (["Palace.xcodeproj/project.pbxproj"], "run=true"),
+    ([".github/workflows/non-drm-build.yml"], "run=true"),
+    ([".github/workflows/unit-testing.yml"], "run=false"),
+])
+def test_decide_builds_only_for_a_changed_input(tmp_path, changed, expected):
+    assert _decide(tmp_path, changed) == expected
+
+
+@pytest.mark.parametrize("event", ["merge_group", "workflow_dispatch"])
+def test_decide_always_builds_outside_a_pull_request(tmp_path, event):
+    assert _decide(tmp_path, ["docs/README.md"], event) == "run=true"
 
 
 def test_workflow_stays_manually_dispatchable():

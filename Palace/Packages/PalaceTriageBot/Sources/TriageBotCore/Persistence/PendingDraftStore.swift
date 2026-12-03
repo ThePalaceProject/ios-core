@@ -1,7 +1,7 @@
 import Foundation
 
 /// Serializes a pending TicketDraft so a submission that fails on one chat
-/// session can be re-offered on the next (PP-4808). Pure Foundation JSON —
+/// session can be re-offered on the next. Pure Foundation JSON —
 /// the draft graph (context + trace + follow-up) is fully Codable.
 public enum PendingDraftCodec {
     // Internal persistence blob — not an external contract, so it uses the
