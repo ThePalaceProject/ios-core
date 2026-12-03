@@ -30,9 +30,11 @@ protocol DownloadCancellationHandlerDelegate: AnyObject {
 
 /// - Sendable invariant (Swift 6 `complete`-mode): the stored dependencies
 ///   (`stateManager`, `bookRegistry`, `adobeDRMService`) are all `let` bound at
-///   init; the only mutable member is `weak var delegate`, assigned exactly once
-///   during owner (`MyBooksDownloadCenter`) construction and never reassigned
-///   (weak-ref reads + ARC zeroing are atomic). The cancel paths hop teardown
+///   init. `weak var delegate` and `weak var progressReporter` are assigned
+///   once during owner (`MyBooksDownloadCenter`) construction and never
+///   reassigned (weak-ref reads + ARC zeroing are atomic). The teardown handle
+///   is written from the caller's thread and from URLSession's cancel
+///   completion, so it is held behind `teardownLock`. The cancel paths hop teardown
 ///   into `Task { }` / the URLSession `cancel` completion, touching only the
 ///   actor-serialized `stateManager.downloadCoordinator` / `SafeDictionary`
 ///   members and the main-thread `delegate` callbacks. `@unchecked` only
@@ -55,7 +57,15 @@ final class DownloadCancellationHandler: @unchecked Sendable {
     /// deterministically instead of polling for the resulting state. Behavior
     /// is unchanged: the same Task is created and runs exactly as before; only
     /// a reference to it is now kept.
-    private(set) var lastCancelTeardownTask: Task<Void, Never>?
+    var lastCancelTeardownTask: Task<Void, Never>? {
+        teardownLock.withLock { _lastCancelTeardownTask }
+    }
+    private let teardownLock = NSLock()
+    private var _lastCancelTeardownTask: Task<Void, Never>?
+
+    private func recordTeardown(_ task: Task<Void, Never>) {
+        teardownLock.withLock { _lastCancelTeardownTask = task }
+    }
 
     /// Wired after construction by `MyBooksDownloadCenter` (two inits, DRM and
     /// noDRM, so a property is less invasive than threading it through both).
@@ -108,7 +118,7 @@ final class DownloadCancellationHandler: @unchecked Sendable {
                 progressReporter?.clearLCPContentTransfer(for: identifier)
                 bookRegistry.setState(.downloadNeeded, for: identifier)
 
-                lastCancelTeardownTask = Task { [weak self] in
+                recordTeardown(Task { [weak self] in
                     guard let self else { return }
                     // A queued book has no task yet; leaving it queued would
                     // start it when a slot frees.
@@ -119,7 +129,7 @@ final class DownloadCancellationHandler: @unchecked Sendable {
                     let remainingCount = await self.stateManager.downloadCoordinator.activeCount
                     Log.info(#file, "📊 Download cancelled (no task) for '\(identifier)', remaining active: \(remainingCount)")
                     self.delegate?.schedulePendingStartsIfPossible()
-                }
+                })
                 return
             }
 
@@ -157,7 +167,7 @@ final class DownloadCancellationHandler: @unchecked Sendable {
         info.downloadTask.cancel { [weak self] _ in
             guard let self else { return }
 
-            self.lastCancelTeardownTask = Task { [weak self] in
+            self.recordTeardown(Task { [weak self] in
                 guard let self else { return }
                 // A retry can register its own task before this runs; its info,
                 // slot and saved record are not this cancel's to remove.
@@ -173,7 +183,7 @@ final class DownloadCancellationHandler: @unchecked Sendable {
                 let remainingCount = await self.stateManager.downloadCoordinator.activeCount
                 Log.info(#file, "📊 Download cancelled for '\(identifier)', remaining active: \(remainingCount)")
                 self.delegate?.schedulePendingStartsIfPossible()
-            }
+            })
         }
     }
 }
