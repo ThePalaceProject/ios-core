@@ -273,6 +273,68 @@ def build_test_index(repo: Path = REPO) -> TestIndex:
 
 
 # --------------------------------------------------------------------------
+# The safety set (scripts/ci-test-safety-set.txt)
+# --------------------------------------------------------------------------
+
+SAFETY_SET = REPO / "scripts" / "ci-test-safety-set.txt"
+_READS_SOURCES = re.compile(r"#filePath\b")
+
+
+class SafetySetError(Exception):
+    """The safety set cannot be read; the selector must propose the full suite."""
+
+
+def read_safety_set(path: Path = SAFETY_SET) -> list[tuple[str, str]]:
+    """-> [(kind, value)]; kind is class, dir or reads-sources."""
+    rules = []
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()      # comments are whole lines; a pattern may hold '#'
+        if not line or line.startswith("#"):
+            continue
+        kind, _, value = line.partition(" ")
+        value = value.strip()
+        if kind == "class" and value:
+            try:
+                re.compile(value)
+            except re.error as exc:
+                raise SafetySetError(f"{path.name}:{n}: bad pattern {value!r}: {exc}")
+        elif kind == "dir" and value:
+            pass
+        elif kind == "reads-sources" and not value:
+            pass
+        else:
+            raise SafetySetError(f"{path.name}:{n}: unknown rule {raw.strip()!r}")
+        rules.append((kind, value))
+    if not rules:
+        raise SafetySetError(f"{path.name} has no rules")
+    return rules
+
+
+def safety_classes(rules: list[tuple[str, str]], index: TestIndex,
+                   repo: Path = REPO) -> dict[str, str]:
+    """-> {test class: the rule that put it in the safety set}."""
+    out: dict[str, str] = {}
+    for f, classes in sorted(index.classes_by_file.items()):
+        reads = None
+        for kind, value in rules:
+            if kind == "class":
+                hits = [c for c in classes if re.search(value, c)]
+            elif kind == "dir":
+                hits = classes if f.startswith(value) else []
+            else:
+                if reads is None:
+                    try:
+                        reads = bool(_READS_SOURCES.search(
+                            (repo / f).read_text(encoding="utf-8", errors="replace")))
+                    except OSError:
+                        reads = False
+                hits = classes if reads else []
+            for c in hits:
+                out.setdefault(c, f"safety set: {kind} {value}".rstrip())
+    return out
+
+
+# --------------------------------------------------------------------------
 # Classifying the changed paths
 # --------------------------------------------------------------------------
 
