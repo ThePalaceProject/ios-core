@@ -516,12 +516,11 @@ struct AudiobookMorphingPlayerView: View {
                     .accessibilityHidden(Self.loadingOverlayCoversControls(loadingOverlayCurrentState))
                 Spacer()
                 Button { showChaptersBookmarks = true } label: {
-                    // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - glyph geometry inside a fixed 44pt hit target, not text
+                    // Fixed size: glyph geometry inside a fixed 44pt hit target, not text
                     Image(systemName: "list.bullet")
                         .font(.system(size: 18, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
-                    // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
                 }
                 .buttonStyle(.plain).tint(.primary)
                 .accessibilityLabel(Strings.Generic.tableOfContents)
@@ -670,11 +669,10 @@ struct AudiobookMorphingPlayerView: View {
         ZStack {
             Circle().fill(Color(.secondarySystemFill))
             Self.abGlyph(asset, size: 25)
-            // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - sized to sit inside the 25pt arrow glyph; the button's label speaks the interval
+            // Fixed size: sized to sit inside the 25pt arrow glyph; the button's label speaks the interval
             Text("\(interval)")
                 .font(.system(size: 7, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-            // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
         }
         .foregroundStyle(.primary)
         .frame(width: 40, height: 40)
@@ -707,7 +705,7 @@ struct AudiobookMorphingPlayerView: View {
         return HStack(spacing: metrics.chipSpacing) {
             // Speed → opens the stepped speed sheet. Text, so it stays a pill.
             Button { showSpeedSheet = true } label: {
-                // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - `metrics.fontSize` is the viewport-tier size for this fixed-height four-control row; the speed sheet carries the scalable readout
+                // Fixed size: `metrics.fontSize` is the viewport-tier size for this fixed-height four-control row; the speed sheet carries the scalable readout
                 Text(currentRate.displayLabel)
                     .font(.system(size: metrics.fontSize + 2, weight: .semibold, design: .rounded))
                     .monospacedDigit()
@@ -716,7 +714,6 @@ struct AudiobookMorphingPlayerView: View {
                     .background(controlBg)
                     .clipShape(Capsule())
                     .contentShape(Capsule())
-                // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Strings.Generic.playbackSpeedValue(currentRate.displayLabel))
@@ -803,11 +800,10 @@ struct AudiobookMorphingPlayerView: View {
             )
             VStack(spacing: 6) {
                 HStack(spacing: 8) {
-                    // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - glyph geometry beside a 4pt progress track
+                    // Fixed size: glyph geometry beside a 4pt progress track
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
-                    // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.primary.opacity(0.15)).frame(height: 4)
@@ -818,13 +814,12 @@ struct AudiobookMorphingPlayerView: View {
                         .frame(maxHeight: .infinity)
                     }
                     .frame(height: 4)
-                    // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - pinned to a 34pt gutter so the bar does not reflow digit by digit
+                    // Fixed size: pinned to a 34pt gutter so the bar does not reflow digit by digit
                     Text("\(Int(barProgress * 100))%")
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                         .frame(width: 34, alignment: .trailing)
                         .monospacedDigit()
-                    // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
                 }
                 Text(Strings.Generic.audiobookDownloading)
                     .font(.system(.caption2, weight: .medium))
@@ -946,11 +941,10 @@ struct AudiobookMorphingPlayerView: View {
             ZStack {
             Color.black.opacity(0.5).ignoresSafeArea()
             VStack(spacing: 16) {
-                // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - decorative glyph; the title and message beneath it scale
+                // Fixed size: decorative glyph; the title and message beneath it scale
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 40)).foregroundStyle(.yellow)
                     .accessibilityHidden(true)
-                // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
                 Text(Strings.Generic.audiobookLoadErrorTitle)
                     .foregroundStyle(.white).font(.headline)
                     .accessibilityAddTraits(.isHeader)
@@ -1122,12 +1116,11 @@ struct AudiobookMorphingPlayerView: View {
     private var toastOverlay: some View {
         if showToast {
             HStack(spacing: 10) {
-                // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - decorative glyph; the message beside it scales
+                // Fixed size: decorative glyph; the message beside it scales
                 Image(systemName: Self.toastIsError(toastText)
                       ? "exclamationmark.circle.fill" : "bookmark.fill")
                     .font(.system(size: 16, weight: .semibold))
                     .accessibilityHidden(true)
-                // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
                 Text(toastText)
                     .font(.system(.subheadline, weight: .medium))
                     .lineLimit(2).multilineTextAlignment(.leading)
@@ -1158,11 +1151,10 @@ struct AudiobookMorphingPlayerView: View {
             ZStack {
                 Circle().fill(Color(.secondarySystemFill))
                 Self.abGlyph(asset, size: glyph)
-                // accesslint:disable A11Y.SWIFTUI.FIXED_FONT - derived from `glyph` so the number stays inside the arrow; the button's label speaks the interval
+                // Fixed size: derived from `glyph` so the number stays inside the arrow; the button's label speaks the interval
                 Text("\(interval)")
                     .font(.system(size: glyph * 0.27, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                // accesslint:enable A11Y.SWIFTUI.FIXED_FONT
             }
             .foregroundStyle(.primary)
             .frame(width: diameter, height: diameter)
@@ -1192,7 +1184,6 @@ struct AudiobookMorphingPlayerView: View {
         // between the controls; the HStack is not an accessibility element of
         // its own, and `.isButton` on a container propagates to the five child
         // buttons that already carry their own labels and traits.
-        // accesslint:disable A11Y.SWIFTUI.MISSING_TRAITS
         HStack(spacing: 12) {
             // Close — presents the "Stop Playback?" confirmation rather than
             // stopping instantly, since closing tears the session down.
@@ -1264,7 +1255,6 @@ struct AudiobookMorphingPlayerView: View {
         // Tap anywhere else / pull up on the bar → expand.
         .contentShape(Rectangle())
         .onTapGesture { expand() }
-        // accesslint:enable A11Y.SWIFTUI.MISSING_TRAITS
         .gesture(expandDrag)
         .alert(Strings.Generic.stopPlaybackTitle, isPresented: $showStopConfirmation) {
             Button(Strings.Generic.stopPlaybackCancel, role: .cancel) { }

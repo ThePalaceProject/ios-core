@@ -728,6 +728,50 @@ final class BookCoverStoreTests: XCTestCase {
         XCTAssertEqual(limited.imageByteCount, 0)
     }
 
+    /// A cover fetch that fails falls back to the thumbnail, so one image can
+    /// fill both slots; its decoded bytes count once.
+    func testImageByteCount_sameImageAsCoverAndThumbnail_countsItOnce() async {
+        let limited = makeLimitedStore(byteLimit: .max, keepRecent: 0)
+        let book = Self.makeBook("same-image", cache: CountingCache(), store: limited)
+        await settle()
+        let image = solidImage(width: 10, height: 10)
+
+        book.thumbnailImage = image
+        book.coverImage = image
+
+        XCTAssertEqual(limited.imageByteCount, image.decodedBytes)
+    }
+
+    /// Two UIImage objects that wrap one CGImage share one decoded buffer, so
+    /// the buffer counts once.
+    func testImageByteCount_coverAndThumbnailWrapOneCGImage_countsItOnce() async throws {
+        let limited = makeLimitedStore(byteLimit: .max, keepRecent: 0)
+        let book = Self.makeBook("same-cgimage", cache: CountingCache(), store: limited)
+        await settle()
+        let thumbnail = solidImage(width: 10, height: 10)
+        let cover = UIImage(cgImage: try XCTUnwrap(thumbnail.cgImage))
+
+        book.thumbnailImage = thumbnail
+        book.coverImage = cover
+
+        XCTAssertEqual(limited.imageByteCount, thumbnail.decodedBytes)
+        XCTAssertNotIdentical(cover, thumbnail, "precondition: two UIImage objects")
+    }
+
+    /// A distinct cover and thumbnail both count.
+    func testImageByteCount_distinctCoverAndThumbnail_addsBoth() async {
+        let limited = makeLimitedStore(byteLimit: .max, keepRecent: 0)
+        let book = Self.makeBook("two-images", cache: CountingCache(), store: limited)
+        await settle()
+        let cover = solidImage(width: 20, height: 20)
+        let thumbnail = solidImage(width: 10, height: 10)
+
+        book.thumbnailImage = thumbnail
+        book.coverImage = cover
+
+        XCTAssertEqual(limited.imageByteCount, cover.decodedBytes + thumbnail.decodedBytes)
+    }
+
     private func makeLimitedStore(byteLimit: Int, keepRecent: Int) -> BookCoverStore {
         let extractor = extractor!
         return BookCoverStore(

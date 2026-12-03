@@ -11,6 +11,7 @@
 //
 
 import XCTest
+import PalaceCatalog
 import PalaceBookModel
 import PalaceBookRegistry
 @testable import Palace
@@ -82,60 +83,44 @@ final class DRMAdversarialTests: XCTestCase {
 
     // MARK: - Adobe DRM: on-demand activation at download fulfillment time
 
+    /// A downloaded Adobe ACSM must pass through device activation before it is
+    /// fulfilled, and fulfillment must use the IDs of the account the dispatcher was given.
     func testAdobe_fulfillmentPath_callsEnsureDeviceActivated() async throws {
         #if FEATURE_DRM_CONNECTOR
-        // The download completion handler for .adobe rights must call
-        // ensureDeviceActivated() BEFORE calling fulfill(withACSMData:).
-        // This test validates the code path exists by checking that, with
-        // no DRM authorization (no userID/deviceID/licensor) on the live
-        // user account, ensureDeviceActivated throws a typed `PalaceError.drm`
-        // rather than silently succeeding — proving the activation gate is
-        // wired and that callers can react to the failure.
+        let account = TPPUserAccountMock()
+        account.setUserID("adobe-user-1")
+        account.setDeviceID("adobe-device-1")
+        let fixture = try AdobeDispatchFixture(account: account, activationError: nil)
+        defer { fixture.cleanUp() }
 
-        // `AdobeDRMService.shared` resolves its credentials through the
-        // singleton, so there is no seam to pass a stub account through and
-        // the live keychain decides whether "not activated" holds. On a
-        // simulator that has signed in to an Adobe library it does not, so
-        // asserting these credentials are nil asserts a property of the
-        // machine rather than of the code. Read the activation state instead
-        // and use it only to tell a legitimately activated device from a
-        // regression in the gate.
-        let liveAccount = AppContainer.production().accountsManager.currentUserAccount
-        let deviceIsActivated = liveAccount.licensor != nil && liveAccount.userID != nil
+        await fixture.dispatchAdobeAndAwaitTerminalCall()
 
-        // Direct await — replaces the prior fire-and-forget Task whose
-        // assertions never reached XCTest. The outcome is captured rather
-        // than asserted inside the `catch`, so that skipping an activated
-        // device cannot be swallowed by this method's own error handling.
-        var thrownError: Error?
-        do {
-            try await AdobeDRMService.shared.ensureDeviceActivated()
-        } catch {
-            thrownError = error
+        XCTAssertEqual(fixture.adobe.calls, [
+            .activate(licensorGracePeriod: 0),
+            .fulfill(acsm: fixture.acsmData, tag: fixture.book.identifier,
+                     userID: "adobe-user-1", deviceID: "adobe-device-1")
+        ], "activation must run, without a licensor wait, before the ACSM is fulfilled")
+        XCTAssertTrue(fixture.delegate.alertErrors.isEmpty)
+        #else
+        throw XCTSkip("FEATURE_DRM_CONNECTOR disabled — Adobe DRM not linkable in this build.")
+        #endif
+    }
+
+    /// When activation fails (for example, no Adobe licensor for the account), the
+    /// ACSM is never fulfilled; the book is marked failed and the typed error reaches the alert.
+    func testAdobe_fulfillmentPath_whenActivationFails_failsDownloadWithoutFulfilling() async throws {
+        #if FEATURE_DRM_CONNECTOR
+        let fixture = try AdobeDispatchFixture(account: TPPUserAccountMock(),
+                                               activationError: PalaceError.drm(.noActivation))
+        defer { fixture.cleanUp() }
+
+        await fixture.dispatchAdobeAndAwaitTerminalCall()
+
+        XCTAssertEqual(fixture.adobe.calls, [.activate(licensorGracePeriod: 0)])
+        XCTAssertEqual(fixture.registry.state(for: fixture.book.identifier), .downloadFailed)
+        guard case .drm(.noActivation)? = fixture.delegate.alertErrors.first as? PalaceError else {
+            return XCTFail("expected PalaceError.drm(.noActivation) at the alert; got \(fixture.delegate.alertErrors)")
         }
-
-        guard let error = thrownError else {
-            // Succeeding is correct on an already-activated device, and a
-            // failure of the activation gate on any other.
-            if deviceIsActivated {
-                throw XCTSkip("Live account is Adobe-activated; the no-activation contract cannot be exercised here.")
-            }
-            XCTFail("ensureDeviceActivated must throw when no licensor / no DRM cert is available")
-            return
-        }
-
-        guard let palaceError = error as? PalaceError, case .drm(let drmError) = palaceError else {
-            XCTFail("Expected PalaceError.drm; got \(type(of: error)): \(error)")
-            return
-        }
-        // `.noActivation` is the contracted failure when licensor or
-        // certificate is missing; `.authenticationFailed` is the RMSDK
-        // callback failure if a partial cert path completes. Either is
-        // acceptable evidence that the activation gate ran.
-        XCTAssertTrue(
-            drmError == .noActivation || drmError == .authenticationFailed,
-            "Expected DRMError.noActivation or .authenticationFailed; got \(drmError)"
-        )
         #else
         throw XCTSkip("FEATURE_DRM_CONNECTOR disabled — Adobe DRM not linkable in this build.")
         #endif
@@ -193,5 +178,136 @@ private final class NoAuthorizationDelegateSpy: AdobeDRMHandlerDelegate {
         bookRegistry.setState(.downloadSuccessful, for: book.identifier)
     }
     func handleAdobeDownloadProgress(_ progress: Double, for tag: String) { calls.append("handleAdobeDownloadProgress") }
+}
+#endif
+
+#if FEATURE_DRM_CONNECTOR
+/// Stands in for the Adobe service so the dispatcher's activation and fulfillment
+/// calls are recorded without reaching RMSDK or the live account in the keychain.
+private final class AdobeActivationSpy: AdobeDRMService, @unchecked Sendable {
+    enum Call: Equatable {
+        case activate(licensorGracePeriod: TimeInterval)
+        case fulfill(acsm: Data, tag: String, userID: String?, deviceID: String?)
+    }
+
+    private let callLock = NSLock()
+    private var recorded: [Call] = []
+    private let activationError: Error?
+    private let terminalCall: TerminalCallLatch
+
+    var calls: [Call] { callLock.withLock { recorded } }
+
+    init(activationError: Error?, terminalCall: TerminalCallLatch) {
+        self.activationError = activationError
+        self.terminalCall = terminalCall
+        super.init(activationCoordinator: AdobeActivationCoordinator())
+    }
+
+    override func ensureDeviceActivated(licensorGracePeriod: TimeInterval = 0) async throws {
+        callLock.withLock { recorded.append(.activate(licensorGracePeriod: licensorGracePeriod)) }
+        if let activationError { throw activationError }
+    }
+
+    override func fulfill(withACSMData acsmData: Data, tag: String, userID: String?, deviceID: String?) {
+        callLock.withLock { recorded.append(.fulfill(acsm: acsmData, tag: tag, userID: userID, deviceID: deviceID)) }
+        terminalCall.signal()
+    }
+}
+
+private final class AlertRecordingDispatchDelegate: RightsManagementDispatcherDelegate {
+    private(set) var alertErrors: [Error?] = []
+    private let terminalCall: TerminalCallLatch
+
+    init(terminalCall: TerminalCallLatch) {
+        self.terminalCall = terminalCall
+    }
+
+    func logBookDownloadFailure(_ book: TPPBook, reason: String, downloadTask: URLSessionTask, metadata: [String: Any]?) {}
+    func fulfillLCPLicense(fileUrl: URL, forBook book: TPPBook, downloadTask: URLSessionDownloadTask) {}
+    func failDownloadWithAlert(for book: TPPBook, withMessage message: String?) {}
+    func alertForProblemDocument(_ problemDoc: TPPProblemDocument?, error: Error?, book: TPPBook) {
+        alertErrors.append(error)
+        terminalCall.signal()
+    }
+}
+
+/// A dispatcher wired only to fakes, plus a non-PDF ACSM on disk for the `.adobe` arm.
+@MainActor
+private struct AdobeDispatchFixture {
+    let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+    let registry = TPPBookRegistryMock()
+    let terminalCall = TerminalCallLatch()
+    let adobe: AdobeActivationSpy
+    let delegate: AlertRecordingDispatchDelegate
+    let acsmData = Data("<fulfillmentToken><dc:format>application/epub+zip</dc:format></fulfillmentToken>".utf8)
+    let acsmURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("drm-adversarial-\(UUID().uuidString).acsm")
+    let dispatcher: RightsManagementDispatcher
+
+    init(account: TPPUserAccountMock, activationError: Error?) throws {
+        adobe = AdobeActivationSpy(activationError: activationError, terminalCall: terminalCall)
+        delegate = AlertRecordingDispatchDelegate(terminalCall: terminalCall)
+        try acsmData.write(to: acsmURL)
+        registry.addBook(book, state: .downloading)
+        dispatcher = RightsManagementDispatcher(
+            stateManager: DownloadStateManager(),
+            fileOps: NoFileOps(),
+            bookRegistry: registry,
+            userAccountProvider: { account },
+            adobeDRMService: adobe
+        )
+        dispatcher.delegate = delegate
+    }
+
+    /// Dispatches the `.adobe` arm, then joins the activation Task it starts. That
+    /// Task ends in exactly one terminal call (`fulfill` or the alert), so no deadline is needed.
+    func dispatchAdobeAndAwaitTerminalCall() async {
+        _ = await dispatcher.dispatch(
+            book: book,
+            task: URLSession(configuration: .ephemeral).downloadTask(with: acsmURL),
+            location: acsmURL,
+            session: URLSession(configuration: .ephemeral),
+            rights: .adobe,
+            failureError: nil
+        )
+        await terminalCall.wait()
+    }
+
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: acsmURL)
+    }
+}
+
+/// One-shot join: `wait()` returns once `signal()` has been called, before or after the wait starts.
+private final class TerminalCallLatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var signalled = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func signal() {
+        let pending: CheckedContinuation<Void, Never>? = lock.withLock {
+            guard !signalled else { return nil }
+            signalled = true
+            defer { waiter = nil }
+            return waiter
+        }
+        pending?.resume()
+    }
+
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let alreadySignalled = lock.withLock {
+                if signalled { return true }
+                waiter = continuation
+                return false
+            }
+            if alreadySignalled { continuation.resume() }
+        }
+    }
+}
+
+private final class NoFileOps: BackgroundDownloadFileOps {
+    func replaceBook(_ book: TPPBook, withFileAtURL sourceLocation: URL, forDownloadTask downloadTask: URLSessionDownloadTask) -> Bool { false }
+    func moveFile(at sourceLocation: URL, toDestinationForBook book: TPPBook, forDownloadTask downloadTask: URLSessionDownloadTask) -> Bool { false }
 }
 #endif

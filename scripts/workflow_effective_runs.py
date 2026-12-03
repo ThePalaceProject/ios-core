@@ -186,7 +186,7 @@ def _ineffective_job_spans(lines):
         # mapping, comments included, so a `# ----` banner above a job switched
         # job-scope detection off for every job after it and reported a
         # `continue-on-error: true` job's steps as enforcement. That banner shape
-        # is this repo's own (ledger.yml:712).
+        # occurred in this repo's workflows.
         #
         # This is one of four loops that skip via `_skippable`; see its
         # docstring for why the predicate is shared rather than repeated.
@@ -220,10 +220,10 @@ def _ineffective_job_spans(lines):
                     stripped = lines[j].strip()
                     # A comment carries no structure. A column-0 comment INSIDE a
                     # job would otherwise truncate its span and hand back the
-                    # steps below as effective — and that shape is live in this
-                    # repo — ledger.yml carries a column-zero comment a line past a
-                    # job's content. Measured, that one is a NEAR-MISS, not an
-                    # instance: skipping comments changes output for 0 of the 16
+                    # steps below as effective. A workflow in this repo has
+                    # carried a column-zero comment a line past a job's content.
+                    # Measured, that one was a NEAR-MISS, not an instance:
+                    # skipping comments changed output for 0 of the 16
                     # workflows. The shape is reachable, not currently reached.
                     if _skippable(stripped):
                         continue
