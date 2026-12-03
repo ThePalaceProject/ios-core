@@ -68,6 +68,10 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     private let settings: TPPSettings
     private let userAccountPublisher: UserAccountPublisher
     private let drmAuthorizerProvider: () -> TPPDRMAuthorizing?
+    /// The age check behind the Age Verification row; defaults to the manager's.
+    private let ageCheck: TPPAgeCheckVerifying
+    /// Removes a library's downloads and shelf after an under-age answer.
+    private let resetLibraryContent: (String) -> Void
     /// Source of the credential snapshot read by `accountDidChange()` and init.
     /// Defaults to the live keychain-backed path
     /// (`accountsManager.userAccount(for:).credentialSnapshot()`); injectable so
@@ -161,9 +165,16 @@ class AccountDetailViewModel: NSObject, ObservableObject {
         drmAuthorizerProvider: @escaping () -> TPPDRMAuthorizing?,
         credentialSnapshotProvider: ((String) -> TPPUserAccount.CredentialSnapshot)? = nil,
         signInRedirects: AnyPublisher<URL, Never> = Empty().eraseToAnyPublisher(),
-        appNetwork: SignInAppNetworking
+        appNetwork: SignInAppNetworking,
+        ageCheck: TPPAgeCheckVerifying? = nil,
+        resetLibraryContent: ((String) -> Void)? = nil
     ) {
         self.libraryAccountID = libraryAccountID
+        self.ageCheck = ageCheck ?? accountsManager.ageCheck
+        self.resetLibraryContent = resetLibraryContent ?? { [downloadCenter, bookRegistry] uuid in
+            downloadCenter.reset(uuid)
+            (bookRegistry as? TPPBookRegistry)?.reset(uuid)
+        }
         self.accountsManager = accountsManager
         self.bookRegistry = bookRegistry
         self.downloadCenter = downloadCenter
@@ -555,20 +566,24 @@ class AccountDetailViewModel: NSObject, ObservableObject {
     func performAgeCheck() {
         guard let account = selectedAccount else { return }
 
-        accountsManager.ageCheck.verifyCurrentAccountAgeRequirement(
+        ageCheck.checkCurrentAccountAge(
             userAccountProvider: selectedUserAccount,
-            currentLibraryAccountProvider: businessLogic
-        ) { [weak self] aboveAgeLimit in
-            Task { @MainActor in
-                account.details?.userAboveAgeLimit = aboveAgeLimit
-                if !aboveAgeLimit {
-                    self?.downloadCenter.reset(account.uuid)
-                    (self?.bookRegistry as? TPPBookRegistry)?.reset(account.uuid)
+            currentLibraryAccountProvider: businessLogic,
+            outcome: { [weak self] outcome in
+                Task { @MainActor in
+                    // Closing the sheet is not an answer: keep the patron's
+                    // downloads and shelf, and leave the row unverified.
+                    guard outcome != .dismissed else { return }
+                    let aboveAgeLimit = outcome == .aboveAgeLimit
+                    account.details?.userAboveAgeLimit = aboveAgeLimit
+                    if !aboveAgeLimit {
+                        self?.resetLibraryContent(account.uuid)
+                    }
+                    self?.setupTableData()
+                    self?.accountsManager.requestCurrentLibraryRefresh()
                 }
-                self?.setupTableData()
-                self?.accountsManager.requestCurrentLibraryRefresh()
             }
-        }
+        )
     }
 
     func selectAuthMethod(_ auth: AccountDetails.Authentication) {
