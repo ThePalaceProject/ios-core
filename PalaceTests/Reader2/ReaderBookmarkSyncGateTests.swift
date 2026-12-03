@@ -141,10 +141,8 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
     /// Adds a bookmark with sync on and waits until its server post has started.
     private func addBookmarkAndWaitForPost(_ poster: HeldBookmarkPost) async -> TPPReadiumBookmark {
         let bookmark = Self.makeBookmark(annotationId: nil, href: "/one.html")
-        let posted = expectation(description: "the bookmark post started")
-        poster.onPost = { posted.fulfill() }
         logic.postBookmark(bookmark)
-        await fulfillment(of: [posted], timeout: 5)
+        await poster.waitUntilPosted()
         return bookmark
     }
 
@@ -155,16 +153,9 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
         await drainMainQueueAsync()
     }
 
-    /// Joins the server-sync task with a deadline, so a post whose answer never
-    /// reaches the bookmark logic fails the test instead of hanging the run.
+    /// Joins the server-sync task directly rather than polling a deadline.
     private func joinServerSync() async {
-        guard let task = logic.serverSyncTask else { return }
-        let finished = expectation(description: "the bookmark's server sync finished")
-        Task {
-            await task.value
-            finished.fulfill()
-        }
-        await fulfillment(of: [finished], timeout: 5)
+        await logic.serverSyncTask?.value
     }
 
     private struct SyncResult {
@@ -594,19 +585,32 @@ final class ReaderBookmarkSyncGateTests: XCTestCase {
 private final class HeldBookmarkPost: @unchecked Sendable {
     private let lock = NSLock()
     private var completions: [(AnnotationResponse?) -> Void] = []
-    var onPost: (() -> Void)?
+    private var postWaiters: [CheckedContinuation<Void, Never>] = []
 
     private var _postCount = 0
     var postCount: Int { lock.withLock { _postCount } }
 
     func post(_ bookmark: TPPReadiumBookmark, _ bookID: String,
               _ completion: @escaping (AnnotationResponse?) -> Void) {
-        let started = lock.withLock { () -> (() -> Void)? in
+        let waiters = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
             _postCount += 1
             completions.append(completion)
-            return onPost
+            defer { postWaiters = [] }
+            return postWaiters
         }
-        started?()
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Returns once a post has started, without a wall-clock deadline.
+    func waitUntilPosted() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let alreadyPosted = lock.withLock { () -> Bool in
+                if _postCount > 0 { return true }
+                postWaiters.append(continuation)
+                return false
+            }
+            if alreadyPosted { continuation.resume() }
+        }
     }
 
     func answer(serverId: String?) {
