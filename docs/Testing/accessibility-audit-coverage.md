@@ -1,6 +1,6 @@
 # Accessibility audit coverage
 
-**Status:** as built · **Updated:** 2026-12-02
+**Status:** as built · **Updated:** 2026-12-03
 
 This page lists which tool covers which accessibility check, and how the
 runtime audit and its baseline work.
@@ -10,7 +10,8 @@ runtime audit and its baseline work.
 | Capability | Tool | Status |
 |---|---|---|
 | Missing `.accessibilityLabel` / `.accessibilityIdentifier` on changed UI files (static) | `scripts/verify-pr.sh` a11y gate | active, blocks |
-| New fixed font sizes in app code | `scripts/check-fixed-font-size.py` (pre-commit, `verify-pr.sh`, Tooling Checks) | active, blocks added lines |
+| New fixed font sizes, untitled screens and animations that ignore Reduce Motion in app code | `scripts/check-fixed-font-size.py` (pre-commit, `verify-pr.sh`, Tooling Checks) | active, blocks added lines |
+| An accessibility label, hint or identifier deleted with no replacement in the same file (or the same value moved to another file) | `scripts/check-fixed-font-size.py`, same places | active, blocks removed lines |
 | What a screen change checked for accessibility | `Accessibility:` line in the PR template, required by `scripts/check-pr-hygiene.py` | active |
 | Static WCAG 2.1 AA analysis of Swift sources | (none) | **GAP** — the CI lane that ran an external static analyzer was removed from this repository on 2026-12-02 |
 | Contrast / white-on-white, light **and** dark | simdrive `visual_checks` (vision review, both appearances) | **active** — caught the PP-4168 dark-mode contrast bug |

@@ -482,6 +482,47 @@ fi
 git rm -q --cached Palace/Pushed.swift
 rm -f Palace/Pushed.swift
 
+# --- Assert 13c: the same check blocks a commit that deletes an accessibility ---
+# label and sets none again, and clears when the label is reworded instead.
+cat > Palace/Labeled.swift <<'EOF2'
+import SwiftUI
+struct Labeled: View {
+    var body: some View {
+        Image("cover")
+            .accessibilityLabel(Text("Book cover"))
+            .navigationTitle("Cover")
+    }
+}
+EOF2
+git add Palace/Labeled.swift
+git -c user.email=t@t -c user.name=t commit -q -m "labeled view" -- Palace/Labeled.swift
+sed -i.bak '/accessibilityLabel/d' Palace/Labeled.swift && rm -f Palace/Labeled.swift.bak
+git add Palace/Labeled.swift
+set +e
+RL_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+RL_EXIT=$?
+set -e
+if [ "$RL_EXIT" -eq 0 ] || ! echo "$RL_OUT" | grep -q "FIXED_FONT_SIZE" \
+   || ! echo "$RL_OUT" | grep -q "Palace/Labeled.swift:5: removed accessibility label"; then
+  echo "FAIL: a deleted accessibility label did not block (exit $RL_EXIT)"
+  echo "$RL_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git checkout -q HEAD -- Palace/Labeled.swift
+sed -i.bak 's/Text("Book cover")/Text("Cover of the book")/' Palace/Labeled.swift && rm -f Palace/Labeled.swift.bak
+git add Palace/Labeled.swift
+set +e
+RL_CLEAN_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+RL_CLEAN_EXIT=$?
+set -e
+if [ "$RL_CLEAN_EXIT" -ne 0 ] || echo "$RL_CLEAN_OUT" | grep -q "removed accessibility"; then
+  echo "FAIL: a reworded accessibility label spuriously blocked (exit $RL_CLEAN_EXIT)"
+  echo "$RL_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git rm -q -f Palace/Labeled.swift
+git -c user.email=t@t -c user.name=t commit -q -m "drop labeled view" -- Palace/Labeled.swift
+
 # --- Assert 11: FORMATTER_IN_FUNCTION blocks a date formatter built inside a ---
 # function body, and clears when the formatter moves to a configured-
 # once static.

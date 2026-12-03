@@ -1056,7 +1056,7 @@ elif [ -f scripts/check-fixed-font-size.py ]; then
   FF_OUT=$(python3 scripts/check-fixed-font-size.py --base "$BASE" --quiet 2>&1)
   FF_RC=$?
   if [ "$FF_RC" -eq 0 ]; then
-    record "fixed_font_size" "pass" "No new fixed font sizes, untitled screens or unguarded animations on changed lines"
+    record "fixed_font_size" "pass" "No new fixed font sizes, untitled screens, unguarded animations or removed accessibility labels on changed lines"
   else
     record "fixed_font_size" "fail" "$(printf '%s\n' "$FF_OUT" | sed -n '1p')"
   fi

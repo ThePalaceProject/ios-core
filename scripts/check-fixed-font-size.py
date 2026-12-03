@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Block new accessibility regressions in app code under Palace/.
 
-Three rules, each on added lines only:
+Three rules on added lines, and one on removed lines:
 
 fixed font size: a font built with a point size (`.system(size:)`,
   `UIFont(name:size:)`, `UIFont.systemFont(ofSize:)` and its bold, italic and
@@ -31,6 +31,13 @@ reduce motion: a new `withAnimation`, `.animation(...)` (other than `nil` or
   type is the outermost type around the call, with its extensions in the same
   file. `.accessibleAnimation(_:value:)` and `withAccessibleAnimation` already
   check the setting and are not matched.
+removed accessibility: a diff that deletes `.accessibilityLabel`,
+  `.accessibilityHint` or `.accessibilityIdentifier` (or the UIKit property)
+  must set the same kind again in that file, or move the same value to another
+  file in the diff. An added `.accessibilityHidden(true)` in the file covers
+  every removed label and hint there, and an added
+  `// a11y-check: removed-label: <reason>` covers every removal in its file.
+  The finding names the line in the base version.
 
   check-fixed-font-size.py               # list every finding in the tree (exit 0)
   check-fixed-font-size.py --diff FILE   # fail on lines a unified diff adds
@@ -487,6 +494,103 @@ def scan_motion(src: Source, only: set[int] | None) -> list[str]:
     return [f for _, f in sorted(set(findings))]
 
 
+# --- removed accessibility --------------------------------------------------
+# VoiceOver and UI tests find a control by its label, hint and identifier. The
+# rule pairs each removed one with an added one of the same kind in the same
+# file (a reworded label, a modifier moved within the view); a removed label or
+# hint is also covered by an added `.accessibilityHidden(true)` there (the
+# element no longer needs a name). Then it pairs with an added one in another file of
+# the diff (a view moved or extracted) that has the same argument, or the same
+# qualified name before the argument list (`Strings.Generic.timeElapsedLabel(...)`
+# called with a renamed variable). What is left was deleted. Diff and base modes
+# only; a deleted file is skipped.
+A11Y_ATTR = re.compile(
+    r"(?:\.|\b)accessibility(Label|Hint|Identifier)\s*(?:\(|=(?!=))"
+    r"|\bsetAccessibility(Label|Hint|Identifier)\s*:")
+A11Y_HIDDEN = re.compile(r"\.accessibilityHidden\(\s*true\s*\)|\bisAccessibilityElement\s*=\s*false\b")
+A11Y_REMOVAL_ESCAPE = re.compile(r"//\s*a11y-check\s*:\s*removed-label\s*:\s*\S")
+QUALIFIED_HEAD = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
+
+
+def a11y_attrs(line: str) -> list[tuple[str, str]]:
+    """(kind, normalized argument text) for each label, hint or identifier set on a
+    line, plus ("hidden", "") for an element hidden from VoiceOver."""
+    code = line.split("//", 1)[0] if not line.lstrip().startswith("*") else ""
+    out = []
+    for m in A11Y_ATTR.finditer(code):
+        kind = (m.group(1) or m.group(2)).lower()
+        out.append((kind, re.sub(r"\s+", "", code[m.end():])))
+    out += [("hidden", "") for _ in A11Y_HIDDEN.finditer(code)]
+    return out
+
+
+def _head(arg: str) -> str | None:
+    m = QUALIFIED_HEAD.match(arg)
+    return m.group(0) if m else None
+
+
+def removed_a11y_findings(diff_text: str) -> list[str]:
+    removed: list[tuple[str, int, str, str, str]] = []   # (rel, old line, kind, arg, text)
+    added: dict[str, list[tuple[str, str]]] = {}         # rel -> [(kind, arg)]
+    escaped: set[str] = set()
+    old_path = new_path = None
+    old_line = new_line = 0
+    for raw in diff_text.splitlines():
+        if raw.startswith("--- "):
+            p = raw[4:].strip()
+            old_path = p[2:] if p.startswith("a/") else None
+            continue
+        if raw.startswith("+++ "):
+            p = raw[4:].strip()
+            new_path = p[2:] if p.startswith("b/") else None
+            continue
+        if raw.startswith("@@"):
+            m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", raw)
+            old_line, new_line = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+            continue
+        if raw.startswith("-"):
+            if old_path and new_path and in_scope(old_path):
+                for kind, arg in a11y_attrs(raw[1:]):
+                    if kind != "hidden":
+                        removed.append((new_path, old_line, kind, arg, raw[1:].strip()))
+            old_line += 1
+        elif raw.startswith("+"):
+            if new_path and in_scope(new_path):
+                if A11Y_REMOVAL_ESCAPE.search(raw):
+                    escaped.add(new_path)
+                added.setdefault(new_path, []).extend(a11y_attrs(raw[1:]))
+            new_line += 1
+        elif raw.startswith(" "):
+            old_line += 1
+            new_line += 1
+    left = []
+    for rel, ln, kind, arg, text in removed:
+        same = added.get(rel, [])
+        hit = next((i for i, a in enumerate(same) if a[0] == kind), None)
+        if hit is not None:
+            same.pop(hit)
+        elif kind in ("label", "hint") and any(a[0] == "hidden" for a in same):
+            pass  # one hidden element needs neither its label nor its hint
+        else:
+            left.append((rel, ln, kind, arg, text))
+    findings = []
+    for rel, ln, kind, arg, text in left:
+        moved = next(((r, i) for r, items in added.items() for i, a in enumerate(items)
+                      if a == (kind, arg)), None)
+        head = _head(arg)
+        if moved is None and head:
+            moved = next(((r, i) for r, items in added.items() for i, a in enumerate(items)
+                          if a[0] == kind and _head(a[1]) == head), None)
+        if moved is not None:
+            added[moved[0]].pop(moved[1])
+            continue
+        if rel in escaped:
+            continue
+        findings.append(f"{rel}:{ln}: removed accessibility {kind}: {text[:80]} "
+                        "(line number in the base version)")
+    return findings
+
+
 def in_scope(rel: str) -> bool:
     p = Path(rel)
     return (len(p.parts) > 1 and p.parts[0] == ROOT_DIR and p.suffix in EXTENSIONS
@@ -652,21 +756,33 @@ def main(argv=None) -> int:
     for rel, lines in sorted(changed.items()):
         if in_scope(rel) and (lines is None or lines):
             findings += scan_file(root, rel, lines, tree)
+    # An untracked new file is wholly added; it may hold a label moved out of
+    # an edited view, so the removal rule sees its lines too.
+    for rel in untracked:
+        text = read(root, rel) if in_scope(rel) else None
+        if text:
+            lines = text.splitlines()
+            diff_text += (f"\n--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,{len(lines)} @@\n"
+                          + "".join(f"+{line}\n" for line in lines))
+    findings += removed_a11y_findings(diff_text)
 
     for f in findings:
         print(f)
     if findings:
         if not args.quiet:
-            print(f"check-fixed-font-size: new findings: {_counts(findings)}. Fixed font size: "
+            removed = sum(1 for f in findings if ": removed accessibility " in f)
+            print(f"check-fixed-font-size: new findings: {_counts(findings)}, {removed} removed "
+                  "accessibility label(s), hint(s) or identifier(s). Fixed font size: "
                   "use a text style, @ScaledMetric or UIFontMetrics, or add "
                   "`// fixed-font-size: <reason>`. Screen title: set .navigationTitle or "
                   "title. Reduce motion: use .accessibleAnimation / withAccessibleAnimation "
-                  "or read accessibilityReduceMotion. Otherwise add "
-                  "`// a11y-check: <screen-title|reduce-motion>: <reason>`.")
+                  "or read accessibilityReduceMotion. Removed accessibility label, hint or "
+                  "identifier: set it again on the view. Otherwise add "
+                  "`// a11y-check: <screen-title|reduce-motion|removed-label>: <reason>`.")
         return 1
     if not args.quiet:
-        print("check-fixed-font-size: no new fixed font sizes, untitled screens or "
-              "unguarded animations")
+        print("check-fixed-font-size: no new fixed font sizes, untitled screens, "
+              "unguarded animations or removed accessibility labels")
     return 0
 
 
