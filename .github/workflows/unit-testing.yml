@@ -1067,11 +1067,18 @@ jobs:
   # that did not pass still uploads its map, marked suite_passed=false; the
   # changes job reads maps only from passed runs. A cancelled run builds none.
   # Not a required check, and no pull request runs it.
+  #
+  # continue-on-error at job level: a map that fails to build must not turn
+  # the run red, because the selection audit and the nightly history read the
+  # run's conclusion as the tests' result. The last step says in the run
+  # summary that no map was built; the selector then has no new map and every
+  # app change runs the full suite.
   coverage-map:
     needs: [build, test, build-and-test]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1121,6 +1128,12 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           overwrite: true
+
+      - name: Say that no map was built
+        if: ${{ failure() }}
+        run: |
+          echo "::warning title=No coverage map::this run built no test-coverage-map; app changes run the full suite until a later run builds one"
+          echo "No coverage map was built in this run; an earlier step above says why. The run's conclusion reflects the tests only." >> "$GITHUB_STEP_SUMMARY"
 
   # Merges the shard bundles and produces the same reports, PR comment and
   # artifacts the single job did, and enforces the coverage floors, which
