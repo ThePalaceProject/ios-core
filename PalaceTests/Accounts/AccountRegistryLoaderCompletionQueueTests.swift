@@ -235,6 +235,77 @@ final class AccountRegistryLoaderCompletionQueueTests: PalaceWiringTestCase {
         ))
     }
 
+    // MARK: - Loading-handler dedupe
+
+    /// A second caller that registers while the first load's handlers are being
+    /// called must not be dropped: it is either called or starts its own load.
+    @MainActor
+    func testCallAndClear_WhenCallerRegistersDuringClear_SecondHandlerRuns() {
+        let loader = makeLoader(store: AccountRegistryStore<Account>())
+        var calls: [String] = []
+        XCTAssertFalse(loader.addLoadingHandler(for: "h") { _ in calls.append("first") })
+        var secondStartsLoad: Bool?
+        var interleaved = false
+        loader._afterLoadingHandlersReadForTesting = {
+            guard !interleaved else { return }
+            interleaved = true
+            secondStartsLoad = !loader.addLoadingHandler(for: "h") { _ in calls.append("second") }
+        }
+
+        loader.callAndClearLoadingHandlers(for: "h", true)
+        loader._afterLoadingHandlersReadForTesting = nil
+        if secondStartsLoad == true {
+            loader.callAndClearLoadingHandlers(for: "h", true)
+        }
+
+        XCTAssertTrue(interleaved, "premise: the second caller registered during the clear")
+        XCTAssertEqual(calls, ["first", "second"])
+    }
+
+    /// Two callers that check for a running load at the same moment start one
+    /// load, and both handlers run when it finishes.
+    @MainActor
+    func testAddLoadingHandler_WhenTwoCallersCheckTogether_StartsOneLoadAndKeepsBothHandlers() {
+        let loader = makeLoader(store: AccountRegistryStore<Account>())
+        var calls: [String] = []
+        var secondStartsLoad: Bool?
+        var interleaved = false
+        loader._afterLoadingHandlersReadForTesting = {
+            guard !interleaved else { return }
+            interleaved = true
+            secondStartsLoad = !loader.addLoadingHandler(for: "h") { _ in calls.append("second") }
+        }
+
+        let firstStartsLoad = !loader.addLoadingHandler(for: "h") { _ in calls.append("first") }
+        loader._afterLoadingHandlersReadForTesting = nil
+        loader.callAndClearLoadingHandlers(for: "h", true)
+
+        XCTAssertEqual([firstStartsLoad, secondStartsLoad], [true, false], "exactly one caller starts the load")
+        XCTAssertEqual(Set(calls), ["first", "second"])
+        XCTAssertEqual(calls.count, 2)
+    }
+
+    /// A load cancelled after its first-page request completes its handlers
+    /// with false, so a later load for the same feed is not left waiting on it.
+    func testLoadCatalogs_WhenCancelledDuringFirstPage_CompletesFalseAndFreesTheFeed() async throws {
+        let fetcher = GatedFetcher()
+        let loader = makeLoader(store: AccountRegistryStore<Account>())
+        loader.crawlerFetcher = fetcher
+        let recorder = CompletionRecorder()
+
+        loader.loadCatalogs { @Sendable success in
+            recorder.record(success: success, onMain: Thread.isMainThread)
+        }
+        await fetcher.waitUntilEntered()
+        loader.cancelBackgroundWork()
+        fetcher.open()
+        await loader._awaitCatalogLoadForTesting()
+        await drainMainQueue()
+
+        XCTAssertEqual(recorder.success, false)
+        XCTAssertEqual(recorder.onMain, true)
+    }
+
     private func makeLoader(
         store: AccountRegistryStore<Account>,
         cache: any AccountRegistryCaching = FixedRegistryCache(data: nil),
@@ -305,6 +376,54 @@ private struct NoBundledSnapshot: BundleResourceResolving {
 private struct FailingFetcher: CrawlerNetworkFetching {
     func fetchData(from url: URL) async throws -> (Data, HTTPURLResponse?) {
         throw URLError(.notConnectedToInternet)
+    }
+}
+
+/// Holds the first-page request until the test opens it, then fails it.
+/// Every access to the stored continuations holds `lock`.
+private final class GatedFetcher: CrawlerNetworkFetching, @unchecked Sendable {
+    private let lock = NSLock()
+    private var entered = false
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var isOpen = false
+    private var gateWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func fetchData(from url: URL) async throws -> (Data, HTTPURLResponse?) {
+        let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
+            entered = true
+            defer { enteredWaiters.removeAll() }
+            return enteredWaiters
+        }
+        waiters.forEach { $0.resume() }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let resumeNow: Bool = lock.withLock {
+                if isOpen { return true }
+                gateWaiters.append(continuation)
+                return false
+            }
+            if resumeNow { continuation.resume() }
+        }
+        throw URLError(.notConnectedToInternet)
+    }
+
+    func waitUntilEntered() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let resumeNow: Bool = lock.withLock {
+                if entered { return true }
+                enteredWaiters.append(continuation)
+                return false
+            }
+            if resumeNow { continuation.resume() }
+        }
+    }
+
+    func open() {
+        let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
+            isOpen = true
+            defer { gateWaiters.removeAll() }
+            return gateWaiters
+        }
+        waiters.forEach { $0.resume() }
     }
 }
 

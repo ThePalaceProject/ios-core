@@ -403,13 +403,24 @@ final class AccountRegistryLoader: @unchecked Sendable {
 
     // MARK: - Loading-completion handler dedupe
 
+    /// Runs after `addLoadingHandler` or `callAndClearLoadingHandlers` has read the
+    /// handler table, outside the queue, so a test can add a second caller at that
+    /// point. Read only under XCTest; set before the load starts.
+    var _afterLoadingHandlersReadForTesting: (() -> Void)?
+
+    private func afterLoadingHandlersRead() {
+        guard Self._isRunningUnderXCTest else { return }
+        _afterLoadingHandlersReadForTesting?()
+    }
+
     /// Adds a completion handler for the given catalog hash, returns true if a load is
     /// already underway.
-    private func addLoadingHandler(for hash: String, _ handler: ((Bool) -> Void)?) -> Bool {
+    func addLoadingHandler(for hash: String, _ handler: ((Bool) -> Void)?) -> Bool {
         var alreadyLoading = false
         loadingHandlersQueue.sync {
             alreadyLoading = loadingCompletionHandlers[hash] != nil
         }
+        afterLoadingHandlersRead()
 
         guard !alreadyLoading else {
             if let h = handler {
@@ -431,11 +442,12 @@ final class AccountRegistryLoader: @unchecked Sendable {
     /// Calls & clears all handlers for the given hash, on the main queue. Callers
     /// (`TPPAccountList`, the developer settings) pass closures formed on the main
     /// actor, and the crawl Tasks reach here from the cooperative pool.
-    private func callAndClearLoadingHandlers(for hash: String, _ success: Bool) {
+    func callAndClearLoadingHandlers(for hash: String, _ success: Bool) {
         var handlers: [(Bool) -> Void] = []
         loadingHandlersQueue.sync {
             handlers = loadingCompletionHandlers[hash] ?? []
         }
+        afterLoadingHandlersRead()
         loadingHandlersQueue.async(flags: .barrier) {
             self.loadingCompletionHandlers[hash] = nil
         }
