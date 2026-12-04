@@ -401,8 +401,8 @@
   "version": 1,
   "volatile": [
     {
-      "element": "Borrow",
-      "reason": "Seen in 1 of 3 local runs; the button is still settling into its borrowed state when the audit runs.",
+      "element": "Borrow|bookDetail.getButton",
+      "reason": "The get button (Borrow label, or its bookDetail.getButton identifier) showed in 1 of 3 runs; it is still settling into its borrowed state when the audit runs.",
       "screen": "book_detail",
       "textSize": "default",
       "type": "contrast"

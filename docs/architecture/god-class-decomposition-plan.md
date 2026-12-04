@@ -386,7 +386,7 @@ Each row names the *verified* code behind both directions (found by search when 
 | `UIApplication.shared` (79) | system | **out of scope by design** — platform shim (triad already exempts platform shims) | wrap only the few testability-relevant uses (badge count, open-URL) behind tiny protocols as touched; no separate effort |
 
 **Explicitly not-yet-mapped (findings, not hidden gaps):**
-1. **The other ~31 declared singletons** below this fan-in tier (e.g. `AdobeDRMService.shared`, `DLNavigator.shared`, sim/debug helpers) are not individually mapped here. Disposition rule: each wave's checklist includes "any `.shared` in files the wave touches gets a container seam or a written exemption." A full 39-row census is a Wave 0 deliverable, not an ADR blocker.
+1. **The other ~31 declared singletons** below this fan-in tier (e.g. `AdobeDRMService.shared`, `ErrorActivityTracker.shared`, sim/debug helpers) are not individually mapped here. Disposition rule: each wave's checklist includes "any `.shared` in files the wave touches gets a container seam or a written exemption." A full 39-row census is a Wave 0 deliverable, not an ADR blocker.
 2. **AppContainer's static lazy caches** are resolved: the sign-in sheet presenter, book cell cache and catalog API/repository are owned per container (`AppContainerOwnedServices`), and the process-lifetime cells are owned by one `ProcessServices` instance per built container (PP-5545).
 3. **`AppContainer.production()` as service locator** (default args in ErrorHandling, Book/UI, Settings, Logging): mapped to the Wave 0 ratchet (count monotone-down) + per-wave cleanup, since each occurrence dies naturally when its file gets constructor injection.
 
