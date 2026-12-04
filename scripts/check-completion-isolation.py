@@ -88,10 +88,15 @@ EXEMPT: dict[str, str] = {
     # TPPSignInBusinessLogic.swift:583 records it. The call site now hops with
     # `Task { @MainActor in }`, so the contract is honoured rather than absent.
     # This is the strongest evidence that this defect class is live in this app.
-    "Palace/Network/TPPNetworkExecutor.swift:executeTokenRefresh":
-        "documented as completing on a background queue; both callers "
-        "(TPPSignInBusinessLogic:579 hops to @MainActor; TPPNetworkExecutor:675 is "
-        "itself non-isolated) handle it.",
+    "Palace/Network/TPPNetworkExecutor+TokenRequest.swift:executeTokenRefresh":
+        "documented as completing on a background queue; it forwards its completion to "
+        "requestToken. Its one production caller, TPPSignInBusinessLogic.getBearerToken, "
+        "hops to the main actor with Task { @MainActor in } before touching UI state.",
+    "Palace/Network/TPPNetworkExecutor+TokenRequest.swift:requestToken":
+        "completes on a background queue. Callers: executeTokenRefresh (forwards its "
+        "caller's completion; see above) and TPPNetworkExecutor.refreshTokenAndResume, "
+        "whose closure is formed inside its own non-isolated Task (TPPNetworkExecutor "
+        "is @unchecked Sendable, not @MainActor) and carries no main-actor isolation.",
     "Palace/Packages/PalaceAuth/Sources/PalaceAuth/TokenRequest.swift:execute":
         "PalaceAuth is a transport package with no main-actor callers; the completion "
         "is consumed by TPPNetworkExecutor, which is not main-actor isolated.",
