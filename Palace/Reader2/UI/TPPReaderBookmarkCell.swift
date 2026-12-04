@@ -4,6 +4,12 @@ import UIKit
     @IBOutlet weak var chapterLabel: UILabel!
     @IBOutlet weak var pageNumberLabel: UILabel!
 
+    override func awakeFromNib() {
+        super.awakeFromNib()
+        chapterLabel?.scaleFontWithTextSize()
+        pageNumberLabel?.scaleFontWithTextSize(.callout)
+    }
+
     /// `.medium` time, not `.short`: `.short` has no seconds, so two bookmarks
     /// saved in the same minute rendered the same subtitle and a patron could
     /// not tell which passage was which.

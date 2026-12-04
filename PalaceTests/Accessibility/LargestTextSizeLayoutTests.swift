@@ -58,6 +58,25 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertGreaterThan(largest.height, 480)
     }
 
+    // MARK: - Storyboard labels
+
+    /// A label with a storyboard point size grows when the text size changes to the largest size.
+    func testStoryboardLabel_WhenTextSizeBecomesLargest_FontGrows() {
+        let label = UILabel()
+        label.font = UIFont(name: "AvenirNext-Medium", size: 17)
+        label.scaleFontWithTextSize()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 200))
+        window.addSubview(label)
+        window.isHidden = false
+
+        window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        XCTAssertGreaterThan(label.font.pointSize, 40)
+        window.isHidden = true
+    }
+
     // MARK: - Layout at the largest size
 
     /// The My Books and book detail button row fits the screen width at the largest text size.
