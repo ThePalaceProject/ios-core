@@ -1531,6 +1531,7 @@ def test_a_shard_stopped_mid_pass_leaves_no_log_follower_running(env):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             env={**e, "STUB_PASS_SLEEP": "30"})
     running = tmp_path / "xcodebuild.log.running"
+    children: list[str] = []
     try:
         deadline = time.monotonic() + 30
         while not running.exists() and time.monotonic() < deadline:
@@ -1548,7 +1549,17 @@ def test_a_shard_stopped_mid_pass_leaves_no_log_follower_running(env):
             proc.kill()
         stub = running.read_text().strip() if running.exists() else ""
         if stub:
+            # The stub's own children (its sleep) first: killed after the stub,
+            # they would be reparented and run on for up to 30 s.
+            children = subprocess.run(["pgrep", "-P", stub], capture_output=True,
+                                      text=True).stdout.split()
+            subprocess.run(["pkill", "-9", "-P", stub], capture_output=True)
             subprocess.run(["kill", "-9", stub], capture_output=True)
         for pid in subprocess.run(["pgrep", "-f", f"tail -n \\+1 -f {log}"],
                                   capture_output=True, text=True).stdout.split():
             subprocess.run(["kill", pid], capture_output=True)
+    assert children, "the stub had no child process, so the check below would prove nothing"
+    time.sleep(0.2)
+    alive = [c for c in children
+             if subprocess.run(["kill", "-0", c], capture_output=True).returncode == 0]
+    assert alive == [], f"the stub's children outlived the test: {alive}"
