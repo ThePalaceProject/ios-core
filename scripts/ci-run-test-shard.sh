@@ -6,7 +6,8 @@
 #   scripts/ci-run-test-shard.sh <xctestrun> <plan.json> <shard-index> <out-dir>
 #
 #   Writes <out-dir>/TestResults.xcresult, <out-dir>/tests.json (the xcresult
-#   test tree), <out-dir>/shard-report.json (what verify-union reads) and
+#   test tree), <out-dir>/shard-report.json (what verify-union reads, plus the
+#   phase timestamps and overhead share; see mark below) and
 #   <out-dir>/memory-samples.txt (runner memory every 15 s). After a crashed
 #   pass, and whenever the shard fails, the bundles that were never merged and
 #   the per-pass xcodebuild logs are kept in <out-dir>/partial/ for upload.
@@ -60,10 +61,21 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SHARDS_PY="$HERE/ci-test-shards.py"
 DIAG_PY="$HERE/ci-runner-diagnostics.py"
 mkdir -p "$OUT"
-rm -rf "$OUT/parallel.xcresult" "$OUT/serial.xcresult" "$OUT/rerun.xcresult" "$OUT/budget-exceeded" \
+rm -rf "$OUT/parallel.xcresult" "$OUT/serial.xcresult" "$OUT/rerun.xcresult" "$OUT/budget-exceeded" "$OUT/recovery" \
        "$OUT/relaunch-parallel.xcresult" "$OUT/relaunch-serial.xcresult" \
        "$OUT/TestResults.xcresult" "$OUT/merged.xcresult" "$OUT/memory-samples.txt" \
-       "$OUT"/*-crash-retry.xcresult "$OUT"/*.log "$OUT/partial"
+       "$OUT"/*-crash-retry.xcresult "$OUT"/*.log "$OUT/partial" "$OUT/phases.txt"
+
+# Phase timestamps, one "<name> <epoch seconds>" line each, which the report
+# turns into the shard's overhead share (ci-test-shards.py phases). The test
+# bodies of a shard take minutes; the warm-up, xcodebuild's start-up before the
+# first test, the serial pass and the merge are fixed cost per shard, and these
+# lines are what measures it. Each xcodebuild pass adds its own start, end, and
+# first and last test result line (see STAMP_FOLLOW).
+PHASES="$OUT/phases.txt"
+now() { perl -MTime::HiRes=time -e 'printf "%.3f\n", time'; }
+mark() { echo "$1 $(now)" >> "$PHASES"; }
+echo "shard_start $SHARD_START" >> "$PHASES"
 
 # The reference profile's device on its runtime (scripts/reference-toolchain.ini),
 # so every shard runs the same simulator and records the same toolchain.
@@ -104,11 +116,13 @@ bounded() {  # $1 = seconds, rest = command. `timeout` is coreutils; macOS has
 # still runs the shard, because xcodebuild boots its own clones either way.
 SIM_WARM_SECONDS="${SIM_WARM_SECONDS:-180}"
 echo "Shard $SHARD: warming simulator $SIMULATOR_ID (up to ${SIM_WARM_SECONDS}s)"
+mark warmup_start
 if bounded "$SIM_WARM_SECONDS" xcrun simctl bootstatus "$SIMULATOR_ID" -b; then
     echo "Shard $SHARD: simulator $SIMULATOR_ID is booted"
 else
     echo "::warning title=Simulator warm-up did not finish::shard $SHARD: 'simctl bootstatus -b' on $SIMULATOR_ID did not report a booted device within ${SIM_WARM_SECONDS}s. Continuing, because xcodebuild boots its own clones; a clone boot timeout later in this log is the thing this was meant to avoid."
 fi
+mark warmup_end
 
 export SIMCTL_CHILD_GITHUB_ACTIONS="${GITHUB_ACTIONS:-true}"
 export SIMCTL_CHILD_CI="${CI:-true}"
@@ -196,6 +210,7 @@ SHARD_TERM_GRACE_SECONDS="${SHARD_TERM_GRACE_SECONDS:-30}"
 SHARD_HARD_STOP=$(( SHARD_DEADLINE - SHARD_INT_GRACE_SECONDS - SHARD_TERM_GRACE_SECONDS ))
 HARD_STOP_MARK="$OUT/hard-stop"     # written before the hard stop's first signal
 CURRENT_PASS="$OUT/current-pass"    # the running pass's log path; absent between passes
+RECOVERY_MARK="$OUT/recovery"      # written once the main passes are over; see below
 XCB_PATTERN="xcodebuild test-without-building"
 XCB_RUN_FINISHED="^Test Suite '(Selected tests|All tests)' (passed|failed) at "
 ( trap 'kill "$sleeper" 2>/dev/null; exit 0' TERM
@@ -213,6 +228,15 @@ XCB_RUN_FINISHED="^Test Suite '(Selected tests|All tests)' (passed|failed) at "
           nap 1; waited=$(( waited + 1 ))
       done
       [ "$(running_log)" = "$pass" ] || pass=""
+  fi
+  # A recovery pass (a relaunch or the second chance) started only after
+  # phase_fits found room for it before the step deadline, so the hard stop
+  # bounds it, not the budget. The budget interrupting it leaves it with no
+  # verdict (run 38504268058: one second before testing started; run
+  # 46477362743: 105 s in, with 25 minutes of the step left).
+  if [ -n "$pass" ] && [ -e "$RECOVERY_MARK" ]; then
+      echo "⏳ shard $SHARD reached ${SHARD_BUDGET_SECONDS}s while a recovery pass is running; leaving it to the hard stop"
+      pass=""
   fi
   if [ -n "$pass" ]; then
       echo "🔴 shard $SHARD exceeded ${SHARD_BUDGET_SECONDS}s; interrupting xcodebuild so the result bundle is written"
@@ -299,6 +323,10 @@ cleanup() {
             echo "🔴 shard $SHARD: could not write shard-report.json"
         fi
     fi
+    mark report || true
+    python3 "$SHARDS_PY" phases --marks "$PHASES" --into "$OUT/shard-report.json" \
+        | sed "s/^/Shard $SHARD overhead: /" \
+        || echo "::warning title=No phase timestamps::shard $SHARD: shard-report.json has no phase timestamps; see the error above."
     # The build-input manifest (scripts/build_manifest.py) ties the report to
     # the commit, pinned inputs, toolchain and runner image it ran on. A pass
     # reached only through a crash retry, relaunch or second chance is recorded
@@ -353,8 +381,54 @@ XCB_INTERRUPTED='** TEST EXECUTE INTERRUPTED **'
 PASS_EXIT=0
 PASS_INTERRUPTED=0
 RECOVERED_BY=""  # each recovery that turned a failure into a pass, for the manifest
+# Echoes the pass log as xcodebuild writes it, and appends
+# "<pass>.first_test <epoch>" when the first test result line goes by and
+# "<pass>.last_test <epoch>" for the last one when it stops. On SIGTERM it
+# reads to the end of the log (for at most 5 s, in case a leftover child keeps
+# writing) before it stops, so the last line and the last_test mark are written
+# before `wait` returns. The parallel log has no
+# "started" lines, so a result line is the first sign that tests are running.
+# The pattern matches both forms Xcode prints: "Test case 'C.m()' passed on
+# 'Clone 1 ...'" and "Test Case '-[B.C m]' passed (0.001 seconds).".
+# A simple command, not a function, so that $! is perl itself and the kill in
+# run_xcodebuild reaches it rather than a subshell that would leave it running.
+# Run as: STAMP_PASS=<pass> STAMP_FILE=<phases> "$PERL" -MTime::HiRes=time,sleep -e "$STAMP_FOLLOW" <log>
+STAMP_FOLLOW='
+        $| = 1;
+        my $stop = 0; $SIG{TERM} = sub { $stop = time + 5 };
+        open(my $in, "<", $ARGV[0]) or die "open $ARGV[0]: $!\n";
+        my ($first, $last, $buf) = (undef, undef, "");
+        sub stamp {
+            my ($k, $t) = @_;
+            if (open(my $f, ">>", $ENV{STAMP_FILE})) {
+                printf $f "%s.%s %.3f\n", $ENV{STAMP_PASS}, $k, $t; close $f;
+            }
+        }
+        sub take {
+            my ($line) = @_;
+            print $line;
+            if ($line =~ /Test [Cc]ase \x27[^\x27]+\x27 (?:passed|failed|skipped)/) {
+                $last = time;
+                if (!defined $first) { $first = $last; stamp("first_test", $first); }
+            }
+        }
+        while (!$stop || time < $stop) {
+            my $got = <$in>;
+            if (defined $got) {
+                $buf .= $got;
+                if ($buf =~ /\n\z/) { take($buf); $buf = ""; }
+                next;
+            }
+            last if $stop;
+            sleep 0.2;
+            seek($in, 0, 1);
+        }
+        take($buf) if length $buf;
+        stamp("last_test", $last) if defined $last;
+'
 run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
-    local bundle="$1" log="$2" fired_before=0 xcb follower; shift 2
+    local bundle="$1" log="$2" fired_before=0 xcb follower name; shift 2
+    name="$(basename "$bundle" .xcresult)"
     if [ -e "$HARD_STOP_MARK" ]; then
         echo "::error title=No time left for another pass::shard $SHARD: the hard stop has passed, so $(basename "$bundle" .xcresult) does not start. The shard report records the classes it would have run as missing; re-run the shard."
         exit 1
@@ -363,6 +437,7 @@ run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
     rm -rf "$bundle"
     : > "$log"
     echo "$log" > "$CURRENT_PASS"
+    mark "$name.start"
     # Into the log file, with a follower echoing it, rather than through a pipe
     # to tee: a SIGKILLed xcodebuild can leave children holding a pipe open,
     # and the pipeline would then never end. The script waits on xcodebuild only.
@@ -378,7 +453,7 @@ run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
         -enableCodeCoverage YES \
         "$@" > "$log" 2>&1 &
     xcb=$!
-    tail -n +1 -f "$log" & follower=$!
+    STAMP_PASS="$name" STAMP_FILE="$PHASES" "$PERL" -MTime::HiRes=time,sleep -e "$STAMP_FOLLOW" "$log" & follower=$!
     wait "$xcb"
     PASS_EXIT=$?
     set -e
@@ -386,6 +461,7 @@ run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
     kill "$follower" 2>/dev/null || true
     wait "$follower" 2>/dev/null || true
     rm -f "$CURRENT_PASS"
+    mark "$name.end"
     PASS_INTERRUPTED=0
     if [ "$fired_before" -eq 0 ] && [ -e "$BUDGET_MARK" ]; then PASS_INTERRUPTED=1; fi
     if [ -e "$HARD_STOP_MARK" ]; then PASS_INTERRUPTED=1; fi
@@ -557,15 +633,20 @@ fi
 if [ ${#PARALLEL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/parallel.xcresult" "$PARALLEL_LOG" "$PARALLEL_INTERRUPTED" "$PARALLEL_EXIT"; fi
 if [ ${#SERIAL_ARGS[@]} -gt 0 ]; then set_aside_if_interrupted "$OUT/serial.xcresult" "$SERIAL_LOG" "$SERIAL_INTERRUPTED" "$SERIAL_EXIT"; fi
 
+mark merge_start
 merge_into_results "$OUT/parallel.xcresult" "$OUT/serial.xcresult"
 if [ -d "$OUT/TestResults.xcresult" ]; then
     xcrun xcresulttool get test-results tests --path "$OUT/TestResults.xcresult" > "$OUT/tests.json"
 else
     echo '{"testNodes": []}' > "$OUT/tests.json"
 fi
+mark merge_end
 
 TEST_EXIT=0
 if [ "$PARALLEL_EXIT" -ne 0 ] || [ "$SERIAL_EXIT" -ne 0 ]; then TEST_EXIT=1; fi
+# From here on every pass is a recovery pass, which the watchdog leaves to the
+# hard stop rather than the budget.
+: > "$RECOVERY_MARK"
 
 # A relaunch bundle that xcodebuild did not finish saving (exit 73, "Could not
 # write the 1_Test action log", run 46961702529) has its results but no coverage
@@ -663,7 +744,8 @@ if [ "$LOST_COUNT" -gt 0 ] && [ "$RELAUNCH_SKIPPED" -eq 0 ]; then
     else
         CUT_SHORT=""
         if [ "$RELAUNCH_INTERRUPTED" -eq 1 ]; then
-            CUT_SHORT=" The ${SHARD_BUDGET_SECONDS}s shard budget interrupted the relaunch, so the classes it had not reached are not test failures; re-run the shard."
+            LIMIT="${SHARD_BUDGET_SECONDS}s shard budget"; [ -e "$HARD_STOP_MARK" ] && LIMIT="hard stop before the ${SHARD_STEP_SECONDS}s step deadline"
+            CUT_SHORT=" The $LIMIT interrupted the relaunch, so the classes it had not reached are not test failures; re-run the shard."
         fi
         echo "::error title=Runner failure not recovered::shard $SHARD: after one relaunch, $STILL_LOST class(es) still did not run (relaunch exit $RELAUNCH_EXIT).$CUT_SHORT"
     fi
@@ -717,7 +799,11 @@ if [ "$TEST_EXIT" -ne 0 ]; then
                         # (run 38504268058: it fired one second before testing
                         # started). A test Xcode logs as failed after the marker is
                         # the one it cut off, so none of these has a verdict.
-                        echo "::error title=Second chance cut off by the shard budget::shard $SHARD: the ${SHARD_BUDGET_SECONDS}s shard budget interrupted the second-chance pass, so it reached no verdict. In flight or not re-run: ${IDS[*]}. None of them failed again; the shard fails because it ran out of time. Re-run the shard."
+                        if [ -e "$HARD_STOP_MARK" ]; then
+                            echo "::error title=Second chance cut off at the hard stop::shard $SHARD: the hard stop before the ${SHARD_STEP_SECONDS}s step deadline interrupted the second-chance pass, so it reached no verdict. In flight or not re-run: ${IDS[*]}. None of them failed again; the shard fails because it ran out of time. Re-run the shard."
+                        else
+                            echo "::error title=Second chance cut off by the shard budget::shard $SHARD: the ${SHARD_BUDGET_SECONDS}s shard budget interrupted the second-chance pass, so it reached no verdict. In flight or not re-run: ${IDS[*]}. None of them failed again; the shard fails because it ran out of time. Re-run the shard."
+                        fi
                     else
                         echo "::error title=Allowance kill repeated::shard $SHARD: the second chance did not pass for ${IDS[*]}"
                     fi
