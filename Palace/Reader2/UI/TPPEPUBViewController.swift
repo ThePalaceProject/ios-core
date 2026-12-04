@@ -91,7 +91,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
          preferences: EPUBPreferences = TPPReaderPreferencesLoad(),
          forSample: Bool = false,
          navigationHub: NavigationCoordinatorHub = AppContainer.production().navigationCoordinatorHub,
-         bookRegistry: TPPBookRegistryProvider = AppContainer.production().bookRegistry) throws {
+         bookRegistry: TPPBookRegistryProvider? = nil) throws {
 
         self.preferences = preferences
         self.navigationHub = navigationHub
@@ -134,8 +134,14 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
             config: config
         )
 
-        super.init(navigator: navigator, publication: publication, book: book, forSample: forSample,
-                   initialLocation: initialLocation, bookRegistry: bookRegistry)
+        // nil keeps the base reader's own default, so the registry is resolved once.
+        if let bookRegistry {
+            super.init(navigator: navigator, publication: publication, book: book, forSample: forSample,
+                       initialLocation: initialLocation, bookRegistry: bookRegistry)
+        } else {
+            super.init(navigator: navigator, publication: publication, book: book, forSample: forSample,
+                       initialLocation: initialLocation)
+        }
 
         navigator.delegate = self
         self.searchButton.target = self
