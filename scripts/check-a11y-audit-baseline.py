@@ -24,7 +24,8 @@ is compared, not counts. A reworded label shows as one new and one fixed finding
   check-a11y-audit-baseline.py --findings DIR --update [--allow-new]
 
 Exit codes: 0 pass, 1 findings, 2 input error, 3 the records come from a
-different iOS version than the baseline (no verdict).
+different iOS version or device than the baseline (no verdict). A missing or
+incomplete record is 1 on any runtime.
 """
 
 from __future__ import annotations
@@ -192,6 +193,11 @@ def runtime_mismatch(records: dict[tuple, dict], baseline: dict) -> str | None:
     want = (baseline.get("runtime") or {}).get("iosVersion")
     if want and any(_major_minor(h) != _major_minor(want) for h in have):
         return f"records are from iOS {', '.join(sorted(have))}; the baseline is from iOS {want}"
+    # Screen size decides what is on screen, and so what the audit sees.
+    devices = {str(d["device"]) for d in expected_records(records, baseline).values() if d.get("device")}
+    want_device = (baseline.get("runtime") or {}).get("device")
+    if want_device and devices and devices != {want_device}:
+        return f"records are from {', '.join(sorted(devices))}; the baseline is from {want_device}"
     return None
 
 
@@ -279,10 +285,17 @@ def main(argv=None) -> int:
         print(f"check-a11y-audit-baseline: wrote {len(out['findings'])} finding(s) to {args.baseline}")
         return 0
 
+    # A screen the audit did not reach fails on any runtime.
+    missing = completeness(records, baseline)
     mismatch = runtime_mismatch(records, baseline)
-    if mismatch:
+    if mismatch and not missing:
         print(f"check-a11y-audit-baseline: no verdict: {mismatch}. Record a new baseline on that runtime.")
         return 3
+    if mismatch:
+        for m in missing:
+            print(m)
+        print(f"check-a11y-audit-baseline: {len(missing)} problem(s); the audit did not run as expected.")
+        return 1
     failures, notes = check(records, baseline)
     for n in notes:
         print(n)
