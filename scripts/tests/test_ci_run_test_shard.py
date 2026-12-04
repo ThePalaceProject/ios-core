@@ -17,6 +17,7 @@ import json
 import os
 import platform
 import re
+import signal
 import stat
 import subprocess
 import textwrap
@@ -124,7 +125,9 @@ XCODEBUILD = textwrap.dedent("""\
       echo "Test Suite 'Selected tests' started at 2026-12-01 04:15:07.000."
       # A child that outlives the SIGKILL with the pass's output still open, as
       # xcodebuild's children did on #1923 (orphans terminated after the step).
+      # Its PID goes to $STUB_LOG.orphan; the test that asked for it reaps it.
       ( trap '' INT TERM; sleep 45 ) &
+      echo $! > "$STUB_LOG.orphan"
       while :; do sleep 0.2; done
     fi
     stage=""; case "$(basename "$bundle")" in relaunch-*) stage=relaunch;; rerun*) stage=rerun;; esac
@@ -359,10 +362,84 @@ def env(tmp_path):
     return tmp_path, e
 
 
+# Each run of the shard script gets its own process group, so everything it
+# starts (watchdog, sampler, log follower, the stub xcodebuild and its
+# children) can be found and stopped. The autouse fixture below fails a test
+# whose script left any of them running, then kills the group. Without it,
+# leftovers lived on for hours and kept other runs' stubs and logs open.
+_SHARD_GROUPS: list[int] = []
+
+
+def _start_shard(args, env, **kw):
+    proc = subprocess.Popen(args, env=env, start_new_session=True, **kw)
+    _SHARD_GROUPS.append(proc.pid)
+    return proc
+
+
+def _group_members(pgid: int) -> list[str]:
+    """Live members of the group as "pid command"; zombies count as gone."""
+    pids = subprocess.run(["pgrep", "-g", str(pgid)], capture_output=True, text=True).stdout.split()
+    live = []
+    for pid in pids:
+        out = subprocess.run(["ps", "-o", "stat=,command=", "-p", pid],
+                             capture_output=True, text=True).stdout.strip()
+        if out and not out.startswith("Z"):
+            live.append(f"{pid} {out.split(None, 1)[-1][:120]}")
+    return live
+
+
+def _stop_group(pgid: int) -> None:
+    # SIGSTOP first, so nothing in the group can start another process
+    # between the listing and the kill; then SIGKILL the whole group.
+    for sig in (signal.SIGSTOP, signal.SIGKILL):
+        try:
+            os.killpg(pgid, sig)
+        except (ProcessLookupError, PermissionError):
+            return
+
+
+@pytest.fixture(autouse=True)
+def _no_shard_process_outlives_the_test():
+    _SHARD_GROUPS.clear()
+    yield
+    leftovers = {}
+    for pgid in list(_SHARD_GROUPS):
+        deadline = time.monotonic() + 2.0  # the script's own cleanup may still be landing
+        members = _group_members(pgid)
+        while members and time.monotonic() < deadline:
+            time.sleep(0.1)
+            members = _group_members(pgid)
+        if members:
+            leftovers[pgid] = members
+        _stop_group(pgid)
+    _SHARD_GROUPS.clear()
+    assert not leftovers, f"processes outlived the shard script: {leftovers}"
+
+
+def _reap_declared_orphan(tmp_path) -> None:
+    """Kill the orphan STUB_IGNORE_SIGNALS leaves on purpose (and its sleep).
+    It stands for xcodebuild children that outlive the SIGKILL in CI, which
+    the runner ends after the step; here the test that made it ends it."""
+    marker = tmp_path / "xcodebuild.log.orphan"
+    if not marker.exists():
+        return
+    pid = marker.read_text().strip()
+    subprocess.run(["pkill", "-9", "-P", pid], capture_output=True)
+    subprocess.run(["kill", "-9", pid], capture_output=True)
+
+
 def _run(tmp_path, env, shard=0, **extra):
-    return subprocess.run(["bash", str(RUNNER), "Fake.xctestrun", str(tmp_path / "plan.json"),
-                           str(shard), str(tmp_path / "out")],
-                          capture_output=True, text=True, env={**env, **extra}, timeout=60)
+    args = ["bash", str(RUNNER), "Fake.xctestrun", str(tmp_path / "plan.json"),
+            str(shard), str(tmp_path / "out")]
+    proc = _start_shard(args, {**env, **extra}, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, text=True)
+    try:
+        out, err = proc.communicate(timeout=60)
+    except subprocess.TimeoutExpired:
+        _stop_group(proc.pid)
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(args, proc.returncode, out, err)
 
 
 def test_clean_shard_passes_and_reports_every_assigned_class(env):
@@ -910,6 +987,7 @@ def test_an_xcodebuild_that_ignores_sigint_and_sigterm_is_killed_and_the_report_
              SHARD_STEP_SECONDS=str(step), SHARD_REPORT_RESERVE_SECONDS=str(reserve),
              SHARD_INT_GRACE_SECONDS=str(grace), SHARD_TERM_GRACE_SECONDS=str(grace))
     elapsed = time.monotonic() - started
+    _reap_declared_orphan(tmp_path)
     assert r.returncode == 1, r.stdout + r.stderr
     assert "ignored SIGINT" in r.stdout and "ignored SIGTERM" in r.stdout
     signals = (tmp_path / "xcodebuild.log.pkill").read_text().split("\n")
@@ -975,6 +1053,7 @@ def test_a_parallel_only_shard_killed_at_the_hard_stop_still_reports_red(env):
     r = _run(tmp_path, e, shard=1, SHARD_BUDGET_SECONDS="6", STUB_IGNORE_SIGNALS="parallel",
              SHARD_STEP_SECONDS="30", SHARD_REPORT_RESERVE_SECONDS="10",
              SHARD_INT_GRACE_SECONDS="2", SHARD_TERM_GRACE_SECONDS="2")
+    _reap_declared_orphan(tmp_path)
     assert r.returncode == 1, r.stdout + r.stderr
     assert "sending SIGKILL" in r.stdout
     report = _report(tmp_path)
@@ -1526,7 +1605,7 @@ def test_a_shard_stopped_mid_pass_leaves_no_log_follower_running(env):
     import signal
     tmp_path, e = env
     log = tmp_path / "out" / "parallel.log"
-    proc = subprocess.Popen(["bash", str(RUNNER), "Fake.xctestrun", str(tmp_path / "plan.json"),
+    proc = _start_shard(["bash", str(RUNNER), "Fake.xctestrun", str(tmp_path / "plan.json"),
                              "0", str(tmp_path / "out")],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             env={**e, "STUB_PASS_SLEEP": "30"})
