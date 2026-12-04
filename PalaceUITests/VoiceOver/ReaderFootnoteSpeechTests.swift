@@ -22,13 +22,6 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
     private static let referenceNotSpoken =
         "footnote reference is not spoken as a footnote reference when its number has generated brackets"
 
-    override func setUp() {
-        super.setUp()
-        // Each criterion below reports on its own; one failing must not hide
-        // the result of the next.
-        continueAfterFailure = true
-    }
-
     /// Walks the footnote the way a VoiceOver patron does: swipe to the
     /// reference, touch it, double-tap it, read on, and return by the backlink.
     func testFootnote_FollowedWithVoiceOver_IsAnnouncedAndReturns() throws {
@@ -37,6 +30,9 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
         borrowFixtureBookFromDetailPage()
         step("Open the book at \(chapter)") { openChapterThree() }
         try startVoiceOver()
+        // From here each criterion reports on its own; one failing must not
+        // hide the result of the next.
+        continueAfterFailure = true
 
         var referenceUtterance: String?
         try step("Swiping reaches the reference and speaks it as a footnote reference") {

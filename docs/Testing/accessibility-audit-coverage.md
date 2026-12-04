@@ -100,13 +100,14 @@ VoiceOver on with `XCUIDevice.shared.voiceOverService` (Xcode 27 SDK, iOS 27
 runtime), move focus, and assert what VoiceOver says.
 
 - `Support/VoiceOverSpeech.swift` wraps the service: `enable`, `disable`,
-  `next`, `previous`, `current`, and `moveForward(until:maxSteps:)`, which
+  `next`, `current`, and `moveForward(until:maxSteps:)`, which
   stops at a step cap or when focus stops moving. Every call keeps a
   transcript.
 - `Support/VoiceOverSpeechTestCase.swift` is the base class. A test walks to
   its screen with VoiceOver off, calls `startVoiceOver()`, then
   `expectSpoken(_:)`. A failure names the missing utterance and attaches the
-  transcript. VoiceOver is turned off before the journey's own cleanup.
+  transcript. VoiceOver is turned off before the journey's own cleanup, and
+  the test fails if it stays on.
 - `Support/SpokenText.swift` holds every expected utterance. A label change is
   a one-line change there.
 - One test class per patron flow. A behaviour that is wrong today is wrapped in
@@ -148,4 +149,5 @@ run is killed, turn it off in the simulator's Settings > Accessibility.
   VoiceOver page controls by `PDFAccessibilityToolbarTests`, and both screens
   by hand in the simulator with a test library's titles.
 - VoiceOver announcements and reading order are not covered by the audit.
-  The VoiceOver speech tests cover them for the screens they walk.
+  The VoiceOver speech tests cover reading order and spoken text on the
+  screens they walk; they do not capture announcements the app posts.
