@@ -263,8 +263,8 @@ The nightly full run on develop is the safety net: a test that a selected run
 left out and that fails shows as a red nightly. The audit below does not
 decide selection; the `changes` job does not read it.
 
-`.github/workflows/test-selection-audit.yml` runs after each nightly full Unit
-Tests run on develop (`workflow_run`), and by hand. It reads the tests that
+`.github/workflows/test-selection-audit.yml` is written to run after each
+nightly full Unit Tests run on develop (`workflow_run`), and by hand. It reads the tests that
 failed every iteration of the nightly and the `selection.json` of every pull
 request merged since the previous green nightly (48 hours when there is
 none), found by a merge-date search; a list that comes back at its limit ends
@@ -273,7 +273,7 @@ miss, and a selection that cannot be found is unproven; either ends the audit
 red. A test that failed some iterations only is listed, not counted.
 
 GitHub starts `workflow_run` and `workflow_dispatch` only for a workflow on
-the default branch. The file is not on `main`, so the audit does not run.
+the default branch. The file is not on `main`, so today it does not run at all.
 `ci-test-selection-audit.py state` still reads the audit's runs, for a person
 who wants the verdict.
 

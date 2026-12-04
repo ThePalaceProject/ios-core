@@ -357,3 +357,21 @@ def test_main_ASelectorExceptionWritesAFullSelection(tmp_path, monkeypatch):
                      "--out", str(out)]) == 0
     doc = json.loads(out.read_text())
     assert doc["mode"] == "full" and "selector defect" in doc["reasons"][0]
+
+
+def test_replay_one_CallsDecideWithTheArgumentsItTakes(tmp_path, monkeypatch):
+    """The offline replay calls `decide` directly, so a change to its signature must not break it."""
+    spec = importlib.util.spec_from_file_location("ci_test_selection_replay",
+                                                  REPO / "scripts" / "ci-test-selection-replay.py")
+    replay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(replay)
+    monkeypatch.setattr(replay, "git", lambda *a, **k: "base\n")
+    monkeypatch.setattr(replay, "materialize", lambda commit, dest: None)
+
+    def no_index(root):
+        raise RuntimeError("no tree")
+    monkeypatch.setattr(replay.impact, "build_test_index", no_index)
+    rec = replay.replay_one({"number": 7, "mergeCommit": {"oid": "m"}, "labels": []},
+                            APP_CHANGE, "impact")
+    assert rec["mode"] == "full"
+    assert any("the selector failed: RuntimeError: no tree" in r for r in rec["reasons"]), rec
