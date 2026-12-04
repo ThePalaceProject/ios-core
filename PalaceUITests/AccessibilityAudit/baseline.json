@@ -377,14 +377,6 @@
       "type": "dynamicType"
     },
     {
-      "description": "Contrast failed",
-      "element": "<none>",
-      "elementType": "<none>",
-      "screen": "settings",
-      "textSize": "largest",
-      "type": "contrast"
-    },
-    {
       "description": "Contrast nearly passed",
       "element": "Fixture Public Library",
       "elementType": "staticText",

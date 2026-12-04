@@ -1,6 +1,6 @@
 # Accessibility audit coverage
 
-**Status:** as built · **Updated:** 2026-12-02
+**Status:** as built · **Updated:** 2026-12-04
 
 This page lists which tool covers which accessibility check, and how the
 runtime audit and its baseline work.
@@ -10,12 +10,12 @@ runtime audit and its baseline work.
 | Capability | Tool | Status |
 |---|---|---|
 | Missing `.accessibilityLabel` / `.accessibilityIdentifier` on changed UI files (static) | `scripts/verify-pr.sh` a11y gate | active, blocks |
-| New fixed font sizes in app code | `scripts/check-fixed-font-size.py` (pre-commit, `verify-pr.sh`, Tooling Checks) | active, blocks added lines |
+| New fixed font sizes, screens without a navigation title, and animations that ignore Reduce Motion in app code | `scripts/check-fixed-font-size.py` (pre-commit, `verify-pr.sh`, Tooling Checks) | active, blocks added lines |
 | What a screen change checked for accessibility | `Accessibility:` line in the PR template, required by `scripts/check-pr-hygiene.py` | active |
-| Static WCAG 2.1 AA analysis of Swift sources | (none) | **GAP** — the CI lane that ran an external static analyzer was removed from this repository on 2026-12-02 |
+| Static WCAG 2.1 AA analysis of Swift sources | replaced: the external static analyzer's CI lane was removed on 2026-12-02 (the project does not depend on outside tools). Its fixed-font, screen-title and Reduce Motion rules are in `scripts/check-fixed-font-size.py`; missing labels, hit regions, contrast and Dynamic Type are checked at runtime by the audit below | replaced |
 | Contrast / white-on-white, light **and** dark | simdrive `visual_checks` (vision review, both appearances) | **active** — caught the PP-4168 dark-mode contrast bug |
 | VoiceOver announcements + rotor custom actions (dynamic) | simdrive `get_announcements`, `perform_accessibility_action` | **capability, not a standing suite** — driven on demand. No journey files exist in this repo: `.simdrive/` is absent and nothing under it is tracked. |
-| Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run once the baseline is recorded on the CI device; warns until then |
+| Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run on a new finding; another iOS version or device warns with no verdict |
 | Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | same gate; first screenful only |
 
 ## Runtime audit
@@ -36,15 +36,21 @@ compares the records with `PalaceUITests/AccessibilityAudit/baseline.json`:
 - A finding is keyed by screen, text size, audit type, element type and element
   (identifier, else label, else `<none>`; a date label reads `<date>` because it
   follows the time zone). The audit's description text is kept for reading but
-  is not part of the key. Rewording a label shows as one new and one fixed
-  finding.
+  is not part of the key. Rewording a label shows as one new finding and one
+  baseline finding not seen.
 - A finding seen in at least two of the three passes and not in the baseline is
   new and fails.
-- A baseline finding seen in no pass is fixed and fails until it is removed with
-  `--update`, so the baseline only shrinks. The audit sometimes reports an issue
-  whose element is gone when it is read; in that pass such issues stand for
-  unseen known findings of the same type, one for one. `--update` refuses to add findings
-  unless `--allow-new` is passed.
+- A baseline finding seen in no pass is reported as `not seen (not gated)` and
+  listed in the job summary. It does not fail the run: a missing finding does
+  not make accessibility worse, and a screen can show a finding in one run and
+  not the next (see the `volatile` entries). When it is fixed, remove it with
+  `--update`. Example: the element-less contrast finding on Settings at the
+  largest text size was in every pass before the Settings title became inline,
+  and in none after.
+- The audit sometimes reports an issue whose element is gone when it is read;
+  in that pass such issues stand for unseen known findings of the same type,
+  one for one. `--update` refuses to add findings unless `--allow-new` is
+  passed.
 - An expected screen with no record, an incomplete record, or fewer elements
   than its `minElements` fails: the audit did not run on a loaded screen.
 - If the Settings row at the largest size is missing or not at least 1.2 times
@@ -71,7 +77,7 @@ python3 scripts/check-a11y-audit-baseline.py --findings /tmp/a11y --report # sum
 In CI the audit runs with the UI journeys (`.github/workflows/ui-journeys.yml`):
 nightly, on pull requests with the `full-ci` label, and on pull requests into
 `main`, `release/*` and `hotfix/*`. The step after the journeys runs the
-comparison and fails the job on a new or fixed finding or a missing record; a
+comparison and fails the job on a new finding or a missing record; a
 different iOS version or device from the baseline's is a warning with no
 verdict. Pull requests into `develop` that change a screen do not run it yet;
 that trigger waits for measured run times and volatility, since each run takes

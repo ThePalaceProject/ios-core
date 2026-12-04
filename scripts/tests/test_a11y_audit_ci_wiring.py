@@ -121,6 +121,12 @@ def test_gate_fails_a_new_finding(tmp_path):
     assert "new finding" in r.stdout
 
 
+def test_gate_passes_a_run_missing_a_baseline_finding(tmp_path):
+    r = _run_gate(tmp_path, _baseline(KNOWN), [_record([[]] * 3)])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "not seen (not gated)" in r.stdout
+
+
 def test_gate_fails_when_the_audit_wrote_nothing(tmp_path):
     r = _run_gate(tmp_path, _baseline(KNOWN), [])
     assert r.returncode == 1
