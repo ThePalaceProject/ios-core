@@ -271,6 +271,7 @@ keep_partial() {  # paths... -> moved (bundles) or copied (logs) into $PARTIAL
         esac
     done
 }
+FOLLOWER=""  # the running pass's log follower; see run_xcodebuild
 cleanup() {
     # Only the passing verdict at the end sets SHARD_PASSED. Anything else that
     # ends the script is a failure: /bin/bash 3.2 reports an unbound-variable
@@ -280,7 +281,9 @@ cleanup() {
         echo "🔴 shard $SHARD: the script stopped before reaching a verdict"
         rc=1
     fi
-    kill "$WATCHDOG" "$SAMPLER" 2>/dev/null || true
+    # FOLLOWER is set while a pass runs: a script ended mid-pass (a signal, a
+    # set -e abort) would otherwise leave it holding the step's output open.
+    kill "$WATCHDOG" "$SAMPLER" ${FOLLOWER:+"$FOLLOWER"} 2>/dev/null || true
     if [ "$rc" -ne 0 ]; then
         local b
         for b in "$OUT"/*.xcresult; do
@@ -364,7 +367,7 @@ PASS_EXIT=0
 PASS_INTERRUPTED=0
 RECOVERED_BY=""  # each recovery that turned a failure into a pass, for the manifest
 run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
-    local bundle="$1" log="$2" fired_before=0 xcb follower; shift 2
+    local bundle="$1" log="$2" fired_before=0 xcb; shift 2
     if [ -e "$HARD_STOP_MARK" ]; then
         echo "::error title=No time left for another pass::shard $SHARD: the hard stop has passed, so $(basename "$bundle" .xcresult) does not start. The shard report records the classes it would have run as missing; re-run the shard."
         exit 1
@@ -388,13 +391,14 @@ run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
         -enableCodeCoverage YES \
         "$@" > "$log" 2>&1 &
     xcb=$!
-    tail -n +1 -f "$log" & follower=$!
+    tail -n +1 -f "$log" & FOLLOWER=$!
     wait "$xcb"
     PASS_EXIT=$?
     set -e
     sleep 1
-    kill "$follower" 2>/dev/null || true
-    wait "$follower" 2>/dev/null || true
+    kill "$FOLLOWER" 2>/dev/null || true
+    wait "$FOLLOWER" 2>/dev/null || true
+    FOLLOWER=""
     rm -f "$CURRENT_PASS"
     PASS_INTERRUPTED=0
     if [ "$fired_before" -eq 0 ] && [ -e "$BUDGET_MARK" ]; then PASS_INTERRUPTED=1; fi
