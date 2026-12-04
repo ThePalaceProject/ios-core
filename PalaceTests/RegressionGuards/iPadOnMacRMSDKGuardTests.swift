@@ -9,7 +9,7 @@ import XCTest
 ///
 /// The mitigation: on `isiOSAppOnMac` only, terminate via `_exit(0)` to skip the
 /// static-destructor pass — `applicationWillTerminate` (Cmd-Q) calls `_exit(0)`
-/// last, and `applicationDidEnterBackground` installs an `atexit { _exit(0) }`
+/// last, and `sceneDidEnterBackground` installs an `atexit { _exit(0) }`
 /// interceptor (once Adobe DRM has been used this session) for the forced/
 /// watchdog path. The `isDRMAvailable` gate (PR #928) is a separate, earlier
 /// mitigation that covers only `AdobeDRMService`, not the reader decrypt path.
