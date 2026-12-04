@@ -97,6 +97,7 @@ def test_report_lists_baseline_findings_not_seen(tmp_path):
 def test_baseline_finding_seen_in_one_pass_is_not_fixed(tmp_path):
     r = run(tmp_path, [record(passes=[[], [CONTRAST], []])], baseline())
     assert r.returncode == 0, r.stdout
+    assert "not seen" not in r.stdout
 
 
 def test_missing_record_for_an_expected_screen_fails(tmp_path):
@@ -254,6 +255,7 @@ def test_volatile_baseline_finding_seen_in_no_pass_is_not_fixed(tmp_path):
     base = baseline(volatile=[{"type": "contrast", "reason": "depends on the cover image"}])
     r = run(tmp_path, [record(passes=[[]] * 3)], base)
     assert r.returncode == 0, r.stdout
+    assert "not seen" not in r.stdout
 
 
 def test_patch_version_difference_still_gives_a_verdict(tmp_path):
@@ -385,6 +387,7 @@ UNRESOLVED_CONTRAST = {"type": "contrast", "description": "Contrast nearly passe
 def test_finding_whose_element_is_gone_counts_for_a_known_finding_of_its_type(tmp_path):
     r = run(tmp_path, [record(passes=[[UNRESOLVED_CONTRAST]] * 3)], baseline())
     assert r.returncode == 0, r.stdout
+    assert "not seen" not in r.stdout
 
 
 def test_finding_whose_element_is_gone_is_new_when_no_finding_of_its_type_is_known(tmp_path):
@@ -401,6 +404,7 @@ def test_one_unresolved_finding_cannot_hide_a_fix_among_several(tmp_path):
     passes = [[contrast("a"), contrast("b"), UNRESOLVED_CONTRAST]] * 3
     r = run(tmp_path, [record(passes=passes)], baseline(findings=known))
     assert r.returncode == 0, r.stdout
+    assert "not seen" not in r.stdout
     passes = [[contrast("a"), UNRESOLVED_CONTRAST]] * 3
     r = run(tmp_path, [record(passes=passes)], baseline(findings=known))
     assert r.returncode == 0, r.stdout
@@ -444,6 +448,7 @@ def test_two_element_less_findings_stand_for_two_known_ones(tmp_path):
               "element": n} for n in ("a", "b")]
     r = run(tmp_path, [record(passes=[[UNRESOLVED_CONTRAST, UNRESOLVED_CONTRAST]] * 3)], baseline(findings=known))
     assert r.returncode == 0, r.stdout
+    assert "not seen" not in r.stdout
 
 
 def test_records_from_another_device_give_no_verdict(tmp_path):
@@ -496,3 +501,20 @@ def test_book_detail_get_button_contrast_is_volatile_in_the_checked_in_baseline(
     r = run(tmp_path, [record(screen="book_detail", passes=[[get_button]] * 3)], base)
     assert r.returncode == 0, r.stdout
     assert "volatile (not gated): book_detail (default text): contrast on button" in r.stdout
+
+
+def test_baseline_finding_on_a_screen_not_expected_is_not_listed_as_not_seen(tmp_path):
+    catalog_finding = {"screen": "catalog", "textSize": "default", "type": "contrast", "elementType": "staticText",
+                       "element": "catalog.title", "description": ""}
+    base = baseline(findings=baseline()["findings"] + [catalog_finding])
+    records = [record(), record(screen="catalog", passes=[[]] * 3)]
+    r = run(tmp_path, records, base)
+    assert r.returncode == 0, r.stdout
+    assert "not seen" not in r.stdout
+    r = run(tmp_path, records, base, "--report")
+    assert "Baseline findings not seen in this run: 0" in r.stdout
+
+
+def test_report_counts_a_known_finding_an_element_less_one_stands_for_as_seen(tmp_path):
+    r = run(tmp_path, [record(passes=[[UNRESOLVED_CONTRAST]] * 3)], baseline(), "--report")
+    assert "Baseline findings not seen in this run: 0" in r.stdout

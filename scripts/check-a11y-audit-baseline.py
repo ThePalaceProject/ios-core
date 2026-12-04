@@ -211,7 +211,7 @@ def runtime_mismatch(records: dict[tuple, dict], baseline: dict) -> str | None:
 def updated(records: dict[tuple, dict], baseline: dict, allow_new: bool) -> tuple[dict, list[str]]:
     """The baseline rewritten from a complete run on the baseline's runtime.
     A known finding stays while any pass sees it, matching the gate's rule
-    that only a finding seen in no pass is fixed."""
+    that only a finding seen in no pass is reported as not seen."""
     problems = completeness(records, baseline)
     mismatch = runtime_mismatch(records, baseline)
     if mismatch and "more than one" in mismatch:

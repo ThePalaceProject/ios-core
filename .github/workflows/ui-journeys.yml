@@ -155,8 +155,8 @@ jobs:
           exit "$status"
 
       # The gate for the accessibility audit (docs/Testing/accessibility-audit-coverage.md).
-      # A new finding, a fixed one still in the baseline, or a screen the audit
-      # did not reach fails the job. Records from another iOS version or device
+      # A new finding or a screen the audit did not reach fails the job; a
+      # baseline finding that no pass saw is reported, not gated. Records from another iOS version or device
       # than the baseline's give no verdict: a warning, until it is recorded again.
       - name: Accessibility audit compared with the baseline
         if: ${{ !cancelled() }}
