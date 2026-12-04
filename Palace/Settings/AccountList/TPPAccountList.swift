@@ -111,9 +111,7 @@ import Combine
         stackView.axis = .vertical
         stackView.translatesAutoresizingMaskIntoConstraints = false
 
-        searchBar = UISearchBar()
-        searchBar.backgroundColor = TPPConfiguration.backgroundColor()
-        searchBar.delegate = datasource
+        searchBar = Self.makeSearchBar(delegate: datasource)
 
         tableView = UITableView(frame: .zero, style: .grouped)
         tableView.delegate = self
@@ -132,6 +130,16 @@ import Combine
 
         stackView.autoPinEdge(toSuperviewMargin: .top)
         stackView.autoPinEdgesToSuperviewEdges(with: .zero, excludingEdge: .top)
+    }
+
+    /// The search bar above the library list.
+    static func makeSearchBar(delegate: UISearchBarDelegate) -> UISearchBar {
+        let searchBar = UISearchBar()
+        searchBar.backgroundColor = TPPConfiguration.backgroundColor()
+        searchBar.delegate = delegate
+        searchBar.placeholder = Strings.Generic.search
+        searchBar.searchTextField.accessibilityLabel = Strings.TPPWelcomeScreenViewController.findYourLibrary
+        return searchBar
     }
 
     private func finishConfiguration() {
