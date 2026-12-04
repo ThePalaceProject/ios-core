@@ -927,7 +927,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         vc.modalPresentationStyle = .popover
         vc.popoverPresentationController?.delegate = self
         vc.popoverPresentationController?.barButtonItem = popoverUserconfigurationAnchor
-        vc.preferredContentSize = CGSize(width: 320, height: 240)
+        vc.preferredContentSize = TPPReaderSettingsView.preferredContentSize(compatibleWith: traitCollection)
         present(vc, animated: true) {
             vc.popoverPresentationController?.passthroughViews = nil
         }

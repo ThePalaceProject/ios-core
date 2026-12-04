@@ -18,17 +18,26 @@ struct TPPReaderSettingsView: View {
 
     @ObservedObject var settings: TPPReaderSettings
 
+    /// Popover size: 320 by 240 points at the default text size. The height
+    /// grows with the text-size setting, and the content scrolls when the
+    /// screen cannot give the popover that much room.
+    static func preferredContentSize(compatibleWith traits: UITraitCollection?) -> CGSize {
+        CGSize(width: 320, height: UIFontMetrics.default.scaledValue(for: 240, compatibleWith: traits))
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            fontButtons
-            Divider()
-            appearanceButtons
-            Divider()
-            fontSizeButtons
-            Divider()
-            brightnessControl
-            Spacer()
+        ScrollView {
+            VStack(spacing: 0) {
+                fontButtons
+                Divider()
+                appearanceButtons
+                Divider()
+                fontSizeButtons
+                Divider()
+                brightnessControl
+            }
         }
+        .scrollBounceBehavior(.basedOnSize)
         .frame(maxWidth: .infinity)
         .background(
             Rectangle()
@@ -70,7 +79,12 @@ struct TPPReaderSettingsView: View {
                 Button {
                     settings.changeAppearance(appearanceIndex: readerAppearance.propertyIndex)
                 } label: {
-                    Text("ABCabc").underline(readerAppearance.propertyIndex == settings.appearanceIndex)
+                    // Four samples share the popover width; at large text sizes
+                    // a shorter sample fits whole. The accessibility label names the theme.
+                    ViewThatFits(in: .horizontal) {
+                        Text("ABCabc").underline(readerAppearance.propertyIndex == settings.appearanceIndex)
+                        Text("Aa").underline(readerAppearance.propertyIndex == settings.appearanceIndex)
+                    }
                 }
                 .accessibility(label: Text(readerAppearance.accessibilityText))
                 .buttonStyle(SettingsButtonStyle(settings: settings, textColor: readerAppearance.associatedColors.textColor))
@@ -128,9 +142,8 @@ struct TPPReaderSettingsView: View {
     /// - Returns: Text element
     @ViewBuilder
     func fontSizeText(size: Double) -> some View {
-        // Fixed size: the glyph size IS the
-        // control's meaning; scaling it would make small and large read alike.
         Text("A")
+            // fixed-font-size: the glyph size is the control's meaning; scaling it would make small and large read alike
             .font(.system(size: size, weight: .medium, design: .rounded))
             .accessibilityLabel(String(format: NSLocalizedString("Font size %g", comment: "Font size picker option"), size))
     }

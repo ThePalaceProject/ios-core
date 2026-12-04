@@ -603,10 +603,9 @@ struct BookDetailView: View {
     @ViewBuilder
     private func infoRow(label: String, value: String?, accessibilityID: String) -> some View {
         if let value, !value.isEmpty {
-            HStack(alignment: .top, spacing: 10) {
+            InfoRowLayout {
                 infoLabel(label: label)
-                    .frame(minWidth: 100, alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false)
+            } value: {
                 infoValue(value: value)
             }
             .accessibilityElement(children: .combine)
@@ -617,7 +616,6 @@ struct BookDetailView: View {
     @ViewBuilder private func infoLabel(label: String) -> some View {
         Text(label)
             .palaceFont(.caption, weight: .bold)
-            .lineLimit(1)
     }
 
     /// SERIES information row. Three states, decided purely by
@@ -636,10 +634,9 @@ struct BookDetailView: View {
             EmptyView()
 
         case let .link(seriesName, _):
-            HStack(alignment: .top, spacing: 10) {
+            InfoRowLayout {
                 infoLabel(label: DisplayStrings.series.uppercased())
-                    .frame(minWidth: 100, alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false)
+            } value: {
                 Button {
                     viewModel.showSeriesLane()
                 } label: {
@@ -659,10 +656,9 @@ struct BookDetailView: View {
             .accessibilityIdentifier(AccessibilityID.BookDetail.seriesLabel)
 
         case let .plainText(seriesName):
-            HStack(alignment: .top, spacing: 10) {
+            InfoRowLayout {
                 infoLabel(label: DisplayStrings.series.uppercased())
-                    .frame(minWidth: 100, alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false)
+            } value: {
                 // No button, no underline, and no `.isLink` trait below —
                 // when the catalog has no other books in the series the name is
                 // informational only.
@@ -965,5 +961,35 @@ private struct BookStateModifier: ViewModifier {
         content
             .onChange(of: viewModel.bookState) { _, _ in
             }
+    }
+}
+
+/// One INFORMATION row: the label in a column beside the value, or above the
+/// value at accessibility text sizes, where a label column would push the
+/// value past the screen edge.
+struct InfoRowLayout<Label: View, Value: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private let label: Label
+    private let value: Value
+
+    init(@ViewBuilder label: () -> Label, @ViewBuilder value: () -> Value) {
+        self.label = label()
+        self.value = value()
+    }
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                label
+                value
+            }
+        } else {
+            HStack(alignment: .top, spacing: 10) {
+                label
+                    .frame(minWidth: 100, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
+                value
+            }
+        }
     }
 }

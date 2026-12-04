@@ -38,6 +38,8 @@ reduce motion: a new `withAnimation`, `.animation(...)` (other than `nil` or
 
 The findings already in the tree are the baseline: only diff and base modes
 fail, and only on added lines (for a screen, the line that declares the type).
+The fixed-font-size baseline is zero, and scripts/tests/test_check_fixed_font_size.py
+fails if tree mode lists any fixed font size.
 A case that must stay takes an escape comment with a reason on the same line or
 in the comment and attribute lines directly above it:
 `// fixed-font-size: <reason>` (only the line directly above counts for this

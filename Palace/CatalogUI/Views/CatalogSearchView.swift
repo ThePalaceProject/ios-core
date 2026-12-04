@@ -216,8 +216,8 @@ private extension CatalogSearchView {
     /// against the loading and "no query yet" cases — see BUG-003.
     var noResultsEmptyState: some View {
         VStack(spacing: 12) {
-            // Fixed size: sizes a decorative SF Symbol glyph (accessibilityHidden below), not text, so Dynamic Type does not apply
             Image(systemName: "magnifyingglass")
+                // fixed-font-size: sizes a decorative SF Symbol glyph (accessibilityHidden below), not text, so Dynamic Type does not apply
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)

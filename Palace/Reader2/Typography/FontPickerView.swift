@@ -55,17 +55,16 @@ private struct FontRow: View {
     let isSelected: Bool
     let action: () -> Void
 
-    // Fixed size: Intentional fixed size for font preview
     var body: some View {
         Button(action: action) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(font.displayName)
-                        .font(Font(font.uiFont(size: 17)))
+                        .font(Font(font.scaledUIFont(size: 17)))
                         .foregroundStyle(.primary)
 
                     Text(font.previewText)
-                        .font(Font(font.uiFont(size: 13)))
+                        .font(Font(font.scaledUIFont(size: 13)))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }

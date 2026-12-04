@@ -20,7 +20,7 @@ struct PresetCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 // Mini text preview
                 Text("Aa")
-                    .font(Font(preset.settings.fontFamily.uiFont(size: 22)))
+                    .font(Font(preset.settings.fontFamily.scaledUIFont(size: 22)))
                     .foregroundStyle(Color(preset.settings.theme.textColor))
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.top, 8)

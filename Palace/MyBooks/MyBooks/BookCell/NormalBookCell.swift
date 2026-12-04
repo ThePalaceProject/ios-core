@@ -14,6 +14,7 @@ import PalaceUtilities
 
 struct NormalBookCell: View {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State var showHalfSheet: Bool = false
 
     @ObservedObject var model: BookCellModel
@@ -55,9 +56,17 @@ struct NormalBookCell: View {
         isDownloading && !wasDownloading
     }
 
+    /// At accessibility text sizes the cover sits above the title and buttons,
+    /// so the text gets the full row width instead of the space beside the cover.
+    private var coverAndInfoLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 15))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 15))
+    }
+
     var body: some View {
         ZStack {
-            HStack(alignment: .center, spacing: 15) {
+            coverAndInfoLayout {
                 HStack(spacing: 5) {
                     unreadImageView
                     titleCoverImageView
@@ -335,11 +344,13 @@ struct NormalBookCell: View {
 
     @ViewBuilder var loanTermsInfoView: some View {
         if let expirationDate = model.book.getExpirationDate() {
-            HStack(alignment: .bottom, spacing: 10) {
+            let stacked = dynamicTypeSize.isAccessibilitySize
+            (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                     : AnyLayout(HStackLayout(alignment: .bottom, spacing: 10))) {
                 Text("Due \(expirationDate.monthDayYearString)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Spacer()
+                if !stacked { Spacer() }
                 Text(LoanTimeRemaining(dueDate: expirationDate).displayText)
                     .foregroundStyle(colorScheme == .dark ? Color.palaceSuccessLight : Color.palaceSuccessDark)
             }

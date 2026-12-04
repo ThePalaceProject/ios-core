@@ -126,7 +126,6 @@ struct SideLoadingView: View {
               Text(viewModel.caption(for: book))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
             }
             .swipeActions {
               Button(role: .destructive) {

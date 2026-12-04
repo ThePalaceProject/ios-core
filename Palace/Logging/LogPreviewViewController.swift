@@ -96,21 +96,21 @@ final class LogPreviewViewController: UIViewController {
         searchBar.translatesAutoresizingMaskIntoConstraints = false
 
         // Search results bar (match count + prev/next)
-        searchResultsLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        searchResultsLabel.font = UIFont.scaledMonospacedFont(ofSize: 11, weight: .regular)
         searchResultsLabel.textColor = .secondaryLabel
         searchResultsLabel.textAlignment = .center
         searchResultsLabel.isHidden = true
         searchResultsLabel.translatesAutoresizingMaskIntoConstraints = false
 
         // Stats label
-        statsLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        statsLabel.font = UIFont.scaledMonospacedFont(ofSize: 11, weight: .regular)
         statsLabel.textColor = .secondaryLabel
         statsLabel.textAlignment = .center
         statsLabel.translatesAutoresizingMaskIntoConstraints = false
 
         // Text view
         textView.isEditable = false
-        textView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        textView.font = UIFont.scaledMonospacedFont(ofSize: 11, weight: .regular)
         textView.backgroundColor = .secondarySystemBackground
         textView.textColor = .label
         textView.translatesAutoresizingMaskIntoConstraints = false
@@ -239,7 +239,7 @@ final class LogPreviewViewController: UIViewController {
     }
 
     private func applyHighlighting(matches: [NSRange], focused: Int) {
-        let mono = UIFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        let mono = UIFont.scaledMonospacedFont(ofSize: 11, weight: .regular)
         let attributed = NSMutableAttributedString(
             string: currentTabText,
             attributes: [
@@ -287,7 +287,7 @@ final class LogPreviewViewController: UIViewController {
         searchResultsLabel.isHidden = true
 
         // Restore plain text (no attributed highlights)
-        let mono = UIFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        let mono = UIFont.scaledMonospacedFont(ofSize: 11, weight: .regular)
         textView.attributedText = NSAttributedString(
             string: currentTabText,
             attributes: [.font: mono, .foregroundColor: UIColor.label]

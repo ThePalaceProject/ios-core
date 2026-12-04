@@ -12,6 +12,7 @@ struct HTMLTextView: View {
 
     var body: some View {
         Text(attributedString)
+            .font(.palaceFont(size: 17))
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(isLoading ? 0.5 : 1.0)
             .onAppear {
@@ -99,9 +100,9 @@ struct HTMLTextView: View {
             return AttributedString(stripHTMLTags(from: html))
         }
 
-        mutable.enumerateAttribute(.font, in: fullRange, options: .longestEffectiveRangeNotRequired) { _, range, _ in
-            mutable.addAttribute(.font, value: UIFont.palaceFont(ofSize: 17), range: range)
-        }
+        // The parsed HTML carries fixed point sizes. Drop them so the view's
+        // scalable font applies and the text follows the text-size setting.
+        mutable.removeAttribute(.font, range: fullRange)
 
         mutable.addAttribute(.foregroundColor, value: UIColor.label, range: fullRange)
 
