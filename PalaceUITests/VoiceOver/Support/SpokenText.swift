@@ -1,0 +1,67 @@
+//
+//  SpokenText.swift
+//  PalaceUITests
+//
+//  What VoiceOver is expected to say, in one place, so a label change is a
+//  one-line update here. Values are the full utterance XCUIVoiceOverService
+//  reports on iOS 27: label, value, traits and hint, separated by spaces.
+//  Recorded against the fixture library in English.
+//
+
+enum SpokenText {
+
+    enum TabBar {
+        static let selectedCatalog = "Tab Bar selected Catalog Tab 1 of 4"
+        static let selectedMyBooks = "selected My Books Tab 2 of 4"
+        static let selectedSettings = "selected Settings Tab 4 of 4"
+    }
+
+    enum Settings {
+        static let heading = "Palace Settings Heading"
+        static let libraries = "Libraries. Add, remove, or configure libraries Button"
+        static let wifiOnlySwitchOff = "Download Only on Wi-Fi Switch button off Double tap to toggle setting."
+        static let aboutApp = "About App Button"
+    }
+
+    enum SignIn {
+        static let heading = "Account Heading"
+        static let libraryName = "Fixture Public Library"
+        static let barcodeField = "Barcode Barcode Text field Double tap to edit."
+        static let pinField = "PIN PIN Secure text field Double tap to edit."
+        static let showPIN = "Show Button"
+        static let signInDimmed = "Sign in dimmed Button"
+    }
+
+    /// The fixture book as a row in a book list.
+    static let fixtureBookRow =
+        "A Field Guide to Quiet Harbors, by June Calloway Button Opens book details Actions available"
+
+    enum Catalog {
+        static let search = "Search Catalog Button"
+        static let bookList = "Books list 1 book \(SpokenText.fixtureBookRow)"
+    }
+
+    enum BookDetail {
+        static let title = "A Field Guide to Quiet Harbors Heading"
+        static let author = "June Calloway"
+        static let borrow = "Borrow Button"
+        static let descriptionHeading = "DESCRIPTION Heading"
+        static let format = "FORMAT , ePub"
+    }
+
+    enum MyBooks {
+        static let search = "Search Books Button"
+        static let sort = "Sort by Title Button"
+    }
+
+    /// The footnote in Chapter Three of the fixture EPUB, marked up like the
+    /// DAISY reading-420 test.
+    enum Footnote {
+        static let referenceLabel = "Footnote 1"
+        /// The hidden label the reader puts first in a note when a link lands on it.
+        static let noteArrival = "Footnote"
+        /// The reader's label for the note's doc-backlink link.
+        static let backlinkLabel = "Back to reference"
+        static let noteTextStart = "1 The grooves are deepest"
+    }
+}

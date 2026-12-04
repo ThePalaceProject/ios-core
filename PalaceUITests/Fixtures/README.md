@@ -10,7 +10,10 @@ All fixtures here were written for this repository and use the reserved host
 an EPUB 3 with three chapters of original text written for these tests. It is
 dedicated to the public domain under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), as its
-`dc:rights` also states. The author name is fictional.
+`dc:rights` also states. The author name is fictional. Chapter Three has one
+footnote: a `doc-noteref` reference whose number is in a `<sup>` element, an
+`aside` with `doc-footnote`, and a `doc-backlink` link back. The markup follows
+the DAISY reading-420 test, which the VoiceOver speech tests reproduce.
 
 *Still Water* is a bearer-token audiobook manifest with one track, also
 written for these tests. Its track URL is never fetched: AVFoundation loads

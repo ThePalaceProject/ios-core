@@ -14,6 +14,7 @@ runtime audit and its baseline work.
 | What a screen change checked for accessibility | `Accessibility:` line in the PR template, required by `scripts/check-pr-hygiene.py` | active |
 | Static WCAG 2.1 AA analysis of Swift sources | replaced: the external static analyzer's CI lane was removed on 2026-12-02 (the project does not depend on outside tools). Its fixed-font, screen-title and Reduce Motion rules are in `scripts/check-fixed-font-size.py`; missing labels, hit regions, contrast and Dynamic Type are checked at runtime by the audit below | replaced |
 | Contrast / white-on-white, light **and** dark | simdrive `visual_checks` (vision review, both appearances) | **active** — caught the PP-4168 dark-mode contrast bug |
+| What VoiceOver speaks: the utterance for each element as focus moves, and where focus lands after activating a control | `XCUIVoiceOverService` speech tests in `PalaceUITests/VoiceOver/` | written; run locally with Xcode 27 on an iOS 27 simulator; skipped in CI until CI moves to Xcode 27 |
 | VoiceOver announcements + rotor custom actions (dynamic) | simdrive `get_announcements`, `perform_accessibility_action` | **capability, not a standing suite** — driven on demand. No journey files exist in this repo: `.simdrive/` is absent and nothing under it is tracked. |
 | Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run on a new finding; another iOS version or device warns with no verdict |
 | Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | same gate; first screenful only |
@@ -90,6 +91,53 @@ as an iPhone 17 Pro Max, gives no verdict: its screen size changes which
 elements are on screen, and so the findings. A missing or incomplete record
 fails on any device.
 
+## VoiceOver speech tests
+
+The audit checks the accessibility tree. It cannot tell whether VoiceOver
+speaks a label: on 2026-12-04 the EPUB reader's tree labelled a footnote
+reference "Footnote 1", and VoiceOver said "1 Link". The speech tests turn
+VoiceOver on with `XCUIDevice.shared.voiceOverService` (Xcode 27 SDK, iOS 27
+runtime), move focus, and assert what VoiceOver says.
+
+- `Support/VoiceOverSpeech.swift` wraps the service: `enable`, `disable`,
+  `next`, `current`, and `moveForward(until:maxSteps:)`, which
+  stops at a step cap or when focus stops moving. Every call keeps a
+  transcript.
+- `Support/VoiceOverSpeechTestCase.swift` is the base class. A test walks to
+  its screen with VoiceOver off, calls `startVoiceOver()`, then
+  `expectSpoken(_:)`. A failure names the missing utterance and attaches the
+  transcript. VoiceOver is turned off before the journey's own cleanup, and
+  the test fails if it stays on.
+- `Support/SpokenText.swift` holds every expected utterance. A label change is
+  a one-line change there.
+- One test class per patron flow. A behaviour that is wrong today is wrapped in
+  `XCTExpectFailure` (strict), so the run stays green and the fix shows up as an
+  unexpected pass that removes the wrapper.
+
+The service has no "activate" call. A test focuses an element with a tap and
+activates it with a double tap, as a patron does with VoiceOver on.
+
+On an older SDK or runtime, `setUpWithError` throws `XCTSkip`, so the tests
+report skipped and do not launch the app. The UI Journeys job runs Xcode 26.6,
+so it reports them skipped until CI moves to Xcode 27.
+
+Run them locally (Xcode 27, iOS 27 simulator):
+
+```bash
+xcodebuild test -project Palace.xcodeproj -scheme PalaceUITests \
+  -destination 'platform=iOS Simulator,name=iPhone 17e,OS=27.2' \
+  -only-testing:PalaceUITests/SettingsSpeechTests \
+  -only-testing:PalaceUITests/CatalogSpeechTests \
+  -only-testing:PalaceUITests/BookDetailSpeechTests \
+  -only-testing:PalaceUITests/SignInSpeechTests \
+  -only-testing:PalaceUITests/MyBooksSpeechTests \
+  -only-testing:PalaceUITests/ReaderFootnoteSpeechTests \
+  CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=""
+```
+
+Each test turns VoiceOver on in the simulator and off again in teardown. If a
+run is killed, turn it off in the simulator's Settings > Accessibility.
+
 ## Gaps
 
 - The PDF reader and the audiobook player are not in the runtime audit: the
@@ -101,3 +149,5 @@ fails on any device.
   VoiceOver page controls by `PDFAccessibilityToolbarTests`, and both screens
   by hand in the simulator with a test library's titles.
 - VoiceOver announcements and reading order are not covered by the audit.
+  The VoiceOver speech tests cover reading order and spoken text on the
+  screens they walk; they do not capture announcements the app posts.
