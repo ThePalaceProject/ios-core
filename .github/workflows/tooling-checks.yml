@@ -455,6 +455,19 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
+      # First: when concurrency cancels the run, this job still starts (if:
+      # always()), and with tooling-quick cancelled it fails here in seconds
+      # instead of after the whole pytest suite.
+      - name: tooling-quick passed
+        env:
+          TOOLING_QUICK: ${{ needs.tooling-quick.result }}
+        run: |
+          if [ "$TOOLING_QUICK" != "success" ]; then
+            echo "::error::tooling-quick: $TOOLING_QUICK. Its gates are part of this required check; see that job's log."
+            exit 1
+          fi
+          echo "tooling-quick: success"
+
       - name: Checkout (no submodules — tooling is in-repo)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -488,15 +501,6 @@ jobs:
           fi
           python3 -m pytest scripts/tests/ -q
 
-      - name: tooling-quick passed
-        env:
-          TOOLING_QUICK: ${{ needs.tooling-quick.result }}
-        run: |
-          if [ "$TOOLING_QUICK" != "success" ]; then
-            echo "::error::tooling-quick: $TOOLING_QUICK. Its gates are part of this required check; see that job's log."
-            exit 1
-          fi
-          echo "tooling-quick: success"
 
   # Diff-scoped test-flakiness gate. Separate job because it needs the PR's base
   # branch fetched (fetch-depth: 0 + an explicit base fetch) to diff against —
