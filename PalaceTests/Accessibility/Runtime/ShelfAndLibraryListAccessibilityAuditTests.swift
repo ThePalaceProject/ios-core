@@ -73,6 +73,27 @@ final class ShelfAndLibraryListAccessibilityAuditTests: XCTestCase {
         XCTAssertEqual(field?.label, Strings.TPPWelcomeScreenViewController.findYourLibrary)
         XCTAssertEqual(searchBar.placeholder, Strings.Generic.search)
     }
+
+    /// Text typed into the field reaches the list's delegate, which filters the libraries.
+    func testAddLibrarySearchBar_typedText_reachesTheDelegate() {
+        let delegate = SearchBarDelegateStub()
+        let searchBar = TPPAccountList.makeSearchBar(delegate: delegate)
+        let controller = UIViewController()
+        searchBar.frame = CGRect(x: 0, y: 100, width: 402, height: 56)
+        controller.view.addSubview(searchBar)
+        let host = AccessibilityAuditHost(controller)
+        self.host = host
+
+        searchBar.searchTextField.insertText("A1")
+
+        XCTAssertEqual(delegate.texts, ["A1"])
+    }
 }
 
-private final class SearchBarDelegateStub: NSObject, UISearchBarDelegate {}
+private final class SearchBarDelegateStub: NSObject, UISearchBarDelegate {
+    private(set) var texts: [String] = []
+
+    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+        texts.append(searchText)
+    }
+}
