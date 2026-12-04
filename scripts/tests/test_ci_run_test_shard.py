@@ -384,6 +384,30 @@ def test_isolated_classes_go_to_a_serial_pass_and_the_rest_to_the_parallel_one(e
     assert serial.count("-only-testing:") == 1 and "-only-testing:PalaceTests/Iso" in serial
 
 
+def test_one_worker_runs_the_main_pass_on_the_template_without_a_clone(env):
+    """With one worker, parallel testing would still clone the warmed template; the
+    main pass runs on the template itself, and the serial pass stays separate."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, CI_TEST_WORKERS="1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    main, serial = _calls(tmp_path)
+    assert "-parallel-testing-enabled NO" in main
+    assert "-parallel-testing-enabled YES" not in main
+    assert "-maximum-parallel-testing-workers" not in main
+    assert "-only-testing:PalaceTests/A" in main and "Iso" not in main
+    assert serial.count("-only-testing:") == 1 and "-only-testing:PalaceTests/Iso" in serial
+
+
+def test_one_worker_relaunches_lost_classes_without_a_clone(env):
+    tmp_path, e = env
+    r = _run(tmp_path, e, CI_TEST_WORKERS="1", STUB_HANG="PalaceTests/A")
+    assert r.returncode == 0, r.stdout + r.stderr
+    relaunch = _calls(tmp_path)[-1]
+    assert relaunch.count("-only-testing:") == 1 and "-only-testing:PalaceTests/A" in relaunch
+    assert "-parallel-testing-enabled NO" in relaunch
+    assert "-maximum-parallel-testing-workers" not in relaunch
+
+
 def test_both_passes_keep_retry_scoping_and_timeouts(env):
     tmp_path, e = env
     _run(tmp_path, e)

@@ -393,3 +393,22 @@ def test_the_coverage_map_job_cannot_turn_the_nightly_red():
     assert upload["id"] == "upload_map" and upload["continue-on-error"] is True
     assert "GITHUB_STEP_SUMMARY" in last["run"] and "::warning" in last["run"]
     assert "coverage-map" not in JOBS["build-and-test"]["needs"]
+
+
+def test_the_test_job_starts_the_simulator_boot_before_the_products_download():
+    """The boot overlaps the downloads; started after them, it adds its full time
+    to every shard again. It must not fail the job: the shard script boots too."""
+    names = [s.get("name") for s in _steps("test")]
+    boot = names.index("Start booting the simulator")
+    assert names.index("Checkout") < boot < names.index("Download test products")
+    step = _steps("test")[boot]
+    assert step.get("continue-on-error") is True
+    assert "xcrun simctl boot" in step["run"] and "select-sim --profile reference" in step["run"]
+    assert "bootstatus" in (REPO / "scripts/ci-run-test-shard.sh").read_text()
+
+
+def test_the_shard_step_runs_one_worker_so_the_main_pass_needs_no_clone():
+    """ci-run-test-shard.sh runs the main pass on the warmed template only when it
+    is given one worker; a larger default brings back the clone's start-up."""
+    step = next(s for s in _steps("test") if s.get("name") == "Run test shard")
+    assert step["env"]["CI_TEST_WORKERS"] == "${{ github.event.inputs.workers || '1' }}"

@@ -255,10 +255,14 @@ def assign(classes: list[str], seconds: dict[str, float], shards: int,
 
 
 def build_plan(classes: list[str], timings: dict, shards: int, isolated: list[str],
-               extras_run: tuple[str, ...] = EXTRAS, check_bundles: bool = True) -> dict:
+               extras_run: tuple[str, ...] = EXTRAS, check_bundles: bool = True,
+               counts: dict[str, int] | None = None) -> dict:
     """`extras_run` names the extra legs this run includes; the others are planned
     on no shard (None). `check_bundles` is off for a selection, which may hold
-    classes of one bundle only; the enumeration it came from was checked whole."""
+    classes of one bundle only; the enumeration it came from was checked whole.
+    `counts` ({"Target/Class": tests}) adds PER_TEST_OVERHEAD_SECONDS per test to
+    a timed class, so a class weighs what it costs in wall time, the unit the
+    extras are measured in."""
     if len(set(classes)) != len(classes):
         raise PlanError("enumeration lists a class twice")
     classes = sorted(classes)
@@ -270,6 +274,12 @@ def build_plan(classes: list[str], timings: dict, shards: int, isolated: list[st
                         f"ignore them and the class would run in neither pass): {unknown_iso}")
     scale = float(timings.get("class_scale", 1.0))
     seconds = {c: s * scale for c, s in timings.get("classes", {}).items()}
+    if counts:
+        # Keyed by the enumerated name, which assign() tries first.
+        for c in classes:
+            s = seconds.get(c, seconds.get(c.split("/", 1)[-1]))
+            if s is not None:
+                seconds[c] = s + PER_TEST_OVERHEAD_SECONDS * counts.get(c, 0)
     extras = {e: timings.get("extras", {}).get(e, 0.0) for e in EXTRAS if e in extras_run}
     # The isolated classes are one unit: one serial pass on one shard, weighed
     # with the cost of launching it. A serial pass is a second xcodebuild run,
@@ -325,8 +335,11 @@ MAX_SELECTED_SHARE = 0.60
 # Shard count for a selection: one shard per this many estimated wall seconds.
 SHARD_TARGET_SECONDS = 1200.0
 # Wall time per test on top of its own duration in the main pass (0.21 to
-# 0.26 s measured over 4 shards in 2 runs, 2026-12). Used only to size a
-# selected run; balancing still uses the class seconds.
+# 0.26 s measured over 4 shards in 2 runs, 2026-12). It sizes a selected run,
+# and balancing adds it to each class (build_plan). Without it a shard of about
+# 3,000 tests weighed its test durations only, about a fifth of its wall time,
+# while the streaming-ON leg weighed its wall time, so the shard holding that
+# leg finished 6 to 10 minutes after the others (runs 47288710479, 47399757979).
 PER_TEST_OVERHEAD_SECONDS = 0.24
 
 
@@ -385,7 +398,7 @@ def plan_for_selection(classes: list[str], counts: dict[str, int], timings: dict
         fallback = f"selection mode {mode!r} cannot be planned"
 
     if mode == "full" or fallback:
-        plan = build_plan(all_classes, timings, max_shards, isolated)
+        plan = build_plan(all_classes, timings, max_shards, isolated, counts=counts)
         plan.update(mode="full", enumerated=len(all_classes))
         if fallback:
             plan["fallback"] = fallback
@@ -398,7 +411,8 @@ def plan_for_selection(classes: list[str], counts: dict[str, int], timings: dict
     units = len([c for c in wanted if c not in iso]) + len(extras_run) + (1 if iso else 0)
     shards = max(1, min(max_shards, units, -(-int(est) // int(SHARD_TARGET_SECONDS))))
     while True:
-        plan = build_plan(wanted, timings, shards, iso, extras_run, check_bundles=False)
+        plan = build_plan(wanted, timings, shards, iso, extras_run, check_bundles=False,
+                          counts=counts)
         used = set(plan["classes"].values())
         if len(used) == shards or shards == 1:
             break

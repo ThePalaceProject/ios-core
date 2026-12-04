@@ -41,7 +41,9 @@
 #     SIGKILL, and no pass starts after it (see the watchdog).
 #   * The budget does not interrupt a pass that has logged its last suite and
 #     is only saving its results (see the watchdog).
-#   * The simulator template is booted before xcodebuild clones it.
+#   * The simulator template is booted before the first pass. With one worker
+#     (the workflow's setting) every pass runs on it; with more, xcodebuild
+#     clones it.
 #
 # Why not xcode-test-optimized.sh: it builds and tests in one `xcodebuild test`
 # and cannot run against prebuilt products or a class subset.
@@ -95,6 +97,17 @@ if [ ! -x "$PERL" ]; then
 fi
 WORKERS="${CI_TEST_WORKERS:-2}"
 echo "Shard $SHARD on simulator $SIMULATOR_ID, $WORKERS parallel worker(s)"
+# The main pass's flags. With one worker it runs on the warmed template itself,
+# with parallel testing off. Parallel testing with one worker still clones the
+# template: xcodebuild shuts the warmed device down to copy it, the clone pays
+# its own start-up, and the serial pass after it boots the template again (run
+# 47399757979: 4.4 min on average from xcodebuild start to the first test in
+# a cloned pass, against 3.1 min in a pass on the template).
+if [ "$WORKERS" -gt 1 ]; then
+    MAIN_PASS_ARGS=(-parallel-testing-enabled YES -maximum-parallel-testing-workers "$WORKERS")
+else
+    MAIN_PASS_ARGS=(-parallel-testing-enabled NO)
+fi
 
 bounded() {  # $1 = seconds, rest = command. `timeout` is coreutils; macOS has
              # it as gtimeout from brew, and the runner image may have neither.
@@ -193,7 +206,7 @@ phase_fits() {  # $1 = seconds the phase needs, $2 = what it is -> 0 when it fit
 #
 # At the budget it interrupts the pass that is running, unless that pass has
 # already logged its last test suite ("Test Suite 'Selected tests' passed|failed",
-# which only a serial pass prints): it is saving its bundle and coverage, and an
+# which only a pass with parallel testing off prints): it is saving its bundle and coverage, and an
 # interrupt then sets aside a pass whose every test ran (#1922: 11 s after the
 # line; #1918: 17 s). Such a pass gets up to SHARD_FINISH_GRACE_SECONDS to end on
 # its own. A pass with no such line is interrupted at the budget as before.
@@ -609,10 +622,7 @@ set_aside_if_interrupted() {  # $1 = bundle, $2 = log, $3 = 1 if interrupted, $4
 PASS_LOG=""
 PARALLEL_EXIT=0
 if [ ${#PARALLEL_ARGS[@]} -gt 0 ]; then
-    run_pass "$OUT/parallel.xcresult" retry \
-        -parallel-testing-enabled YES \
-        -maximum-parallel-testing-workers "$WORKERS" \
-        "${PARALLEL_ARGS[@]}"
+    run_pass "$OUT/parallel.xcresult" retry "${MAIN_PASS_ARGS[@]}" "${PARALLEL_ARGS[@]}"
     PARALLEL_EXIT=$PASS_EXIT
     echo "Parallel pass exit code: $PARALLEL_EXIT"
     [ -d "$OUT/parallel.xcresult" ] || { echo "🔴 ERROR: parallel pass wrote no result bundle"; exit 1; }
@@ -715,10 +725,7 @@ if [ "$LOST_COUNT" -gt 0 ] && [ "$RELAUNCH_SKIPPED" -eq 0 ]; then
     RELAUNCH_INTERRUPTED=0
     RELAUNCH_BUNDLES=()
     if [ ${#LOST_PARALLEL[@]} -gt 0 ]; then
-        run_pass "$OUT/relaunch-parallel.xcresult" retry \
-            -parallel-testing-enabled YES \
-            -maximum-parallel-testing-workers "$WORKERS" \
-            "${LOST_PARALLEL[@]}"
+        run_pass "$OUT/relaunch-parallel.xcresult" retry "${MAIN_PASS_ARGS[@]}" "${LOST_PARALLEL[@]}"
         e=$PASS_EXIT
         if [ "$e" -ne 0 ]; then RELAUNCH_EXIT=$e; fi
         if [ "$PASS_INTERRUPTED" -eq 1 ]; then RELAUNCH_INTERRUPTED=1; fi
