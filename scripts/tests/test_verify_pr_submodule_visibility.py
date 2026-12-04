@@ -56,12 +56,14 @@ def submodule_paths() -> list[str]:
     return [l.split()[1] for l in out.split("\n") if l.strip()]
 
 
-def ignore_all_configured() -> bool:
+def ignore_all_configured(name: str = "ios-audiobooktoolkit") -> bool:
+    """ignore=all for the submodule the test diffs; another submodule's setting
+    does not hide this one's bump."""
     out = subprocess.run(
-        ["git", "config", "--get-regexp", r"submodule\..*\.ignore"],
+        ["git", "config", "--get", f"submodule.{name}.ignore"],
         capture_output=True, text=True, cwd=REPO,
     ).stdout
-    return "all" in out
+    return out.strip() == "all"
 
 
 def test_where_ignore_all_is_configured_the_default_diff_hides_the_bump():
@@ -73,7 +75,7 @@ def test_where_ignore_all_is_configured_the_default_diff_hides_the_bump():
     """
     if not ignore_all_configured():
         pytest.skip(
-            "no submodule.*.ignore=all in this checkout's config — the hiding "
+            "no submodule.ios-audiobooktoolkit.ignore=all in this checkout's config — the hiding "
             "behaviour cannot be observed here. The fix is unconditional; this "
             "test only documents the condition that makes it necessary."
         )
