@@ -234,9 +234,10 @@ final class AccountDetailReauthSheetTests: PalaceTestCase {
         XCTAssertTrue(viewModel.isSignedIn)
     }
 
-    /// When the state really changes, the fields follow it: a sign-in fills
-    /// them with the stored barcode, a sign-out empties them.
-    func testReauthSheet_WhenSignedInStateChanges_RefillsThenClearsFields() async throws {
+    /// Another request the server accepts can mark the refused credentials
+    /// signed in again. The form must stay, with what the patron typed, until
+    /// a sign-in on this page completes.
+    func testReauthSheet_WhenRefusedCredentialsAreMarkedSignedInElsewhere_KeepsSignInForm() async throws {
         let (viewModel, restore) = try await presentedViewModel(
             authenticationJSON: basicAuthJSON, credentials: .stale, forceReauthMode: true)
         defer { restore() }
@@ -244,6 +245,54 @@ final class AccountDetailReauthSheetTests: PalaceTestCase {
 
         currentCredentials = .fresh
         try await publishAccountChange()
+        viewModel.refreshSignInState()
+
+        XCTAssertFalse(viewModel.isSignedIn, "The form turned into the signed-in view, so the patron cannot sign in again")
+        XCTAssertEqual(viewModel.usernameText, "01230000000999")
+    }
+
+    /// A sign-in on this page that leaves the account signed in shows it
+    /// signed in and reports the state, so the sheet can close.
+    func testReauthSheet_WhenSignInOnThisPageCompletes_ShowsSignedInAndReportsState() async throws {
+        let (viewModel, restore) = try await presentedViewModel(
+            authenticationJSON: basicAuthJSON, credentials: .stale, forceReauthMode: true)
+        defer { restore() }
+        var reported: [TPPAccountAuthState] = []
+        viewModel.onSignInCompleted = { reported.append($0) }
+
+        currentCredentials = .fresh
+        viewModel.businessLogicDidCompleteSignIn(viewModel.businessLogic)
+
+        XCTAssertTrue(viewModel.isSignedIn)
+        XCTAssertEqual(viewModel.usernameText, "01230000000237")
+        XCTAssertEqual(reported, [.loggedIn])
+    }
+
+    /// A sign-in on this page that the server refused reports the refused
+    /// state and keeps the form.
+    func testReauthSheet_WhenSignInOnThisPageEndsRefused_KeepsFormAndReportsState() async throws {
+        let (viewModel, restore) = try await presentedViewModel(
+            authenticationJSON: basicAuthJSON, credentials: .stale, forceReauthMode: true)
+        defer { restore() }
+        var reported: [TPPAccountAuthState] = []
+        viewModel.onSignInCompleted = { reported.append($0) }
+
+        viewModel.businessLogicDidCompleteSignIn(viewModel.businessLogic)
+
+        XCTAssertFalse(viewModel.isSignedIn)
+        XCTAssertEqual(reported, [.credentialsStale])
+    }
+
+    /// After a sign-in on this page the fields follow the account: the stored
+    /// barcode fills them, a sign-out empties them.
+    func testReauthSheet_AfterSignInOnThisPage_FieldsFollowTheAccount() async throws {
+        let (viewModel, restore) = try await presentedViewModel(
+            authenticationJSON: basicAuthJSON, credentials: .stale, forceReauthMode: true)
+        defer { restore() }
+        viewModel.usernameText = "01230000000999"
+
+        currentCredentials = .fresh
+        viewModel.businessLogicDidCompleteSignIn(viewModel.businessLogic)
         XCTAssertTrue(viewModel.isSignedIn)
         XCTAssertEqual(viewModel.usernameText, "01230000000237")
         XCTAssertEqual(viewModel.pinText, "old-pin")

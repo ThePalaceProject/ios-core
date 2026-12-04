@@ -26,14 +26,25 @@ struct AccountDetailView: View {
     /// Used when presenting for re-authentication (e.g., from borrow flow after 401).
     private let forceReauthMode: Bool
     private let settings: TPPSettings
+    /// Called when a sign-in made on this page completes, with the account's state.
+    private let onSignInCompleted: ((TPPAccountAuthState) -> Void)?
 
-    init(libraryAccountID: String, appContainer: AppContainer, forceReauthMode: Bool = false) {
-        _viewModel = StateObject(wrappedValue: AccountDetailViewModel(
-            libraryAccountID: libraryAccountID,
-            appContainer: appContainer
-        ))
+    init(libraryAccountID: String, appContainer: AppContainer, forceReauthMode: Bool = false,
+         onSignInCompleted: ((TPPAccountAuthState) -> Void)? = nil) {
+        self.init(viewModel: AccountDetailViewModel(libraryAccountID: libraryAccountID, appContainer: appContainer),
+                  settings: appContainer.settings, forceReauthMode: forceReauthMode,
+                  onSignInCompleted: onSignInCompleted)
+    }
+
+    /// With a view model from the caller, built once like any state object
+    /// (the autoclosure keeps a re-render from building another); the
+    /// sign-in sheet's tests use it to complete a sign-in on the page.
+    init(viewModel: @autoclosure @escaping () -> AccountDetailViewModel, settings: TPPSettings,
+         forceReauthMode: Bool, onSignInCompleted: ((TPPAccountAuthState) -> Void)?) {
+        _viewModel = StateObject(wrappedValue: viewModel())
         self.forceReauthMode = forceReauthMode
-        self.settings = appContainer.settings
+        self.settings = settings
+        self.onSignInCompleted = onSignInCompleted
     }
 
     var body: some View {
@@ -49,6 +60,7 @@ struct AccountDetailView: View {
             })
             .onAppear {
                 viewModel.forceReauthMode = forceReauthMode
+                viewModel.onSignInCompleted = onSignInCompleted
                 viewModel.refreshSignInState()
             }
             .task {

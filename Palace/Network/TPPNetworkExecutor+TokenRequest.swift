@@ -50,6 +50,7 @@ extension TPPNetworkExecutor {
 
             switch result {
             case .success(let tokenResponse):
+                await self.tokenCoordinator.recordSuccess(account: accountId ?? self.accountsManager.currentAccountId ?? "")
                 let targetAccount = self.accountsManager.userAccount(for: accountId ?? self.accountsManager.currentAccountId ?? "")
                 let stored: Bool
                 if onlyIfStoredBarcodeMatches {

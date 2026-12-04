@@ -145,106 +145,6 @@ enum TaskProvenance {
     }
 }
 
-/// Actor that serializes access to the token refresh state and retry queue.
-private actor TokenRefreshCoordinator {
-    var isRefreshing = false
-    /// A queued retry, and the fallback account to rebuild it with when the task
-    /// itself carries no dispatch-time stamp.
-    ///
-    /// The account must travel with the task. Requests for different libraries
-    /// share this one queue — a task enqueued because a refresh for library A
-    /// was already in flight sits next to A's own task — and by the time the
-    /// queue drains, the patron may have switched libraries. Rebuilding from
-    /// whatever account is current at drain time sends one library's
-    /// credentials to another library's server (PP-4986).
-    struct QueuedRetry {
-        let task: URLSessionTask
-        /// FALLBACK ONLY. The account resolved when the refresh was triggered,
-        /// which for a caller passing no `accountId` is simply the current
-        /// library. The load-bearing value is the dispatch-time stamp read from
-        /// the task itself (`TaskProvenance`); this is what the rebuild uses when
-        /// a task carries no stamp, which today means download-center tasks.
-        let accountIdAtRefreshStart: String?
-    }
-    var retryQueue: [QueuedRetry] = []
-    /// Count of underlying token-refresh attempts that actually took the
-    /// single-flight slot (i.e. transitioned `isRefreshing` from false to true).
-    /// Read-only; test-observable via `TPPNetworkExecutor.refreshAttemptCount`.
-    private(set) var refreshAttemptCount: Int = 0
-
-    /// Monotonic id of the current single-flight refresh, bumped each time the
-    /// slot is claimed. Lets a watchdog scheduled for one refresh tell whether
-    /// the slot it is policing is still the same one — vs. already completed
-    /// and re-claimed by a newer refresh, which it must not disturb.
-    private(set) var refreshGeneration: Int = 0
-
-    func setRefreshing(_ value: Bool) {
-        if value && !isRefreshing {
-            refreshAttemptCount += 1
-            refreshGeneration += 1
-        }
-        isRefreshing = value
-    }
-
-    /// Atomically attempts to claim the single-flight refresh slot.
-    /// Returns `true` if the caller now owns the in-flight refresh, `false`
-    /// if another caller already holds it. This collapses the previous
-    /// check-then-act pattern into a single actor-hop so two concurrent
-    /// 401s can never both proceed past the guard.
-    func tryClaimRefreshSlot() -> Bool {
-        guard !isRefreshing else { return false }
-        isRefreshing = true
-        refreshAttemptCount += 1
-        refreshGeneration += 1
-        return true
-    }
-
-    func currentGeneration() -> Int { refreshGeneration }
-
-    /// Watchdog escape hatch. If the slot is STILL held by the same refresh
-    /// generation — i.e. the refresh never completed and never called
-    /// `setRefreshing(false)` — force-release it and return the stranded retry
-    /// queue so the caller can fail those requests. Returns `nil` when the
-    /// refresh already completed normally or a newer one is in progress, in
-    /// which case the watchdog must not interfere.
-    func forceReleaseIfStuck(generation: Int) -> [QueuedRetry]? {
-        guard isRefreshing, refreshGeneration == generation else { return nil }
-        isRefreshing = false
-        let stranded = retryQueue
-        retryQueue.removeAll()
-        return stranded
-    }
-
-    func resetRefreshAttemptCount() {
-        refreshAttemptCount = 0
-    }
-
-    func appendToRetryQueue(_ task: URLSessionTask, accountIdAtRefreshStart: String?) {
-        retryQueue.append(QueuedRetry(task: task,
-                                      accountIdAtRefreshStart: accountIdAtRefreshStart))
-    }
-
-    /// Ends the refresh: releases the slot and returns its queue in one step,
-    /// so a 401 arriving afterwards claims a new refresh instead of queuing
-    /// behind one that has finished. Nil when `generation` no longer owns the
-    /// slot: a token request can outlive the watchdog (it retries a timeout),
-    /// and by then the slot and queue belong to the refresh that claimed next.
-    func finish(ownedBy generation: Int) -> [QueuedRetry]? {
-        guard isRefreshing, refreshGeneration == generation else { return nil }
-        isRefreshing = false
-        let entries = retryQueue
-        retryQueue.removeAll()
-        return entries
-    }
-
-    /// Releases the slot only if `generation` still holds it, so a refresh
-    /// finishing after the watchdog cannot free a newer refresh's slot.
-    func releaseSlot(ownedBy generation: Int) {
-        guard refreshGeneration == generation else { return }
-        isRefreshing = false
-    }
-}
-
 /// Carries a non-`Sendable` completion closure across a `@Sendable` `Task`
 /// boundary (the token-refresh continuations in `refreshTokenAndResume` and
 /// `executeTokenRefresh`). Each boxed completion is invoked at most once, and the
@@ -305,7 +205,9 @@ struct RefreshOutcomeBox: @unchecked Sendable {
     let transport: NetworkTransport
     /// Stamped on every request this executor sends; see `makeSessionDataTask(with:)`.
     let clientIdentity: ClientIdentity
-    private let tokenCoordinator = TokenRefreshCoordinator()
+    /// Internal so the token request in TPPNetworkExecutor+TokenRequest.swift
+    /// can clear the refusal memory after a successful sign-in.
+    let tokenCoordinator = TokenRefreshCoordinator()
     /// Marks the tasks this executor's session creates. See `sentOnOwnSession(_:)`.
     let sessionTaskTag = UUID().uuidString
 
@@ -315,6 +217,35 @@ struct RefreshOutcomeBox: @unchecked Sendable {
     /// slow-but-progressing refresh. Overridable so tests can drive it fast.
     static let defaultTokenRefreshWatchdogSeconds: TimeInterval = 75
     var tokenRefreshWatchdogSeconds: TimeInterval = TPPNetworkExecutor.defaultTokenRefreshWatchdogSeconds
+
+    /// The clock for the pause after a failed token request. Replaceable so
+    /// tests can move time instead of waiting.
+    var now: @Sendable () -> Date = { Date() }
+
+    /// How long token requests wait after one failed without a refusal.
+    static let tokenRefreshPauseAfterFailure: TimeInterval = 60
+    /// How long refused credentials are held back before one request tries
+    /// them again: about four token requests an hour at most.
+    static let tokenRefusalExpiry: TimeInterval = 15 * 60
+
+    /// A token request that failed for a reason worth waiting out: a network
+    /// error, or a status the token request itself retries (408, 429, 5xx).
+    /// Any other failure (another 4xx, a request cancelled by an account
+    /// switch, or a local one such as the account having changed) is not a
+    /// reason to hold the next request.
+    static func isServerOrNetworkFailure(_ error: NSError) -> Bool {
+        if error.domain == NSURLErrorDomain { return error.code != NSURLErrorCancelled }
+        guard error.domain == TokenRequest.httpErrorDomain else { return false }
+        return error.code == 408 || error.code == 429 || (500...599).contains(error.code)
+    }
+
+    /// Identifies a barcode and PIN without keeping them, for the refusal memory.
+    private static func credentialsKey(username: String, password: String) -> Int {
+        var hasher = Hasher()
+        hasher.combine(username)
+        hasher.combine(password)
+        return hasher.finalize()
+    }
 
     /// Shows the sign-in sheet after the token endpoint refuses the stored
     /// credentials. Replaceable so tests can observe whether it ran; the
@@ -1076,6 +1007,25 @@ extension TPPNetworkExecutor {
                 return
             }
 
+            let accountKey = capturedAccountId ?? self.accountsManager.currentAccountId ?? ""
+            let credentialsKey = Self.credentialsKey(username: username, password: password)
+            let retriesExpiredRefusal = await self.tokenCoordinator.hasRefused(account: accountKey, credentials: credentialsKey)
+            if let hold = await self.tokenCoordinator.hold(account: accountKey, credentials: credentialsKey, now: self.now()) {
+                // Nothing is sent, nothing is marked and no sheet opens: the
+                // refusal or failure this repeats already did that once.
+                Log.info(#file, "Token refresh not sent for account \(capturedAccountId ?? "current"): \(hold == .refused ? "these credentials were refused" : "waiting after a failed request")")
+                await self.tokenCoordinator.releaseSlot(ownedBy: refreshGeneration)
+                let error = NSError(domain: TPPErrorLogger.clientDomain,
+                                    code: hold == .refused ? TPPErrorCode.invalidCredentials.rawValue : TPPErrorCode.responseFail.rawValue,
+                                    userInfo: [NSLocalizedDescriptionKey: "Token refresh not sent"])
+                if let ownTask {
+                    self.failQueuedRetry(ownTask, error: error)
+                } else {
+                    completionBox?.call(NYPLResult.failure(error, nil))
+                }
+                return
+            }
+
             let authType = snapshot.authDefinition?.authType.rawValue ?? "unknown"
             Log.info(#file, "Refreshing token for auth type: \(authType), account: \(capturedAccountId ?? "current")")
 
@@ -1184,8 +1134,17 @@ extension TPPNetworkExecutor {
                         Log.error(#file, "Failed to refresh token with error: \(error.localizedDescription)")
 
                         let failedTasks = await self.tokenCoordinator.finish(ownedBy: refreshGeneration) ?? []
+                        let refused = (error as NSError).code == 401
+                        if refused {
+                            await self.tokenCoordinator.recordRefusal(
+                                account: accountKey, credentials: credentialsKey,
+                                until: self.now().addingTimeInterval(Self.tokenRefusalExpiry))
+                        } else if Self.isServerOrNetworkFailure(error as NSError) {
+                            await self.tokenCoordinator.recordFailure(
+                                account: accountKey, until: self.now().addingTimeInterval(Self.tokenRefreshPauseAfterFailure))
+                        }
 
-                        if let nsError = error as? NSError, nsError.code == 401 {
+                        if refused {
                             Log.info(#file, "Token refresh failed due to invalid credentials - marking credentials stale for account \(capturedAccountId ?? "current")")
                             await MainActor.run {
                                 // capturedAccountId is bound at refresh-start time by the closure
@@ -1193,7 +1152,7 @@ extension TPPNetworkExecutor {
                                 // account, not the current account at 401-receipt time.
                                 // no-host-scoping: closure-bound capturedAccountId (see comment above)
                                 self.accountsManager.userAccount(for: capturedAccountId ?? self.accountsManager.currentAccountId ?? "").markCredentialsStale()
-                                if presentsSignInOnFailure,
+                                if presentsSignInOnFailure, !retriesExpiredRefusal,
                                    capturedAccountId == nil || capturedAccountId == self.accountsManager.currentAccountId {
                                     self.presentSignInAfterRefusedRefresh()
                                 }

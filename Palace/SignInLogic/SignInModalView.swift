@@ -14,22 +14,41 @@ struct SignInModalView: View {
     let completion: (() -> Void)?
     private let appContainer: AppContainer
     private let dismisser: SignInModalDismisser
-    @StateObject private var accountPublisher: UserAccountPublisher
+    /// The account page's view model when the caller built it; nil builds one.
+    private let accountViewModel: AccountDetailViewModel?
 
     init(libraryAccountID: String, completion: (() -> Void)?, appContainer: AppContainer,
-         dismisser: SignInModalDismisser) {
+         dismisser: SignInModalDismisser, accountViewModel: AccountDetailViewModel? = nil) {
         self.libraryAccountID = libraryAccountID
         self.completion = completion
         self.appContainer = appContainer
         self.dismisser = dismisser
-        _accountPublisher = StateObject(wrappedValue: appContainer.userAccountPublisher)
+        self.accountViewModel = accountViewModel
     }
 
     var body: some View {
         NavigationStack {
             // forceReauthMode: true ensures sign-in form is shown even if user has stale credentials
             // This is needed for re-auth flows (e.g., after 401 from borrow)
-            AccountDetailView(libraryAccountID: libraryAccountID, appContainer: appContainer, forceReauthMode: true)
+            //
+            // The sheet closes after a sign-in made in it, not on any change of
+            // the account to signed in: another request the server accepts can
+            // mark refused credentials signed in again, and the sheet must stay
+            // open for the patron to enter new ones.
+            //
+            // `completion` is not called here. The close is non-blocking, and a
+            // completion that presents a new sheet (e.g.
+            // BookDetailViewModel.startDownloadAfterAuth setting
+            // `showHalfSheet = true`) while this one animates away leaves the
+            // book detail view gesture-locked. The completion runs from
+            // `SignInModalDismissalHosting.onDidFullyDismiss`, after the UIKit
+            // transition has completed.
+            AccountDetailView(viewModel: accountViewModel
+                                ?? AccountDetailViewModel(libraryAccountID: libraryAccountID, appContainer: appContainer),
+                              settings: appContainer.settings, forceReauthMode: true,
+                              onSignInCompleted: { [dismisser] authState in
+                                  dismisser.signInCompleted(authState: authState)
+                              })
                 .navigationTitle(Strings.Generic.signin)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -42,34 +61,11 @@ struct SignInModalView: View {
                 }
                 .toolbarBackground(.visible, for: .navigationBar)
                 .toolbarBackground(Color(UIColor.systemGroupedBackground), for: .navigationBar)
-                .onChange(of: accountPublisher.authState) { _, authState in
-                    // Auto-dismiss when user successfully signs in (including re-auth from stale state)
-                    //
-                    // We deliberately do NOT call `completion?()` here. SwiftUI's `dismiss()` is
-                    // non-blocking — it schedules the modal's ~300ms UIKit teardown and returns
-                    // immediately. If we fire completion synchronously, downstream UI mutations
-                    // (e.g., BookDetailViewModel.startDownloadAfterAuth setting
-                    // `showHalfSheet = true`) try to present a NEW sheet on the same presenter
-                    // chain while the sign-in modal is still animating away. UIKit refuses, the
-                    // half-sheet binding goes into a stuck state, and the user-reported lock-up
-                    // appears: book detail view is gesture-locked until app restart.
-                    //
-                    // The completion is wired through the fileprivate
-                    // `SignInModalDismissalHosting.onDidFullyDismiss` (see
-                    // SignInModalPresenter below), which fires from
-                    // `viewDidDisappear` with `presentingViewController == nil`
-                    // — i.e. AFTER the UIKit transition has fully completed.
-                    // Downstream sheet presentation then runs on a clean
-                    // presenter chain.
-                    if Self.shouldAutoDismiss(authState: authState) {
-                        dismisser.dismissWhenSettled()
-                    }
-                }
         }
     }
 
-    /// Pure-function predicate for the auto-dismiss-on-loggedIn branch.
-    /// Extracted from the body's `onChange` so it is unit-testable.
+    /// Whether a sign-in made in the sheet left the account signed in, so the
+    /// sheet closes.
     static func shouldAutoDismiss(authState: TPPAccountAuthState) -> Bool {
         return authState == .loggedIn
     }
@@ -138,6 +134,8 @@ class SignInModalPresenter: NSObject {
     /// has completed.
     static func makeSignInModalController(libraryAccountID: String,
                                           appContainer: AppContainer,
+                                          dismisser: SignInModalDismisser = SignInModalDismisser(),
+                                          accountViewModel: AccountDetailViewModel? = nil,
                                           onDidFullyDismiss: @escaping () -> Void) -> UIViewController {
         // SignInModalView no longer fires the completion itself (its inline
         // dismiss() is non-blocking and racing the completion against the
@@ -145,12 +143,12 @@ class SignInModalPresenter: NSObject {
         // see comment in SignInModalView.body). Pass nil to the view; the
         // outer caller's completion is wired through the hosting controller's
         // onDidFullyDismiss callback so it fires AFTER the UIKit transition.
-        let dismisser = SignInModalDismisser()
         let view = SignInModalView(
             libraryAccountID: libraryAccountID,
             completion: nil,
             appContainer: appContainer,
-            dismisser: dismisser
+            dismisser: dismisser,
+            accountViewModel: accountViewModel
         )
 
         let vc = SignInModalDismissalHosting(rootView: view, onDidFullyDismiss: onDidFullyDismiss)
@@ -209,6 +207,13 @@ final class SignInModalDismisser {
     /// closed once.
     func dismissWhenSettled() {
         check(remaining: Self.maxChecks, quietChecks: 0)
+    }
+
+    /// Closes the sheet after a sign-in made in it, if the account ended
+    /// signed in.
+    func signInCompleted(authState: TPPAccountAuthState) {
+        guard SignInModalView.shouldAutoDismiss(authState: authState) else { return }
+        dismissWhenSettled()
     }
 
     private func check(remaining: Int, quietChecks: Int) {

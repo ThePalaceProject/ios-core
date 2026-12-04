@@ -243,11 +243,16 @@ class TPPUserAccountMock: TPPUserAccount, @unchecked Sendable {
         mockLock.withLock { _authState = state }
     }
 
+    private var _markCredentialsStaleCallCount = 0
+    /// Calls to `markCredentialsStale()`, whether or not they changed the state.
+    var markCredentialsStaleCallCount: Int { mockLock.withLock { _markCredentialsStaleCallCount } }
+
     override func markCredentialsStale() {
         // Atomic derive-and-write: the guard and the transition happen under
         // ONE lock acquisition (a read-then-write through the public members
         // would TOCTOU-race concurrent markLoggedIn/setAuthToken calls).
         mockLock.withLock {
+            _markCredentialsStaleCallCount += 1
             let derived: TPPAccountAuthState =
                 (_authState == .loggedOut && UserAccountAuthHelper.hasCredentials(__credentials))
                 ? .loggedIn : _authState

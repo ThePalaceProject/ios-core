@@ -67,11 +67,13 @@ final class SignInModalAutoDismissTests: XCTestCase {
 
     private func presentProductionSheet(on root: UIViewController,
                                         publisher: UserAccountPublisher,
+                                        dismisser: SignInModalDismisser = SignInModalDismisser(),
                                         onDidFullyDismiss: @escaping () -> Void) -> UIViewController {
         let container = makeTestAppContainer(userAccountPublisher: publisher)
         let modal = SignInModalPresenter.makeSignInModalController(
             libraryAccountID: "urn:uuid:not-loaded-at-launch",
             appContainer: container,
+            dismisser: dismisser,
             onDidFullyDismiss: onDidFullyDismiss
         )
         root.present(modal, animated: true)
@@ -126,6 +128,77 @@ final class SignInModalAutoDismissTests: XCTestCase {
 
     // MARK: - Production sheet
 
+    /// A sheet opened because the stored credentials were refused stays open
+    /// when another request, still carrying the old token, succeeds and marks
+    /// the account signed in again: the patron has not signed in on it.
+    func testSelfHeal_After_RefusedRefresh_DoesNotDismissSheet() {
+        let publisher = UserAccountPublisher()
+        let root = makeRoot()
+        var dismissals = 0
+        let modal = presentProductionSheet(on: root, publisher: publisher) { dismissals += 1 }
+        XCTAssertTrue(spin(until: { root.presentedViewController === modal && !modal.isBeingPresented }, timeout: 10))
+
+        publisher.markLoggedIn()
+
+        XCTAssertFalse(spin(until: { root.dismissCalls > 0 || dismissals > 0 || root.presentedViewController !== modal },
+                            timeout: 3),
+                       "the sheet closed although the patron did not sign in on it")
+    }
+
+    /// A sign-in in the sheet that ends without signing in (the server refused
+    /// the new credentials) leaves the sheet open.
+    func testAutoDismiss_WhenSignInInSheetEndsNotSignedIn_KeepsSheetOpen() {
+        let publisher = UserAccountPublisher()
+        let root = makeRoot()
+        var dismissals = 0
+        let dismisser = SignInModalDismisser()
+        let modal = presentProductionSheet(on: root, publisher: publisher, dismisser: dismisser) { dismissals += 1 }
+        XCTAssertTrue(spin(until: { root.presentedViewController === modal && !modal.isBeingPresented }, timeout: 10))
+
+        dismisser.signInCompleted(authState: .credentialsStale)
+
+        XCTAssertFalse(spin(until: { root.dismissCalls > 0 || dismissals > 0 || root.presentedViewController !== modal },
+                            timeout: 3),
+                       "the sheet closed although the sign-in did not succeed")
+    }
+
+    /// A sign-in completed on the sheet's own account page closes the sheet and
+    /// then runs the caller's completion (the borrow waiting on the sign-in).
+    /// This goes through the page's view model, so both links count: the sheet
+    /// handing the page its completion, and the page handing it to the model.
+    func testSignInOnSheet_ClosesSheetAndRunsCallerCompletion() {
+        let publisher = UserAccountPublisher()
+        let root = makeRoot()
+        let container = makeTestAppContainer(userAccountPublisher: publisher)
+        let signedIn = TPPUserAccount.CredentialSnapshot(
+            hasCredentials: true, hasAuthToken: false, authState: .loggedIn,
+            barcode: "01230000000237", pin: "1234", authToken: nil, authDefinition: nil, cookies: nil)
+        let accountPage = AccountDetailViewModel(
+            libraryAccountID: "urn:uuid:not-loaded-at-launch",
+            accountsManager: container.accountsManager,
+            bookRegistry: container.bookRegistry,
+            downloadCenter: container.downloadCenter,
+            settings: container.settings,
+            userAccountPublisher: publisher,
+            drmAuthorizerProvider: { nil },
+            credentialSnapshotProvider: { _ in signedIn },
+            appNetwork: SignInAppNetworkSpy())
+        var callerCompletions = 0
+        let modal = SignInModalPresenter.makeSignInModalController(
+            libraryAccountID: "urn:uuid:not-loaded-at-launch",
+            appContainer: container,
+            accountViewModel: accountPage
+        ) { callerCompletions += 1 }
+        root.present(modal, animated: true)
+        XCTAssertTrue(spin(until: { accountPage.onSignInCompleted != nil }, timeout: 10),
+                      "the account page never received the sheet's sign-in completion")
+
+        accountPage.businessLogicDidCompleteSignIn(accountPage.businessLogic)
+
+        XCTAssertTrue(spin(until: { callerCompletions == 1 && root.presentedViewController == nil }, timeout: 10),
+                      "the sheet stayed open after a sign-in on it")
+    }
+
     /// With no library account loaded the sheet raises its "connection failed"
     /// alert as it appears. A sign-in that lands before that alert is shown
     /// must close the sheet once, after the alert has been presented.
@@ -133,7 +206,8 @@ final class SignInModalAutoDismissTests: XCTestCase {
         let publisher = UserAccountPublisher()
         let root = makeRoot()
         var dismissals = 0
-        let modal = presentProductionSheet(on: root, publisher: publisher) { dismissals += 1 }
+        let dismisser = SignInModalDismisser()
+        let modal = presentProductionSheet(on: root, publisher: publisher, dismisser: dismisser) { dismissals += 1 }
 
         // The sheet's view enters the window at the start of its transition;
         // AccountDetailView requests the alert from onAppear a few turns later.
@@ -142,7 +216,7 @@ final class SignInModalAutoDismissTests: XCTestCase {
         XCTAssertTrue(modal.isBeingPresented, "the sheet finished presenting, so the race was not set up")
         XCTAssertNil(modal.presentedViewController, "the alert is already up, so the race was not set up")
 
-        publisher.markLoggedIn()
+        dismisser.signInCompleted(authState: .loggedIn)
 
         var sawAlert = false
         let closed = spin(until: {
@@ -161,17 +235,17 @@ final class SignInModalAutoDismissTests: XCTestCase {
         let publisher = UserAccountPublisher()
         let root = makeRoot()
         var firstDismissals = 0
-        let first = presentProductionSheet(on: root, publisher: publisher) { firstDismissals += 1 }
-        // Sign in only once the sheet's view observes the publisher.
+        let firstDismisser = SignInModalDismisser()
+        let first = presentProductionSheet(on: root, publisher: publisher, dismisser: firstDismisser) { firstDismissals += 1 }
         XCTAssertTrue(spin(until: { root.presentedViewController === first && !first.isBeingPresented }, timeout: 10))
-        publisher.markLoggedIn()
+        firstDismisser.signInCompleted(authState: .loggedIn)
         XCTAssertTrue(spin(until: { firstDismissals == 1 && root.presentedViewController == nil }, timeout: 10))
 
-        publisher.signOut()
         var secondDismissals = 0
-        let second = presentProductionSheet(on: root, publisher: publisher) { secondDismissals += 1 }
+        let secondDismisser = SignInModalDismisser()
+        let second = presentProductionSheet(on: root, publisher: publisher, dismisser: secondDismisser) { secondDismissals += 1 }
         XCTAssertTrue(spin(until: { root.presentedViewController === second && !second.isBeingPresented }, timeout: 10))
-        publisher.markLoggedIn()
+        secondDismisser.signInCompleted(authState: .loggedIn)
 
         XCTAssertTrue(spin(until: { secondDismissals == 1 && root.presentedViewController == nil }, timeout: 10),
                       "the re-presented sheet did not close after sign-in")
