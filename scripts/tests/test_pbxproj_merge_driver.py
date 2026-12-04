@@ -228,17 +228,34 @@ def test_driver_refuses_a_settings_conflict(tmp_path):
     assert "510" in o.read_text()
 
 
-def test_verify_union_catches_a_dropped_file():
+def test_verify_merge_catches_a_dropped_file():
     """The guard that caught the shipped defect, exercised directly."""
     ours = SECTION_HEAD + SOURCES_A + "\n" + SECTION_TAIL
     theirs = SECTION_HEAD + SOURCES_B + "\n" + SECTION_TAIL
     with pytest.raises(driver.Refusal) as excinfo:
-        driver.verify_union(ours, ours, theirs)
+        driver.verify_merge(ours, SECTION_HEAD + SECTION_TAIL, ours, theirs)
     assert "Beta.swift" in str(excinfo.value)
 
 
-def test_verify_union_passes_a_true_union():
+def test_verify_merge_passes_a_true_union():
     ours = SECTION_HEAD + SOURCES_A + "\n" + SECTION_TAIL
     theirs = SECTION_HEAD + SOURCES_B + "\n" + SECTION_TAIL
     both = SECTION_HEAD + SOURCES_A + "\n" + SOURCES_B + "\n" + SECTION_TAIL
-    driver.verify_union(both, ours, theirs)
+    driver.verify_merge(both, SECTION_HEAD + SECTION_TAIL, ours, theirs)
+
+
+def test_verify_merge_accepts_a_file_their_side_deleted():
+    """develop deleting a file this branch kept is not a dropped file."""
+    base = SECTION_HEAD + SOURCES_A + "\n" + SECTION_TAIL
+    theirs = SECTION_HEAD + SECTION_TAIL
+    driver.verify_merge(theirs, base, base, theirs)
+
+
+def test_verify_merge_refuses_restoring_a_deleted_file():
+    """A union hunk that keeps a deleted entry must not pass."""
+    base = SECTION_HEAD + SOURCES_A + "\n" + SECTION_TAIL
+    theirs = SECTION_HEAD + SECTION_TAIL
+    ours = SECTION_HEAD + SOURCES_A + "\n" + SOURCES_B + "\n" + SECTION_TAIL
+    with pytest.raises(driver.Refusal) as excinfo:
+        driver.verify_merge(ours, base, ours, theirs)
+    assert "Alpha.swift" in str(excinfo.value)

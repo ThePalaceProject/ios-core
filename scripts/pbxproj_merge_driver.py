@@ -18,8 +18,10 @@ lost AdobeConnectorBuild.h/.mm and failed its bridging-header scan before any
 test ran (#1642).
 
 So a conflicted hunk is unioned only when every line on both sides is a
-membership entry, and the whole merge is refused otherwise, leaving the
-markers for a human. A settings conflict never resolves itself.
+membership entry. When the text merge refuses, the driver falls back to
+pbxproj_replay.py: take their file and re-apply this side's source-file and
+build-setting changes with the repo's pbxproj scripts. That replay refuses
+anything else, so a settings conflict still reaches a person.
 
     pbxproj_merge_driver.py --ours A --theirs B --base O
 Exit 0 means resolved; 1 means a human must resolve it.
@@ -32,6 +34,10 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pbxproj_replay import Refusal as replay_refusal  # noqa: E402
+from pbxproj_replay import replay  # noqa: E402
 
 # A pbxproj UUID is 24 uppercase hex characters.
 UUID = r"[0-9A-F]{24}"
@@ -170,7 +176,7 @@ def three_way(base: Path, ours: Path, theirs: Path) -> str:
     markers, so a hunk-resolver finds nothing to do, writes ours back, and
     exits 0 having dropped every change from the other side. That happened
     here and cost develop 10 files before a set-comparison against both
-    parents caught it, which is why `verify_union` exists below.
+    parents caught it, which is why `verify_merge` exists below.
     """
     merged = Path(str(ours) + ".pbxmerge")
     merged.write_bytes(ours.read_bytes())
@@ -207,18 +213,29 @@ def source_names(text: str) -> set[str]:
     return names
 
 
-def verify_union(resolved: str, ours: str, theirs: str) -> None:
-    """Refuse a result that lost a side's files.
+def verify_merge(resolved: str, base: str, ours: str, theirs: str) -> None:
+    """Refuse a result that lost a file or kept one a side deleted.
 
-    A resolution is only correct if every file either side referenced is
-    still referenced. Checked because the failure mode is a clean merge with
-    a silently smaller project, which no later gate catches.
+    The expected set is three-way: every file either side has, minus every
+    file one side deleted since the base. A two-way union check refused every
+    merge in which develop deleted a file (DLNavigator.swift went in #1940),
+    and a hunk that unions a deleted entry back in passes a union check.
     """
-    want = source_names(ours) | source_names(theirs)
-    missing = sorted(want - source_names(resolved))
+    names_base = source_names(base)
+    names_ours = source_names(ours)
+    names_theirs = source_names(theirs)
+    deleted = (names_base - names_ours) | (names_base - names_theirs)
+    want = (names_ours | names_theirs) - deleted
+    got = source_names(resolved)
+    missing = sorted(want - got)
     if missing:
         raise Refusal(
             "resolution would drop membership for: " + ", ".join(missing[:10])
+        )
+    restored = sorted(got - want)
+    if restored:
+        raise Refusal(
+            "resolution keeps entries a side deleted: " + ", ".join(restored[:10])
         )
 
 
@@ -231,22 +248,30 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     ours_path = Path(args.ours)
+    base_text = Path(args.base).read_text(encoding="utf-8")
+    ours_text = ours_path.read_text(encoding="utf-8")
+    theirs_text = Path(args.theirs).read_text(encoding="utf-8")
     try:
         conflicted = three_way(Path(args.base), ours_path, Path(args.theirs))
         resolved = merge(conflicted)
-        verify_union(
-            resolved,
-            ours_path.read_text(encoding="utf-8"),
-            Path(args.theirs).read_text(encoding="utf-8"),
-        )
+        verify_merge(resolved, base_text, ours_text, theirs_text)
     except Refusal as refusal:
-        print(f"[pbxproj-merge] refusing to auto-resolve: {refusal}", file=sys.stderr)
+        print(f"[pbxproj-merge] text merge refused: {refusal}", file=sys.stderr)
+        try:
+            resolved = replay(base_text, ours_text, theirs_text)
+        except replay_refusal as second:
+            print(f"[pbxproj-merge] replay refused: {second}", file=sys.stderr)
+            print(
+                "[pbxproj-merge] resolve by hand: take their file, then re-add "
+                "this branch's files with scripts/pbxproj_add_swift.rb",
+                file=sys.stderr,
+            )
+            return 1
         print(
-            "[pbxproj-merge] resolve by hand, then re-add every file with "
-            "scripts/pbxproj_add_swift.rb, which is idempotent and covers .h/.mm",
+            "[pbxproj-merge] resolved by replaying this side's file changes onto "
+            "theirs; check it with scripts/pbxproj_replay.py --check-merge <merge>",
             file=sys.stderr,
         )
-        return 1
     Path(args.output or args.ours).write_text(resolved, encoding="utf-8")
     return 0
 

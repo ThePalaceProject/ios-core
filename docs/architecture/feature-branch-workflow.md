@@ -3,7 +3,7 @@ name: feature-branch-workflow
 type: evolving
 status: active
 created: 2026-11-12
-last_refresh: 2026-11-13
+last_refresh: 2026-12-03
 freshness_window: 365d
 owners: [general]
 description: Feature branches for multi-PR work, and why only their PR into develop runs the macOS CI
@@ -98,6 +98,28 @@ PR opens, run it again on the feature tip.
 The feature PR's "How verified" section lists each sub-task PR number with its
 one-line test and mutation result, plus the suite result on the feature tip. The review of the feature PR covers the integration: conflict resolutions
 and interactions between the sub-task PRs, not each sub-task again.
+
+## Project-file conflicts when develop moves
+
+`Palace.xcodeproj/project.pbxproj` merges through `scripts/pbxproj_merge_driver.py`
+(registered by `scripts/install-git-hooks.sh`). It first tries a text merge that
+unions membership-only hunks. If that refuses, it takes the other side's file and
+replays this side's source-file additions, removals and build-setting changes with
+`pbxproj_add_swift.rb`, `pbxproj_remove_swift.rb` and `pbxproj_inspect.rb`
+(`scripts/pbxproj_replay.py`). Anything else, or both sides changing one file or
+one setting, still stops for a person.
+
+The replay is mechanical, so a merge commit can be checked by running it again:
+
+```bash
+python3 scripts/pbxproj_replay.py --check-merge <merge-commit>
+```
+
+It exits 0 when the committed project file has the same membership, build
+settings, groups and other objects as a fresh replay (UUIDs aside, which the gem
+generates at random). Proposed rule: when the project file is the only conflicted
+file and this check passes, the resolution needs no reviewer round of its own.
+A conflict in any other file, or a non-zero exit, keeps the normal review.
 
 ## Why the feature PR uses a merge commit
 
