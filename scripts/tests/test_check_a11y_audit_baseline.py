@@ -52,6 +52,7 @@ def run(tmp_path: Path, records: list[dict], base: dict, *args: str) -> subproce
 def test_run_matching_the_baseline_passes(tmp_path):
     r = run(tmp_path, [record()], baseline())
     assert r.returncode == 0, r.stdout
+    assert "not seen" not in r.stdout
 
 
 def test_reintroduced_finding_fails(tmp_path):
@@ -71,10 +72,26 @@ def test_finding_seen_in_two_passes_of_three_is_new(tmp_path):
     assert "new finding" in r.stdout
 
 
-def test_fixed_finding_must_leave_the_baseline(tmp_path):
+def test_baseline_finding_seen_in_no_pass_is_reported_not_gated(tmp_path):
+    # A missing baseline finding does not make accessibility worse, so it must not turn the run red.
     r = run(tmp_path, [record(passes=[[], [], []])], baseline())
+    assert r.returncode == 0, r.stdout
+    assert "not seen (not gated): settings (default text): contrast" in r.stdout
+
+
+def test_new_finding_fails_when_a_baseline_finding_is_also_missing(tmp_path):
+    r = run(tmp_path, [record(passes=[[CLIPPED]] * 3)], baseline())
     assert r.returncode == 1
-    assert "fixed, remove it from the baseline: settings (default text): contrast" in r.stdout
+    assert "new finding: settings (default text): textClipped on button 'Libraries'" in r.stdout
+    assert "not seen (not gated): settings (default text): contrast" in r.stdout
+    assert "check-a11y-audit-baseline: 1 problem(s)" in r.stdout
+
+
+def test_report_lists_baseline_findings_not_seen(tmp_path):
+    r = run(tmp_path, [record(passes=[[], [], []])], baseline(), "--report")
+    assert r.returncode == 0
+    assert "Baseline findings not seen in this run: 1" in r.stdout
+    assert "- settings (default text): contrast on staticText 'settings.libraryName'" in r.stdout
 
 
 def test_baseline_finding_seen_in_one_pass_is_not_fixed(tmp_path):
@@ -386,8 +403,8 @@ def test_one_unresolved_finding_cannot_hide_a_fix_among_several(tmp_path):
     assert r.returncode == 0, r.stdout
     passes = [[contrast("a"), UNRESOLVED_CONTRAST]] * 3
     r = run(tmp_path, [record(passes=passes)], baseline(findings=known))
-    assert r.returncode == 1
-    assert "fixed, remove it from the baseline" in r.stdout
+    assert r.returncode == 0, r.stdout
+    assert "not seen (not gated)" in r.stdout
 
 
 def test_report_counts_repeated_audit_passes(tmp_path):

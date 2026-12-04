@@ -7,8 +7,9 @@ This script turns them into findings and compares them with
 PalaceUITests/AccessibilityAudit/baseline.json:
 
   - a finding seen in at least 2 passes and not in the baseline fails (new);
-  - a baseline finding seen in no pass fails (fixed: remove it, so the
-    baseline only shrinks);
+  - a baseline finding seen in no pass is reported, not gated: it may be
+    fixed, or the screen may not have shown it this run. A fix leaves the
+    baseline with --update;
   - an expected screen with no record, or a record that did not complete,
     fails (the audit did not run);
   - findings that match an `ignore` entry are dropped; findings that match a
@@ -17,7 +18,8 @@ PalaceUITests/AccessibilityAudit/baseline.json:
 A finding is (screen, text size, audit type, element type, element), where the
 element is its identifier with any `.urn:`/uuid suffix removed, else its label
 (a date label reads `<date>`: it follows the time zone), else `<none>`. Presence
-is compared, not counts. A reworded label shows as one new and one fixed finding.
+is compared, not counts. A reworded label shows as one new finding and one
+baseline finding not seen.
 
   check-a11y-audit-baseline.py --findings DIR                 # gate
   check-a11y-audit-baseline.py --findings DIR --report        # markdown summary
@@ -152,6 +154,13 @@ def expected_records(records: dict[tuple, dict], baseline: dict) -> dict[tuple, 
     return {k: v for k, v in records.items() if k in want}
 
 
+def not_seen(records: dict[tuple, dict], baseline: dict, seen: Counter) -> list[dict]:
+    """Baseline findings that no pass saw, on a screen that has a record."""
+    volatile = baseline.get("volatile", [])
+    return [f for f in baseline.get("findings", [])
+            if key(f)[:2] in records and not any(matches(r, f) for r in volatile) and seen[key(f)] == 0]
+
+
 def check(records: dict[tuple, dict], baseline: dict) -> tuple[list[str], list[str]]:
     """(failures, notes)."""
     notes = []
@@ -168,12 +177,10 @@ def check(records: dict[tuple, dict], baseline: dict) -> tuple[list[str], list[s
             continue
         if k not in known and seen[k] >= min(NEW_MIN_PASSES, passes.get(k[:2], 1)):
             failures.append(f"new finding: {describe(f)}")
-    for f in baseline.get("findings", []):
-        k = key(f)
-        if k[:2] not in records or any(matches(r, f) for r in volatile):
-            continue
-        if seen[k] == 0:
-            failures.append(f"fixed, remove it from the baseline: {describe(f)}")
+    # Not gated: a missing finding does not make accessibility worse, and some
+    # findings are present in one run and absent in the next.
+    for f in not_seen({k: records[k] for k in expected}, baseline, seen):
+        notes.append(f"not seen (not gated): {describe(f)}. If it is fixed, remove it with --update.")
     return failures, notes
 
 
@@ -249,6 +256,11 @@ def report(records: dict[tuple, dict], baseline: dict) -> str:
     lines.append(f"| **All** | {', '.join(f'{t} {n}' for t, n in sorted(total.items()))} |")
     timeouts = sum(int(d.get("auditTimeouts") or 0) for d in records.values())
     lines.append(f"\nAudit passes repeated after a timeout: {timeouts}")
+    expected = expected_records(records, baseline)
+    _, seen_known = observed(expected, baseline.get("ignore", []), {key(f) for f in baseline.get("findings", [])})
+    missing = not_seen(expected, baseline, seen_known)
+    lines.append(f"\nBaseline findings not seen in this run: {len(missing)}")
+    lines += [f"- {describe(f)}" for f in missing]
     return "\n".join(lines)
 
 
@@ -302,10 +314,9 @@ def main(argv=None) -> int:
     for f in failures:
         print(f)
     if failures:
-        print(f"check-a11y-audit-baseline: {len(failures)} problem(s). A new finding needs a fix; a fixed one "
-              f"comes out of the baseline with --update.")
+        print(f"check-a11y-audit-baseline: {len(failures)} problem(s). A new finding needs a fix.")
         return 1
-    print("check-a11y-audit-baseline: no new or fixed findings")
+    print("check-a11y-audit-baseline: no new findings")
     return 0
 
 
