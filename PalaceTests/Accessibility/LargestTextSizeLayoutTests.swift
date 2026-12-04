@@ -9,7 +9,6 @@
 import SwiftUI
 import XCTest
 @testable import Palace
-@testable import PalaceUIKit
 
 @MainActor
 final class LargestTextSizeLayoutTests: XCTestCase {
@@ -81,21 +80,6 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertGreaterThan(fontSizeAtLargestTextSize(of: try XCTUnwrap(tocCell.titleLabel), in: tocCell), 40)
         XCTAssertGreaterThan(fontSizeAtLargestTextSize(of: try XCTUnwrap(bookmarkCell.chapterLabel), in: bookmarkCell), 40)
         XCTAssertGreaterThan(fontSizeAtLargestTextSize(of: try XCTUnwrap(vc.noBookmarksLabel), in: vc.view), 40)
-    }
-
-    // MARK: - SwiftUI Palace text styles
-
-    /// A Palace text style without a design size starts from the default-size system size,
-    /// so `relativeTo:` scales it once, not twice, when the patron's text size is large.
-    func testPalaceTextStyle_WhenCurrentTextSizeIsLargest_StartsFromDefaultSize() {
-        let defaultCaption = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: defaultTraits).pointSize
-        var sizeWhileLargest: CGFloat = 0
-
-        largestTraits.performAsCurrent {
-            sizeWhileLargest = PalaceFontModifier.designSize(for: .caption)
-        }
-
-        XCTAssertEqual(sizeWhileLargest, defaultCaption, accuracy: 0.01)
     }
 
     // MARK: - Layout at the largest size

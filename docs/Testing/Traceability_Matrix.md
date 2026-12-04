@@ -361,7 +361,7 @@ This document maps requirements to their implementing code and corresponding tes
 | Various | `ReaderAccessibilityTests.swift` | 2 tests | ~20% |
 | Various | `SearchAccessibilityTests.swift` | 2 tests | ~20% |
 | Various | `FacetToolbarAccessibilityTests.swift` | 2 tests | ~40% |
-| Fonts and book rows | `LargestTextSizeLayoutTests.swift` | 12 tests | fonts, storyboard and reader contents labels, button row, information row, My Books row, reader settings popover |
+| Fonts and book rows | `LargestTextSizeLayoutTests.swift` | 11 tests | fonts, storyboard and reader contents labels, button row, information row, My Books row, reader settings popover |
 
 ### Test Gaps
 

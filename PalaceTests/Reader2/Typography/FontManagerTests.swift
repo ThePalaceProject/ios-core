@@ -212,4 +212,3 @@ final class FontManagerTests: XCTestCase {
         XCTAssertNotEqual(expectedNewYork, "Georgia")
     }
 }
-
