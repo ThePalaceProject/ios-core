@@ -85,7 +85,7 @@ RULE_FLOORS = [
     ('dir', 'PalaceTests/SignInLogic/', 89),
     ('class', 'SignIn', 38),
     ('class', 'SignOut', 7),
-    ('class', 'Login', 5),
+    ('class', 'Login', 4),
     ('class', 'Auth', 59),
     ('class', 'Credential', 24),
     ('class', 'OIDC', 24),

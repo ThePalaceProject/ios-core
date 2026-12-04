@@ -5,7 +5,6 @@
 #
 # Built in the composition root before the container exists, or a process-wide
 # singleton, so there is no container to hold:
-Palace/AppInfrastructure/DLNavigator.swift signInModalSheetPresenter
 Palace/Network/TPPNetworkExecutor.swift signInModalSheetPresenter
 Palace/SignInLogic/SignInModalPresenter+SignInModalPresenting.swift signInModalSheetPresenter
 Palace/MyBooks/DownloadCenterSignInRoute.swift signInModalSheetPresenter

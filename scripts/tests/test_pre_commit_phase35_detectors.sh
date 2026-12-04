@@ -594,10 +594,63 @@ fi
 git rm -q --cached Palace/RawSession.swift
 rm -f Palace/RawSession.swift
 
-echo "PASS: 13 assertions — hook blocks violations, identifies detector, honors both"
+# --- Assert 14: SCENE_LIFECYCLE_CALLBACKS blocks an app-delegate background callback ---
+# UIKit skips applicationDidEnterBackground once an Info.plist declares a scene
+# manifest. The gate scans the whole tree, so the fixture adds such a plist.
+mkdir -p PalaceConfig
+cat > PalaceConfig/Palace-Info.plist <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>UIApplicationSceneManifest</key><dict/></dict></plist>
+EOF
+cat > Palace/LifecycleDelegate.swift <<'EOF'
+import UIKit
+final class LifecycleDelegate: NSObject, UIApplicationDelegate {
+    func applicationDidEnterBackground(_ application: UIApplication) {}
+}
+EOF
+git add PalaceConfig/Palace-Info.plist Palace/LifecycleDelegate.swift
+set +e
+SLC_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+SLC_EXIT=$?
+set -e
+if [ "$SLC_EXIT" -eq 0 ] || ! echo "$SLC_OUT" | grep -q "SCENE_LIFECYCLE_CALLBACKS" \
+   || ! echo "$SLC_OUT" | grep -q "Palace/LifecycleDelegate.swift:3"; then
+  echo "FAIL: an app-delegate background callback in a scene app did not block (exit $SLC_EXIT)"
+  echo "$SLC_OUT" | sed 's/^/    /'
+  exit 1
+fi
+set +e
+SLC_BYPASS_OUT=$(echo "$JSON_INPUT" | SKIP_PHASE35_SCENE_LIFECYCLE_CALLBACKS=1 bash "$HOOK" 2>&1)
+set -e
+if echo "$SLC_BYPASS_OUT" | grep -q "SCENE_LIFECYCLE_CALLBACKS.*BLOCK"; then
+  echo "FAIL: SKIP_PHASE35_SCENE_LIFECYCLE_CALLBACKS=1 did not skip the detector"
+  echo "$SLC_BYPASS_OUT" | sed 's/^/    /'
+  exit 1
+fi
+# Clean path: the same work in a scene delegate must not block.
+cat > Palace/LifecycleDelegate.swift <<'EOF'
+import UIKit
+final class LifecycleDelegate: UIResponder, UIWindowSceneDelegate {
+    func sceneDidEnterBackground(_ scene: UIScene) {}
+}
+EOF
+git add Palace/LifecycleDelegate.swift
+set +e
+SLC_CLEAN_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+set -e
+if echo "$SLC_CLEAN_OUT" | grep -q "SCENE_LIFECYCLE_CALLBACKS"; then
+  echo "FAIL: SCENE_LIFECYCLE_CALLBACKS blocked a scene-delegate callback"
+  echo "$SLC_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git rm -q --cached Palace/LifecycleDelegate.swift PalaceConfig/Palace-Info.plist
+rm -rf Palace/LifecycleDelegate.swift PalaceConfig
+
+echo "PASS: 14 assertions — hook blocks violations, identifies detector, honors both"
 echo "      bypass envvars, passes a clean diff (no detector spuriously blocks),"
 echo "      and the unsynchronized-sendable-mock, auth-challenge-async-form,"
-echo "      opaque-blob-egress, formatter-in-function, fixed-font-size (with screen-title and reduce-motion), no-raw-urlsession"
+echo "      opaque-blob-egress, formatter-in-function, fixed-font-size (with screen-title and reduce-motion), no-raw-urlsession,"
+echo "      scene-lifecycle-callbacks"
 echo "      and swift-sources-compiled"
 echo "      detectors each fire on a violation and clean-pass on the fix."
 exit 0

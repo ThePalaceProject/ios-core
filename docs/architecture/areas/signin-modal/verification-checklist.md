@@ -34,11 +34,10 @@ Found with `git grep -n "presentSignInModalForCurrentAccount" -- Palace`. Every 
 
 | File | Symbol | Trigger | Notes |
 |------|--------|---------|-------|
-| `Palace/AppInfrastructure/DLNavigator.swift` | `DLNavigator.login` | Deep-link sign-in | UIKit context. |
 | `Palace/Network/TPPNetworkExecutor.swift` | `TPPNetworkExecutor.presentSignInAfterRefusedRefresh` | Refused token refresh | Fire-and-forget (`completion: nil`). |
 | `Palace/Holds/HoldsViewModel.swift` | `HoldsViewModel.init` (`presentSignIn` default) | Holds actions while signed out | SwiftUI view model. |
 | `Palace/SignInLogic/TPPReauthenticator.swift` | `TPPReauthenticator.authenticateIfNeeded` | Re-auth orchestration | Uses the container's presenter. |
-| `Palace/Book/UI/BookDetail/BookDetailViewModel.swift` | `BookDetailViewModel.ensureAuthAndExecute` | Borrow → sign in → resume | **PP-4114 race site.** Hides the half sheet before presenting and restores it in the completion. |
+| `Palace/Book/UI/BookDetail/BookDetailViewModel+AuthGate.swift` | `BookDetailViewModel.ensureAuthAndExecute` | Borrow → sign in → resume | **PP-4114 race site.** Hides the half sheet, presents only after `HalfSheetPresence.runWhenGone` sees it disappear (presented in the same turn, the sign-in sheet sits on the closing half sheet and closes with it), and restores the half sheet in the completion. A sign-in sheet another flow opens on the half sheet (a refused barcode/PIN borrow) holds the half sheet up until it closes (`HalfSheetPresence.watchSignInSheets`). |
 | `Palace/AppInfrastructure/AppContainer.swift`, `Palace/MyBooks/DownloadCenterSignInRoute.swift` | `AppContainer.routeDownloadCenterSignIn`, `DownloadCenterSignInRoute.present` | Download-center sign-in prompts | Binds `MyBooksDownloadCenter.presentSignInForCurrentAccount` to the container's presenter. |
 | `Palace/MyBooks/TokenRefreshInterceptor.swift` | `TokenRefreshInterceptor.requestCredentialsAndStartDownload` | Credentials needed for a download | `isRequestingCredentials` dedupes concurrent 401s. |
 | `Palace/MyBooks/MyBooks/MyBooksViewModel.swift` | `MyBooksViewModel.reloadData` | Signed-out reload of My Books | Fire-and-forget. |
@@ -115,7 +114,7 @@ Completion runs after dismissal on success and on cancel alike; callers decide b
 
 ## 5. Telemetry surface points
 
-The modal surface does not emit its own analytics events. Auth-decision telemetry is in the `AuthCoordinator` path (see the auth checklist, Section 5); when the coordinator presented the modal and it ends without credentials, `AuthCoordinator` records `AuthDecisionStep.coordinatorModalCancelled`. Direct callers (for example `DLNavigator`, `BookCellModel`) are not instrumented. Candidate gaps, to be raised as tickets rather than added unasked:
+The modal surface does not emit its own analytics events. Auth-decision telemetry is in the `AuthCoordinator` path (see the auth checklist, Section 5); when the coordinator presented the modal and it ends without credentials, `AuthCoordinator` records `AuthDecisionStep.coordinatorModalCancelled`. Direct callers (for example `BookCellModel`) are not instrumented. Candidate gaps, to be raised as tickets rather than added unasked:
 
 - a "modal presented" event, to compare modal frequency with the no-form skip rate and find mis-classified libraries;
 - separate cancel and success events for direct callers.
@@ -155,7 +154,6 @@ A problem document served during SAML sign-in reaches the user through `SignInWe
 - **HelpSpot 17923 / unapproved copy** — a fix added a "Tap here to enter your [label]" caption that had not been through design review; it was reverted in PR #976. Do not add user-facing copy in this area (placeholders, button labels, alert text, captions) without design sign-off recorded in the PR description.
 - **`SignInWebSheetPresenter` is static.** `LegacySAMLWebViewPresenter` and the two `Palace/MyBooks/` callers use it. Do not add new static-API callers; an instance-based presenter would need the same treatment `CoordinatorSignInModalPresenter` gives the sign-in modal.
 - **The modal is still presented imperatively.** `SignInModalSheetPresenter` publishes `presentationState` for SwiftUI observers, but the presentation itself goes through `SignInModalPresenter.presentSignInModal` and `TPPPresentationUtils.safelyPresent` into a `UIHostingController`. A caller that presents another sheet synchronously in the completion is exposed to the PP-4114 race; drive the next sheet from published state instead.
-- **A full-SwiftUI modal would need to buffer early requests.** `DLNavigator.login` can ask for the modal from a deep link; a `.sheet`-based modal would have to hold that request until its root view appears.
 - **Fire-and-forget callers** — `TPPNetworkExecutor.presentSignInAfterRefusedRefresh` and `MyBooksViewModel.reloadData` pass `completion: nil`. A request with a completion gets it when its modal closes, when the modal it joined closes, or at once during a library switch. One case is not bounded: if `TPPPresentationUtils.safelyPresent` cannot present (no root view controller), the modal never shows, the gate stays closed, and joined requests keep waiting.
 
 ---
@@ -185,15 +183,16 @@ Before any non-trivial change in this area:
 **This file is owned by the sign-in modal area.** If you change anything in the files listed in Section 2, update the relevant section here before you commit. Changes that touch both this surface and the auth-flow business logic update both checklists.
 
 <!-- anchors
-type: SignInModalView SignInModalPresenter SignInModalRequestGate SignInModalSheetPresenter SignInModalSheetPresenting SignInPresentationState SignInModalDismisser SignInModalDismissalHosting CoordinatorSignInModalPresenter
+type: HalfSheetPresence SignInModalView SignInModalPresenter SignInModalRequestGate SignInModalSheetPresenter SignInModalSheetPresenting SignInPresentationState SignInModalDismisser SignInModalDismissalHosting CoordinatorSignInModalPresenter
 type: SignInWebSheet SignInWebSheetPresenter SignInWebSheetViewModel SignInWebViewCoordinator LegacySAMLWebViewPresenter DownloadCenterSignInRoute UserAccountAuthHelper
 member: SignInModalView.shouldAutoDismiss SignInModalPresenter.presentSignInModal SignInModalPresenter.presentSignInModalForCurrentAccount SignInModalPresenter.makeSignInModalController
-member: SignInModalSheetPresenter.presentSignInModalForCurrentAccount SignInModalSheetPresenter.presentationState SignInModalSheetPresenter.productionDriver
+member: SignInModalSheetPresenter.presentSignInModalForCurrentAccount SignInModalSheetPresenter.presentationState SignInModalSheetPresenter.isPresentingPublisher SignInModalSheetPresenter.productionDriver
+member: HalfSheetPresence.runWhenGone HalfSheetPresence.watchSignInSheets
 member: SignInModalRequestGate.admit SignInModalRequestGate.close SignInModalRequestGate.isPresenting
 member: SignInModalDismisser.dismissWhenSettled SignInModalDismisser.maxChecks SignInModalDismissalHosting.viewDidDisappear CoordinatorSignInModalPresenter.presentSignInModalForCurrentAccount
 member: SignInWebSheetPresenter.present SignInWebSheetPresenter.presentOnTop SignInWebSheetPresenter.dismissTop SignInWebSheetViewModel.recordProblem SignInWebSheetViewModel.recordCancel
 member: LegacySAMLWebViewPresenter.presentSAMLWebView LegacySAMLWebViewPresenter.dismissSAMLWebView UserAccountAuthHelper.needsAuth AppContainer.signInModalSheetPresenter AppContainer.routeDownloadCenterSignIn
-member: DLNavigator.login TPPNetworkExecutor.presentSignInAfterRefusedRefresh TPPReauthenticator.authenticateIfNeeded BookDetailViewModel.ensureAuthAndExecute TokenRefreshInterceptor.requestCredentialsAndStartDownload
+member: TPPNetworkExecutor.presentSignInAfterRefusedRefresh TPPReauthenticator.authenticateIfNeeded BookDetailViewModel.ensureAuthAndExecute TokenRefreshInterceptor.requestCredentialsAndStartDownload
 member: TokenRefreshInterceptor.triggerOIDCReauth MyBooksViewModel.reloadData BookCellModel.requestDownload BookCellModel.didSelectReserve MyBooksDownloadCenter.logInvalidURLRequest BookSignInRedirectHandler.handleSAMLStartedState
 member: TPPSignInBusinessLogic.oauthLogIn TPPSignInBusinessLogic.oidcLogIn AccountDetailView.barcodeInputCell AccountDetailView.pinInputCell
 cases: AccountDetails.AuthType = basic coppa anonymous oauthIntermediary saml token oidc none

@@ -266,7 +266,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
     }
 
     /// Whether Adobe DRM has been exercised this session. The
-    /// `applicationDidEnterBackground` install site consults this so the
+    /// `sceneDidEnterBackground` install site consults this so the
     /// `_exit(0)` interceptor is only installed once an Adobe dtor exists.
     static var didUseAdobeDRMThisSession: Bool {
         bypassState.adobeDRMUsed
@@ -293,7 +293,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
     /// on iOS-app-on-Mac, covering the forced/watchdog `exit()` path that skips
     /// `applicationWillTerminate`.
     ///
-    /// CALL SITE MATTERS — call this from `applicationDidEnterBackground` once
+    /// CALL SITE MATTERS — call this from `sceneDidEnterBackground` once
     /// `didUseAdobeDRMThisSession` is true. Ordering rationale, robust to the
     /// (unmeasured) construction timing of Adobe's faulting static
     /// `recursive_mutex`: `atexit` and `__cxa_atexit` share one LIFO list, so to
@@ -705,7 +705,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
         // grace-period read stays FIRST so the PP-5025 sign-in race is still
         // handled for a licensor that has not landed yet.
         let storedLicensor = await Self.awaitLicensor(userAccount, within: licensorGracePeriod)
-        let resolved = await AdobeLicensorRefresh.resolve(
+        let resolved = try await AdobeLicensorRefresh.resolve(
             stored: storedLicensor,
             fetch: { await refreshLicensor?() }
         )
