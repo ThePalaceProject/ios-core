@@ -224,6 +224,33 @@ def test_a_change_outside_membership_and_settings_is_refused(base):
         replay.replay(base.text(), ours.text(), theirs.text())
 
 
+LAYOUT_EDITS = {
+    "file_moved_into_a_pathless_group": (
+        "g = p.main_group.new_group('Virtual'); "
+        "f = p.files.find { |r| r.path == 'Kept.swift' }; f.move(g)"
+    ),
+    "group_renamed": "p.main_group['Palace'].name = 'App'",
+    "empty_group_added": "p.main_group.new_group('Empty', 'Empty')",
+    "file_reference_renamed": "p.files.find { |r| r.path == 'Kept.swift' }.name = 'Renamed.swift'",
+}
+
+
+@pytest.mark.parametrize("edit", sorted(LAYOUT_EDITS))
+def test_a_layout_change_the_add_script_cannot_repeat_is_refused(base, edit):
+    """Each of these keeps every path and target, so only the layout shows it."""
+    ours = base.copy("ours")
+    subprocess.run(
+        ["ruby", "-e",
+         f"require 'xcodeproj'; p = Xcodeproj::Project.open(ARGV[0]); {LAYOUT_EDITS[edit]}; p.save",
+         str(ours.project.parent)],
+        check=True,
+    )
+    theirs = base.copy("theirs").add("PalaceTests", "PalaceTests/TheirsTests.swift")
+
+    with pytest.raises(replay.Refusal, match="beyond adding and removing files"):
+        replay.replay(base.text(), ours.text(), theirs.text())
+
+
 def test_a_resource_file_is_refused(base):
     ours = base.copy("ours")
     (ours.root / "Palace/Feature").mkdir(parents=True)

@@ -13,7 +13,9 @@ on one side, and keeping both sides restores them. The replay has no hunks.
 
 It refuses, leaving the merge to a person, when:
   - our side changed anything other than source membership and build
-    settings (targets, phases, packages, resources, per-file flags);
+    settings (targets, phases, packages, resources, per-file flags, group
+    names or placement): our delta replayed onto the base must give back
+    our file exactly;
   - both sides changed the same file's membership or the same setting
     differently;
   - the result does not hold exactly their membership plus our delta.
@@ -182,16 +184,48 @@ def apply(theirs_text: str, p: Plan, workdir: Path) -> str:
     return project.read_text(encoding="utf-8")
 
 
-def verify(result: dict, theirs: dict, p: Plan) -> None:
+def _diff_keys(a: dict, b: dict) -> list[str]:
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def check_complete(own: dict, ours: dict) -> None:
+    """Our delta replayed onto the base must give back our file.
+
+    The plan reads membership and settings only. A group renamed or added,
+    a file moved between groups that keeps its path, or a file reference
+    renamed is in neither, and would be dropped without a word.
+    """
+    for key in ("members", "configs", "residual", "files", "groups"):
+        if own[key] == ours[key]:
+            continue
+        if isinstance(own[key], dict):
+            diff = _diff_keys(own[key], ours[key])
+        else:
+            diff = sorted(set(own[key]) ^ set(ours[key]))
+        raise Refusal(f"our side changed {key} beyond adding and removing files: {diff[:5]}")
+
+
+def verify(result: dict, theirs: dict, p: Plan, base: dict, own: dict) -> None:
     """The result must be their file plus our delta, and nothing else."""
     if result["members"] != p.expected_members:
-        got, want = result["members"], p.expected_members
-        diff = sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))
+        diff = _diff_keys(result["members"], p.expected_members)
         raise Refusal("replayed membership differs from the plan for: " + ", ".join(diff[:10]))
     if result["configs"] != p.expected_configs:
         raise Refusal("replayed build settings differ from the plan")
     if result["residual"] != theirs["residual"]:
         raise Refusal("the replay changed something outside membership and settings")
+    ours_paths = set(p.removals) | {f for paths in p.additions.values() for f in paths}
+    for path in sorted(set(result["files"]) | set(theirs["files"])):
+        want = own["files"].get(path) if path in ours_paths else theirs["files"].get(path)
+        if result["files"].get(path) != want:
+            raise Refusal(f"replayed file layout differs for {path}")
+    added = set(result["groups"]) - set(theirs["groups"])
+    removed = set(theirs["groups"]) - set(result["groups"])
+    # A group their side pruned comes back when one of our files needs it.
+    if not added <= set(own["groups"]):
+        raise Refusal(f"the replay created groups our side did not: {sorted(added)[:5]}")
+    if not removed <= set(base["groups"]) - set(own["groups"]):
+        raise Refusal(f"the replay removed groups our side did not: {sorted(removed)[:5]}")
 
 
 def replay(base_text: str, ours_text: str, theirs_text: str) -> str:
@@ -203,14 +237,16 @@ def replay(base_text: str, ours_text: str, theirs_text: str) -> str:
         ours = describe(ours_text, work, "ours")
         theirs = describe(theirs_text, work, "theirs")
         p = plan(base, ours, theirs)
-        text = apply(theirs_text, p, work)
-        verify(describe(text, work, "check"), theirs, p)
+        own = describe(apply(base_text, plan(base, ours, base), work / "own"), work, "own-check")
+        check_complete(own, ours)
+        text = apply(theirs_text, p, work / "merge")
+        verify(describe(text, work, "check"), theirs, p, base, own)
         return text
 
 
 def comparable(description: dict) -> dict:
     """What two correct resolutions of one merge must agree on."""
-    return {k: description[k] for k in ("members", "configs", "residual", "groups")}
+    return {k: description[k] for k in ("members", "configs", "residual", "files", "groups")}
 
 
 def check_merge(repo: Path, commit: str) -> int:

@@ -106,8 +106,11 @@ and interactions between the sub-task PRs, not each sub-task again.
 unions membership-only hunks. If that refuses, it takes the other side's file and
 replays this side's source-file additions, removals and build-setting changes with
 `pbxproj_add_swift.rb`, `pbxproj_remove_swift.rb` and `pbxproj_inspect.rb`
-(`scripts/pbxproj_replay.py`). Anything else, or both sides changing one file or
-one setting, still stops for a person.
+(`scripts/pbxproj_replay.py`). Before it touches the other side's file, it
+replays the same changes onto the merge base and requires this side's file back,
+so a change the scripts cannot repeat (a new target, a resource, a renamed or
+moved group) stops for a person, as does both sides changing one file or one
+setting.
 
 The replay is mechanical, so a merge commit can be checked by running it again:
 

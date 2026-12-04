@@ -262,8 +262,9 @@ def main(argv: list[str] | None = None) -> int:
         except replay_refusal as second:
             print(f"[pbxproj-merge] replay refused: {second}", file=sys.stderr)
             print(
-                "[pbxproj-merge] resolve by hand: take their file, then re-add "
-                "this branch's files with scripts/pbxproj_add_swift.rb",
+                "[pbxproj-merge] resolve by hand: take develop's file, then re-add "
+                "the branch's own files with scripts/pbxproj_add_swift.rb (in a "
+                "rebase, git's 'ours' is the upstream)",
                 file=sys.stderr,
             )
             return 1

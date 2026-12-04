@@ -14,7 +14,8 @@
 #   residual  every other object by UUID, minus what membership owns: the
 #             build phases' `files`, every PBXBuildFile, PBXFileReference and
 #             PBXGroup, and each configuration's buildSettings
-#   groups    sorted group hierarchy paths
+#   files     path => [parent group hierarchy path, name, sourceTree]
+#   groups    sorted "hierarchy|name|path|sourceTree" lines, one per group
 #
 # Paths are relative to the directory holding the .xcodeproj, so a copy of
 # the project in a scratch directory reports the same paths as the checkout.
@@ -88,14 +89,28 @@ def residual_and_configs(pbxproj)
   [residual.sort.to_h, configs.sort.to_h]
 end
 
+def layout(project)
+  project_dir = Pathname.new(project.project_dir)
+  files = project.files.to_h do |f|
+    parent = f.parent.respond_to?(:hierarchy_path) ? f.parent.hierarchy_path.to_s : ''
+    [ref_key(f, project_dir), [parent, f.name, f.source_tree]]
+  end
+  groups = project.objects.grep(Xcodeproj::Project::Object::PBXGroup).map do |g|
+    [g.hierarchy_path, g.name, g.path, g.source_tree].join('|')
+  end
+  [files.sort.to_h, groups.sort]
+end
+
 def dump(pbxproj)
   project = open_project(pbxproj)
   residual, configs = residual_and_configs(pbxproj)
+  files, groups = layout(project)
   puts JSON.generate(
     'members' => members(project),
     'configs' => configs,
     'residual' => residual,
-    'groups' => project.objects.grep(Xcodeproj::Project::Object::PBXGroup).map { |g| g.hierarchy_path.to_s }.sort
+    'files' => files,
+    'groups' => groups
   )
 end
 
