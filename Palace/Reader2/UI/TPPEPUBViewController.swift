@@ -6,6 +6,7 @@ import SwiftUI
 import GameController
 import PalaceLogging
 import PalaceBookModel
+import PalaceBookRegistry
 
 class TPPEPUBViewController: TPPBaseReaderViewController {
     /// Tap handling is performed by Readium's input observer system:
@@ -89,7 +90,8 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
          initialLocation: Locator?,
          preferences: EPUBPreferences = TPPReaderPreferencesLoad(),
          forSample: Bool = false,
-         navigationHub: NavigationCoordinatorHub = AppContainer.production().navigationCoordinatorHub) throws {
+         navigationHub: NavigationCoordinatorHub = AppContainer.production().navigationCoordinatorHub,
+         bookRegistry: TPPBookRegistryProvider = AppContainer.production().bookRegistry) throws {
 
         self.preferences = preferences
         self.navigationHub = navigationHub
@@ -132,7 +134,8 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
             config: config
         )
 
-        super.init(navigator: navigator, publication: publication, book: book, forSample: forSample, initialLocation: initialLocation)
+        super.init(navigator: navigator, publication: publication, book: book, forSample: forSample,
+                   initialLocation: initialLocation, bookRegistry: bookRegistry)
 
         navigator.delegate = self
         self.searchButton.target = self
