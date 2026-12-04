@@ -282,8 +282,8 @@ who wants the verdict.
 - `CI_TEST_SELECTION`: `off` < `lint-only` < `package` < `impact`. Unset
   reads as `impact` in the workflow (the job-level `SELECTION_SWITCH`). A
   value allows its own stage and every stage before it, in the order the
-  stages are validated. Only the repository owner sets it; `off` is the kill
-  switch.
+  stages are validated. It is set in the repository's Actions variables;
+  `off` is the kill switch.
 - The `full-ci` label runs the full suite. The labels are read from the API
   when the job runs, so a re-run after adding the label sees it.
 - Pull requests into anything other than `develop`, pull requests from a
