@@ -44,16 +44,19 @@ jobs:
 
   # Decide how much of the suite runs: `none` when no changed path can affect
   # the tests (scripts/ci-unit-test-relevance.py), `full` otherwise, unless the
-  # repository variable CI_TEST_SELECTION switches on a selection stage and a
+  # repository variable CI_TEST_SELECTION allows a selection stage and a
   # selector proposed one (scripts/ci-test-selection.py lists every guard).
-  # Unset, the variable is `off`. The `full-ci` label, a base other than
-  # develop, a feature branch head, the nightly and workflow_dispatch all run
-  # the full suite. Any failure to list the changed files or read the labels
+  # Unset, the variable reads as `impact`; `off` turns selection off. The
+  # `full-ci` label, a base other than develop, a feature branch head, the
+  # nightly and workflow_dispatch all run the full suite. Any failure to list the changed files or read the labels
   # runs the full suite. selection.json records the mode and the reason.
   changes:
     runs-on: ubuntu-latest
     # A cold build of the comment-only token dumper takes about 4 minutes.
     timeout-minutes: 15
+    env:
+      # Every step reads the switch from here, so the default lives in one place.
+      SELECTION_SWITCH: ${{ vars.CI_TEST_SELECTION || 'impact' }}
     outputs:
       run: ${{ steps.decide.outputs.run }}
       mode: ${{ steps.decide.outputs.mode }}
@@ -67,7 +70,7 @@ jobs:
       # needs the whole tree at depth 2. Without a selection stage switched on,
       # the scripts and the project file are enough.
       - name: Checkout
-        if: ${{ !(github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' || vars.CI_TEST_SELECTION == 'impact')) }}
+        if: ${{ !(github.event_name == 'pull_request' && (env.SELECTION_SWITCH == 'package' || env.SELECTION_SWITCH == 'impact')) }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -77,7 +80,7 @@ jobs:
             Palace.xcodeproj
             PalaceTests
       - name: Checkout for the selector
-        if: ${{ github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' || vars.CI_TEST_SELECTION == 'impact') }}
+        if: ${{ github.event_name == 'pull_request' && (env.SELECTION_SWITCH == 'package' || env.SELECTION_SWITCH == 'impact') }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -93,7 +96,7 @@ jobs:
         id: comment_only
         env:
           EVENT: ${{ github.event_name }}
-          SWITCH: ${{ vars.CI_TEST_SELECTION }}
+          SWITCH: ${{ env.SELECTION_SWITCH }}
         run: |
           case "$EVENT:${SWITCH:-off}" in
             pull_request:lint-only|pull_request:package|pull_request:impact)
@@ -162,7 +165,7 @@ jobs:
       # an ancestor of the base. Any failure leaves no map or no distance,
       # which the selector reads as `full` for an app change.
       - name: Fetch the coverage map
-        if: ${{ github.event_name == 'pull_request' && vars.CI_TEST_SELECTION == 'impact' }}
+        if: ${{ github.event_name == 'pull_request' && env.SELECTION_SWITCH == 'impact' }}
         continue-on-error: true
         timeout-minutes: 3
         env:
@@ -207,11 +210,11 @@ jobs:
       # paths: the API's previous_filename, and --no-renames in the diff. A failure here
       # leaves no proposal, which the decision reads as `full`.
       - name: Propose a selection
-        if: ${{ github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' || vars.CI_TEST_SELECTION == 'impact') }}
+        if: ${{ github.event_name == 'pull_request' && (env.SELECTION_SWITCH == 'package' || env.SELECTION_SWITCH == 'impact') }}
         continue-on-error: true
         timeout-minutes: 3
         env:
-          STAGE: ${{ vars.CI_TEST_SELECTION }}
+          STAGE: ${{ env.SELECTION_SWITCH }}
         run: |
           set -euo pipefail
           [ -f changed.txt ] || { echo "no changed-file list; no proposal"; exit 0; }
@@ -223,26 +226,13 @@ jobs:
           python3 scripts/ci-test-impact.py propose --stage "$STAGE" --changed selector-changed.txt \
             --pbxproj-diff project.diff "${MAP[@]}" --out selection/proposal-impact.json
 
-      # Any stage switched on needs a green, recent audit (D5 in the design):
-      # red, older than 48 hours, absent or unreadable runs the full suite.
-      - name: Read the selection audit state
-        if: ${{ github.event_name == 'pull_request' && vars.CI_TEST_SELECTION != '' && vars.CI_TEST_SELECTION != 'off' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          gh run list --repo "${{ github.repository }}" --workflow test-selection-audit.yml --limit 1000 \
-            --json databaseId,conclusion,status,createdAt,displayTitle > audit-runs.json || rm -f audit-runs.json
-          python3 scripts/ci-test-selection-audit.py state --runs audit-runs.json --limit 1000 | tee audit-state.txt
-
       - name: Decide which tests run
         id: decide
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
-          SWITCH: ${{ vars.CI_TEST_SELECTION }}
+          SWITCH: ${{ env.SELECTION_SWITCH }}
         run: |
           set -uo pipefail
           mkdir -p selection
@@ -255,7 +245,6 @@ jobs:
           case "${SWITCH:-off}" in
             package|impact) ARGS+=(--proposal selection/proposal-impact.json) ;;
           esac
-          [ -f audit-state.txt ] && ARGS+=(--audit-state "$(cut -f1 audit-state.txt)")
           python3 scripts/ci-test-selection.py decide "${ARGS[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The build plans from it and the required check compares the plan with it.

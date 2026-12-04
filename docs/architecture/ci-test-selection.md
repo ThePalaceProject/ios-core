@@ -3,7 +3,7 @@ name: ci-test-selection
 type: evolving
 status: active
 created: 2026-12-02
-last_refresh: 2026-12-02
+last_refresh: 2026-12-04
 freshness_window: 180d
 owners: [general]
 description: How the Unit Tests workflow decides between the full suite and a selected subset, and why every doubt runs the full suite
@@ -12,11 +12,12 @@ description: How the Unit Tests workflow decides between the full suite and a se
 # CI test selection
 
 **TL;DR:** The Unit Tests workflow runs in one of four modes: `full`,
-`selected`, `lint-only` or `none`. The repository variable `CI_TEST_SELECTION`
-is unset, so every pull request that can affect the tests runs `full`. A
-selection can only remove tests when the variable switches its stage on, a
-selector proposed it, and every guard passed. Every other path runs the full
-suite.
+`selected`, `lint-only` or `none`. The `changes` job reads the repository
+variable `CI_TEST_SELECTION` and uses `impact` when it is unset, so pull
+requests into develop run selection. A selection can only remove tests when
+the switch allows its stage, a selector proposed it, and every guard passed.
+Every other path runs the full suite. `CI_TEST_SELECTION=off` turns selection
+off.
 
 ## Modes
 
@@ -258,6 +259,10 @@ stage 1 trigger. The safety set (553 classes) is most of each selection.
 
 ## The audit after each nightly
 
+The nightly full run on develop is the safety net: a test that a selected run
+left out and that fails shows as a red nightly. The audit below does not
+decide selection; the `changes` job does not read it.
+
 `.github/workflows/test-selection-audit.yml` runs after each nightly full Unit
 Tests run on develop (`workflow_run`), and by hand. It reads the tests that
 failed every iteration of the nightly and the `selection.json` of every pull
@@ -267,21 +272,18 @@ the audit red rather than audit part of the window. A failing test whose class a
 miss, and a selection that cannot be found is unproven; either ends the audit
 red. A test that failed some iterations only is listed, not counted.
 
-When any stage is switched on, the `changes` job reads the audit's runs
-(`ci-test-selection-audit.py state`, up to 1,000 runs). Red, older than 48
-hours, absent or unreadable runs the full suite, and so does a list cut at its
-limit that holds no reviewed run. After a red audit, a later green scheduled run
-does not restore selection: a person dispatches the audit with
-`reviewed=true`, that run lists the findings and passes, and selection resumes.
-GitHub starts `workflow_run` only for a workflow on the default branch, so
-until the file reaches `main` the audit runs only by hand, and with no run the
-state is absent and selection stays off.
+GitHub starts `workflow_run` and `workflow_dispatch` only for a workflow on
+the default branch. The file is not on `main`, so the audit does not run.
+`ci-test-selection-audit.py state` still reads the audit's runs, for a person
+who wants the verdict.
 
 ## Switches
 
-- `CI_TEST_SELECTION`: `off` (or unset) < `lint-only` < `package` < `impact`.
-  A value allows its own stage and every stage before it, in the order the
-  stages are validated. Only the repository owner sets it.
+- `CI_TEST_SELECTION`: `off` < `lint-only` < `package` < `impact`. Unset
+  reads as `impact` in the workflow (the job-level `SELECTION_SWITCH`). A
+  value allows its own stage and every stage before it, in the order the
+  stages are validated. Only the repository owner sets it; `off` is the kill
+  switch.
 - The `full-ci` label runs the full suite. The labels are read from the API
   when the job runs, so a re-run after adding the label sees it.
 - Pull requests into anything other than `develop`, pull requests from a

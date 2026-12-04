@@ -20,9 +20,6 @@ SCRIPT = REPO / "scripts" / "ci-test-selection-audit.py"
 spec = importlib.util.spec_from_file_location("ci_test_selection_audit", SCRIPT)
 aud = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(aud)
-spec2 = importlib.util.spec_from_file_location("ci_test_selection", REPO / "scripts" / "ci-test-selection.py")
-sel = importlib.util.module_from_spec(spec2)
-spec2.loader.exec_module(sel)
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
 FAIL3 = {"test": "BrokenTests.testA", "verdicts": ["failed", "failed", "failed"]}
@@ -98,7 +95,7 @@ def test_state(runs, expected):
 # The planted miss, end to end through the command line
 # --------------------------------------------------------------------------
 
-def test_planted_miss_TurnsTheAuditRedAndTheNextDecisionFull(tmp_path):
+def test_planted_miss_TurnsTheAuditRed(tmp_path):
     failures = tmp_path / "failures.json"
     failures.write_text(json.dumps([FAIL3, FLAKY]))
     sels = tmp_path / "selections"
@@ -118,13 +115,6 @@ def test_planted_miss_TurnsTheAuditRedAndTheNextDecisionFull(tmp_path):
     state = r.stdout.split("\t")[0]
     assert state == "red"
 
-    proposal = tmp_path / "p.json"
-    proposal.write_text(json.dumps({"stage": "package", "mode": "selected",
-                                    "classes": {"PalaceTests/OtherTests": "r"}}))
-    doc = sel.decide(["Palace/Packages/PalaceAuth/Sources/PalaceAuth/X.swift"], event="pull_request",
-                     base_ref="develop", head_ref="fix/x", switch="package", labels=[],
-                     proposals=[str(proposal)], relevant=set(), audit_state=state)
-    assert doc["mode"] == "full" and "audit" in doc["reasons"][0]
 
 
 def test_audit_AMissingSelectionFileMarker_IsRed(tmp_path):
@@ -216,15 +206,10 @@ def test_the_audit_step_fails_on_a_miss_unless_reviewed():
                                          if s.get("name") == "Audit")
 
 
-def test_the_changes_job_hands_the_audit_state_to_the_decision():
-    steps = UNIT_WF["jobs"]["changes"]["steps"]
-    read = next(s for s in steps if s.get("name") == "Read the selection audit state")
-    assert "--workflow test-selection-audit.yml" in read["run"]
-    assert "ci-test-selection-audit.py state" in read["run"]
-    decide = next(s for s in steps if s.get("id") == "decide")
-    assert '--audit-state "$(cut -f1 audit-state.txt)"' in decide["run"]
-    # Listed with a limit, and the limit is handed to `state` so a cut list is caught.
-    assert "--limit 1000" in read["run"] and "state --runs audit-runs.json --limit 1000" in read["run"]
+def test_the_changes_job_does_not_gate_selection_on_the_audit():
+    """Selection runs without the audit; the nightly full run is the safety net."""
+    text = yaml.safe_dump(UNIT_WF["jobs"]["changes"]["steps"])
+    assert "test-selection-audit" not in text and "audit-state" not in text
 
 
 # --------------------------------------------------------------------------
@@ -308,7 +293,8 @@ def test_the_audit_step_passes_a_red_audit_only_when_reviewed(tmp_path, rc, revi
     assert _audit_step(tmp_path, rc, reviewed) == expected
 
 
-def test_decide_cli_WithoutAnAuditState_RunsTheFullSuite(tmp_path):
+def test_decide_cli_WithoutAnAuditState_UsesTheProposal(tmp_path):
+    """A red, stale or absent audit no longer forces the full suite."""
     changed = tmp_path / "c.txt"
     changed.write_text("Palace/Packages/PalaceAuth/Sources/PalaceAuth/X.swift\n")
     labels = tmp_path / "l.txt"
@@ -322,7 +308,7 @@ def test_decide_cli_WithoutAnAuditState_RunsTheFullSuite(tmp_path):
                     "--switch", "package", "--changed", str(changed), "--labels", str(labels),
                     "--proposal", str(prop), "--out", str(out)], check=True, capture_output=True)
     doc = json.loads(out.read_text())
-    assert doc["mode"] == "full" and "audit is unknown" in doc["reasons"][0]
+    assert doc["mode"] == "selected" and doc["classes"] == {"PalaceTests/OtherTests": "r"}
 
 
 def _fake_gh(nightly, prs, prior=()):

@@ -40,7 +40,7 @@ def _proposal(tmp_path, name="p.json", **over):
 def _decide(tmp_path, changed=APP_CHANGE, **over):
     kw = dict(event="pull_request", base_ref="develop", head_ref="fix/thing",
               switch="package", labels=[], proposals=[_proposal(tmp_path, "default.json")],
-              relevant=RELEVANT, audit_state="ok")
+              relevant=RELEVANT)
     kw.update(over)
     return sel.decide(changed, **kw)
 
@@ -69,10 +69,6 @@ def test_decide_WithEveryGuardPassed_UsesTheProposal(tmp_path):
     (dict(switch="lint-only"), "package selection is not switched on"),
     (dict(proposals=[]), "no selector ran"),
     (dict(changed=None), "could not be listed"),
-    (dict(audit_state=None), "audit is unknown"),
-    (dict(audit_state="red"), "audit is red"),
-    (dict(audit_state="stale"), "audit is stale"),
-    (dict(audit_state="missing"), "audit is missing"),
 ])
 def test_decide_WhenAGuardFails_RunsTheFullSuite(tmp_path, over, reason):
     doc = _decide(tmp_path, **over)
@@ -298,10 +294,26 @@ def test_cli_SelectsWithTheSwitchOnAndAProposal(tmp_path):
     labels.write_text("bug\n")
     r, out = _cli(tmp_path, "decide", "--event", "pull_request", "--base-ref", "develop",
                   "--head-ref", "fix/x", "--switch", "package", "--changed", str(changed),
-                  "--labels", str(labels), "--proposal", _proposal(tmp_path), "--audit-state", "ok",
+                  "--labels", str(labels), "--proposal", _proposal(tmp_path),
                   "--out", str(tmp_path / "s.json"), "--github-output")
     assert r.returncode == 0, r.stderr
     assert "mode=selected\n" in out and "selected=1\n" in out
+
+
+def test_cli_WithNoAuditRun_SelectsAtTheDefaultImpactSwitch(tmp_path):
+    """The post-nightly audit does not gate selection; the nightly full run is the safety net."""
+    changed = tmp_path / "changed.txt"
+    changed.write_text("Palace/Packages/PalaceBookModel/Sources/X.swift\n")
+    labels = tmp_path / "labels.txt"
+    labels.write_text("")
+    r, out = _cli(tmp_path, "decide", "--event", "pull_request", "--base-ref", "develop",
+                  "--head-ref", "fix/x", "--switch", "impact", "--changed", str(changed),
+                  "--labels", str(labels), "--proposal", _proposal(tmp_path),
+                  "--out", str(tmp_path / "s.json"), "--github-output")
+    assert r.returncode == 0, r.stderr
+    assert "mode=selected\n" in out
+    assert _cli(tmp_path, "decide", "--event", "pull_request", "--audit-state", "red",
+                "--out", str(tmp_path / "x.json"))[0].returncode == 2
 
 
 def test_cli_CheckPlanExitStatus(tmp_path):
