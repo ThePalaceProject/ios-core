@@ -55,6 +55,8 @@ struct BookImageView: View {
                     .frame(width: height * 0.12, height: height * 0.12)
                     .background(Circle().fill(Color.colorAudiobookBackground))
                     .clipShape(Circle())
+                    // The ring keeps the badge's edge visible on dark covers.
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
                     .padding([.trailing, .bottom], 10)
                     .accessibilityHidden(true)
             }

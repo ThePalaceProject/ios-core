@@ -3,6 +3,7 @@ import SwiftUI
 struct FacetsSelectorView: View {
     let facetGroups: [CatalogFilterGroup]
     let onSelect: (CatalogFilter) -> Void
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -10,16 +11,11 @@ struct FacetsSelectorView: View {
                 ForEach(facetGroups, id: \.id) { group in
                     HStack(spacing: 8) {
                         ForEach(group.filters, id: \.id) { facet in
-                            Button(action: { onSelect(facet) }, label: {
-                                Text(facet.title)
-                                    .padding(.vertical, 8)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 44)
-                                    .background(facet.active ? Color.gray.opacity(0.3) : Color.clear)
-                                    .clipShape(Capsule())
-                                    .contentShape(Capsule())
-                            })
-                            .buttonStyle(.plain)
+                            FacetChip(title: facet.title,
+                                      isActive: facet.active,
+                                      differentiateWithoutColor: differentiateWithoutColor) {
+                                onSelect(facet)
+                            }
                         }
                     }
                 }
@@ -27,6 +23,37 @@ struct FacetsSelectorView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
+    }
+}
+
+/// One catalog facet. The active facet has a filled capsule, and with
+/// Differentiate Without Color on, a checkmark as well.
+struct FacetChip: View {
+    let title: String
+    let isActive: Bool
+    let differentiateWithoutColor: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action, label: {
+            HStack(spacing: 4) {
+                if let symbol = SelectionCue.symbol(isSelected: isActive,
+                                                    differentiateWithoutColor: differentiateWithoutColor) {
+                    Image(systemName: symbol)
+                        .font(.footnote.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(isActive ? Color.gray.opacity(0.3) : Color.clear)
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+        })
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
 

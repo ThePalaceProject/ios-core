@@ -407,8 +407,8 @@
       "type": "contrast"
     },
     {
-      "element": "ABOUT AND LEGAL|About App",
-      "reason": "Missing in 1 of 4 local runs; these rows sit at the bottom edge behind the tab bar, so whether they are audited depends on the scroll position.",
+      "element": "ABOUT AND LEGAL|About App|Advanced",
+      "reason": "Missing in 1 of 4 local runs; these rows sit at the bottom edge behind the tab bar, so whether they are audited, and which of them, depends on the scroll position.",
       "screen": "settings",
       "textSize": "default",
       "type": "contrast"
