@@ -16,12 +16,6 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
 
     private let chapter = "Chapter Three: The Slipway"
 
-    /// The DAISY stylesheet wraps the number in generated "[" and "]", and
-    /// VoiceOver reads the link's text pieces ("[ Link", "1 Link") instead of
-    /// its aria-label. Strict: remove the expectation once the label is spoken.
-    private static let referenceNotSpoken =
-        "footnote reference is not spoken as a footnote reference when its number has generated brackets"
-
     override func setUp() {
         super.setUp()
         // Each criterion below reports on its own; one failing must not hide
@@ -42,10 +36,8 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
         try step("Swiping reaches the reference and speaks it as a footnote reference") {
             referenceUtterance = try expectSpoken(where: { $0.contains("Link") || $0.contains("link") },
                                                   described: "a link in \(chapter)")
-            XCTExpectFailure(Self.referenceNotSpoken) {
-                XCTAssertTrue(referenceUtterance?.hasPrefix(SpokenText.Footnote.referenceLabel) == true,
-                              "the reference was spoken as \"\(referenceUtterance ?? "nothing")\"")
-            }
+            XCTAssertTrue(referenceUtterance?.hasPrefix(SpokenText.Footnote.referenceLabel) == true,
+                          "the reference was spoken as \"\(referenceUtterance ?? "nothing")\"")
         }
 
         let reference = app.webViews.links[SpokenText.Footnote.referenceLabel].firstMatch
@@ -53,10 +45,8 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
             waitFor(reference, "the page has no link labelled \(SpokenText.Footnote.referenceLabel)")
             reference.tap()
             let spoken = try speech.current()
-            XCTExpectFailure(Self.referenceNotSpoken) {
-                XCTAssertTrue(spoken.contains(SpokenText.Footnote.referenceLabel),
-                              "touching the reference spoke \"\(spoken)\"")
-            }
+            XCTAssertTrue(spoken.contains(SpokenText.Footnote.referenceLabel),
+                          "touching the reference spoke \"\(spoken)\"")
         }
 
         try step("Double-tapping the reference moves focus into the note and announces it") {
