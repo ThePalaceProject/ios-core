@@ -298,18 +298,18 @@ private final class CompletionRecorder: @unchecked Sendable {
     var onMain: Bool? { lock.withLock { _onMain } }
 }
 
-private struct NoBundledSnapshot: BundleResourceResolving {
+struct NoBundledSnapshot: BundleResourceResolving {
     func resourceURL(forName name: String, extension ext: String) -> URL? { nil }
 }
 
-private struct FailingFetcher: CrawlerNetworkFetching {
+struct FailingFetcher: CrawlerNetworkFetching {
     func fetchData(from url: URL) async throws -> (Data, HTTPURLResponse?) {
         throw URLError(.notConnectedToInternet)
     }
 }
 
 /// Returns `body` for every GET, or throws when it is nil.
-private final class ScriptedNetworking: AccountNetworking, @unchecked Sendable {
+final class ScriptedNetworking: AccountNetworking, @unchecked Sendable {
     private let body: Data?
     init(body: Data?) { self.body = body }
     func cancelNonEssentialTasks() {}
@@ -321,7 +321,7 @@ private final class ScriptedNetworking: AccountNetworking, @unchecked Sendable {
 }
 
 /// Serves `data` as fresh cached bytes for every hash; nil means no cache.
-private final class FixedRegistryCache: AccountRegistryCaching, @unchecked Sendable {
+final class FixedRegistryCache: AccountRegistryCaching, @unchecked Sendable {
     private let data: Data?
     init(data: Data?) { self.data = data }
     func writeCatalogData(_ data: Data, hash: String, isBundled: Bool) {}
