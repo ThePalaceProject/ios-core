@@ -9,7 +9,7 @@ import Combine
 import Foundation
 
 /// Carries the universal-link redirect that ends a browser sign-in (Clever
-/// and other OAuth intermediaries) from the app delegate to the sign-in that
+/// and other OAuth intermediaries) from the scene delegate to the sign-in that
 /// opened the browser.
 ///
 /// `@unchecked Sendable`: the only state is the `let` subject, and it sends

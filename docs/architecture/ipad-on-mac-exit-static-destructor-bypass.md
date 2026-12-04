@@ -15,7 +15,7 @@ paths, each gated on `ProcessInfo.processInfo.isiOSAppOnMac`:
 1. **Normal (Cmd-Q):** `applicationWillTerminate` calls `_exit(0)` as its last
    statement (after existing cleanup). Sound independent of everything below —
    it never enters the `atexit`/static-destructor list.
-2. **Forced/watchdog:** `applicationDidEnterBackground` installs an idempotent
+2. **Forced/watchdog:** `SceneDelegate.sceneDidEnterBackground` installs an idempotent
    `atexit { _exit(0) }` interceptor (via
    `AdobeDRMService.registerStaticDestructorBypassIfNeeded()`) — but **only once
    Adobe DRM has been used this session** (`didUseAdobeDRMThisSession`, set by the
@@ -24,6 +24,12 @@ paths, each gated on `ProcessInfo.processInfo.isiOSAppOnMac`:
    guaranteed-after-all-DRM-this-session and adjacent to the background
    suspension where the crashes fire (see Ordering). The earlier revision
    installed at `applicationDidFinishLaunching`; that was withdrawn (see below).
+   The install first lived in `applicationDidEnterBackground`, which UIKit does
+   not call once the app declares `UIApplicationSceneManifest`, so it did not run
+   in the scene-based app until it moved to the scene delegate.
+   `applicationWillTerminate` is still called in a scene-based app; Apple
+   documents no scene exception for it, unlike the foreground and background
+   callbacks.
 
 The decision is pinned by two pure, injectable helpers
 (`shouldSkipStaticDestructorsOnExit(isiOSAppOnMac:)`,
@@ -61,7 +67,7 @@ slice — can resolve it on the Mac, but the fix below does not depend on it.)
 `atexit` handlers and C++ static destructors (`__cxa_atexit`) share one LIFO
 list, so to pop `_exit(0)` BEFORE Adobe's destructor we must register ours
 **after** Adobe's `__cxa_atexit(dtor)`. We install the interceptor at
-**`applicationDidEnterBackground`, gated on `didUseAdobeDRMThisSession`** (the
+**`sceneDidEnterBackground`, gated on `didUseAdobeDRMThisSession`** (the
 reader decrypt path sets that flag). By the time the app backgrounds, every
 Adobe-DRM `decode()` of this session has run, so Adobe's dtor is already
 registered — whenever it was going to be. The install is therefore LIFO-after

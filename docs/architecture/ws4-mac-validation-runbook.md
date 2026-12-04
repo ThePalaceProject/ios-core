@@ -16,7 +16,7 @@ The fix has two independent exit paths:
 - **Path B — forced/watchdog exit** (skips `applicationWillTerminate`): our
   `atexit { _exit(0) }` must fire **before** Adobe RMSDK's static
   `recursive_mutex` destructor. The interceptor is installed at
-  **`applicationDidEnterBackground`**, gated on `didUseAdobeDRMThisSession`
+  **`sceneDidEnterBackground`**, gated on `didUseAdobeDRMThisSession`
   (marked at `AdobeDRMContainer` construction).
 
 Path B's correctness does **NOT** depend on the (unmeasured) construction timing
@@ -97,7 +97,7 @@ confirmed empirically.
 
 ### Decision rule
 
-The current fix installs the `atexit` interceptor at **`applicationDidEnterBackground`
+The current fix installs the `atexit` interceptor at **`sceneDidEnterBackground`
 (gated on `didUseAdobeDRMThisSession`)**, which is LIFO-after Adobe's dtor in
 BOTH outcomes below — so CHECK 1 is **corroborating only**, it does not change
 the fix. It just sets the `DYLD_PRINT_INITIALIZERS` expectation for CHECK 2.
@@ -124,7 +124,7 @@ so the crash cannot be reproduced in a sim). Journey skeleton:
    `EXC_*` / SIGABRT in Console; no new Crashlytics `9a91840677` event.
 4. **Path B (forced/watchdog) — REQUIRES backgrounding first:** reopen the book,
    then **send the app to the background** (the interceptor installs at
-   `applicationDidEnterBackground` because `didUseAdobeDRMThisSession` is set —
+   `sceneDidEnterBackground` because `didUseAdobeDRMThisSession` is set —
    verify a log line / breakpoint confirms the install fired). THEN trigger the
    `FinalTerminationWatchdog` / a forced `exit()` (NOT `kill -9`, which bypasses
    `atexit` and proves nothing) so `applicationWillTerminate` is **skipped**.
