@@ -26,21 +26,18 @@ class VoiceOverSpeechTestCase: JourneyTestCase {
         try super.setUpWithError()
     }
 
-    override func tearDown() {
-        // Also turned off by the teardown block `startVoiceOver` adds; this
-        // covers a test that failed between enabling and registering it.
-        speech.disable()
-        super.tearDown()
-    }
-
     /// Turns VoiceOver on for the screen on display. Teardown blocks run last
     /// in, first out, so VoiceOver is off again before the journey's own
     /// cleanup relaunches the app to sign out.
     func startVoiceOver() throws {
-        try speech.enable()
+        // Registered before enabling, so a failed enable still turns it off.
         addTeardownBlock { @MainActor [weak self] in
             guard let self else { return }
-            speech.disable()
+            do {
+                try speech.disable()
+            } catch {
+                XCTFail("VoiceOver did not turn off: \(error)")
+            }
             // Printed on every run so a QA pass can quote the utterances from the log.
             print("VoiceOver transcript for \(name):\n\(speech.transcript)")
             let transcript = XCTAttachment(string: speech.transcript.description)
@@ -50,6 +47,7 @@ class VoiceOverSpeechTestCase: JourneyTestCase {
             }
             add(transcript)
         }
+        try speech.enable()
     }
 
     /// Swipes forward until VoiceOver says `expected` exactly. Fails with the

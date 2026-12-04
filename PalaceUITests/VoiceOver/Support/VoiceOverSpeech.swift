@@ -21,6 +21,10 @@ struct SpeechTranscript: CustomStringConvertible {
     }
 }
 
+struct VoiceOverStillOn: Error, CustomStringConvertible {
+    var description: String { "VoiceOver is still on after disable()" }
+}
+
 @MainActor
 struct VoiceOverSpeech {
 
@@ -49,12 +53,14 @@ struct VoiceOverSpeech {
         #endif
     }
 
-    /// Turns VoiceOver off. Safe to call when it is already off.
-    func disable() {
+    /// Turns VoiceOver off. Safe to call when it is already off. Throws when it
+    /// stays on, because the next test on this simulator would run with it on.
+    func disable() throws {
         #if compiler(>=6.4)
         guard #available(iOS 27.0, *) else { return }
         let service = XCUIDevice.shared.voiceOverService
-        if service.isEnabled { try? service.disable() }
+        if service.isEnabled { try service.disable() }
+        if service.isEnabled { throw VoiceOverStillOn() }
         #endif
     }
 
@@ -75,17 +81,6 @@ struct VoiceOverSpeech {
         guard #available(iOS 27.0, *) else { throw Self.unavailable() }
         let utterance = try XCUIDevice.shared.voiceOverService.moveForward().utterance
         transcript.append(utterance)
-        return utterance
-        #else
-        throw Self.unavailable()
-        #endif
-    }
-
-    mutating func previous() throws -> String {
-        #if compiler(>=6.4)
-        guard #available(iOS 27.0, *) else { throw Self.unavailable() }
-        let utterance = try XCUIDevice.shared.voiceOverService.moveBackward().utterance
-        transcript.append("[back] \(utterance)")
         return utterance
         #else
         throw Self.unavailable()
