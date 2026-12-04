@@ -40,4 +40,9 @@ enum BookDetailHeaderStyle {
             on: renderedBackgrounds(headerColor: headerColor, colorScheme: colorScheme, opacities: opacities)
         )
     }
+
+    /// The SwiftUI form used by the header's views.
+    static func foreground(on headerColor: Color, _ colorScheme: ColorScheme, _ opacities: [CGFloat]) -> Color {
+        Color(foreground(headerColor: UIColor(headerColor), colorScheme: colorScheme, opacities: opacities))
+    }
 }

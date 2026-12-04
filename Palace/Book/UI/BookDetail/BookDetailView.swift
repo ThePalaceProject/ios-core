@@ -237,19 +237,11 @@ struct BookDetailView: View {
     // MARK: - View Components
 
     private var toolbarForeground: Color {
-        Color(BookDetailHeaderStyle.foreground(
-            headerColor: UIColor(headerColor),
-            colorScheme: colorScheme,
-            opacities: BookDetailHeaderStyle.toolbarOpacities
-        ))
+        BookDetailHeaderStyle.foreground(on: headerColor, colorScheme, BookDetailHeaderStyle.toolbarOpacities)
     }
 
     private var collapsedHeaderForeground: Color {
-        Color(BookDetailHeaderStyle.foreground(
-            headerColor: UIColor(headerColor),
-            colorScheme: colorScheme,
-            opacities: BookDetailHeaderStyle.collapsedHeaderOpacities
-        ))
+        BookDetailHeaderStyle.foreground(on: headerColor, colorScheme, BookDetailHeaderStyle.collapsedHeaderOpacities)
     }
 
     private func dynamicTopPadding() -> CGFloat {
