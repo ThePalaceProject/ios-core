@@ -1,16 +1,13 @@
 """A killed mutant names the test that killed it, read from xcodebuild output,
 including a test that crashed the runner rather than failing an assertion.
 """
-import importlib.util
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SPEC = importlib.util.spec_from_file_location(
-    "palace_mutate", os.path.join(HERE, "..", "palace_mutate.py"))
-pm = importlib.util.module_from_spec(SPEC)
-sys.modules["palace_mutate"] = pm
-SPEC.loader.exec_module(pm)
+# One shared module object: another test file reloads it from sys.modules.
+sys.path.insert(0, os.path.join(HERE, ".."))
+import palace_mutate as pm  # noqa: E402
 
 ASSERTION_FAILURE = """\
 Test Suite 'AdobeLicensorRefreshTests' started at 2026-11-20 10:00:00.000.

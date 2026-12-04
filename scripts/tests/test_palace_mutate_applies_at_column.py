@@ -6,16 +6,13 @@ never actually mutated: one mutant is compiled twice and the other is graded
 without having been tested. Seen 2026-10-18 on a mutant an existing test killed
 by hand while the harness reported it survived.
 """
-import importlib.util
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SPEC = importlib.util.spec_from_file_location(
-    "palace_mutate", os.path.join(HERE, "..", "palace_mutate.py"))
-pm = importlib.util.module_from_spec(SPEC)
-sys.modules["palace_mutate"] = pm
-SPEC.loader.exec_module(pm)
+# One shared module object: another test file reloads it from sys.modules.
+sys.path.insert(0, os.path.join(HERE, ".."))
+import palace_mutate as pm  # noqa: E402
 
 LINE = "        guard byteCount > 0, bytesPerSecond > 0 else { return 0 }\n"
 

@@ -723,6 +723,12 @@ _TEST_EVENT_RE = re.compile(
     r"^\s*Test [Cc]ase '(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+)\(\))' "
     r"(started|passed|failed|skipped)", re.M)
 _RESTART_RE = re.compile(r"^\s*Restarting after .*? in (?:\w+\.)?(\w+)\.(\w+)\(\)", re.M)
+# The "(12.345 seconds)" after a failed line, possibly after " on 'Clone ...'".
+_SECONDS_RE = re.compile(r"(?: on '[^'\n]*')? \((\d+(?:\.\d+)?) seconds\)")
+# XCTest's allowance kill (-test-timeouts-enabled): the hung test is failed by name.
+_ALLOWANCE_RE = re.compile(
+    r"(?:-\[(?:\w+\.)?(\w+) (\w+)\]|(?:\w+\.)?(\w+)\.(\w+)\(\)) : "
+    r"Test exceeded execution time allowance", re.M)
 
 
 def failing_tests(output: str) -> tuple[list[str], str]:
@@ -747,7 +753,16 @@ def failing_tests(output: str) -> tuple[list[str], str]:
             kinds.append(kind)
 
     for m in _FAILED_TEST_RE.finditer(output):
-        note(m.group(1) or m.group(3), m.group(2) or m.group(4), "failed")
+        cls, method = m.group(1) or m.group(3), m.group(2) or m.group(4)
+        # The console log of an allowance kill may carry only the failed line,
+        # at the allowance: a failure that took the whole allowance is the kill.
+        took = _SECONDS_RE.match(output, m.end())
+        if took and float(took.group(1)) >= test_allowance() - 0.5:
+            note(cls, method, "timeout")
+        else:
+            note(cls, method, "failed")
+    for m in _ALLOWANCE_RE.finditer(output):
+        note(m.group(1) or m.group(3), m.group(2) or m.group(4), "timeout")
     for m in _RESTART_RE.finditer(output):
         note(m.group(1), m.group(2), "crash")
     in_flight: str | None = None
@@ -781,6 +796,33 @@ def classify_test_outcome(*, timed_out: bool, tests_ran: bool, succeeded: bool) 
 
 _DEFAULT_TARGETED_TEST_TIMEOUT = int(os.environ.get("PALACE_MUTATE_TEST_TIMEOUT", "1200"))
 
+# Per-test allowance in seconds. With test timeouts on, XCTest fails a test that
+# hangs (a mutant that leaves a continuation unresumed, say) by name at this
+# allowance, as CI's runs do; without them the hang ran to the whole run's
+# timeout and the mutant was graded errored, which the kill rate leaves out.
+# Xcode rounds the allowance up to whole minutes. PALACE_MUTATE_TEST_ALLOWANCE
+# raises it for a class with slow tests.
+def test_allowance() -> int:
+    """The allowance in seconds, rounded up to whole minutes as Xcode does, so
+    the bound and the timeout label use the time the kill actually lands."""
+    raw = int(os.environ.get("PALACE_MUTATE_TEST_ALLOWANCE", "60"))
+    return max(60, -(-raw // 60) * 60)
+
+
+def resolve_timeout_flags() -> list[str]:
+    allowance = str(test_allowance())
+    return ["-test-timeouts-enabled", "YES",
+            "-default-test-execution-time-allowance", allowance,
+            "-maximum-test-execution-time-allowance", allowance]
+
+
+def per_mutant_timeout(*, baseline_elapsed: float, allowance: int, ceiling: int) -> int:
+    """The subprocess bound for one mutant's run: 3x the baseline, floored at
+    180 s and at the baseline plus one allowance kill and a runner restart, so
+    XCTest's kill lands before the run is cut and graded errored."""
+    return min(ceiling, max(180, int(3 * baseline_elapsed),
+                            int(baseline_elapsed) + allowance + 120))
+
 
 def resolve_fast_flags() -> list[str]:
     """The Tier-1 per-build waste flags to splice into the xcodebuild command.
@@ -803,7 +845,8 @@ def resolve_fast_flags() -> list[str]:
 def build_xcodebuild_command(test_class_paths: list[str],
                              fast_flags: list[str],
                              derived_data_args: list[str],
-                             coverage_bundle_path: str | None = None) -> list[str]:
+                             coverage_bundle_path: str | None = None,
+                             timeout_flags: list[str] | None = None) -> list[str]:
     """Assemble the full xcodebuild test argv. Pure — no subprocess, no env
     reads beyond what the caller passed in — so the flag-splicing logic is
     unit-testable. When coverage_bundle_path is set, the BASELINE coverage run
@@ -822,7 +865,9 @@ def build_xcodebuild_command(test_class_paths: list[str],
         "-scheme", SCHEME,
         "-destination", f"platform=iOS Simulator,id={require_sim_id()}",
         "test",
-    ] + derived_data_args + fast_flags + coverage_args + only_testing_args
+    ] + derived_data_args + fast_flags + (
+        resolve_timeout_flags() if timeout_flags is None else timeout_flags
+    ) + coverage_args + only_testing_args
 
 
 def run_targeted_tests(test_class_paths: list[str], timeout: int = _DEFAULT_TARGETED_TEST_TIMEOUT,
@@ -866,8 +911,20 @@ def run_targeted_tests(test_class_paths: list[str], timeout: int = _DEFAULT_TARG
             text=True,
             timeout=timeout,
         )
-    except subprocess.TimeoutExpired:
-        # A wedged/hung run is NOT the mutant being caught — grade errored.
+    except subprocess.TimeoutExpired as e:
+        # Several tests can hang on one mutant, each costing an allowance and a
+        # runner restart, so the run can be cut after some were already failed
+        # by name. Those decide it: the mutant is killed. With no failure
+        # logged, a wedged run is not the mutant being caught: errored.
+        partial = "".join(
+            (x.decode(errors="replace") if isinstance(x, bytes) else (x or ""))
+            for x in (e.stdout, e.stderr))
+        names, kind = failing_tests(partial)
+        if names and kind != "in-flight":
+            last = "\n".join(partial.splitlines()[-15:])
+            return (False, "failed",
+                    f"TIMEOUT after {timeout}s, after a test failed by name\n{last}",
+                    (names, kind))
         return (False, "errored", f"TIMEOUT after {timeout}s", ([], "timeout"))
     output = result.stdout + result.stderr
     last = "\n".join(output.splitlines()[-15:])
@@ -1466,12 +1523,11 @@ def main() -> int:
     # build, so this is a generous ceiling for a warm incremental run), floored
     # at 180s and never exceeding the default ceiling. A wedged mutant is cut
     # here and graded errored, instead of burning the full 20-min default.
-    per_mutant_timeout = min(
-        _DEFAULT_TARGETED_TEST_TIMEOUT,
-        max(180, int(3 * baseline_elapsed)),
-    )
+    mutant_timeout = per_mutant_timeout(
+        baseline_elapsed=baseline_elapsed, allowance=test_allowance(),
+        ceiling=_DEFAULT_TARGETED_TEST_TIMEOUT)
     print(f"baseline: {'PASS' if baseline_ok else 'FAIL'} in {baseline_elapsed:.1f}s "
-          f"(per-mutant timeout: {per_mutant_timeout}s)")
+          f"(per-mutant timeout: {mutant_timeout}s, per-test allowance: {test_allowance()}s)")
     if not baseline_ok:
         print("error: baseline test run failed — NOTHING WAS MEASURED.", file=sys.stderr)
         print("error: this is 'could not measure', NOT 'measured clean'. No mutant ran, "
@@ -1632,7 +1688,7 @@ def main() -> int:
         try:
             t0 = time.time()
             passed, outcome, last, (killed_by, killed_by_reason) = run_targeted_tests(
-                selected_tests, timeout=per_mutant_timeout)
+                selected_tests, timeout=mutant_timeout)
             elapsed = time.time() - t0
         finally:
             revert_file(file_path, original)
