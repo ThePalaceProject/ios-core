@@ -202,6 +202,16 @@ def test_the_isolated_classes_share_one_shard_and_its_launch_is_counted():
     assert shards.shard_classes(plan, k, "serial") == ["PalaceTests/I1", "PalaceTests/I2"]
 
 
+def test_the_serial_pass_weighs_its_classes_test_counts():
+    classes = ["PalaceTests/A", "PalaceTests/I", "TenPrintCoverTests/T"]
+    timings = {"class_scale": 1.0, "extras": {}, "serial_launch_seconds": 100.0,
+               "classes": {"A": 10.0, "I": 5.0, "T": 0.0}}
+    counts = {"PalaceTests/A": 0, "PalaceTests/I": 50, "TenPrintCoverTests/T": 0}
+    plan = shards.build_plan(classes, timings, 2, ["PalaceTests/I"], counts=counts)
+    # 100 s launch + 5 s of tests + 50 x 0.24 s between them.
+    assert max(plan["estimated_seconds"]) == 117.0
+
+
 def test_the_committed_plan_puts_every_isolated_class_on_one_shard():
     plan = _plan(4)
     assert len({plan["classes"][c] for c in ISOLATED}) == 1
@@ -256,6 +266,17 @@ def test_the_full_plan_from_a_selection_weighs_test_counts():
     plan = shards.plan_for_selection(classes, counts, TIMINGS, 4, ISOLATED, None)
     assert plan["classes"] == shards.build_plan(classes, TIMINGS, 4, ISOLATED, counts=counts)["classes"]
     assert plan["classes"] != shards.build_plan(classes, TIMINGS, 4, ISOLATED)["classes"]
+
+
+def test_a_selected_plan_weighs_test_counts():
+    classes = _realistic_classes()
+    wanted = [c for c in sorted(classes) if c not in ISOLATED][:300]
+    counts = {c: (200 if i % 7 == 0 else 3) for i, c in enumerate(sorted(classes))}
+    plan = shards.plan_for_selection(classes, counts, TIMINGS, 4, ISOLATED, _select(wanted))
+    assert plan["mode"] == "selected" and plan["shards"] > 1
+    args = (wanted, TIMINGS, plan["shards"], [], ())
+    assert plan["classes"] == shards.build_plan(*args, check_bundles=False, counts=counts)["classes"]
+    assert plan["classes"] != shards.build_plan(*args, check_bundles=False)["classes"]
 
 
 # --------------------------------------------------------------------------

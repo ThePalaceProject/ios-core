@@ -1276,7 +1276,7 @@ def test_a_different_xcode_build_fails_before_any_test_pass(env):
 
 @pytest.mark.parametrize("mode", ["fail", "hang"])
 def test_a_template_that_will_not_warm_does_not_fail_the_shard(env, mode):
-    """xcodebuild boots its own clones either way, so warming is best effort."""
+    """xcodebuild boots the device (or its clones) itself, so warming is best effort."""
     tmp_path, e = env
     r = _run(tmp_path, e, STUB_BOOTSTATUS=mode, SIM_WARM_SECONDS="2")
     assert r.returncode == 0, r.stdout + r.stderr
