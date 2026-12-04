@@ -57,9 +57,16 @@ struct NormalBookCell: View {
     }
 
     /// At accessibility text sizes the cover sits above the title and buttons,
-    /// so the text gets the full row width instead of the space beside the cover.
+    /// so the text gets the full row width instead of the space beside the cover;
+    /// the title, authors and loan terms then wrap without a line cap.
+    static func stacksCoverAboveText(at size: DynamicTypeSize) -> Bool {
+        size.isAccessibilitySize
+    }
+
+    private var isStacked: Bool { Self.stacksCoverAboveText(at: dynamicTypeSize) }
+
     private var coverAndInfoLayout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize
+        isStacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 15))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 15))
     }
@@ -259,16 +266,14 @@ struct NormalBookCell: View {
 
     @ViewBuilder private var infoView: some View {
         VStack(alignment: .leading) {
-            // At accessibility text sizes the title and authors have the full
-            // row width and wrap without a line cap.
             Text(model.title)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .lineLimit(isStacked ? nil : 2)
                 .palaceFont(size: 17)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(model.book.defaultBookContentType == .audiobook ? "\(model.book.title). Audiobook." : model.book.title)
             Text(model.authors)
                 .palaceFont(size: 12)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .lineLimit(isStacked ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -346,7 +351,7 @@ struct NormalBookCell: View {
 
     @ViewBuilder var loanTermsInfoView: some View {
         if let expirationDate = model.book.getExpirationDate() {
-            let stacked = dynamicTypeSize.isAccessibilitySize
+            let stacked = isStacked
             (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                      : AnyLayout(HStackLayout(alignment: .bottom, spacing: 10))) {
                 Text("Due \(expirationDate.monthDayYearString)")

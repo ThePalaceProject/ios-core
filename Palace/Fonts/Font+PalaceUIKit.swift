@@ -27,7 +27,7 @@ public struct PalaceFontModifier: ViewModifier {
     /// The size at the default text size. `relativeTo:` scales it, so a style
     /// without a design size reads the system size at the default text size;
     /// reading the current size would scale it twice.
-    private static func designSize(for textStyle: Font.TextStyle) -> CGFloat {
+    static func designSize(for textStyle: Font.TextStyle) -> CGFloat {
         switch textStyle {
         case .largeTitle: return 34
         case .title: return 28
