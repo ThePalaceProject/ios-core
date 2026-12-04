@@ -284,3 +284,13 @@ def test_the_required_tooling_integrity_still_fails_when_tooling_quick_does(quic
     r = subprocess.run(["bash", "-c", step["run"]], capture_output=True, text=True,
                        env={**os.environ, "TOOLING_QUICK": quick})
     assert (r.returncode == 0) == (quick == "success"), r.stdout + r.stderr
+
+
+def test_tooling_integrity_checks_tooling_quick_before_anything_else():
+    """When concurrency cancels a run, tooling-integrity still starts (if:
+    always()). With the gate first it fails in seconds instead of running the
+    whole pytest suite first (run 47239671291: 13 minutes, then red)."""
+    steps = _tooling()["tooling-integrity"]["steps"]
+    assert "TOOLING_QUICK" in (steps[0].get("env") or {}), [s.get("name") for s in steps]
+    pytest_at = next(i for i, st in enumerate(steps) if PYTEST_SUITE in str(st.get("run", "")))
+    assert pytest_at > 0
