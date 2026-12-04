@@ -251,10 +251,17 @@ A mutant that leaves a continuation unresumed makes a test hang. Without
 `-test-timeouts-enabled YES` that hang ran to the run's own timeout and the
 mutant was graded errored, which the kill rate leaves out. With it, XCTest fails
 the hung test at the allowance (60 s by default, `PALACE_MUTATE_TEST_ALLOWANCE`
-to raise it; Xcode rounds up to whole minutes), and the mutant is killed with
-that test named and the reason `timeout`. The per-mutant run bound
+to raise it, rounded up to whole minutes as Xcode does), and the mutant is killed
+with that test named and the reason `timeout`. The per-mutant run bound
 (`per_mutant_timeout`) is at least the baseline plus one allowance and a runner
-restart, so the run is not cut before XCTest's kill lands.
+restart. When several tests hang, the run can still be cut before the last kill;
+the tests already failed by name in the partial output then decide it, and only
+a run cut with no named failure is errored.
+
+The 60 s default is stricter than CI's (120 s default, 300 s maximum). The
+baseline fails loudly for a test over 60 s, but one that takes most of a minute
+can cross it under load and read as a `timeout` kill; raise the allowance for
+such a class.
 
 ### 3.4 Diff-default — mutate only what this PR changed
 

@@ -803,7 +803,10 @@ _DEFAULT_TARGETED_TEST_TIMEOUT = int(os.environ.get("PALACE_MUTATE_TEST_TIMEOUT"
 # Xcode rounds the allowance up to whole minutes. PALACE_MUTATE_TEST_ALLOWANCE
 # raises it for a class with slow tests.
 def test_allowance() -> int:
-    return int(os.environ.get("PALACE_MUTATE_TEST_ALLOWANCE", "60"))
+    """The allowance in seconds, rounded up to whole minutes as Xcode does, so
+    the bound and the timeout label use the time the kill actually lands."""
+    raw = int(os.environ.get("PALACE_MUTATE_TEST_ALLOWANCE", "60"))
+    return max(60, -(-raw // 60) * 60)
 
 
 def resolve_timeout_flags() -> list[str]:
@@ -908,8 +911,20 @@ def run_targeted_tests(test_class_paths: list[str], timeout: int = _DEFAULT_TARG
             text=True,
             timeout=timeout,
         )
-    except subprocess.TimeoutExpired:
-        # A wedged/hung run is NOT the mutant being caught — grade errored.
+    except subprocess.TimeoutExpired as e:
+        # Several tests can hang on one mutant, each costing an allowance and a
+        # runner restart, so the run can be cut after some were already failed
+        # by name. Those decide it: the mutant is killed. With no failure
+        # logged, a wedged run is not the mutant being caught: errored.
+        partial = "".join(
+            (x.decode(errors="replace") if isinstance(x, bytes) else (x or ""))
+            for x in (e.stdout, e.stderr))
+        names, kind = failing_tests(partial)
+        if names and kind != "in-flight":
+            last = "\n".join(partial.splitlines()[-15:])
+            return (False, "failed",
+                    f"TIMEOUT after {timeout}s, after a test failed by name\n{last}",
+                    (names, kind))
         return (False, "errored", f"TIMEOUT after {timeout}s", ([], "timeout"))
     output = result.stdout + result.stderr
     last = "\n".join(output.splitlines()[-15:])
