@@ -1265,6 +1265,8 @@ run_phase35_detector "opaque_blob_egress" "check-opaque-blob-egress.py" "block" 
   "No opaque payload reaches an external sink"
 run_phase35_detector "formatter_in_function" "check-formatter-in-function.py" "block" \
   "No DateFormatter/ISO8601DateFormatter built inside a function body" "diff"
+run_phase35_detector "scene_lifecycle_callbacks" "check-scene-lifecycle-callbacks.py" "block" \
+  "No app-delegate lifecycle callback that UIKit skips in a scene-based app" "scan"
 if [ -f scripts/check-no-raw-urlsession.py ]; then
   # Unlike the other scan detectors this one also fails on stale allowlist entries.
   if [ "$MUTATION_ONLY" = "true" ]; then

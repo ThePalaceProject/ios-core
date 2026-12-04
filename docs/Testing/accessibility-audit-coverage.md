@@ -15,8 +15,8 @@ runtime audit and its baseline work.
 | Static WCAG 2.1 AA analysis of Swift sources | (none) | **GAP** — the CI lane that ran an external static analyzer was removed from this repository on 2026-12-02 |
 | Contrast / white-on-white, light **and** dark | simdrive `visual_checks` (vision review, both appearances) | **active** — caught the PP-4168 dark-mode contrast bug |
 | VoiceOver announcements + rotor custom actions (dynamic) | simdrive `get_announcements`, `perform_accessibility_action` | **capability, not a standing suite** — driven on demand. No journey files exist in this repo: `.simdrive/` is absent and nothing under it is tracked. |
-| Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | recorded with a baseline; not yet a CI gate |
-| Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | recorded; first screenful only |
+| Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run once the baseline is recorded on the CI device; warns until then |
+| Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | same gate; first screenful only |
 
 ## Runtime audit
 
@@ -60,7 +60,7 @@ Run and compare locally:
 ```bash
 mkdir -p /tmp/a11y && TEST_RUNNER_A11Y_AUDIT_OUTPUT=/tmp/a11y \
   xcodebuild test -project Palace.xcodeproj -scheme PalaceUITests \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
   -only-testing:PalaceUITests/AccessibilityAuditTests \
   -only-testing:PalaceUITests/AccessibilityAuditLargestTextTests \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=""
@@ -68,8 +68,20 @@ python3 scripts/check-a11y-audit-baseline.py --findings /tmp/a11y          # com
 python3 scripts/check-a11y-audit-baseline.py --findings /tmp/a11y --report # summary table
 ```
 
-The UI journeys workflow skips the two audit classes for now. Wiring the
-comparison into CI, and choosing when it runs, is separate work (PP-5701).
+In CI the audit runs with the UI journeys (`.github/workflows/ui-journeys.yml`):
+nightly, on pull requests with the `full-ci` label, and on pull requests into
+`main`, `release/*` and `hotfix/*`. The step after the journeys runs the
+comparison and fails the job on a new or fixed finding or a missing record; a
+different iOS version or device from the baseline's is a warning with no
+verdict. Pull requests into `develop` that change a screen do not run it yet;
+that trigger waits for measured run times and volatility, since each run takes
+a macOS runner. The baseline is recorded from a CI run's `a11y-audit`
+artifact (`--update`, with `--allow-new` only for a new runtime or device).
+The baseline comes from a CI run on the CI device, an iPhone 17 Pro on iOS
+26.5 (`scripts/reference-toolchain.ini`). A local run on another device, such
+as an iPhone 17 Pro Max, gives no verdict: its screen size changes which
+elements are on screen, and so the findings. A missing or incomplete record
+fails on any device.
 
 ## Gaps
 

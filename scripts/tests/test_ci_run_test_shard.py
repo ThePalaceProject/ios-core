@@ -20,6 +20,7 @@ import re
 import stat
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -160,6 +161,18 @@ XCODEBUILD = textwrap.dedent("""\
       fi
       exit 73
     fi
+    # STUB_RERUN_WAIT=<s>: the second chance takes s seconds before it runs its
+    # tests, and ends as interrupted if the watchdog writes the budget or the
+    # hard-stop mark meanwhile, as its SIGINT would end it.
+    if [ "$stage" = "rerun" ] && [ -n "${STUB_RERUN_WAIT:-}" ]; then
+      for _ in $(seq $(( STUB_RERUN_WAIT * 10 ))); do
+        if [ -e "$(dirname "$bundle")/budget-exceeded" ] || [ -e "$(dirname "$bundle")/hard-stop" ]; then
+          mkdir -p "$bundle"; : > "$bundle/cases"; touch "$bundle/nocoverage"
+          echo "** TEST EXECUTE INTERRUPTED **"; exit 73
+        fi
+        sleep 0.1
+      done
+    fi
     mkdir -p "$bundle"; : > "$bundle/cases"
     if [ "${STUB_OUTLAST_BUDGET:-}" = "$kind" ] && [ ! -e "$interrupted" ]; then
       touch "$interrupted" "$bundle/nocoverage"
@@ -193,6 +206,7 @@ XCODEBUILD = textwrap.dedent("""\
       fi
       if [ "$b/$c" = "${STUB_FAIL:-}" ]; then result="Failed"; msg="XCTAssertEqual failed"; fi
       [ "$result" = "Failed" ] && { failed=1; echo "Test case '$c.$m()' failed on 'Clone 1 of iPhone 16 Pro - Palace (123)' (0.010 seconds)"; }
+      [ "$result" = "Passed" ] && echo "Test case '$c.$m()' passed on 'Clone 1 of iPhone 16 Pro - Palace (123)' (0.010 seconds)"
       echo "$b|$c|$m|$result|$msg" >> "$bundle/cases"
     done
     [ -n "${late:-}" ] && [ $failed -eq 0 ] && echo "** TEST EXECUTE SUCCEEDED **"
@@ -1280,6 +1294,42 @@ def test_a_second_chance_failure_before_the_budget_fired_is_still_a_repeated_kil
     assert "cut off by the shard budget" not in r.stdout
 
 
+def test_a_second_chance_that_started_before_the_budget_is_not_cut_off_by_it(env):
+    """Runs 38504268058 and 46477362743: the second chance was admitted against
+    the step deadline, then the budget fired before it reached a verdict. A
+    recovery pass is bounded by the hard stop, not the budget."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="8", STUB_KILL="PalaceTests/A", STUB_RERUN_WAIT="14")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "exceeded 8s; interrupting" not in r.stdout
+    assert "a recovery pass is running; leaving it to the hard stop" in r.stdout
+    assert "passed on the second chance" in r.stdout
+
+
+def test_a_budget_that_fires_during_a_main_pass_still_interrupts_it(env):
+    """The exemption covers recovery passes only."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, SHARD_BUDGET_SECONDS="8", STUB_OUTLAST_BUDGET="parallel")
+    assert "exceeded 8s; interrupting" in r.stdout
+    assert "leaving it to the hard stop" not in r.stdout
+
+
+def test_a_second_chance_is_still_stopped_at_the_hard_stop(env):
+    tmp_path, e = env
+    started = time.monotonic()
+    # The budget (10 s) falls during the second chance and is ignored there; the
+    # hard stop (196 - 180 - 2 - 2 = 12 s) ends it.
+    r = _run(tmp_path, e, STUB_KILL="PalaceTests/A", STUB_RERUN_WAIT="40",
+             SHARD_BUDGET_SECONDS="10", SHARD_STEP_SECONDS="196", SHARD_REPORT_RESERVE_SECONDS="180",
+             SHARD_INT_GRACE_SECONDS="2", SHARD_TERM_GRACE_SECONDS="2",
+             SECOND_CHANCE_NEED_SECONDS="1")
+    assert time.monotonic() - started < 35, "the hard stop ended the second chance"
+    assert r.returncode == 1
+    assert "::error title=Second chance cut off at the hard stop::" in r.stdout
+    assert "hard stop before the 196s step deadline interrupted the second-chance pass" in r.stdout
+    assert "Allowance kill repeated" not in r.stdout
+
+
 def test_a_relaunch_cut_off_by_the_budget_says_so(env):
     tmp_path, e = env
     r = _run(tmp_path, e, STUB_HANG="PalaceTests/A", STUB_INTERRUPT="relaunch")
@@ -1447,3 +1497,61 @@ def test_a_shard_that_passed_after_a_crash_retry_is_recovered(env):
     assert r.returncode == 0, r.stdout + r.stderr
     m = _manifest(tmp_path)
     assert (m["result"], m["recovered_by"]) == ("recovered", ["crash-retry"])
+
+
+# Phase timestamps: where a shard's wall time goes besides running tests (the
+# simulator warm-up, xcodebuild's start-up before the first test, the serial
+# pass, the merge), so the report job can print each shard's overhead share.
+
+PHASE_ORDER = ["shard_start", "warmup_start", "warmup_end", "xcodebuild_start", "first_test",
+               "last_test", "serial_start", "serial_end", "merge_start", "merge_end", "report"]
+
+
+def test_a_clean_shard_reports_its_phase_timestamps_in_order(env):
+    tmp_path, e = env
+    r = _run(tmp_path, e)
+    assert r.returncode == 0, r.stdout + r.stderr
+    phases = _report(tmp_path)["phases"]
+    stamps = [phases[k] for k in PHASE_ORDER]
+    assert all(isinstance(t, float) for t in stamps), phases
+    assert stamps == sorted(stamps), phases
+    overhead = _report(tmp_path)["overhead"]
+    assert 0 <= overhead["share"] <= 1
+    assert overhead["wall_seconds"] >= overhead["test_seconds"] >= 0
+
+
+def test_each_xcodebuild_pass_has_its_own_timestamps(env):
+    tmp_path, e = env
+    _run(tmp_path, e)
+    passes = _report(tmp_path)["passes"]
+    assert set(passes) == {"parallel", "serial"}
+    for p in passes.values():
+        assert p["start"] <= p["first_test"] <= p["last_test"] <= p["end"]
+
+
+def test_the_test_lines_still_reach_the_pass_log(env):
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_FAIL="PalaceTests/A")
+    assert "Test case 'A.t()' failed" in r.stdout
+    assert "Test case 'A.t()' failed" in (tmp_path / "out/partial/parallel.log").read_text()
+
+
+def test_a_shard_with_no_isolated_classes_reports_no_serial_phase(env):
+    tmp_path, e = env
+    r = _run(tmp_path, e, shard=1)
+    assert r.returncode == 0, r.stdout + r.stderr
+    phases = _report(tmp_path)["phases"]
+    assert phases["serial_start"] is None and phases["serial_end"] is None
+    assert phases["first_test"] <= phases["last_test"]
+
+
+def test_a_shard_that_stops_before_any_pass_still_reports_its_phases(env):
+    tmp_path, e = env
+    plan = json.loads((tmp_path / "plan.json").read_text())
+    plan["shards"] = 3
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    r = _run(tmp_path, e, shard=2)
+    assert r.returncode == 1
+    report = _report(tmp_path)
+    assert report["phases"]["xcodebuild_start"] is None
+    assert report["phases"]["warmup_end"] is not None

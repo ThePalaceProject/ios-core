@@ -54,7 +54,7 @@ EOF
 fi
 
 # =============================================================================
-# M1 Universal-Rigor Floor (swarm_M1_83be56fc) — diff-only gates
+# Diff-only checks on the staged change
 # =============================================================================
 #
 # Runs the DIFF-ONLY universal-rigor scripts against the STAGED diff with

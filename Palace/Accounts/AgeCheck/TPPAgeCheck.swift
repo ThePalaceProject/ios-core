@@ -13,10 +13,26 @@ protocol TPPAgeCheckValidationDelegate: AnyObject, Sendable {
     func didFailAgeCheck()
 }
 
+/// How an age-check request ended. `unanswered` covers a sheet closed without an
+/// answer and a check that could not run (no library, details missing or late);
+/// callers that act on an under-age answer must not act on it.
+@objc enum TPPAgeCheckOutcome: Int {
+    case aboveAgeLimit
+    case belowAgeLimit
+    case unanswered
+}
+
 @objc protocol TPPAgeCheckVerifying {
+    /// `completion` gets `true` only for `.aboveAgeLimit`.
     func verifyCurrentAccountAgeRequirement(userAccountProvider: TPPUserAccountProvider,
                                             currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
                                             completion: ((Bool) -> Void)?)
+
+    /// Every request completes exactly once, on the main queue, including when the
+    /// sheet is dismissed.
+    func checkCurrentAccountAge(userAccountProvider: TPPUserAccountProvider,
+                                currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
+                                outcome: ((TPPAgeCheckOutcome) -> Void)?)
 }
 
 protocol TPPAgeCheckChoiceStorage: AnyObject {
@@ -36,7 +52,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
 
     // Members
     private let serialQueue = DispatchQueue(label: "\(Bundle.main.bundleIdentifier ?? "org.thepalaceproject.palace").ageCheck")
-    private var handlerList = [((Bool) -> ())]()
+    private var handlerList = [(TPPAgeCheckOutcome) -> Void]()
     private var isPresenting = false
     private let ageCheckChoiceStorage: TPPAgeCheckChoiceStorage
     private let presentAgeVerification: @MainActor (UIViewController) -> Void
@@ -51,7 +67,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
     ///   - presentAgeVerification: shows the age-check screen. Tests pass a spy
     ///     so the screen never reaches the host app's window.
     ///   - readinessTimeout: bound on the account-readiness wait; on timeout
-    ///     the check completes with `false`, as for a failed load.
+    ///     the check reports `.unanswered`, as for a failed load.
     init(ageCheckChoiceStorage: TPPAgeCheckChoiceStorage,
          presentAgeVerification: @escaping @MainActor (UIViewController) -> Void = { TPPPresentationUtils.safelyPresent($0) },
          readinessTimeout: TimeInterval = Account.defaultReadinessTimeout) {
@@ -65,15 +81,39 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
         super.init()
     }
 
+    /// Completes on the age check's serial queue, as before the outcome API.
     func verifyCurrentAccountAgeRequirement(userAccountProvider: TPPUserAccountProvider,
                                             currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
                                             completion: ((Bool) -> Void)?) {
+        verifyCurrentAccountAgeRequirement(
+            userAccountProvider: userAccountProvider,
+            currentLibraryAccountProvider: currentLibraryAccountProvider,
+            outcomeOnSerialQueue: completion.map { completion in { completion($0 == .aboveAgeLimit) } }
+        )
+    }
+
+    /// Completes on the main queue, so a main-actor caller's closure is safe.
+    func checkCurrentAccountAge(userAccountProvider: TPPUserAccountProvider,
+                                currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
+                                outcome completion: ((TPPAgeCheckOutcome) -> Void)?) {
+        let onMain = completion.map { completion in
+            let box = AgeCheckMainHandler(handler: completion)
+            return { (outcome: TPPAgeCheckOutcome) in DispatchQueue.main.async { box.handler(outcome) } }
+        }
+        verifyCurrentAccountAgeRequirement(userAccountProvider: userAccountProvider,
+                                           currentLibraryAccountProvider: currentLibraryAccountProvider,
+                                           outcomeOnSerialQueue: onMain)
+    }
+
+    private func verifyCurrentAccountAgeRequirement(userAccountProvider: TPPUserAccountProvider,
+                                                    currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
+                                                    outcomeOnSerialQueue completion: ((TPPAgeCheckOutcome) -> Void)?) {
         // The age check is a gate fired before catalog rendering:
         //   1. `.detailsLoaded`: queue `continueAgeRequirementCheck` on
         //      `serialQueue` directly.
-        //   2. `.detailsFailed`: complete false on `serialQueue`.
+        //   2. `.detailsFailed` / `.detailsEvicted`: report `.unanswered` on `serialQueue`.
         //   3. Otherwise: await `awaitReady(timeout:)` in a Task; a timeout
-        //      completes false, like a failed load.
+        //      reports `.unanswered`, like a failed load.
         // The fast path must enqueue immediately so `didCompleteAgeCheck`'s
         // serial-queue work sees the queued handlers (TPPAgeCheckTests.testAge*).
         // The non-Sendable provider and completion travel in one box.
@@ -81,7 +121,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
                                           completion: completion)
 
         guard let currentAccount = currentLibraryAccountProvider.currentAccount else {
-            serialQueue.async { callbacks.completion?(false) }
+            serialQueue.async { callbacks.completion?(.unanswered) }
             return
         }
 
@@ -97,12 +137,12 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
         case .detailsFailed, .detailsEvicted:
             // Treat both terminals identically here: age-check cannot
             // proceed without `AccountDetails`, so a failed load AND an
-            // evicted account both short-circuit to `completion(false)`.
+            // evicted account both short-circuit to `.unanswered`.
             // Disambiguation matters for the auth-doc driver
             // (`AccountsManager.driveCurrentAccountAuthDocIfNeeded`), but
             // for the consumer side a missing details payload is a
             // missing details payload regardless of why.
-            serialQueue.async { callbacks.completion?(false) }
+            serialQueue.async { callbacks.completion?(.unanswered) }
         case .notLoaded, .basicInfoLoaded, .detailsLoading:
             // Carry the non-Sendable `Account` across the `awaitReady()`
             // await boundary in a documented box (same posture as
@@ -115,7 +155,7 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
                 do {
                     accountDetails = try await accountBox.account.awaitReady(timeout: readinessTimeout)
                 } catch {
-                    self?.serialQueue.async { callbacks.completion?(false) }
+                    self?.serialQueue.async { callbacks.completion?(.unanswered) }
                     return
                 }
                 self?.serialQueue.async {
@@ -137,15 +177,15 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
     private func continueAgeRequirementCheck(
         accountDetails: AccountDetails,
         userAccountProvider: TPPUserAccountProvider,
-        completion: ((Bool) -> Void)?
+        completion: ((TPPAgeCheckOutcome) -> Void)?
     ) {
         if userAccountProvider.needsAuth == true || accountDetails.userAboveAgeLimit {
-            completion?(true)
+            completion?(.aboveAgeLimit)
             return
         }
 
         if !accountDetails.userAboveAgeLimit && ageCheckChoiceStorage.userPresentedAgeCheck {
-            completion?(false)
+            completion?(.belowAgeLimit)
             return
         }
 
@@ -159,8 +199,8 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
             return
         }
 
-        let accountDetailsCompletion: ((Bool) -> Void) = { aboveAgeLimit in
-            accountDetails.userAboveAgeLimit = aboveAgeLimit
+        let accountDetailsCompletion: (TPPAgeCheckOutcome) -> Void = { outcome in
+            accountDetails.userAboveAgeLimit = outcome == .aboveAgeLimit
         }
         handlerList.append(accountDetailsCompletion)
 
@@ -187,18 +227,28 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
             self?.ageCheckChoiceStorage.userPresentedAgeCheck = true
             self?.isPresenting = false
 
-            for handler in self?.handlerList ?? [] {
-                handler(aboveAgeLimit)
-            }
-            self?.handlerList.removeAll()
+            self?.completeWaitingRequests(aboveAgeLimit ? .aboveAgeLimit : .belowAgeLimit)
         }
     }
 
+    /// Called when the sheet closes without an answer. Waiting requests still
+    /// complete, so a caller holding a DispatchGroup (the registry load) is not
+    /// left waiting; the check stays unanswered and shows again on the next request.
     func didFailAgeCheck() {
         self.serialQueue.async { [weak self] in
             self?.isPresenting = false
             self?.ageCheckChoiceStorage.userPresentedAgeCheck = false
-            self?.handlerList.removeAll()
+            self?.completeWaitingRequests(.unanswered)
+        }
+    }
+
+    /// Runs on `serialQueue`. Clears the list before calling the handlers, so a
+    /// handler that starts a new request queues it for the next sheet.
+    private func completeWaitingRequests(_ outcome: TPPAgeCheckOutcome) {
+        let handlers = handlerList
+        handlerList.removeAll()
+        for handler in handlers {
+            handler(outcome)
         }
     }
 
@@ -237,7 +287,14 @@ protocol TPPAgeCheckChoiceStorage: AnyObject {
 /// blocks, never concurrently. Mirrors `SyncCallbacks` in `BookRegistrySync`.
 private struct AgeCheckCallbacks: @unchecked Sendable {
     let userAccountProvider: TPPUserAccountProvider
-    let completion: ((Bool) -> Void)?
+    let completion: ((TPPAgeCheckOutcome) -> Void)?
+}
+
+/// Carries the caller's outcome closure to the main queue in
+/// `checkCurrentAccountAge`. `@unchecked Sendable` invariant: the closure is only
+/// invoked inside `DispatchQueue.main.async`, never on another thread.
+private struct AgeCheckMainHandler: @unchecked Sendable {
+    let handler: (TPPAgeCheckOutcome) -> Void
 }
 
 /// Carries the non-Sendable `Account` across the `awaitReady()` await

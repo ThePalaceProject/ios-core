@@ -244,11 +244,11 @@ final class TPPAgeCheckCompletionTests: XCTestCase {
         let provider = StubLibraryProvider(account: library)
         let userProvider = FakeUserAccountProvider()
 
-        var completionFired = false
+        var results: [Bool] = []
         ageCheck.verifyCurrentAccountAgeRequirement(
             userAccountProvider: userProvider,
-            currentLibraryAccountProvider: provider) { _ in
-            completionFired = true
+            currentLibraryAccountProvider: provider) {
+            results.append($0)
         }
         ageCheck.didFailAgeCheck()
 
@@ -256,8 +256,8 @@ final class TPPAgeCheckCompletionTests: XCTestCase {
         // by the time this returns.
         ageCheck.flushPendingForTests()
 
-        XCTAssertFalse(completionFired,
-                       "Verify completion must NOT fire on the fail path — didFailAgeCheck wipes the handler list")
+        XCTAssertEqual(results, [false],
+                       "A dismissal completes the waiting request once, with false, so no caller waits forever")
         XCTAssertFalse(storage.userPresentedAgeCheck,
                        "didFailAgeCheck must NOT mark userPresentedAgeCheck — the patron must be re-promptable")
     }

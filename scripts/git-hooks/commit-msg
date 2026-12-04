@@ -8,9 +8,6 @@
 #   than burying loose ends in a one-line subject. Outside contributors
 #   and small commits pass through unchanged.
 #
-#   If a maintainer-local replacement hook is installed (HARNESS_HOOK
-#   below), exec to it instead.
-#
 # Install:
 #   git config core.hooksPath scripts/git-hooks
 #   (run from the repo root; one-time)
@@ -24,13 +21,6 @@ MSG_FILE="${1:-}"
 if [[ -z "$MSG_FILE" || ! -f "$MSG_FILE" ]]; then
   exit 0
 fi
-
-HARNESS_HOOK="$HOME/harness/core/hooks/commit-msg-stanza.sh"
-if [[ -x "$HARNESS_HOOK" ]]; then
-  exec "$HARNESS_HOOK" "$MSG_FILE"
-fi
-
-# --- Plain-bash fallback (no harness installed) --------------------------------
 
 # Sum insertions+deletions across staged production sources.
 # `git diff --cached --stat` last line looks like:
@@ -47,7 +37,10 @@ fi
 
 # Strip git comment lines before checking for the stanza.
 BODY=$(grep -v '^#' "$MSG_FILE" || true)
-if echo "$BODY" | grep -qE '\*\*(Not done|Scope|Deferred):\*\*'; then
+# The plain form (`Scope: ...`) is what CLAUDE.md asks for; the bold form is still
+# accepted. The line starts at column 0 and has text after the colon, so an empty
+# or indented (quoted) line does not count.
+if echo "$BODY" | grep -qE '^(\*\*)?(Not done|Scope|Deferred):(\*\*)?[[:space:]]*[^[:space:]*]'; then
   exit 0
 fi
 
@@ -60,9 +53,9 @@ but the commit body does not include a scope/deferral stanza.
 Add ONE of the following to the commit body so reviewers know what was
 intentionally left out:
 
-  **Not done:**  <list anything you punted on>
-  **Scope:**     <what this commit is and is not>
-  **Deferred:**  <follow-up tickets or branches>
+  Not done: <list anything you punted on>
+  Scope: <what this commit is and is not>
+  Deferred: <follow-up tickets or branches>
 
 Re-edit your message and commit again. To bypass on a one-off, you can use
 \`git commit --no-verify\` — but please don't make a habit of it.

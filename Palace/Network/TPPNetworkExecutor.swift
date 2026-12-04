@@ -151,7 +151,7 @@ enum TaskProvenance {
 /// producing method serializes its use, so `@unchecked Sendable` is sound. This is
 /// the isolation-preserving alternative to marking the public completion parameters
 /// `@Sendable`, which would ripple onto every caller. Mirrors `ImageCompletionBox`.
-private final class CompletionBox<T>: @unchecked Sendable {
+final class CompletionBox<T>: @unchecked Sendable {
     let call: (T) -> Void
     init(_ call: @escaping (T) -> Void) { self.call = call }
 }
@@ -205,7 +205,9 @@ struct RefreshOutcomeBox: @unchecked Sendable {
     let transport: NetworkTransport
     /// Stamped on every request this executor sends; see `makeSessionDataTask(with:)`.
     let clientIdentity: ClientIdentity
-    private let tokenCoordinator = TokenRefreshCoordinator()
+    /// Internal so the token request in TPPNetworkExecutor+TokenRequest.swift
+    /// can clear the refusal memory after a successful sign-in.
+    let tokenCoordinator = TokenRefreshCoordinator()
     /// Marks the tasks this executor's session creates. See `sentOnOwnSession(_:)`.
     let sessionTaskTag = UUID().uuidString
 
@@ -1031,7 +1033,10 @@ extension TPPNetworkExecutor {
                 await self.tokenCoordinator.appendToRetryQueue(ownTask, accountIdAtRefreshStart: capturedAccountId)
             }
 
-            self.executeTokenRefresh(username: username, password: password, tokenURL: tokenURL, accountId: capturedAccountId) { [weak self] result in
+            // Stored only if the account still holds this card when the token
+            // arrives: the patron may have signed out meanwhile.
+            self.requestToken(username: username, password: password, tokenURL: tokenURL,
+                              accountId: capturedAccountId, onlyIfStoredBarcodeMatches: true) { [weak self] result in
                 guard let self else { return }
                 // Box the non-`Sendable` `Result<TokenResponse, Error>` before the
                 // `sending` `Task` closure below. `TokenResponse` is not yet
@@ -1181,44 +1186,6 @@ extension TPPNetworkExecutor {
                         }
                     }
                 }
-            }
-        }
-    }
-
-    func executeTokenRefresh(username: String, password: String, tokenURL: URL, accountId: String? = nil, completion: @escaping (Result<TokenResponse, Error>) -> Void) {
-        guard !username.isEmpty else {
-            // Note: empty password is valid for pinless libraries (PP-4045).
-            // Only guard against empty username.
-            Log.error(#file, "Cannot request token with empty username")
-            let error = NSError(domain: TPPErrorLogger.clientDomain, code: TPPErrorCode.invalidCredentials.rawValue,
-                                userInfo: [NSLocalizedDescriptionKey: "Cannot request token with empty username"])
-            completion(.failure(error))
-            return
-        }
-
-        let session = self.transport.urlSession
-        // Box the non-`Sendable` completion so it can cross the `@Sendable` Task
-        // boundary below; invoked exactly once.
-        let completionBox = CompletionBox(completion)
-        Task {
-            let tokenRequest = TokenRequest(url: tokenURL, username: username, password: password,
-                                            userAgent: self.clientIdentity.userAgent)
-            let result = await tokenRequest.execute(session: session)
-
-            switch result {
-            case .success(let tokenResponse):
-                await self.tokenCoordinator.recordSuccess(account: accountId ?? self.accountsManager.currentAccountId ?? "")
-                let targetAccount = self.accountsManager.userAccount(for: accountId ?? self.accountsManager.currentAccountId ?? "")
-                targetAccount.setAuthToken(
-                    tokenResponse.accessToken,
-                    barcode: username,
-                    pin: password,
-                    expirationDate: tokenResponse.expirationDate
-                )
-                targetAccount.markLoggedIn()
-                completionBox.call(.success(tokenResponse))
-            case .failure(let error):
-                completionBox.call(.failure(error))
             }
         }
     }

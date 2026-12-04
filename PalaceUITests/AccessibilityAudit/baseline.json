@@ -114,7 +114,23 @@
     },
     {
       "description": "Contrast failed",
+      "element": "English",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
       "element": "June Calloway",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "description": "Contrast failed",
+      "element": "LANGUAGE",
       "elementType": "staticText",
       "screen": "book_detail",
       "textSize": "default",
@@ -130,7 +146,7 @@
     },
     {
       "description": "Contrast failed",
-      "element": "Palace Fixtures",
+      "element": "bookDetail.author",
       "elementType": "staticText",
       "screen": "book_detail",
       "textSize": "default",
@@ -138,7 +154,7 @@
     },
     {
       "description": "Contrast failed",
-      "element": "bookDetail.author",
+      "element": "ePub",
       "elementType": "staticText",
       "screen": "book_detail",
       "textSize": "default",
@@ -155,6 +171,14 @@
     {
       "description": "Text clipped",
       "element": "A Field Guide to Quiet Harbors",
+      "elementType": "staticText",
+      "screen": "book_detail",
+      "textSize": "default",
+      "type": "textClipped"
+    },
+    {
+      "description": "Text clipped",
+      "element": "INFORMATION",
       "elementType": "staticText",
       "screen": "book_detail",
       "textSize": "default",
@@ -239,6 +263,14 @@
       "screen": "epub_reader",
       "textSize": "largest",
       "type": "textClipped"
+    },
+    {
+      "description": "Contrast nearly passed",
+      "element": "Due January 1, 2099",
+      "elementType": "staticText",
+      "screen": "my_books",
+      "textSize": "default",
+      "type": "contrast"
     },
     {
       "description": "Dynamic Type font sizes are partially unsupported",
@@ -345,6 +377,14 @@
       "type": "dynamicType"
     },
     {
+      "description": "Contrast failed",
+      "element": "<none>",
+      "elementType": "<none>",
+      "screen": "settings",
+      "textSize": "largest",
+      "type": "contrast"
+    },
+    {
       "description": "Contrast nearly passed",
       "element": "Fixture Public Library",
       "elementType": "staticText",
@@ -355,7 +395,7 @@
   ],
   "ignore": [],
   "runtime": {
-    "device": "iPhone18,2",
+    "device": "iPhone18,1",
     "iosVersion": "26.5"
   },
   "version": 1,

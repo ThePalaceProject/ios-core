@@ -5,10 +5,6 @@ import FirebaseCore
 import FirebaseAnalytics
 import FirebaseCrashlytics
 import PalaceBookRegistry
-// `@preconcurrency`: FirebaseDynamicLinks is not Sendable-audited upstream; its
-// `DynamicLink` crosses into a `@MainActor` Task when routing a universal link.
-// Honest ceiling until Firebase annotates its concurrency (see fix vocabulary).
-@preconcurrency import FirebaseDynamicLinks
 import BackgroundTasks
 import SwiftUI
 import CarPlay
@@ -365,81 +361,6 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         } catch {
             Log.error(error.localizedDescription, "Failed to submit BGAppRefreshTask: \(error.localizedDescription)")
         }
-    }
-
-    // MARK: - URL Handling (Dynamic Links)
-
-    func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
-        if let url = userActivity.webpageURL {
-            return DynamicLinks.dynamicLinks().handleUniversalLink(url) { dynamicLink, error in
-                if let error = error {
-                    Log.error(error.localizedDescription, "Dynamic Link error")
-                    return
-                }
-                if let dynamicLink = dynamicLink, DLNavigator.shared.isValidLink(dynamicLink) {
-                    // `handleUniversalLink`'s completion is `@Sendable`/off-main; hop
-                    // to the main actor for the now-`@MainActor` `navigate(to:)`.
-                    Task { @MainActor in
-                        DLNavigator.shared.navigate(to: dynamicLink)
-                    }
-                }
-            }
-        }
-
-        let container = AppContainer.production()
-        return Self.routeSignInRedirect(userActivity,
-                                        universalLinksURL: container.settings.universalLinksURL,
-                                        to: container.signInRedirects)
-    }
-
-    /// Hands a universal link on the sign-in redirect host to the sign-in
-    /// waiting in the browser. Returns whether the link was that redirect.
-    static func routeSignInRedirect(_ userActivity: NSUserActivity,
-                                    universalLinksURL: URL,
-                                    to relay: SignInRedirectRelay) -> Bool {
-        guard userActivity.activityType == NSUserActivityTypeBrowsingWeb,
-              let url = userActivity.webpageURL,
-              url.host == universalLinksURL.host else {
-            return false
-        }
-        relay.deliver(url)
-        return true
-    }
-
-    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-        // Handle PalaceApp://carplay URL (used by CarPlay to open app on phone)
-        if url.scheme == "PalaceApp" && url.host == "carplay" {
-            Log.info(#file, "📱 App opened from CarPlay - ready for playback")
-            return true
-        }
-
-        if let dynamicLink = DynamicLinks.dynamicLinks().dynamicLink(fromCustomSchemeURL: url) {
-            if DLNavigator.shared.isValidLink(dynamicLink) {
-                DLNavigator.shared.navigate(to: dynamicLink)
-                return true
-            }
-        }
-        return false
-    }
-
-    func applicationDidEnterBackground(_ application: UIApplication) {
-        // Pause Firebase operations when app goes to background
-        // This helps prevent the "recursive_mutex lock failed" crash
-        FirebaseManager.shared.applicationDidEnterBackground()
-
-        #if FEATURE_DRM_CONNECTOR
-        // iPad-on-Mac watchdog-exit guard. Once Adobe DRM has been used
-        // this session (reader decrypt → its static recursive_mutex dtor is
-        // registered), install the _exit(0) atexit interceptor HERE: background
-        // entry is (a) guaranteed after every Adobe DRM decode of this session
-        // ⇒ LIFO-after Adobe's dtor regardless of when the mutex was constructed,
-        // and (b) adjacent to the background suspension where the watchdog forces
-        // exit() and the 294 recursive_mutex faults occur (Crashlytics
-        // 9a91840677, all iOS_ON_MAC). Idempotent; gated to iPad-on-Mac inside.
-        if AdobeDRMService.didUseAdobeDRMThisSession {
-            AdobeDRMService.registerStaticDestructorBypassIfNeeded()
-        }
-        #endif
     }
 
     func applicationWillTerminate(_ application: UIApplication) {

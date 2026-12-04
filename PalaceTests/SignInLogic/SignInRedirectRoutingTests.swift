@@ -11,7 +11,7 @@ import PalaceCatalog
 @testable import Palace
 
 /// A browser sign-in (Clever and other OAuth intermediaries) ends
-/// when the app receives a universal link on the redirect host. The app
+/// when the app receives a universal link on the redirect host. The scene
 /// delegate hands it to the relay, and the sign-in that opened the browser
 /// takes the next one.
 @MainActor
@@ -72,12 +72,6 @@ final class SignInRedirectRoutingTests: XCTestCase {
         return URL(string: "\(universalLinksURL.absoluteString)#access_token=\(token)&patron_info=\(patron)")!
     }
 
-    private func browserActivity(_ url: URL) -> NSUserActivity {
-        let activity = NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)
-        activity.webpageURL = url
-        return activity
-    }
-
     // MARK: - Sign-in
 
     func testOAuthSignIn_OpensTheIntermediaryWithTheRedirectAddress() throws {
@@ -121,27 +115,79 @@ final class SignInRedirectRoutingTests: XCTestCase {
         XCTAssertNil(businessLogic.authToken)
     }
 
-    // MARK: - App delegate
+    // MARK: - Scene delegate
+
+    private func browserActivity(_ url: URL) -> NSUserActivity {
+        let activity = NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)
+        activity.webpageURL = url
+        return activity
+    }
+
+    private func makeSceneDelegate() -> SceneDelegate {
+        let sceneDelegate = SceneDelegate()
+        let target = (universalLinksURL: universalLinksURL, relay: relay!)
+        sceneDelegate.signInRedirectTarget = { target }
+        return sceneDelegate
+    }
+
+    /// UIKit sends a universal link to the scene delegate in this scene-based
+    /// app; the browser sign-in completes only if that link reaches it.
+    func testUniversalLinkToTheScene_CompletesTheBrowserSignIn() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first)
+        let sceneDelegate = makeSceneDelegate()
+        businessLogic.oauthLogIn()
+
+        sceneDelegate.scene(scene, continue: browserActivity(redirect(token: "scene-token")))
+
+        XCTAssertEqual(businessLogic.authToken, "scene-token")
+    }
+
+    func testUniversalLinkToTheScene_OnAnotherHost_DoesNotSignIn() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first)
+        let sceneDelegate = makeSceneDelegate()
+        businessLogic.oauthLogIn()
+
+        sceneDelegate.scene(scene, continue: browserActivity(
+            try XCTUnwrap(URL(string: "https://elsewhere.example.org/books#access_token=tok&patron_info=%7B%7D"))))
+
+        XCTAssertNil(businessLogic.authToken)
+    }
 
     func testUniversalLinkOnTheRedirectHost_IsDeliveredToTheRelay() {
         var delivered: [URL] = []
         relay.redirects.sink { delivered.append($0) }.store(in: &cancellables)
         let url = redirect(token: "tok")
 
-        let handled = TPPAppDelegate.routeSignInRedirect(browserActivity(url),
-                                                         universalLinksURL: universalLinksURL,
-                                                         to: relay)
+        let handled = SceneDelegate.routeSignInRedirect(browserActivity(url),
+                                                        universalLinksURL: universalLinksURL,
+                                                        to: relay)
 
         XCTAssertTrue(handled)
         XCTAssertEqual(delivered, [url])
     }
 
-    func testUniversalLinkOnAnotherHost_IsNotDelivered() {
+    /// Only a browsing activity is a universal link; Handoff and other
+    /// activity types carrying the same address are not a sign-in redirect.
+    func testNonBrowsingActivityOnTheRedirectHost_IsNotDelivered() {
+        var delivered: [URL] = []
+        relay.redirects.sink { delivered.append($0) }.store(in: &cancellables)
+        let activity = NSUserActivity(activityType: "org.thepalaceproject.handoff")
+        activity.webpageURL = redirect(token: "tok")
+
+        let handled = SceneDelegate.routeSignInRedirect(activity,
+                                                        universalLinksURL: universalLinksURL,
+                                                        to: relay)
+
+        XCTAssertFalse(handled)
+        XCTAssertEqual(delivered, [])
+    }
+
+    func testUniversalLinkOnAnotherHost_IsNotDelivered() throws {
         var delivered: [URL] = []
         relay.redirects.sink { delivered.append($0) }.store(in: &cancellables)
 
-        let handled = TPPAppDelegate.routeSignInRedirect(
-            browserActivity(URL(string: "https://elsewhere.example.org/books#access_token=tok")!),
+        let handled = SceneDelegate.routeSignInRedirect(
+            browserActivity(try XCTUnwrap(URL(string: "https://elsewhere.example.org/books#access_token=tok"))),
             universalLinksURL: universalLinksURL,
             to: relay)
 

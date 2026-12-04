@@ -56,7 +56,9 @@ extension JourneyTestCase {
             // check below, and the teardown must sign out even then. Signing
             // out an account that is not signed in finds "Sign in" and stops.
             signedInToFixtureLibrary = true
-            tapWhenHittable(app.buttons[AccessibilityID.SignIn.signInButton], "the Sign in button takes no taps")
+            let signInButton = app.buttons[AccessibilityID.SignIn.signInButton]
+            revealLikeAPatron(signInButton, named: "Sign in")
+            tapWhenHittable(signInButton, "the Sign in button takes no taps")
         }
 
         step("Settings shows the patron as signed in") {
@@ -66,6 +68,38 @@ extension JourneyTestCase {
             XCTAssertFalse(app.textFields[AccessibilityID.SignIn.barcodeField].isEnabled,
                            "a signed-in account locks the barcode field")
         }
+    }
+
+    /// Brings `element` on screen the way a patron would: scroll the form up,
+    /// then close the keyboard with a downward swipe and scroll again. At the
+    /// largest text size on a 6.3-inch screen the keyboard covers the Sign in
+    /// button. The keyboard's return key ("Go") would submit the form, so it is
+    /// not used to close it.
+    private func revealLikeAPatron(_ element: XCUIElement, named name: String,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        waitFor(element, "no \(name) button", file: file, line: line)
+        let form = app.collectionViews.firstMatch
+        let scrolledIntoView = {
+            for _ in 0..<4 {
+                if self.becomesHittable(element) { return true }
+                form.swipeUp()
+            }
+            return self.becomesHittable(element)
+        }
+        if scrolledIntoView() { return }
+        form.swipeDown()
+        if scrolledIntoView() { return }
+        let arguments = app.launchArguments
+        let sizeIndex = arguments.firstIndex(of: "-UIPreferredContentSizeCategoryName").map { $0 + 1 }
+        let contentSize = sizeIndex.flatMap { $0 < arguments.count ? arguments[$0] : nil } ?? "the default text size"
+        let device = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? UIDevice.current.model
+        XCTFail("\(name) not reachable at \(contentSize) on \(device) after scrolling and dismissing the keyboard",
+                file: file, line: line)
+    }
+
+    private func becomesHittable(_ element: XCUIElement, within timeout: TimeInterval = 2) -> Bool {
+        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
+        return XCTWaiter().wait(for: [hittable], timeout: timeout) == .completed
     }
 
     /// Signs out of the fixture library from Settings, the way a patron does,

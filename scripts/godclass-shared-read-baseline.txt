@@ -51,4 +51,6 @@
 # 146 -> 142: injects TPPBookmarkDeletionLog into
 #   TPPReaderBookmarksBusinessLogic (production default `.shared`, uncounted as
 #   above) instead of reading TPPBookmarkDeletionLog.shared at four call sites.
-142
+# 142 -> 137: removing the Firebase Dynamic Links navigator drops its
+#   `.shared` reads.
+137
