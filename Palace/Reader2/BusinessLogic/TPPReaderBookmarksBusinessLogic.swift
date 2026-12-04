@@ -19,8 +19,10 @@ import PalaceBookRegistry
 /// - Note: `@unchecked Sendable` is safe here: the mutable state (`bookmarks`,
 ///   `hasAttemptedReauthDuringSync`) is confined to the main thread, where the
 ///   reader view controllers drive this class. Injected dependencies are
-///   immutable `let`s, and background `Task`s mutate the registry only via
-///   `MainActor.run`.
+///   immutable `let`s. `postBookmark` writes the new bookmark to the registry
+///   in the caller's context; `BookRegistryStore` orders registry writes on its
+///   barrier queue. Background `Task`s change the bookmark itself only on the
+///   main actor.
 class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
 
     var bookmarks: [TPPReadiumBookmark] = []
@@ -33,6 +35,13 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
     private let reauthenticator: Reauthenticator
     private let readinessTimeout: TimeInterval
     private let deletionLog: TPPBookmarkDeletionLog
+    private let postBookmarkToServer: BookmarkPoster
+
+    /// Posts one bookmark for a book and calls back once with the server's
+    /// answer (nil or an empty response on failure).
+    typealias BookmarkPoster = (_ bookmark: TPPReadiumBookmark,
+                                _ bookID: String,
+                                _ completion: @escaping (AnnotationResponse?) -> Void) -> Void
 
     /// The latest server post or delete started by `addBookmark` or
     /// `deleteBookmark`. Tests join it instead of waiting on a deadline.
@@ -48,7 +57,10 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
          currentLibraryAccountProvider: TPPCurrentLibraryAccountProvider,
          reauthenticator: Reauthenticator = TPPReauthenticator(),
          readinessTimeout: TimeInterval = Account.defaultReadinessTimeout,
-         deletionLog: TPPBookmarkDeletionLog = .shared) {
+         deletionLog: TPPBookmarkDeletionLog = .shared,
+         postBookmarkToServer: @escaping BookmarkPoster = { bookmark, bookID, completion in
+             TPPAnnotations.postBookmark(bookmark, forBookID: bookID, completion: completion)
+         }) {
         self.book = book
         self.publication = r2Publication
         self.drmDeviceID = drmDeviceID
@@ -61,6 +73,7 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
         self.reauthenticator = reauthenticator
         self.readinessTimeout = readinessTimeout
         self.deletionLog = deletionLog
+        self.postBookmarkToServer = postBookmarkToServer
 
         super.init()
     }
@@ -131,49 +144,47 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
 
     // Internal so tests can drive the post without building a Readium locator.
     func postBookmark(_ bookmark: TPPReadiumBookmark) {
+        // Save on the device first, as `didDeleteBookmark` does. The registry is
+        // the only durable store, so a bookmark saved only after the readiness
+        // wait and the server post is lost if the app closes in between, and a
+        // sync in between deletes its server copy as a same-device deletion.
+        bookRegistry.add(bookmark, forIdentifier: book.identifier)
+
         guard let currentAccount = currentLibraryAccountProvider.currentAccount else {
-            self.bookRegistry.add(bookmark, forIdentifier: book.identifier)
             return
         }
 
         // See `ReadiumBookmarkBox`.
         let bookmarkBox = ReadiumBookmarkBox(bookmark)
 
-        // Bookmark posting is best-effort: on `AccountLoadError` we log and keep
-        // the bookmark local only. The Task lets us await account readiness so
-        // the post is not skipped just because the auth document is loading.
-        // The wait is bounded because the registry write below runs only after
-        // it returns; an unbounded wait would never save the bookmark.
+        // Best-effort: on `AccountLoadError`, sync off or a failed post the
+        // bookmark stays saved without a server ID, and the next sync uploads it.
         serverSyncTask = Task { [weak self] in
             guard let self else { return }
             let details: AccountDetails
             do {
                 details = try await currentAccount.awaitReady(timeout: self.readinessTimeout)
             } catch {
-                Log.warn(#file, "postBookmark: awaitReady failed for \(currentAccount.uuid): \(error) — local-only persistence")
-                await MainActor.run {
-                    self.bookRegistry.add(bookmarkBox.bookmark, forIdentifier: self.book.identifier)
-                }
+                Log.warn(#file, "postBookmark: awaitReady failed for \(currentAccount.uuid): \(error) — kept on the device only")
                 return
             }
 
-            guard details.syncPermissionGranted else {
-                await MainActor.run {
-                    self.bookRegistry.add(bookmarkBox.bookmark, forIdentifier: self.book.identifier)
-                }
-                return
-            }
+            guard details.syncPermissionGranted else { return }
 
-            TPPAnnotations.postBookmark(bookmarkBox.bookmark, forBookID: self.book.identifier) { response in
-                let serverId = response?.serverId
-                Log.debug(#function, serverId != nil ? "Bookmark upload succeed" : "Bookmark failed to upload")
-                // The boxed bookmark is the same instance held in the
-                // main-confined `bookmarks` array, and this completion runs on a
-                // network thread, so write `annotationId` on the main actor.
-                Task { @MainActor in
-                    bookmarkBox.bookmark.annotationId = serverId
-                    self.bookRegistry.add(bookmarkBox.bookmark, forIdentifier: self.book.identifier)
+            let serverId: String? = await withCheckedContinuation { continuation in
+                self.postBookmarkToServer(bookmarkBox.bookmark, self.book.identifier) { response in
+                    continuation.resume(returning: response?.serverId)
                 }
+            }
+            Log.debug(#function, serverId != nil ? "Bookmark upload succeed" : "Bookmark failed to upload")
+            guard let serverId else { return }
+
+            // The boxed bookmark is the stored instance and the one in the
+            // main-confined `bookmarks` array. `replace` matches it by identity,
+            // so the server ID lands on the saved row instead of a second one.
+            await MainActor.run {
+                bookmarkBox.bookmark.annotationId = serverId
+                self.bookRegistry.replace(bookmarkBox.bookmark, with: bookmarkBox.bookmark, forIdentifier: self.book.identifier)
             }
         }
     }
@@ -363,8 +374,11 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
             }
         }
 
-        // Add missing bookmarks from server
-        for bookmark in serverBookmarksToAdd {
+        // Add missing bookmarks from server. A bookmark whose upload failed is
+        // usually still stored (a new bookmark is saved before its post), so
+        // skip the stored instance, matched by identity as `replace` does.
+        let stored = bookRegistry.readiumBookmarks(forIdentifier: self.book.identifier)
+        for bookmark in serverBookmarksToAdd where !stored.contains(where: { $0 === bookmark }) {
             bookRegistry.add(bookmark, forIdentifier: self.book.identifier)
         }
 
@@ -434,10 +448,10 @@ class TPPReaderBookmarksBusinessLogic: NSObject, @unchecked Sendable {
 /// Sendable carrier for the non-Sendable `TPPReadiumBookmark` captured by the
 /// `@Sendable` `Task` in `postBookmark`.
 ///
-/// Invariant: the boxed bookmark is only mutated on the main actor. Exactly one
-/// of `postBookmark`'s three mutually exclusive terminal paths runs, and each
-/// touches the bookmark on the main actor. This matters because the same
-/// instance is aliased in the main-confined `bookmarks` array.
+/// Invariant: the boxed bookmark is only mutated on the main actor. Only a
+/// successful post changes it (its `annotationId`, before the `replace`); the
+/// other paths leave it as saved. This matters because the same instance is
+/// aliased in the main-confined `bookmarks` array.
 private final class ReadiumBookmarkBox: @unchecked Sendable {
     let bookmark: TPPReadiumBookmark
     init(_ bookmark: TPPReadiumBookmark) { self.bookmark = bookmark }

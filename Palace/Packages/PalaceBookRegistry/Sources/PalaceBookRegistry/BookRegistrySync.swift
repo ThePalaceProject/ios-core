@@ -451,8 +451,8 @@ final class BookRegistrySync: @unchecked Sendable {
           // `var` (which the parse loop above mutated) — otherwise `complete`
           // mode flags "sending 'lcpBooksNeedingBackgroundRedownload' risks
           // causing data races". `TPPBook` elements are already Sendable, so the
-          // snapshot array is a Sendable value. Mirrors the DLNavigator
-          // "capture an immutable copy before the closure" pattern.
+          // snapshot array is a Sendable value: capture an immutable copy
+          // before the closure.
           let lcpRedownloadSnapshot = lcpBooksNeedingBackgroundRedownload
           self.trackScheduledRedownload(
             after: contentRedownloadDelay

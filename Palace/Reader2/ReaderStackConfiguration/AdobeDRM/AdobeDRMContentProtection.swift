@@ -55,7 +55,7 @@ final class AdobeDRMContentProtection: ContentProtection, Loggable {
                 // iPad-on-Mac). Marking at construction therefore dominates all
                 // mutex-constructing paths and precedes any of them. The actual
                 // atexit{_exit(0)} interceptor is installed later, at
-                // applicationDidEnterBackground, only when this flag is set.
+                // sceneDidEnterBackground, only when this flag is set.
                 AdobeDRMService.markAdobeDRMUsed()
 
                 let newContainerAsset = ContainerAsset(container: decryptedContainer, format: container.format)

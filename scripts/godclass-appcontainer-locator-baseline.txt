@@ -80,4 +80,6 @@
 #   with the task's own library instead of the current account read.
 # 193 -> 191: removes the unused loans-feed helpers on OPDSFeedService
 #   and UnifiedOPDSService, each with an AppContainer.production() default.
-191
+# 191 -> 189: removing the Firebase Dynamic Links navigator drops its two
+#   AppContainer.production() reads.
+189
