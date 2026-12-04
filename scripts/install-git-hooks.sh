@@ -170,7 +170,7 @@ elif [[ "$DRY_RUN" -eq 1 ]]; then
   echo "  DRY  git config merge.pbxproj.driver"
 else
   git -C "$REPO_DIR" config merge.pbxproj.name \
-    "Palace project file: union membership entries, refuse anything else"
+    "Palace project file: union membership entries or replay file changes, refuse anything else"
   git -C "$REPO_DIR" config merge.pbxproj.driver \
     "python3 scripts/pbxproj_merge_driver.py --base %O --ours %A --theirs %B"
   echo "  SET  merge.pbxproj.driver → scripts/pbxproj_merge_driver.py"
