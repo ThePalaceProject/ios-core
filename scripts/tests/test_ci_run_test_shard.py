@@ -173,6 +173,11 @@ XCODEBUILD = textwrap.dedent("""\
         sleep 0.1
       done
     fi
+    # STUB_PASS_SLEEP=<s>: the pass marks that it started, then runs s seconds.
+    if [ -n "${STUB_PASS_SLEEP:-}" ]; then
+      echo $$ > "$STUB_LOG.running"
+      sleep "$STUB_PASS_SLEEP"
+    fi
     mkdir -p "$bundle"; : > "$bundle/cases"
     if [ "${STUB_OUTLAST_BUDGET:-}" = "$kind" ] && [ ! -e "$interrupted" ]; then
       touch "$interrupted" "$bundle/nocoverage"
@@ -1512,3 +1517,38 @@ def test_a_shard_that_passed_after_a_crash_retry_is_recovered(env):
     assert r.returncode == 0, r.stdout + r.stderr
     m = _manifest(tmp_path)
     assert (m["result"], m["recovered_by"]) == ("recovered", ["crash-retry"])
+
+
+def test_a_shard_stopped_mid_pass_leaves_no_log_follower_running(env):
+    """The follower that echoes the pass log is started per pass. If the script
+    ends during the pass (a signal, a set -e abort), cleanup must stop it too,
+    or it keeps the step's output open after the script is gone."""
+    import signal
+    tmp_path, e = env
+    log = tmp_path / "out" / "parallel.log"
+    proc = subprocess.Popen(["bash", str(RUNNER), "Fake.xctestrun", str(tmp_path / "plan.json"),
+                             "0", str(tmp_path / "out")],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            env={**e, "STUB_PASS_SLEEP": "30"})
+    running = tmp_path / "xcodebuild.log.running"
+    try:
+        deadline = time.monotonic() + 30
+        while not running.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert running.exists(), "the pass never started"
+        time.sleep(0.5)
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+        time.sleep(0.5)
+        left = subprocess.run(["pgrep", "-f", f"tail -n \\+1 -f {log}"],
+                              capture_output=True, text=True).stdout.split()
+        assert left == [], f"follower still running: {left}"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        stub = running.read_text().strip() if running.exists() else ""
+        if stub:
+            subprocess.run(["kill", "-9", stub], capture_output=True)
+        for pid in subprocess.run(["pgrep", "-f", f"tail -n \\+1 -f {log}"],
+                                  capture_output=True, text=True).stdout.split():
+            subprocess.run(["kill", pid], capture_output=True)
