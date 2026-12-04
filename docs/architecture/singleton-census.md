@@ -48,7 +48,7 @@ exemption" checklist rule. **Fills** god-class-decomposition-plan.md §3c
 | 12 | `ProblemReportEmail` | `ErrorHandling/ProblemReportEmail.swift` | 4 | app-target ErrorHandling (Presentation) | **later** (cycle-2 cleanup: `DeviceContext` value inversion, §3b) |
 | 13 | `LCPDecryptCache` | `Reader2/.../LCP/TPPLCPClient.swift` | 4 | app-target Infrastructure (LCP DRM) | **platform-shim** (LCP binary-adjacent cache; keep, protocol only if a test needs it) |
 | 14 | `ErrorActivityTracker` | `ErrorHandling/ErrorActivityTracker.swift` | 4 | app-target ErrorHandling | **later** (error diagnostics; dispositioned in the ErrorHandling cleanup) |
-| 15 | `DLNavigator` | `AppInfrastructure/DLNavigator.swift` | 4 | app-target AppInfrastructure (deep-link routing) | **inject-via-container** (routing is composition; give it a container seam) |
+| 15 | `DLNavigator` (removed) | was `AppInfrastructure/DLNavigator.swift` | 0 | none | **removed** with Firebase Dynamic Links (#1940); no `.shared` reads remain |
 | 16 | `DeviceSpecificErrorMonitor` | `Utilities/DeviceSpecificErrorMonitor.swift` | 4 | app-target Utilities/ErrorHandling | **later** |
 | 17 | `AudiobookFileLogger` | `Logging/AudiobookFileLogger.swift` | 4 | **PalaceLogging** | **permanent-infra** (file logger; narrow `LogSink` seam, ties to cycle-6 `LogArchiveExporting`) |
 | 18 | `AdobeDRMService` | `Reader2/.../AdobeDRM/AdobeCertificate.swift` | 4 | app-target Infrastructure (Adobe RMSDK binary) | **platform-shim** (private DRM binary — permanent app-target; behind `TPPDRMAuthorizing` seam that already exists) |
