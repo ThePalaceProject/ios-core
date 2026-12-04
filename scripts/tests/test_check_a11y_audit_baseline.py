@@ -453,3 +453,29 @@ def test_records_without_a_device_still_get_a_verdict(tmp_path):
     r = run(tmp_path, [rec], baseline())
     assert r.returncode == 1
     assert "new finding" in r.stdout
+
+
+def test_missing_record_on_another_runtime_reports_only_that_the_audit_did_not_run(tmp_path):
+    # Findings from another runtime are not compared, so a missing screen is the only problem reported.
+    expected = [{"screen": "settings", "textSize": "default"}, {"screen": "catalog", "textSize": "default"}]
+    r = run(tmp_path, [record(iosVersion="27.0", passes=[[CONTRAST, CLIPPED]] * 3)], baseline(expected=expected))
+    assert r.returncode == 1
+    assert "catalog at the default text size: no audit record" in r.stdout
+    assert "the audit did not run as expected" in r.stdout
+    assert "new finding" not in r.stdout
+
+
+def _checked_in_volatile_rules() -> list[dict]:
+    return json.loads(_BASELINE.read_text()).get("volatile", [])
+
+
+@pytest.mark.parametrize("identifier,label", [("bookDetail.getButton", "Get"), ("", "Borrow")])
+def test_book_detail_get_button_contrast_is_volatile_in_the_checked_in_baseline(tmp_path, identifier, label):
+    # The get button is still settling into its borrowed state when the audit runs; it showed in 1 of 3 passes.
+    get_button = {"type": "contrast", "description": "Contrast failed", "identifier": identifier,
+                  "label": label, "elementType": "button"}
+    base = baseline(findings=[], expected=[{"screen": "book_detail", "textSize": "default"}],
+                    volatile=_checked_in_volatile_rules())
+    r = run(tmp_path, [record(screen="book_detail", passes=[[get_button]] * 3)], base)
+    assert r.returncode == 0, r.stdout
+    assert "volatile (not gated): book_detail (default text): contrast on button" in r.stdout
