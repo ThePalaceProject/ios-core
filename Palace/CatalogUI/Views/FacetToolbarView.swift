@@ -23,6 +23,8 @@ struct FacetToolbarView: View {
                         Text(currentSortTitle)
                     }
                     .palaceFont(size: 14)
+                    .frame(minWidth: Self.minimumTouchTarget, minHeight: Self.minimumTouchTarget)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(format: Strings.Generic.sortByFormat, currentSortTitle))
@@ -38,12 +40,16 @@ struct FacetToolbarView: View {
                         }
                     }
                     .palaceFont(size: 14)
+                    .frame(minWidth: Self.minimumTouchTarget, minHeight: Self.minimumTouchTarget)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(appliedFiltersCount > 0 ? String(format: Strings.Generic.filterWithCount, appliedFiltersCount) : Strings.Generic.filter)
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
+
+    /// Apple's minimum touch target, in points, for the sort and filter buttons.
+    private static let minimumTouchTarget: CGFloat = 44
 }
