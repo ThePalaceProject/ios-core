@@ -403,42 +403,46 @@ final class AccountRegistryLoader: @unchecked Sendable {
 
     // MARK: - Loading-completion handler dedupe
 
+    /// Runs after `addLoadingHandler` or `callAndClearLoadingHandlers` has read the
+    /// handler table, outside the queue, so a test can add a second caller at that
+    /// point. Read only under XCTest; set before the load starts.
+    var _afterLoadingHandlersReadForTesting: (() -> Void)?
+
+    private func afterLoadingHandlersRead() {
+        guard Self._isRunningUnderXCTest else { return }
+        _afterLoadingHandlersReadForTesting?()
+    }
+
     /// Adds a completion handler for the given catalog hash, returns true if a load is
     /// already underway.
-    private func addLoadingHandler(for hash: String, _ handler: ((Bool) -> Void)?) -> Bool {
-        var alreadyLoading = false
-        loadingHandlersQueue.sync {
-            alreadyLoading = loadingCompletionHandlers[hash] != nil
-        }
-
-        guard !alreadyLoading else {
-            if let h = handler {
-                let box = LoadCompletionBox(handler: h)
-                loadingHandlersQueue.async(flags: .barrier) { [weak self] in
-                    self?.loadingCompletionHandlers[hash]?.append(box.handler)
-                }
-            }
-            return true
-        }
-
+    func addLoadingHandler(for hash: String, _ handler: ((Bool) -> Void)?) -> Bool {
+        // One barrier checks and inserts, so two callers cannot both see no load
+        // and overwrite each other's handler list.
         let box = handler.map { LoadCompletionBox(handler: $0) }
-        loadingHandlersQueue.async(flags: .barrier) {
-            self.loadingCompletionHandlers[hash] = box.map { [$0.handler] } ?? []
+        var alreadyLoading = false
+        loadingHandlersQueue.sync(flags: .barrier) {
+            if loadingCompletionHandlers[hash] != nil {
+                alreadyLoading = true
+                if let box { loadingCompletionHandlers[hash]?.append(box.handler) }
+            } else {
+                loadingCompletionHandlers[hash] = box.map { [$0.handler] } ?? []
+            }
         }
-        return false
+        afterLoadingHandlersRead()
+        return alreadyLoading
     }
 
     /// Calls & clears all handlers for the given hash, on the main queue. Callers
     /// (`TPPAccountList`, the developer settings) pass closures formed on the main
     /// actor, and the crawl Tasks reach here from the cooperative pool.
-    private func callAndClearLoadingHandlers(for hash: String, _ success: Bool) {
+    func callAndClearLoadingHandlers(for hash: String, _ success: Bool) {
+        // One barrier takes and clears, so a handler appended in between is
+        // never cleared without being called.
         var handlers: [(Bool) -> Void] = []
-        loadingHandlersQueue.sync {
-            handlers = loadingCompletionHandlers[hash] ?? []
+        loadingHandlersQueue.sync(flags: .barrier) {
+            handlers = loadingCompletionHandlers.removeValue(forKey: hash) ?? []
         }
-        loadingHandlersQueue.async(flags: .barrier) {
-            self.loadingCompletionHandlers[hash] = nil
-        }
+        afterLoadingHandlersRead()
         let box = LoadCompletionBox { success in handlers.forEach { $0(success) } }
         if Thread.isMainThread {
             box.handler(success)
@@ -522,7 +526,10 @@ final class AccountRegistryLoader: @unchecked Sendable {
                 }
             }
 
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                self.callAndClearLoadingHandlers(for: hash, false)
+                return
+            }
             Log.debug(#file, "Loading catalogs from network for hash \(hash)…")
             self.fetchFromNetwork(targetUrl: targetUrl, hash: hash)
         }
@@ -548,7 +555,12 @@ final class AccountRegistryLoader: @unchecked Sendable {
             let crawler = LibraryRegistryCrawler(fetcher: self.crawlerFetcher, hash: hash)
 
             let firstPageResult = await crawler.crawlFirstPage(baseURL: targetUrl)
-            if Task.isCancelled { return }
+            // A cancelled load still releases its waiters; otherwise the feed's
+            // hash stays registered and every later load only appends to it.
+            if Task.isCancelled {
+                self.callAndClearLoadingHandlers(for: hash, false)
+                return
+            }
 
             switch firstPageResult {
             case .success(let firstPageData, let firstPage):
@@ -653,7 +665,10 @@ final class AccountRegistryLoader: @unchecked Sendable {
             guard let self = self else { return }
             do {
                 let (data, _) = try await self.networkExecutorProvider().GET(targetUrl, useTokenIfAvailable: false)
-                if Task.isCancelled { return }
+                if Task.isCancelled {
+                    self.callAndClearLoadingHandlers(for: hash, false)
+                    return
+                }
                 // INV-2 decides; the disk only follows where the bucket went. Ungated,
                 // a refusal protects memory for one session while the rejected bytes sit
                 // on disk for the next launch to hydrate unopposed.
@@ -669,7 +684,10 @@ final class AccountRegistryLoader: @unchecked Sendable {
                     self.callAndClearLoadingHandlers(for: hash, success)
                 }
             } catch {
-                if Task.isCancelled { return }
+                if Task.isCancelled {
+                    self.callAndClearLoadingHandlers(for: hash, false)
+                    return
+                }
                 Log.error(#file, "Failed to load catalogs from network: \(error.localizedDescription)")
                 if let data = self.registryCache.readCatalogData(hash: hash) {
                     Log.info(#file, "Using cached catalog data as fallback after network failure")
