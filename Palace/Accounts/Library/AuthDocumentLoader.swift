@@ -149,7 +149,7 @@ final class AuthDocumentLoader: @unchecked Sendable {
             // marker the `currentAccount` setter wrote. The setter cancels the fetch and
             // then writes `.detailsEvicted`; the cancellation completion arrives later
             // with `success == false`. Overwriting with `.detailsFailed` would stop the
-            // redrive on switch-back and leave `awaitReady()` consumers stuck (PR #1021).
+            // redrive on switch-back and leave `awaitReady()` consumers stuck (PR #1022).
             // A success that lands just before cancellation is dropped for the same reason.
             if AuthDocumentLoader.fetchCompletionMayWriteTerminal(
                 currentState: self.accountStateStore.state(for: account.uuid)
@@ -180,7 +180,7 @@ final class AuthDocumentLoader: @unchecked Sendable {
             // The setter writes this marker against the prior uuid on a library
             // switch. If this account is current again the marker is stale, so
             // re-drive; otherwise `awaitReady()` callers keep throwing `.evicted`.
-            // A `.detailsFailed` terminal does not redrive here (PR #1021).
+            // A `.detailsFailed` terminal does not redrive here (PR #1022).
             //
             // No `default`: a new `AccountEvictionReason` must fail to compile here
             // so its author decides whether it re-drives on re-entry (add it to this

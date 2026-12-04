@@ -130,7 +130,7 @@ when it is absent. Only tooling any contributor can run unaided belongs here:
 
 There are two hook directories with different audiences. Do not confuse them.
 
-- **`scripts/git-hooks/`** — portable, committed to the repo. Outside contributors install these by running `git config core.hooksPath scripts/git-hooks` (see `CONTRIBUTING.md`). They run lint and basic sanity checks. Safe on any clone.
+- **`scripts/git-hooks/`** — portable, committed to the repo. Contributors turn them on with `scripts/install-git-hooks.sh` (see `CONTRIBUTING.md`). They run lint and basic sanity checks. Safe on any clone.
 - **`scripts/hooks/`** — gitignored; on a maintainer machine it points at that maintainer's local tooling. It does not exist on a fresh clone, and nothing here needs it.
 
 If `scripts/git-hooks/` does not exist in your clone, see `CONTRIBUTING.md` for the current hook-install instructions.

@@ -16,16 +16,20 @@ git checkout -b feat/your-change
 ./scripts/setup-repo-nodrm.sh    # open-source build (Palace-noDRM target)
 ./scripts/bootstrap-drm.sh       # full DRM build (requires private repo access)
 
-# Install the committed git hooks (one-time, optional but recommended)
-git config core.hooksPath scripts/git-hooks
+# Install the committed git hooks (one-time, optional but recommended).
+# Sets core.hooksPath to scripts/git-hooks and registers the project-file
+# merge driver; same as `git config core.hooksPath scripts/git-hooks` plus that.
+./scripts/install-git-hooks.sh
 
 # Open the project
 open Palace.xcodeproj
 ```
 
-The hooks under `scripts/git-hooks/` are lightweight: they reject obvious
-secret leaks, warn before pushing without a self-check, and gracefully no-op
-when optional internal tooling is not installed.
+The hooks under `scripts/git-hooks/` run only what is in the repository. At
+commit they reject secret files, check the staged diff and repair doc anchors;
+a large production change needs a `Scope:`, `Not done:` or `Deferred:` line in
+the message. Before a push they run `scripts/verify-pr.sh --quick`
+(`SKIP_VERIFY_PR=1 git push` skips it once).
 
 See [`README.md`](./README.md) for the full system requirements (Xcode 26,
 Carthage; Apple Silicon builds DRM natively, no Rosetta needed).

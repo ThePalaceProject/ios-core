@@ -37,11 +37,11 @@
 #   PRE_PUSH_TESTS_ALLOW_TIMEOUT=1 git push ...       # allow a capped run in
 #                                                     # which tests did not run
 #
-# The harness's existing STANZA_THRESHOLD_LOC bypass for commit-msg is
-# independent of this hook.
-#
-# This hook is OFF BY DEFAULT. Wire it up explicitly via:
-#   scripts/install-git-hooks.sh --with-pre-push-tests
+# This hook is OFF BY DEFAULT. To use it, call it from the pre-push hook git
+# runs. With core.hooksPath unset that is .git/hooks/pre-push, e.g.
+#   ln -s ../../scripts/pre-push-test-gate.sh .git/hooks/pre-push
+# Once scripts/install-git-hooks.sh sets core.hooksPath, git ignores
+# .git/hooks and runs scripts/git-hooks/pre-push instead.
 
 set -uo pipefail
 
