@@ -91,7 +91,7 @@ def replay_one(pr: dict, changed: list[str], stage: str) -> dict:
         p.write_text(json.dumps(proposal))
         sel = selection.decide(changed, event="pull_request", base_ref="develop",
                                head_ref=pr.get("headRefName", ""), switch=stage, labels=labels,
-                               proposals=[str(p)], audit_state="ok")
+                               proposals=[str(p)])
         total = sum(len(v) for v in index.classes_by_file.values()) if index else 0
         rec.update(mode=sel["mode"], reasons=sel["reasons"], total_classes=total,
                    kinds=dict(Counter(c.kind for c in changes)) if index else {})

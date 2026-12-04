@@ -3,15 +3,12 @@ name: Test selection audit
 # After each nightly full Unit Tests run on develop, checks every pull request
 # merged since the previous green nightly: a test that failed every iteration
 # of the nightly and that a selected run left out is a miss, and this run ends
-# red. The Unit Tests `changes` job reads this workflow's runs
-# (scripts/ci-test-selection-audit.py state) and runs the full suite while the
-# newest one is red, older than 48 hours, or absent. After a red run, selection
-# returns only when a person dispatches this workflow with reviewed=true; that
-# run lists the misses and passes. See docs/architecture/ci-test-selection.md.
+# red. The Unit Tests `changes` job does not read it: selection does not wait
+# for the audit, and the nightly full run is the safety net. A reviewed=true
+# dispatch lists the misses and passes. See docs/architecture/ci-test-selection.md.
 #
-# GitHub starts workflow_run only for a workflow file on the default branch
-# (main). Until this file is there, dispatch it by hand after a nightly; with
-# no run, selection stays off.
+# GitHub starts workflow_run and workflow_dispatch only for a workflow file on
+# the default branch (main). This file is not there, so it does not run yet.
 
 run-name: ${{ inputs.reviewed && 'Test selection audit (reviewed)' || 'Test selection audit' }}
 
