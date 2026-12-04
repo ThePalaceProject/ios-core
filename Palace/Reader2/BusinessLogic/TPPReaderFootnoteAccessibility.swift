@@ -118,13 +118,13 @@ enum TPPReaderFootnoteAccessibility {
     (function() {
       var NUMBERED = \(numbered), GENERIC = \(generic), NOTE = \(note), BACKLINK = \(backlink);
       \(roleOfJavaScript)
-      var GENERATED = 'data-pp-noteref-generated', PSEUDOS = ['::before', '::after'];
+      var GENERATED = 'data-pp-noteref-generated';
       function generatedContentStyle() {
         var style = document.querySelector('style[' + GENERATED + '-style]');
         if (!style) {
           style = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
           style.setAttribute(GENERATED + '-style', '');
-          (document.head || document.documentElement).appendChild(style);
+          document.documentElement.appendChild(style);
         }
         return style;
       }
@@ -134,12 +134,12 @@ enum TPPReaderFootnoteAccessibility {
           var el = els[e];
           if (el.hasAttribute(GENERATED)) continue;
           var rules = [];
-          for (var p = 0; p < PSEUDOS.length; p++) {
-            var content = getComputedStyle(el, PSEUDOS[p]).content;
+          ['::before', '::after'].forEach(function(pseudo) {
+            var content = getComputedStyle(el, pseudo).content;
             if (content && content !== 'none' && content !== 'normal') {
-              rules.push(PSEUDOS[p] + ' { content: ' + content + ' / "" !important; }');
+              rules.push(pseudo + ' { content: ' + content + ' / "" !important; }');
             }
-          }
+          });
           if (!rules.length) continue;
           var key = String(document.querySelectorAll('[' + GENERATED + ']').length + 1);
           el.setAttribute(GENERATED, key);
