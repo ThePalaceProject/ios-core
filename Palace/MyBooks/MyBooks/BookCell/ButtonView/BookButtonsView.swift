@@ -178,12 +178,12 @@ struct ActionButton<T: BookButtonProvider>: View {
                         .tint(type.buttonTextColor(isDarkBackground))
                         .transition(.opacity)
                 }
-                // At accessibility text sizes the title wraps inside the stacked
-                // button instead of being cut at the screen edge.
+                // At accessibility text sizes the title may shrink to fit the
+                // screen width; wrapping would break a one-word title mid-word.
                 Text(buttonTitle)
                     .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.5 : 0.8)
                     .font(size.font)
                     .opacity(provider.isProcessing(for: type) ? 0.5 : 1)
                     .scaleEffect(provider.isProcessing(for: type) ? 0.95 : 1.0)

@@ -68,8 +68,8 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(fittingWidth(of: row, at: .accessibility5), phoneContentWidth)
     }
 
-    /// A two-word button title wraps inside the button on a small phone instead of running off the screen.
-    func testLongButtonTitle_OnSmallPhoneAtLargestTextSize_WrapsWithinWidth() {
+    /// A long button title fits a small phone's width at the largest text size instead of running off the screen.
+    func testLongButtonTitle_OnSmallPhoneAtLargestTextSize_FitsWidth() {
         let smallPhoneContentWidth: CGFloat = 288
         let provider = StubButtonProvider(types: [.manageHold])
         let row = BookButtonsView(provider: provider, size: .large)

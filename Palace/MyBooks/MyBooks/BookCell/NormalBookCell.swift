@@ -259,14 +259,16 @@ struct NormalBookCell: View {
 
     @ViewBuilder private var infoView: some View {
         VStack(alignment: .leading) {
+            // At accessibility text sizes the title and authors have the full
+            // row width and wrap without a line cap.
             Text(model.title)
-                .lineLimit(2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .palaceFont(size: 17)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(model.book.defaultBookContentType == .audiobook ? "\(model.book.title). Audiobook." : model.book.title)
             Text(model.authors)
                 .palaceFont(size: 12)
-                .lineLimit(2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
