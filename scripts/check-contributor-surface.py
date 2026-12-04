@@ -57,7 +57,6 @@ _DENY = [
     (r"/harness/(?:core|bin|projects)\b", "harness internals path"),
     (r"\bforgeos\b", "ForgeOS governance tooling"),
     (r"\bFORGEOS_[A-Z_]+", "ForgeOS env var"),
-    (r"forgeos-api\.synctek", "ForgeOS API host"),
     (r"\bmcp__forgeos__", "ForgeOS MCP tool"),
     (r"\bmcp__simdrive__", "simdrive MCP tool"),
     (r"\bsimdrive\b", "simdrive (private UI-driver tooling)"),
