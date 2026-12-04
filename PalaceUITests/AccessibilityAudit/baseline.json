@@ -73,22 +73,6 @@
   ],
   "findings": [
     {
-      "description": "Element has no description",
-      "element": "<none>",
-      "elementType": "searchField",
-      "screen": "add_library",
-      "textSize": "default",
-      "type": "sufficientElementDescription"
-    },
-    {
-      "description": "Element has no description",
-      "element": "<none>",
-      "elementType": "searchField",
-      "screen": "add_library",
-      "textSize": "largest",
-      "type": "sufficientElementDescription"
-    },
-    {
       "description": "Contrast failed",
       "element": "<date>",
       "elementType": "staticText",
@@ -255,14 +239,6 @@
       "screen": "my_books",
       "textSize": "default",
       "type": "dynamicType"
-    },
-    {
-      "description": "Hit area is too small",
-      "element": "myBooks.sortButton",
-      "elementType": "button",
-      "screen": "my_books",
-      "textSize": "default",
-      "type": "hitRegion"
     },
     {
       "description": "Dynamic Type font sizes are partially unsupported",

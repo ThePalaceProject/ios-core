@@ -18,6 +18,7 @@ runtime audit and its baseline work.
 | Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run on a new finding; another iOS version or device warns with no verdict |
 | Contrast of the app's own named colors (default and Increase Contrast variants), the book detail header text color, and the checkmark shown on selected options with Differentiate Without Color | `PalaceTests/Accessibility/ContrastAndDifferentiateWithoutColorTests.swift` (unit tests on `WCAGContrast`, `BookDetailHeaderStyle`, `SelectionCue`) | active |
 | Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | same gate; first screenful only |
+| VoiceOver reach, labels, double-tap activation and 44x44 pt touch targets, in process | `AccessibilityTraversalAudit` in `PalaceTests/Accessibility/Runtime/`: `CriticalScreensVoiceOverAuditTests` (catalog lane, book detail, EPUB reader chrome, audiobook full and mini player) and `ShelfAndLibraryListAccessibilityAuditTests` (sort and filter buttons, Add Library search field) | unit tests, fail on a violation |
 
 ## Runtime audit
 
@@ -92,7 +93,12 @@ fails on any device.
 
 ## Gaps
 
-- The PDF reader and the audiobook player are not audited yet: the fixtures
-  have no PDF, and the fixture audiobook cannot play, so the player ends in an
-  error alert.
+- The PDF reader and the audiobook player are not in the runtime audit: the
+  fixtures have no PDF, and the fixture audiobook cannot play (AVFoundation
+  loads its audio outside `URLSession`, where the mock backend cannot answer),
+  so the player ends in an error alert. Adding either screen also needs a CI
+  run to record its baseline. Until then the audiobook player's controls are
+  checked in process by `CriticalScreensVoiceOverAuditTests`, the PDF reader's
+  VoiceOver page controls by `PDFAccessibilityToolbarTests`, and both screens
+  by hand in the simulator with a test library's titles.
 - VoiceOver announcements and reading order are not covered by the audit.
