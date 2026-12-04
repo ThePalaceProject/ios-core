@@ -64,13 +64,16 @@ final class ReaderLocationUpdatesTests: XCTestCase {
             navigationHub: NavigationCoordinatorHub(tabRouterHub: nil)
         )
         let first = Locator(href: AnyURL(string: "chapter1.xhtml")!, mediaType: .xhtml, title: "First")
-        let second = Locator(href: AnyURL(string: "chapter2.xhtml")!, mediaType: .xhtml, title: "Second")
+        let second = Locator(href: AnyURL(string: "chapter2.xhtml")!, mediaType: .xhtml, title: "Second",
+                             locations: Locator.Locations(position: 2))
 
         (reader as NavigatorDelegate).navigator(reader.epubNavigator, locationDidChange: first)
         (reader as NavigatorDelegate).navigator(reader.epubNavigator, locationDidChange: second)
         await reader.locationUpdates.current?.value
 
         XCTAssertEqual(reader.appliedHREFs, ["chapter2.xhtml"])
+        XCTAssertEqual(reader.positionLabel.text?.hasSuffix(" (Second)"), true)
+        XCTAssertEqual(reader.bookTitleLabel.text, "Location Fixture")
     }
 }
 
