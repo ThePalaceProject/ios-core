@@ -21,6 +21,8 @@ struct BookDetailView: View {
     /// the preview fullScreenCover (which can cause SwiftUI to recreate the view).
     @StateObject var viewModel: BookDetailViewModel
     @State private var isExpanded: Bool = false
+    @State private var descriptionHeight: CGFloat = 0
+    private let collapsedDescriptionHeight: CGFloat = 150
     @State private var headerHeight: CGFloat = UIDevice.current.isIpad ? 300 : 225
     @State private var showCompactHeader: Bool = false
     @State private var lastOffset: CGFloat = 0
@@ -192,9 +194,17 @@ struct BookDetailView: View {
                     .padding(.top, 50)
             }
 
-            compactHeaderContent
-                .opacity(showCompactHeader ? 1 : 0)
-                .accessibleAnimation(scaleAnimation, value: -headerHeight)
+            // The collapsed header repeats the title, author and buttons. It is
+            // built only while shown: at zero opacity its text stayed in the UI
+            // test element tree, where the accessibility audit read it as
+            // invisible text over the header color.
+            ZStack(alignment: .top) {
+                if showCompactHeader {
+                    compactHeaderContent
+                        .transition(.opacity)
+                }
+            }
+            .accessibleAnimation(scaleAnimation, value: showCompactHeader)
 
             SamplePreviewBarView()
         }
@@ -342,7 +352,7 @@ struct BookDetailView: View {
 
             if let authors = viewModel.book.authors, !authors.isEmpty {
                 Text(authors)
-                    .font(.footnote)
+                    .font(.subheadline)
                     .accessibilityIdentifier(AccessibilityID.BookDetail.author)
             }
 
@@ -406,6 +416,10 @@ struct BookDetailView: View {
         .padding(.bottom, 10)
     }
 
+    private var descriptionOverflows: Bool {
+        Self.descriptionOverflows(contentHeight: descriptionHeight, collapsedHeight: collapsedDescriptionHeight)
+    }
+
     @ViewBuilder private var descriptionView: some View {
         if !self.descriptionText.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
@@ -421,8 +435,13 @@ struct BookDetailView: View {
                         .lineLimit(nil)
                         .frame(maxWidth: .infinity)
                         .fixedSize(horizontal: false, vertical: true)
+                        .background(GeometryReader { proxy in
+                            Color.clear
+                                .onAppear { descriptionHeight = proxy.size.height }
+                                .onChange(of: proxy.size.height) { _, height in descriptionHeight = height }
+                        })
                 }
-                .frame(maxHeight: isExpanded ? .infinity : 150, alignment: .top)
+                .frame(maxHeight: isExpanded ? .infinity : collapsedDescriptionHeight, alignment: .top)
                 .clipped()
                 .mask(
                     VStack(spacing: 0) {
@@ -438,17 +457,19 @@ struct BookDetailView: View {
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: isExpanded ? 0 : 70)
+                        .frame(height: Self.descriptionFadeHeight(isExpanded: isExpanded, overflows: descriptionOverflows))
                     }
                 )
 
-                Button(isExpanded ? DisplayStrings.less.capitalized : DisplayStrings.more.capitalized) {
-                    withAnimation(UIAccessibility.isReduceMotionEnabled ? .none : .default) {
-                        isExpanded.toggle()
+                if descriptionOverflows {
+                    Button(isExpanded ? DisplayStrings.less.capitalized : DisplayStrings.more.capitalized) {
+                        withAnimation(UIAccessibility.isReduceMotionEnabled ? .none : .default) {
+                            isExpanded.toggle()
+                        }
                     }
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.bottom)
         }
@@ -683,25 +704,6 @@ struct BookDetailView: View {
             .accessibilityLabel("\(DisplayStrings.series): \(seriesName)")
             .accessibilityIdentifier(AccessibilityID.BookDetail.seriesLabel)
         }
-    }
-
-    /// The web URL an INFORMATION value should link to, or `nil` when the value
-    /// is ordinary metadata and must render as text.
-    ///
-    /// Requires an `http`/`https` URL rather than asking `canOpenURL`:
-    /// `URL(string:)` accepts values like "LONDON:  WALTER SCOTT", and
-    /// `canOpenURL` crosses to SpringBoard, is rate-limited, and logs a refusal
-    /// for unknown schemes on every row re-render.
-    static func webURL(from value: String) -> URL? {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host, !host.isEmpty
-        else {
-            return nil
-        }
-        return url
     }
 
     @ViewBuilder private func infoValue(value: String) -> some View {
