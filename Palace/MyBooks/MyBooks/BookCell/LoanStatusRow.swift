@@ -12,8 +12,18 @@ struct LoanStatusRow: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    let label: String
+    let label: Text
     let value: String
+
+    init(label: Text, value: String) {
+        self.label = label
+        self.value = value
+    }
+
+    /// `label` is already localized, so it is shown as given.
+    init(label: String, value: String) {
+        self.init(label: Text(label), value: value)
+    }
 
     var body: some View {
         // At accessibility sizes the label and value each take the full width
@@ -23,7 +33,7 @@ struct LoanStatusRow: View {
         let stacked = dynamicTypeSize.isAccessibilitySize
         (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                  : AnyLayout(HStackLayout(alignment: .bottom, spacing: 10))) {
-            Text(label)
+            label
                 .font(.subheadline)
                 .foregroundStyle(Color.palaceSecondaryLabel)
                 .fixedSize(horizontal: false, vertical: stacked)

@@ -358,7 +358,8 @@ struct NormalBookCell: View {
     /// stack and wrap, so the full date stays readable at the largest size.
     static func loanTermsRow(dueDate: Date) -> some View {
         LoanStatusRow(
-            label: "Due \(dueDate.monthDayYearString)",
+            // A string literal keeps the localized "Due %@" key.
+            label: Text("Due \(dueDate.monthDayYearString)"),
             value: LoanTimeRemaining(dueDate: dueDate).displayText
         )
         .palaceFont(size: 12)
