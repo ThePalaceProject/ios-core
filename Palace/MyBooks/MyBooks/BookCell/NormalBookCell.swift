@@ -338,7 +338,7 @@ struct NormalBookCell: View {
             HStack(alignment: .bottom, spacing: 10) {
                 Text("Due \(expirationDate.monthDayYearString)")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.palaceSecondaryLabel)
                 Spacer()
                 Text(LoanTimeRemaining(dueDate: expirationDate).displayText)
                     .foregroundStyle(colorScheme == .dark ? Color.palaceSuccessLight : Color.palaceSuccessDark)
