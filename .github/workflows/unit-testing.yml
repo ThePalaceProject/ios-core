@@ -1397,8 +1397,10 @@ jobs:
             ARGS+=(--incomplete-reason "no test result bundle")
             RESULT_PATH="${RESULT_PATH:-missing.xcresult}"
           fi
-          python3 scripts/coverage-report.py "$RESULT_PATH" "${ARGS[@]}"
-          RC=$?
+          # The default shell runs with -e, so a bare non-zero exit would end
+          # the step here; `|| RC=$?` keeps exit 3 (incomplete) a status.
+          RC=0
+          python3 scripts/coverage-report.py "$RESULT_PATH" "${ARGS[@]}" || RC=$?
           echo "coverage-report.py exited $RC"
           if [ "$RC" -ne 0 ] && [ "$RC" -ne 3 ]; then
             echo "coverage_status=incomplete" >> "$GITHUB_OUTPUT"

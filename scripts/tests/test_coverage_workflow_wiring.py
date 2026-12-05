@@ -396,3 +396,37 @@ def test_parse_coverage_marks_the_report_incomplete_with_the_shard_name():
     assert step["env"]["COVERAGE_MISSING"] == "${{ steps.find_results.outputs.coverage_missing }}"
     assert "no coverage report in the result bundle of" in step["run"]
     assert 'of $COVERAGE_MISSING")' in step["run"]
+
+
+def _run_parse_coverage_step(tmp_path, report_rc):
+    """Runs Parse Code Coverage as GitHub runs it (`bash -e`), with python3
+    stubbed to write the status output the real script writes, then exit `report_rc`.
+
+    -> (exit status, step outputs)."""
+    step = _step("report", "Parse Code Coverage")
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    status = "complete" if report_rc == 0 else "incomplete"
+    (stub / "python3").write_text(
+        f'#!/bin/sh\necho "coverage_status={status}" >> "$GITHUB_OUTPUT"\nexit {report_rc}\n')
+    (stub / "python3").chmod(0o755)
+    out = tmp_path / "step-output"
+    out.write_text("")
+    env = {"PATH": f"{stub}:/usr/bin:/bin", "GITHUB_OUTPUT": str(out),
+           "GITHUB_WORKSPACE": str(tmp_path), "FOUND": "true", "RESULT_PATH": str(tmp_path),
+           "COMPLETE": "true", "REASON": "", "COVERAGE_MISSING": ""}
+    r = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
+    return r.returncode, out.read_text()
+
+
+@pytest.mark.parametrize("report_rc,expected", [(0, 0), (3, 0), (1, 1), (2, 2)])
+def test_parse_coverage_step_keeps_an_incomplete_report_a_status_under_bash_e(
+        tmp_path, report_rc, expected):
+    """A selected run skips the host package tests, so the report exits 3; the
+    step must pass and leave coverage_status for the floor step to abstain on."""
+    rc, outputs = _run_parse_coverage_step(tmp_path, report_rc)
+    assert rc == expected, outputs
+    if report_rc == 3:
+        assert outputs.splitlines() == ["coverage_status=incomplete"]
+    if report_rc not in (0, 3):
+        assert f"coverage_incomplete_reason=coverage-report.py exited {report_rc}" in outputs
