@@ -36,12 +36,12 @@ enum TPPReaderFont: String, CaseIterable, Identifiable {
         return index
     }
 
-    /// UIFont object for TPPReaderFont element
+    /// UIFont object for TPPReaderFont element. It grows with the text-size
+    /// setting up to 36 points, the most the 50-point button row can show.
     private var uiFont: UIFont? {
-        switch self {
-        case .dyslexic: return UIFont(name: "OpenDyslexic3", size: previewSize) // "OpenDyslexic" in Readium2
-        default: return UIFont(name: rawValue, size: previewSize)
-        }
+        let name = self == .dyslexic ? "OpenDyslexic3" : rawValue // "OpenDyslexic" in Readium2
+        guard let base = UIFont(name: name, size: previewSize) else { return nil } // fixed-font-size: base size, scaled below
+        return UIFontMetrics.default.scaledFont(for: base, maximumPointSize: 36)
     }
 
     /// SwiftUI Font structure for TPPReaderFont element

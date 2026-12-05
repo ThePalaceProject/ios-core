@@ -282,3 +282,13 @@ def test_diff_mode_ignores_paths_outside_palace(tmp_path):
     diff = _staged_diff(repo, tmp_path)
     r = run(repo, "--diff", str(diff))
     assert r.returncode == 0, r.stdout
+
+
+def test_app_code_has_no_fixed_font_size_without_a_reason():
+    """The fixed-font-size baseline is zero: every font under Palace/ scales or
+    carries a `// fixed-font-size: <reason>` escape, so an old site that loses
+    its reason fails here, not only a new line in a diff."""
+    result = run(_REPO, "--quiet")
+    assert result.returncode == 0, result.stderr
+    fixed = [line for line in result.stdout.splitlines() if ": fixed font size: " in line]
+    assert fixed == [], "fixed font sizes with no reason:\n" + "\n".join(fixed)

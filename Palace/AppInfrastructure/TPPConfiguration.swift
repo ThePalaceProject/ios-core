@@ -77,7 +77,7 @@ import UIKit
     appearance.configureWithOpaqueBackground()
     appearance.backgroundColor = backgroundColor
     appearance.titleTextAttributes = [
-      .font: UIFont.semiBoldPalaceFont(ofSize: 18.0)
+      .font: UIFont.fixedSemiBoldPalaceFont(ofSize: 18.0)
     ]
     return appearance
   }

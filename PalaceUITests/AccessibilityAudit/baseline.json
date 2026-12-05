@@ -90,14 +90,6 @@
     },
     {
       "description": "Contrast failed",
-      "element": "Back",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
       "element": "English",
       "elementType": "staticText",
       "screen": "book_detail",
@@ -194,14 +186,6 @@
     },
     {
       "description": "Contrast failed",
-      "element": "Back",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "largest",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
       "element": "June Calloway",
       "elementType": "staticText",
       "screen": "book_detail",
@@ -249,14 +233,6 @@
       "type": "textClipped"
     },
     {
-      "description": "Contrast nearly passed",
-      "element": "Due January 1, 2099",
-      "elementType": "staticText",
-      "screen": "my_books",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
       "description": "Dynamic Type font sizes are partially unsupported",
       "element": "Fixture Public Library",
       "elementType": "staticText",
@@ -271,62 +247,6 @@
       "screen": "my_books",
       "textSize": "largest",
       "type": "dynamicType"
-    },
-    {
-      "description": "Contrast nearly passed",
-      "element": "Add, remove, or configure libraries",
-      "elementType": "staticText",
-      "screen": "settings",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast nearly passed",
-      "element": "DOWNLOADS",
-      "elementType": "staticText",
-      "screen": "settings",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast nearly passed",
-      "element": "How far the audiobook skip buttons jump. Set each direction independently; applies to all audiobooks.",
-      "elementType": "staticText",
-      "screen": "settings",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast nearly passed",
-      "element": "PLAYBACK",
-      "elementType": "staticText",
-      "screen": "settings",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast nearly passed",
-      "element": "SUPPORT",
-      "elementType": "staticText",
-      "screen": "settings",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast nearly passed",
-      "element": "When enabled, books and audiobooks will only download over Wi-Fi. Downloads will be blocked on cellular data.",
-      "elementType": "staticText",
-      "screen": "settings",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast nearly passed",
-      "element": "When on, a support ticket includes your app and device version, network state, and a short tail of recent activity so support can solve problems faster. Turn it off to send only your app and device version.",
-      "elementType": "staticText",
-      "screen": "settings",
-      "textSize": "default",
-      "type": "contrast"
     },
     {
       "description": "Dynamic Type font sizes are partially unsupported",
@@ -351,14 +271,6 @@
       "screen": "settings",
       "textSize": "default",
       "type": "dynamicType"
-    },
-    {
-      "description": "Contrast nearly passed",
-      "element": "Fixture Public Library",
-      "elementType": "staticText",
-      "screen": "sign_in",
-      "textSize": "default",
-      "type": "contrast"
     }
   ],
   "ignore": [],
@@ -383,10 +295,16 @@
       "type": "contrast"
     },
     {
-      "element": "ABOUT AND LEGAL|About App",
-      "reason": "Missing in 1 of 4 local runs; these rows sit at the bottom edge behind the tab bar, so whether they are audited depends on the scroll position.",
+      "element": "ABOUT AND LEGAL|About App|Advanced",
+      "reason": "Missing in 1 of 4 local runs; these rows sit at the bottom edge behind the tab bar, so whether they are audited, and which of them, depends on the scroll position.",
       "screen": "settings",
       "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "element": "[0-9]+ days?",
+      "reason": "The loan's time-left label sits behind the tab bar when the audit runs, so whether it is audited depends on the scroll position; its text also changes every day.",
+      "screen": "my_books",
       "type": "contrast"
     }
   ]

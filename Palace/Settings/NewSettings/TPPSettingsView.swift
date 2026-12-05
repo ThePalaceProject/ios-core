@@ -75,6 +75,12 @@ struct TPPSettingsView: View {
     /// replaces the inline MY LIBRARIES list that used to sit here. First row
     /// on the tab, so the rest of Settings is visible without scrolling past a
     /// library list of any length.
+    /// Section headers use the higher-contrast secondary color; the list's
+    /// default header gray is below 4.5:1 on the grouped background.
+    private func sectionHeader(_ title: Text) -> some View {
+        title.foregroundStyle(Color.palaceSecondaryLabel)
+    }
+
     @ViewBuilder private var librariesEntrySection: some View {
         Section {
             NavigationLink(
@@ -86,8 +92,8 @@ struct TPPSettingsView: View {
                     // Monochrome by house convention — Palace chrome does not
                     // tint its affordances.
                     // 32x32 is the decorative glyph's frame; the tap target is the enclosing NavigationLink row
-                    // Fixed size: sizes a decorative SF Symbol glyph (accessibilityHidden below), not text, so Dynamic Type does not apply
                     Image(systemName: "building.columns")
+                        // fixed-font-size: sizes a decorative SF Symbol glyph (accessibilityHidden below), not text, so Dynamic Type does not apply
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Color.primary)
                         .frame(width: 32, height: 32)
@@ -100,7 +106,7 @@ struct TPPSettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Text(DisplayStrings.librariesEntrySubtitle)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.palaceSecondaryLabel)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -113,7 +119,7 @@ struct TPPSettingsView: View {
     }
 
     @ViewBuilder private var downloadsSection: some View {
-        Section(header: Text(DisplayStrings.downloads)) {
+        Section(header: sectionHeader(Text(DisplayStrings.downloads))) {
             VStack(alignment: .leading, spacing: 6) {
                 Toggle(DisplayStrings.downloadOnlyOnWiFi, isOn: $downloadOnlyOnWiFi)
                     .tint(.green)
@@ -121,7 +127,7 @@ struct TPPSettingsView: View {
                     .accessibilityLabel(DisplayStrings.downloadOnlyOnWiFi)
                 Text(DisplayStrings.downloadOnlyOnWiFiDescription)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.palaceSecondaryLabel)
             }
             .padding(.vertical, 4)
         }
@@ -130,7 +136,7 @@ struct TPPSettingsView: View {
     // Audiobook skip-interval controls. Each direction is independent;
     // the pickers only offer valid options, so no out-of-range value can be set.
     @ViewBuilder private var playbackSection: some View {
-        Section(header: Text(DisplayStrings.playback)) {
+        Section(header: sectionHeader(Text(DisplayStrings.playback))) {
             Picker(DisplayStrings.skipForwardInterval, selection: $skipForwardInterval) {
                 ForEach(AudiobookSkipIntervalSettings.options, id: \.self) { seconds in
                     Text(DisplayStrings.skipIntervalSeconds(seconds)).tag(seconds)
@@ -147,7 +153,7 @@ struct TPPSettingsView: View {
             .accessibilityLabel(DisplayStrings.skipBackInterval)
             Text(DisplayStrings.skipIntervalDescription)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.palaceSecondaryLabel)
         }
     }
 
@@ -171,7 +177,7 @@ struct TPPSettingsView: View {
             isTriageBotEnabled: appContainer.featureFlags.isTriageBotEnabled,
             currentAccount: AppContainer.production().accountsManager.currentAccount
         )
-        Section(header: Text("Support")) {
+        Section(header: sectionHeader(Text("Support"))) {
             switch decision {
             case .triageBot:
                 let chat = TriageBotSupportView()
@@ -192,7 +198,7 @@ struct TPPSettingsView: View {
                     .accessibilityIdentifier("settings.row.includeDiagnostics")
                     Text("When on, a support ticket includes your app and device version, network state, and a short tail of recent activity so support can solve problems faster. Turn it off to send only your app and device version.")
                         .palaceFont(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(Color.palaceSecondaryLabel)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             case .legacyEmail(let address):
@@ -245,7 +251,7 @@ struct TPPSettingsView: View {
         // through isSideLoadingEnabled (local override > Firebase remote) below.
         let _ = sideLoadingLocalOverride
         if appContainer.featureFlags.isSideLoadingEnabled {
-            Section(header: Text("Side Loading")) {
+            Section(header: sectionHeader(Text("Side Loading"))) {
                 let destination = SideLoadingView(
                     manager: AppContainer.production().sideloadedBookManager
                 ).anyView()
@@ -257,7 +263,7 @@ struct TPPSettingsView: View {
 
     @ViewBuilder private var infoSection: some View {
         let view: AnyView = showDeveloperSettings ? EmptyView().anyView() : versionInfo.anyView()
-        Section(header: Text(Strings.Settings.aboutSectionHeader), footer: view) {
+        Section(header: sectionHeader(Text(Strings.Settings.aboutSectionHeader)), footer: view) {
             aboutRow
             privacyRow
             userAgreementRow

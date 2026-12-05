@@ -14,13 +14,14 @@ struct PresetCard: View {
     let preset: TypographyPreset
     let isSelected: Bool
     let action: () -> Void
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 // Mini text preview
                 Text("Aa")
-                    .font(Font(preset.settings.fontFamily.uiFont(size: 22)))
+                    .font(Font(preset.settings.fontFamily.scaledUIFont(size: 22)))
                     .foregroundStyle(Color(preset.settings.theme.textColor))
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.top, 8)
@@ -49,6 +50,18 @@ struct PresetCard: View {
                     .stroke(isSelected ? Color.accentColor : Color.gray.opacity(0.3),
                             lineWidth: isSelected ? 2.5 : 1)
             )
+            .overlay(alignment: .topTrailing) {
+                if let symbol = SelectionCue.symbol(isSelected: isSelected,
+                                                    differentiateWithoutColor: differentiateWithoutColor) {
+                    Image(systemName: symbol)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.white)
+                        .padding(4)
+                        .background(Circle().fill(Color.accentColor))
+                        .padding(6)
+                        .accessibilityHidden(true)
+                }
+            }
             .shadow(color: .black.opacity(0.08), radius: 3, x: 0, y: 2)
         }
         .buttonStyle(.plain)

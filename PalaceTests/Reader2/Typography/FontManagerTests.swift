@@ -199,4 +199,16 @@ final class FontManagerTests: XCTestCase {
         XCTAssertEqual(TPPFontFamily.openDyslexic.category, .accessibility,
                        "OpenDyslexic must be categorized as an accessibility font")
     }
+
+    // MARK: - Typeface per family
+
+    /// New York uses the system serif design and Georgia its own face, so the two choices look different.
+    func testUIFont_NewYorkAndGeorgia_UseTheirOwnTypefaces() throws {
+        let serif = try XCTUnwrap(UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body).withDesign(.serif))
+        let expectedNewYork = UIFont(descriptor: serif, size: 17).fontName
+
+        XCTAssertEqual(TPPFontFamily.newYork.uiFont(size: 17).fontName, expectedNewYork)
+        XCTAssertEqual(TPPFontFamily.georgia.uiFont(size: 17).fontName, "Georgia")
+        XCTAssertNotEqual(expectedNewYork, "Georgia")
+    }
 }

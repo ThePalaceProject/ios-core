@@ -361,6 +361,7 @@ This document maps requirements to their implementing code and corresponding tes
 | Various | `ReaderAccessibilityTests.swift` | 2 tests | ~20% |
 | Various | `SearchAccessibilityTests.swift` | 2 tests | ~20% |
 | Various | `FacetToolbarAccessibilityTests.swift` | 2 tests | ~40% |
+| Fonts and book rows | `LargestTextSizeLayoutTests.swift` | 11 tests | fonts, storyboard and reader contents labels, button row, information row, My Books row, reader settings popover |
 
 ### Test Gaps
 
@@ -368,7 +369,7 @@ This document maps requirements to their implementing code and corresponding tes
 |--------|-----------------|----------|
 | A11Y-001 | Many components lack label verification | P1 |
 | A11Y-002 | VoiceOver order rarely tested | P1 |
-| A11Y-003 | Dynamic Type scaling not verified | P2 |
+| A11Y-003 | Dynamic Type scaling verified for the shared fonts and the book rows only; other screens rely on the runtime audit | P2 |
 
 ---
 

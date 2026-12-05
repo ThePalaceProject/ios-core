@@ -492,7 +492,7 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     private func configureUIAppearance() {
         UITabBar.appearance().tintColor = TPPConfiguration.iconColor()
         UITabBar.appearance().backgroundColor = TPPConfiguration.backgroundColor()
-        UITabBarItem.appearance().setTitleTextAttributes([.font: UIFont.palaceFont(ofSize: 12)], for: .normal)
+        UITabBarItem.appearance().setTitleTextAttributes([.font: UIFont.fixedPalaceFont(ofSize: 12)], for: .normal)
 
         UINavigationBar.appearance().tintColor = TPPConfiguration.iconColor()
 

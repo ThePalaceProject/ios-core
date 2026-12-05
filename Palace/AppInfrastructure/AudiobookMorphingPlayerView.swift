@@ -516,8 +516,8 @@ struct AudiobookMorphingPlayerView: View {
                     .accessibilityHidden(Self.loadingOverlayCoversControls(loadingOverlayCurrentState))
                 Spacer()
                 Button { showChaptersBookmarks = true } label: {
-                    // Fixed size: glyph geometry inside a fixed 44pt hit target, not text
                     Image(systemName: "list.bullet")
+                        // fixed-font-size: glyph geometry inside a fixed 44pt hit target, not text
                         .font(.system(size: 18, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -584,7 +584,7 @@ struct AudiobookMorphingPlayerView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
             AudiobookPlayerBookRemainingText(progress: progress, rate: currentRate)
         }
@@ -669,8 +669,8 @@ struct AudiobookMorphingPlayerView: View {
         ZStack {
             Circle().fill(Color(.secondarySystemFill))
             Self.abGlyph(asset, size: 25)
-            // Fixed size: sized to sit inside the 25pt arrow glyph; the button's label speaks the interval
             Text("\(interval)")
+                // fixed-font-size: sized to sit inside the 25pt arrow glyph; the button's label speaks the interval
                 .font(.system(size: 7, weight: .semibold, design: .rounded))
                 .monospacedDigit()
         }
@@ -705,8 +705,8 @@ struct AudiobookMorphingPlayerView: View {
         return HStack(spacing: metrics.chipSpacing) {
             // Speed → opens the stepped speed sheet. Text, so it stays a pill.
             Button { showSpeedSheet = true } label: {
-                // Fixed size: `metrics.fontSize` is the viewport-tier size for this fixed-height four-control row; the speed sheet carries the scalable readout
                 Text(currentRate.displayLabel)
+                    // fixed-font-size: `metrics.fontSize` is the viewport-tier size for this fixed-height four-control row; the speed sheet carries the scalable readout
                     .font(.system(size: metrics.fontSize + 2, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .padding(.horizontal, metrics.chipPadH + 4)
@@ -800,8 +800,8 @@ struct AudiobookMorphingPlayerView: View {
             )
             VStack(spacing: 6) {
                 HStack(spacing: 8) {
-                    // Fixed size: glyph geometry beside a 4pt progress track
                     Image(systemName: "arrow.down.circle.fill")
+                        // fixed-font-size: glyph geometry beside a 4pt progress track
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                     GeometryReader { geo in
@@ -814,8 +814,8 @@ struct AudiobookMorphingPlayerView: View {
                         .frame(maxHeight: .infinity)
                     }
                     .frame(height: 4)
-                    // Fixed size: pinned to a 34pt gutter so the bar does not reflow digit by digit
                     Text("\(Int(barProgress * 100))%")
+                        // fixed-font-size: pinned to a 34pt gutter so the bar does not reflow digit by digit
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                         .frame(width: 34, alignment: .trailing)
@@ -941,8 +941,8 @@ struct AudiobookMorphingPlayerView: View {
             ZStack {
             Color.black.opacity(0.5).ignoresSafeArea()
             VStack(spacing: 16) {
-                // Fixed size: decorative glyph; the title and message beneath it scale
                 Image(systemName: "exclamationmark.triangle")
+                    // fixed-font-size: decorative glyph; the title and message beneath it scale
                     .font(.system(size: 40)).foregroundStyle(.yellow)
                     .accessibilityHidden(true)
                 Text(Strings.Generic.audiobookLoadErrorTitle)
@@ -1116,10 +1116,9 @@ struct AudiobookMorphingPlayerView: View {
     private var toastOverlay: some View {
         if showToast {
             HStack(spacing: 10) {
-                // Fixed size: decorative glyph; the message beside it scales
                 Image(systemName: Self.toastIsError(toastText)
                       ? "exclamationmark.circle.fill" : "bookmark.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .accessibilityHidden(true)
                 Text(toastText)
                     .font(.system(.subheadline, weight: .medium))
@@ -1151,8 +1150,8 @@ struct AudiobookMorphingPlayerView: View {
             ZStack {
                 Circle().fill(Color(.secondarySystemFill))
                 Self.abGlyph(asset, size: glyph)
-                // Fixed size: derived from `glyph` so the number stays inside the arrow; the button's label speaks the interval
                 Text("\(interval)")
+                    // fixed-font-size: derived from `glyph` so the number stays inside the arrow; the button's label speaks the interval
                     .font(.system(size: glyph * 0.27, weight: .semibold, design: .rounded))
                     .monospacedDigit()
             }

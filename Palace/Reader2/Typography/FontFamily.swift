@@ -80,30 +80,39 @@ enum TPPFontFamily: String, Codable, CaseIterable, Identifiable {
         "The quick brown fox jumps over the lazy dog"
     }
 
-    /// Returns a UIFont for this family at the given size, falling back to system font.
-    func uiFont(size: CGFloat) -> UIFont {
+    /// The installed font name, or nil for the system font.
+    private var postScriptName: String? {
         switch self {
-        case .sfPro:
-            return .systemFont(ofSize: size)
-        case .newYork:
-            if let descriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body)
-                .withDesign(.serif) {
-                return UIFont(descriptor: descriptor, size: size)
-            }
-            return UIFont(name: "Georgia", size: size) ?? .systemFont(ofSize: size)
-        case .georgia:
-            return UIFont(name: "Georgia", size: size) ?? .systemFont(ofSize: size)
-        case .palatino:
-            return UIFont(name: "Palatino", size: size) ?? .systemFont(ofSize: size)
-        case .timesNewRoman:
-            return UIFont(name: "TimesNewRomanPSMT", size: size) ?? .systemFont(ofSize: size)
-        case .helveticaNeue:
-            return UIFont(name: "HelveticaNeue", size: size) ?? .systemFont(ofSize: size)
-        case .avenir:
-            return UIFont(name: "AvenirNext-Regular", size: size) ?? .systemFont(ofSize: size)
-        case .openDyslexic:
-            return UIFont(name: "OpenDyslexic3", size: size) ?? .systemFont(ofSize: size)
+        case .sfPro: return nil
+        case .newYork, .georgia: return "Georgia"
+        case .palatino: return "Palatino"
+        case .timesNewRoman: return "TimesNewRomanPSMT"
+        case .helveticaNeue: return "HelveticaNeue"
+        case .avenir: return "AvenirNext-Regular"
+        case .openDyslexic: return "OpenDyslexic3"
         }
+    }
+
+    /// Returns a UIFont for this family at the given size, falling back to system font.
+    /// The size is the reader's own text size, so it is not scaled again here;
+    /// settings UI that labels a font uses `scaledUIFont(size:)`.
+    func uiFont(size: CGFloat) -> UIFont {
+        // fixed-font-size: the reader text size, set by the patron in the reader
+        let fallback = UIFont.systemFont(ofSize: size)
+        if self == .newYork,
+           let descriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body).withDesign(.serif) {
+            // fixed-font-size: the reader text size, set by the patron in the reader
+            return UIFont(descriptor: descriptor, size: size)
+        }
+        guard let name = postScriptName else { return fallback }
+        // fixed-font-size: the reader text size, set by the patron in the reader
+        return UIFont(name: name, size: size) ?? fallback
+    }
+
+    /// This family at `size` points for the default text size, scaled for the
+    /// patron's text-size setting. For labels in the settings UI.
+    func scaledUIFont(size: CGFloat) -> UIFont {
+        UIFontMetrics.default.scaledFont(for: uiFont(size: size))
     }
 
     /// SwiftUI Font for use in previews and settings UI.
@@ -120,10 +129,13 @@ enum TPPFontFamily: String, Codable, CaseIterable, Identifiable {
             return UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body)
                 .withDesign(.serif) != nil
         case .openDyslexic:
+            // fixed-font-size: availability probe; the size does not matter
             return UIFont(name: "OpenDyslexic3", size: 12) != nil
         default:
-            return uiFont(size: 12).familyName != UIFont.systemFont(ofSize: 12).familyName
-                || uiFont(size: 12).fontName != UIFont.systemFont(ofSize: 12).fontName
+            // fixed-font-size: availability probe; the size does not matter
+            let system = UIFont.systemFont(ofSize: 12)
+            let probe = uiFont(size: 12)
+            return probe.familyName != system.familyName || probe.fontName != system.fontName
         }
     }
 
