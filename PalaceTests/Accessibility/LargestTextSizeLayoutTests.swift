@@ -8,6 +8,7 @@
 
 import SwiftUI
 import XCTest
+import PalaceUtilities
 @testable import Palace
 
 @MainActor
@@ -147,6 +148,101 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(fittingWidth(of: row, at: .accessibility5), phoneContentWidth)
     }
 
+    // MARK: - Loan lines
+
+    private var dueDate: Date {
+        DateComponents(calendar: Calendar(identifier: .gregorian), year: 2026, month: 12, day: 5, hour: 12).date ?? Date()
+    }
+
+    /// The My Books due date keeps every wrapped line at the largest size, even
+    /// when its container offers less height than the text needs.
+    func testMyBooksDueDate_AtLargestTextSize_KeepsFullWrappedHeight() throws {
+        let label = "Due \(dueDate.monthDayYearString)"
+        let font = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: largestTraits)
+        let labelWidth = phoneContentWidth - 16  // the row's trailing padding
+        let needed = wrappedHeight(label, font: font, width: labelWidth)
+        XCTAssertGreaterThan(needed, font.lineHeight * 1.5, "the due date must need more than one line at this width")
+
+        let squeezed = squeezedHeight(of: NormalBookCell.loanTermsRow(dueDate: dueDate), at: .accessibility5)
+
+        XCTAssertGreaterThanOrEqual(squeezed, needed * 0.9, "the due date is cut to fewer lines than it needs")
+    }
+
+    /// At accessibility sizes the time left sits under the due date; at the default size the
+    /// row keeps its one-line layout beside the cover, as before the accessibility change.
+    func testMyBooksLoanLine_StacksOnlyAtAccessibilitySizes() {
+        let row = NormalBookCell.loanTermsRow(dueDate: dueDate)
+        let wide = CGSize(width: 4000, height: CGFloat.greatestFiniteMagnitude)
+        let labelLine = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: largestTraits).lineHeight
+
+        let stackedHeight = UIHostingController(rootView: row.environment(\.dynamicTypeSize, .accessibility5)).sizeThatFits(in: wide).height
+        // The text column beside the cover on a 402-point phone is about 200 points wide.
+        let column = CGSize(width: 200, height: 1)
+        let defaultHeight = UIHostingController(rootView: row.environment(\.dynamicTypeSize, .large)).sizeThatFits(in: column).height
+        let defaultLine = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: defaultTraits).lineHeight
+
+        XCTAssertGreaterThan(stackedHeight, labelLine * 1.8, "time left is not under the due date at the largest size")
+        XCTAssertLessThan(defaultHeight, defaultLine * 1.8, "the loan line takes more than one line at the default size")
+    }
+
+    /// At the default size the time left is pushed to the trailing edge, so the row spans the full width.
+    func testMyBooksLoanLine_AtDefaultTextSize_PutsTimeLeftAtTrailingEdge() {
+        let row = NormalBookCell.loanTermsRow(dueDate: dueDate)
+
+        XCTAssertEqual(fittingWidth(of: row, at: .large), phoneContentWidth, accuracy: 0.5)
+    }
+
+    /// The borrow sheet's "Borrowed until" line keeps the full label and the full date at the largest size.
+    func testBorrowSheetLoanLine_AtLargestTextSize_KeepsFullWrappedHeight() {
+        let label = Strings.BookDetailView.borrowedUntil
+        let value = dueDate.monthDayYearString
+        let row = LoanStatusRow(label: label, value: value)
+        let needed = wrappedHeight(label, font: .preferredFont(forTextStyle: .subheadline, compatibleWith: largestTraits), width: phoneContentWidth)
+            + wrappedHeight(value, font: .preferredFont(forTextStyle: .body, compatibleWith: largestTraits), width: phoneContentWidth)
+
+        let squeezed = squeezedHeight(of: row, at: .accessibility5)
+
+        XCTAssertGreaterThanOrEqual(squeezed, needed * 0.9, "the loan line is cut to fewer lines than it needs")
+    }
+
+    /// Sheet content taller than the screen scrolls at accessibility sizes and keeps its height otherwise.
+    func testSheetContent_TallerThanScreen_ScrollsOnlyAtAccessibilitySizes() {
+        let content = Color.clear.frame(height: 2000).scrollsAtAccessibilitySizes()
+        let offered = CGSize(width: phoneContentWidth, height: 600)
+
+        let largest = UIHostingController(rootView: content.environment(\.dynamicTypeSize, .accessibility5)).sizeThatFits(in: offered)
+        let standard = UIHostingController(rootView: content.environment(\.dynamicTypeSize, .large)).sizeThatFits(in: offered)
+
+        XCTAssertLessThanOrEqual(largest.height, offered.height, "content does not scroll at the largest size")
+        XCTAssertEqual(standard.height, 2000, accuracy: 0.5, "content scrolls at the default size")
+    }
+
+    /// The borrow sheet's "Borrowing…" line takes the height of its text at the largest size,
+    /// so it does not draw over the next row.
+    func testBorrowingProgressRow_AtLargestTextSize_TakesTheHeightOfItsText() {
+        let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: largestTraits)
+        let needed = wrappedHeight(Strings.BookDetailView.borrowingInProgress, font: font, width: phoneContentWidth)
+
+        let squeezed = squeezedHeight(of: BorrowingProgressRow(), at: .accessibility5)
+
+        XCTAssertGreaterThanOrEqual(squeezed, needed * 0.9, "the Borrowing line is shorter than its text")
+    }
+
+    /// At the default size the "Borrowing…" line keeps the 6-point slot shared with the other progress cues.
+    func testBorrowingProgressRow_AtDefaultTextSize_KeepsTheProgressSlotHeight() {
+        XCTAssertEqual(fittingSize(of: BorrowingProgressRow(), at: .large).height, 6, accuracy: 0.5)
+    }
+
+    /// The borrow sheet opens at full height at accessibility sizes and keeps its usual heights otherwise.
+    func testBorrowSheetDetents_AtAccessibilitySizes_AreFullHeight() {
+        typealias Sheet = HalfSheetView<BookCellModel>
+        XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: false, dynamicTypeSize: .accessibility5), [.large])
+        XCTAssertEqual(Sheet.detents(isManagingHold: true, isIpad: false, dynamicTypeSize: .accessibility1), [.large])
+        XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: false, dynamicTypeSize: .large), [.medium])
+        XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: true, dynamicTypeSize: .xxxLarge), [.height(540)])
+        XCTAssertEqual(Sheet.detents(isManagingHold: true, isIpad: false, dynamicTypeSize: .large), [.medium, .large])
+    }
+
     // MARK: - Helpers
 
     private func fittingSize(of view: some View, at size: DynamicTypeSize) -> CGSize {
@@ -164,6 +260,22 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         window.layoutIfNeeded()
         view.layoutIfNeeded()
         return label.font.pointSize
+    }
+
+    /// The height the view takes when its container offers only one point of height.
+    private func squeezedHeight(of view: some View, at size: DynamicTypeSize) -> CGFloat {
+        let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+        return host.sizeThatFits(in: CGSize(width: phoneContentWidth, height: 1)).height
+    }
+
+    private func wrappedHeight(_ text: String, font: UIFont, width: CGFloat) -> CGFloat {
+        let bounds = (text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font],
+            context: nil
+        )
+        return ceil(bounds.height)
     }
 
     private func fittingWidth(of view: some View, at size: DynamicTypeSize) -> CGFloat {
