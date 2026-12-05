@@ -491,7 +491,7 @@ def _checked_in_volatile_rules() -> list[dict]:
     return json.loads(_BASELINE.read_text()).get("volatile", [])
 
 
-@pytest.mark.parametrize("label", ["ePub", "LANGUAGE", "English", "PUBLISHED", "<date>"])
+@pytest.mark.parametrize("label", ["ePub", "LANGUAGE", "English", "PUBLISHED", "<date>", ""])
 def test_book_detail_information_rows_behind_the_tab_bar_are_volatile_in_the_checked_in_baseline(tmp_path, label):
     # These rows sit behind the tab bar at the first screenful, so the audit reads them against the bar.
     row = {"type": "contrast", "description": "Contrast failed", "identifier": "",
@@ -501,6 +501,17 @@ def test_book_detail_information_rows_behind_the_tab_bar_are_volatile_in_the_che
     r = run(tmp_path, [record(screen="book_detail", passes=[[row]] * 3)], base)
     assert r.returncode == 0, r.stdout
     assert "volatile (not gated): book_detail (default text): contrast on staticText" in r.stdout
+
+
+def test_book_detail_description_heading_at_largest_text_is_volatile_in_the_checked_in_baseline(tmp_path):
+    # At the largest text size the heading sits behind the tab bar at the first screenful.
+    heading = {"type": "contrast", "description": "Contrast failed", "identifier": "",
+               "label": "DESCRIPTION", "elementType": "staticText"}
+    base = baseline(findings=[], expected=[{"screen": "book_detail", "textSize": "largest"}],
+                    volatile=_checked_in_volatile_rules())
+    r = run(tmp_path, [record(screen="book_detail", textSize="largest", passes=[[heading]] * 3)], base)
+    assert r.returncode == 0, r.stdout
+    assert "volatile (not gated): book_detail (largest text): contrast on staticText" in r.stdout
 
 
 @pytest.mark.parametrize("identifier,label,element_type", [
