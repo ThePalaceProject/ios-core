@@ -16,7 +16,7 @@ public struct PalaceFontModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         content.font(
-            .custom(palaceFontName, size: size ?? fontSize(for: style), relativeTo: style)
+            .custom(palaceFontName, size: size ?? Self.designSize(for: style), relativeTo: style)
                 .weight(weight ?? fontWeight(for: style))
         )
     }
@@ -24,7 +24,10 @@ public struct PalaceFontModifier: ViewModifier {
     private let palaceFontName = "OpenSans-Regular"
 
     // Font sizes are described in pixels: https://www.figma.com/file/BxLs5QNmU5tCIKhO9ccAyh/TPP-UI---Style-Guidelines?type=design&node-id=1-12&mode=design&t=sGPJYuRIuFdWCIg3-0
-    private func fontSize(for textStyle: Font.TextStyle) -> CGFloat {
+    /// The size at the default text size. `relativeTo:` scales it, so a style
+    /// without a design size reads the system size at the default text size;
+    /// reading the current size would scale it twice.
+    private static func designSize(for textStyle: Font.TextStyle) -> CGFloat {
         switch textStyle {
         case .largeTitle: return 34
         case .title: return 28
@@ -33,7 +36,9 @@ public struct PalaceFontModifier: ViewModifier {
         case .headline: return 17
         case .subheadline: return 15
         case .body: return 17
-        default: return UIFont.preferredFont(forTextStyle: translateTextStyle(textStyle)).pointSize
+        default:
+            let defaultTextSize = UITraitCollection(preferredContentSizeCategory: .large)
+            return UIFont.preferredFont(forTextStyle: translateTextStyle(textStyle), compatibleWith: defaultTextSize).pointSize
         }
     }
 
@@ -50,7 +55,7 @@ public struct PalaceFontModifier: ViewModifier {
         }
     }
 
-    private func translateTextStyle(_ textStyle: Font.TextStyle) -> UIFont.TextStyle {
+    private static func translateTextStyle(_ textStyle: Font.TextStyle) -> UIFont.TextStyle {
         switch textStyle {
         case .largeTitle: return .largeTitle
         case .title: return .title1

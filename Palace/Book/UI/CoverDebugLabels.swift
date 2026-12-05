@@ -129,6 +129,7 @@ struct CoverDebugLabelsOverlay: View {
     /// dark cover art.
     private func tag(_ text: String) -> some View {
         Text(text)
+            // fixed-font-size: tester-only label drawn inside the cover, shown only when the Testing menu toggle is on
             .font(.system(size: 9, weight: .bold, design: .monospaced))
             .foregroundColor(.white)
             .lineLimit(1)

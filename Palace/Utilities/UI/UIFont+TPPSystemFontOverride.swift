@@ -19,6 +19,7 @@ extension UIFont {
       .withFamily(TPPConfiguration.systemFontFamilyName())
       .addingAttributes(attributes)
 
+    // fixed-font-size: the size comes from preferredFont(forTextStyle:), which already follows the text-size setting
     return UIFont(descriptor: newDescriptor, size: preferredFont.pointSize * multiplier)
   }
 
@@ -32,6 +33,7 @@ extension UIFont {
       .withFamily(TPPConfiguration.systemFontFamilyName())
       .addingAttributes(attributes)
 
+    // fixed-font-size: the size comes from preferredFont(forTextStyle:), which already follows the text-size setting
     return UIFont(descriptor: newDescriptor, size: preferredFont.pointSize)
   }
 }

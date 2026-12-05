@@ -92,8 +92,8 @@ struct TPPSettingsView: View {
                     // Monochrome by house convention — Palace chrome does not
                     // tint its affordances.
                     // 32x32 is the decorative glyph's frame; the tap target is the enclosing NavigationLink row
-                    // Fixed size: sizes a decorative SF Symbol glyph (accessibilityHidden below), not text, so Dynamic Type does not apply
                     Image(systemName: "building.columns")
+                        // fixed-font-size: sizes a decorative SF Symbol glyph (accessibilityHidden below), not text, so Dynamic Type does not apply
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Color.primary)
                         .frame(width: 32, height: 32)

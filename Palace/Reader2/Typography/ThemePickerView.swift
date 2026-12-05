@@ -62,9 +62,8 @@ private struct ThemeSwatch: View {
                     )
 
                 // "A" letter preview showing text color.
-                // Fixed size: preview glyph
-                // inside a fixed 36pt swatch; scaling it would overflow the circle.
                 Text("A")
+                    // fixed-font-size: preview glyph inside a fixed 36pt swatch; scaling it would overflow the circle.
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(theme.textSwiftUI)
             }

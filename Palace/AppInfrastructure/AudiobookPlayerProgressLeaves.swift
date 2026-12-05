@@ -174,8 +174,8 @@ struct AudiobookPlayerSleepTimerLabel: View {
         HStack(spacing: metrics.narrow ? 4 : 6) {
             AudiobookMorphingPlayerView.abGlyph(AudiobookMorphingPlayerView.icSleep, size: glyph)
             if isActive {
-                // Fixed size: countdown inside the same fixed-height capsule as the row's other controls
                 Text(AudiobookMorphingPlayerView.formatTime(session.sleepTimerRemaining))
+                    // fixed-font-size: countdown inside the same fixed-height capsule as the row's other controls
                     .font(.system(size: metrics.fontSize, weight: .medium, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.6)
             }

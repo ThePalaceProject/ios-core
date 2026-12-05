@@ -38,8 +38,8 @@ struct HelpButton: View {
             Button {
                 showHelp = true
             } label: {
-                // Fixed size: sizes a decorative SF Symbol glyph inside a 44x44 button, not text, so Dynamic Type does not apply
                 Image(systemName: "questionmark.circle")
+                    // fixed-font-size: sizes a decorative SF Symbol glyph inside a 44x44 button, not text, so Dynamic Type does not apply
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(.primary)
                     .frame(width: 44, height: 44)

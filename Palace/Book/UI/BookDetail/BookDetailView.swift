@@ -612,10 +612,9 @@ struct BookDetailView: View {
     @ViewBuilder
     private func infoRow(label: String, value: String?, accessibilityID: String) -> some View {
         if let value, !value.isEmpty {
-            HStack(alignment: .top, spacing: 10) {
+            InfoRowLayout {
                 infoLabel(label: label)
-                    .frame(minWidth: 100, alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false)
+            } value: {
                 infoValue(value: value)
             }
             .accessibilityElement(children: .combine)
@@ -626,7 +625,6 @@ struct BookDetailView: View {
     @ViewBuilder private func infoLabel(label: String) -> some View {
         Text(label)
             .palaceFont(.caption, weight: .bold)
-            .lineLimit(1)
     }
 
     /// SERIES information row. Three states, decided purely by
@@ -645,10 +643,9 @@ struct BookDetailView: View {
             EmptyView()
 
         case let .link(seriesName, _):
-            HStack(alignment: .top, spacing: 10) {
+            InfoRowLayout {
                 infoLabel(label: DisplayStrings.series.uppercased())
-                    .frame(minWidth: 100, alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false)
+            } value: {
                 Button {
                     viewModel.showSeriesLane()
                 } label: {
@@ -668,10 +665,9 @@ struct BookDetailView: View {
             .accessibilityIdentifier(AccessibilityID.BookDetail.seriesLabel)
 
         case let .plainText(seriesName):
-            HStack(alignment: .top, spacing: 10) {
+            InfoRowLayout {
                 infoLabel(label: DisplayStrings.series.uppercased())
-                    .frame(minWidth: 100, alignment: .leading)
-                    .fixedSize(horizontal: true, vertical: false)
+            } value: {
                 // No button, no underline, and no `.isLink` trait below —
                 // when the catalog has no other books in the series the name is
                 // informational only.

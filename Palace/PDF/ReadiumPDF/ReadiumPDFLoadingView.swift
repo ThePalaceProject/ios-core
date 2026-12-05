@@ -32,8 +32,8 @@ struct ReadiumPDFLoadingView: View {
             // to the screen rather than to body copy: it already shrinks to 50%
             // to fit four lines, and the same title is repeated below in a
             // Dynamic-Type .headline.
-            // Fixed size: fixed display geometry
             Text(book.title)
+                // fixed-font-size: faded watermark sized to the screen; the title is repeated below in a scalable .headline
                 .font(.system(size: 56, weight: .heavy, design: .serif))
                 .foregroundStyle(.white.opacity(0.08))
                 .multilineTextAlignment(.center)
@@ -64,7 +64,7 @@ struct ReadiumPDFLoadingView: View {
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.6))
                             .multilineTextAlignment(.center)
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
                 }
                 .padding(.horizontal, 32)

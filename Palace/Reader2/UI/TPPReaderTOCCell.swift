@@ -13,6 +13,11 @@ import UIKit
     @IBOutlet weak var leadingEdgeConstraint: NSLayoutConstraint!
     @IBOutlet weak var background: UIView!
 
+    override func awakeFromNib() {
+        super.awakeFromNib()
+        titleLabel?.scaleFontWithTextSize()
+    }
+
     /// Configure the cell's visual appearance.
     /// - Parameters:
     ///   - title: Chapter title.

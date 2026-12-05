@@ -20,9 +20,18 @@ struct BookButtonsView<T: BookButtonProvider>: View {
     var size: ButtonSize = .large
     var onButtonTapped: ((BookButtonType) -> Void)?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isDarkBackground: Bool {
         backgroundColor?.isDark ?? (colorScheme == .dark)
+    }
+
+    /// At accessibility text sizes a row of buttons is wider than a phone
+    /// screen, so the buttons stack one above the other.
+    private var layout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: size.buttonSpacing / 2))
+            : AnyLayout(HStackLayout(spacing: size.buttonSpacing))
     }
 
     private var filteredButtonTypes: [BookButtonType] {
@@ -31,7 +40,7 @@ struct BookButtonsView<T: BookButtonProvider>: View {
     }
 
     var body: some View {
-        HStack(spacing: size.buttonSpacing) {
+        layout {
             ForEach(filteredButtonTypes, id: \.self) { buttonType in
                 ActionButton(
                     type: buttonType,
@@ -98,6 +107,7 @@ struct ActionButton<T: BookButtonProvider>: View {
     var onButtonTapped: ((BookButtonType) -> Void)?
 
     @ObservedObject private var previewManager = AppContainer.production().samplePreviewManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var buttonTitle: String {
         type.title(for: provider.book)
@@ -168,10 +178,12 @@ struct ActionButton<T: BookButtonProvider>: View {
                         .tint(type.buttonTextColor(isDarkBackground))
                         .transition(.opacity)
                 }
+                // At accessibility text sizes the title may shrink to fit the
+                // screen width; wrapping would break a one-word title mid-word.
                 Text(buttonTitle)
-                    .fixedSize(horizontal: true, vertical: true)
+                    .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.5 : 0.8)
                     .font(size.font)
                     .opacity(provider.isProcessing(for: type) ? 0.5 : 1)
                     .scaleEffect(provider.isProcessing(for: type) ? 0.95 : 1.0)

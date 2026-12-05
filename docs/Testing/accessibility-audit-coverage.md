@@ -11,6 +11,8 @@ runtime audit and its baseline work.
 |---|---|---|
 | Missing `.accessibilityLabel` / `.accessibilityIdentifier` on changed UI files (static) | `scripts/verify-pr.sh` a11y gate | active, blocks |
 | New fixed font sizes, screens without a navigation title, and animations that ignore Reduce Motion in app code | `scripts/check-fixed-font-size.py` (pre-commit, `verify-pr.sh`, Tooling Checks) | active, blocks added lines |
+| Fixed font sizes anywhere in app code: every font under `Palace/` scales or carries a `// fixed-font-size: <reason>` escape | `test_app_code_has_no_fixed_font_size_without_a_reason` in `scripts/tests/test_check_fixed_font_size.py` (Tooling Checks) | active, the baseline is zero |
+| Fonts that scale, and rows that fit a phone width at the largest text size (book buttons, book detail information rows, reader settings popover) | `PalaceTests/Accessibility/LargestTextSizeLayoutTests.swift` | active, unit tests |
 | What a screen change checked for accessibility | `Accessibility:` line in the PR template, required by `scripts/check-pr-hygiene.py` | active |
 | Static WCAG 2.1 AA analysis of Swift sources | replaced: the external static analyzer's CI lane was removed on 2026-12-02 (the project does not depend on outside tools). Its fixed-font, screen-title and Reduce Motion rules are in `scripts/check-fixed-font-size.py`; missing labels, hit regions, contrast and Dynamic Type are checked at runtime by the audit below | replaced |
 | Contrast / white-on-white, light **and** dark | simdrive `visual_checks` (vision review, both appearances) | **active** — caught the PP-4168 dark-mode contrast bug |

@@ -139,6 +139,8 @@ class TPPReaderPositionsVC: UIViewController, UITableViewDataSource, UITableView
         reloadWhenTOCLoadCompletes()
 
         noBookmarksLabel.text = bookmarksBusinessLogic?.noBookmarksText
+        noBookmarksLabel.scaleFontWithTextSize()
+        noBookmarksLabel.numberOfLines = 0
         view.insertSubview(noBookmarksLabel, belowSubview: tableView)
         noBookmarksLabel.autoCenterInSuperview()
         noBookmarksLabel.autoSetDimension(.width, toSize: 250)

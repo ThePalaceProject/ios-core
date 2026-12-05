@@ -151,7 +151,7 @@ struct EPUBSearchView: View {
 
         var highlight = AttributedString(text.highlight ?? "")
         highlight.backgroundColor = .red.opacity(0.3)
-        highlight.font = .semiBoldPalaceFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize)
+        highlight.font = .semiBoldPalaceFont(ofSize: 17)
 
         combinedText.append(highlight)
         combinedText.append(AttributedString(text.after ?? ""))

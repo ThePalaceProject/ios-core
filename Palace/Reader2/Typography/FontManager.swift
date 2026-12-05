@@ -101,6 +101,7 @@ final class FontManager: @unchecked Sendable {
     /// - Parameter fontName: The PostScript name of the font (e.g. "OpenDyslexic3").
     /// - Returns: `true` if the font can be instantiated.
     func isFontAvailable(_ fontName: String) -> Bool {
+        // fixed-font-size: availability probe; the size does not matter
         UIFont(name: fontName, size: 12) != nil
     }
 

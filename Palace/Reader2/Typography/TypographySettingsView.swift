@@ -212,7 +212,7 @@ struct TypographySettingsView: View {
                         .foregroundStyle(.secondary)
 
                     Text(viewModel.fontFamily.displayName)
-                        .font(Font(viewModel.fontFamily.uiFont(size: 17)))
+                        .font(Font(viewModel.fontFamily.scaledUIFont(size: 17)))
                         .foregroundStyle(.primary)
                 }
 

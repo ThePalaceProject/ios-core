@@ -85,8 +85,8 @@ struct PlaybackSpeedSheet: View {
 
     private func stepButton(systemName: String, label: String, isDisabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            // Fixed size: glyph geometry inside a fixed 40pt circle
             Image(systemName: systemName)
+                // fixed-font-size: glyph geometry inside a fixed 40pt circle
                 .font(.system(size: 16, weight: .semibold))
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(Color.secondary.opacity(isDisabled ? 0.05 : 0.15)))

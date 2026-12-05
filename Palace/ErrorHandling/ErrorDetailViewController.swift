@@ -55,7 +55,7 @@ final class ErrorDetailViewController: UIViewController {
         ]
 
         textView.isEditable = false
-        textView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.font = UIFont.scaledMonospacedFont(ofSize: 12, weight: .regular)
         textView.backgroundColor = .secondarySystemBackground
         textView.textColor = .label
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)
@@ -74,9 +74,9 @@ final class ErrorDetailViewController: UIViewController {
 
     private func renderContent() {
         let attributed = NSMutableAttributedString()
-        let mono = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        let monoBold = UIFont.monospacedSystemFont(ofSize: 12, weight: .bold)
-        let sectionFont = UIFont.monospacedSystemFont(ofSize: 13, weight: .bold)
+        let mono = UIFont.scaledMonospacedFont(ofSize: 12, weight: .regular)
+        let monoBold = UIFont.scaledMonospacedFont(ofSize: 12, weight: .bold)
+        let sectionFont = UIFont.scaledMonospacedFont(ofSize: 13, weight: .bold)
 
         func addSection(_ title: String) {
             attributed.append(NSAttributedString(
