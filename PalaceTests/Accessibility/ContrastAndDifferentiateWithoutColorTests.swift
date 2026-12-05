@@ -198,4 +198,67 @@ final class ContrastAndDifferentiateWithoutColorTests: XCTestCase {
         XCTAssertGreaterThan(try width(active: true, differentiate: true), try width(active: true, differentiate: false))
         XCTAssertEqual(try width(active: false, differentiate: true), try width(active: false, differentiate: false))
     }
+
+    /// In light mode the My Books due date draws in the secondary label color, which
+    /// meets text contrast on every background, and the time left in the dark green.
+    @MainActor
+    func testMyBooksLoanLine_InLightMode_DrawsSecondaryLabelAndDarkGreen() throws {
+        let light = traits(dark: false, highContrast: false)
+        let secondaryLabel = try asset("PalaceSecondaryLabel", light)
+        let darkGreen = try asset("PalaceSuccessDark", light)
+        let row = NormalBookCell.loanTermsRow(dueDate: Date(timeIntervalSince1970: 1_796_000_000))
+            .environment(\.colorScheme, .light)
+            .frame(width: 343)
+        let renderer = ImageRenderer(content: row)
+        renderer.scale = 3
+
+        let image = try XCTUnwrap(renderer.cgImage)
+
+        XCTAssertGreaterThan(opaquePixelCount(in: image, matching: secondaryLabel), 20, "no due-date ink in the secondary label color")
+        XCTAssertGreaterThan(opaquePixelCount(in: image, matching: darkGreen), 20, "no time-left ink in the dark green")
+    }
+
+    /// In dark mode the time left on the My Books loan line draws in the light green.
+    @MainActor
+    func testMyBooksLoanLine_InDarkMode_DrawsLightGreen() throws {
+        let lightGreen = try asset("PalaceSuccessLight", traits(dark: true, highContrast: false))
+        let row = NormalBookCell.loanTermsRow(dueDate: Date(timeIntervalSince1970: 1_796_000_000))
+            .environment(\.colorScheme, .dark)
+            .frame(width: 343)
+        let renderer = ImageRenderer(content: row)
+        renderer.scale = 3
+
+        let image = try XCTUnwrap(renderer.cgImage)
+
+        XCTAssertGreaterThan(opaquePixelCount(in: image, matching: lightGreen), 20, "no time-left ink in the light green")
+    }
+
+    /// Counts fully opaque pixels within two levels per channel of `color`.
+    private func opaquePixelCount(in image: CGImage, matching color: UIColor) -> Int {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let target = [r, g, b].map { Int(($0 * 255).rounded()) }
+        let width = image.width, height = image.height
+        guard let sRGB = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: sRGB,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return 0 }
+        var count = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) where pixels[i + 3] == 255 {
+            if abs(Int(pixels[i]) - target[0]) <= 2,
+               abs(Int(pixels[i + 1]) - target[1]) <= 2,
+               abs(Int(pixels[i + 2]) - target[2]) <= 2 {
+                count += 1
+            }
+        }
+        return count
+    }
 }

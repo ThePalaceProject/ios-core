@@ -13,7 +13,6 @@ import PalaceBookModel
 import PalaceUtilities
 
 struct NormalBookCell: View {
-    @Environment(\.colorScheme) var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State var showHalfSheet: Bool = false
 
@@ -351,19 +350,19 @@ struct NormalBookCell: View {
 
     @ViewBuilder var loanTermsInfoView: some View {
         if let expirationDate = model.book.getExpirationDate() {
-            let stacked = isStacked
-            (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                     : AnyLayout(HStackLayout(alignment: .bottom, spacing: 10))) {
-                Text("Due \(expirationDate.monthDayYearString)")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.palaceSecondaryLabel)
-                if !stacked { Spacer() }
-                Text(LoanTimeRemaining(dueDate: expirationDate).displayText)
-                    .foregroundStyle(colorScheme == .dark ? Color.palaceSuccessLight : Color.palaceSuccessDark)
-            }
-            .palaceFont(size: 12)
-            .minimumScaleFactor(0.8)
-            .padding(.trailing)
+            Self.loanTermsRow(dueDate: expirationDate)
         }
+    }
+
+    /// The due date and the time left. At accessibility sizes the two lines
+    /// stack and wrap, so the full date stays readable at the largest size.
+    static func loanTermsRow(dueDate: Date) -> some View {
+        LoanStatusRow(
+            label: "Due \(dueDate.monthDayYearString)",
+            value: LoanTimeRemaining(dueDate: dueDate).displayText
+        )
+        .palaceFont(size: 12)
+        .minimumScaleFactor(0.8)
+        .padding(.trailing)
     }
 }

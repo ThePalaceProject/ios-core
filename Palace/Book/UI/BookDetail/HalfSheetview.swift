@@ -172,8 +172,8 @@ extension HalfSheetProvider {
 
 struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
     typealias DisplayStrings = Strings.BookDetailView
-    @Environment(\.colorScheme) var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appContainer) private var appContainer
 
     @ObservedObject var viewModel: ViewModel
@@ -193,6 +193,19 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
         self.bookRegistry = bookRegistry
     }
 
+    /// The sheet's heights. At accessibility text sizes the sheet opens at full
+    /// height, because the medium height cannot hold the wrapped loan lines.
+    static func detents(isManagingHold: Bool, isIpad: Bool, dynamicTypeSize: DynamicTypeSize) -> Set<PresentationDetent> {
+        if dynamicTypeSize.isAccessibilitySize {
+            return [.large]
+        }
+        // The Cancel Hold button needs more room than .medium provides.
+        if isManagingHold {
+            return [.medium, .large]
+        }
+        return [isIpad ? .height(540) : .medium]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: viewModel.isFullSize ? 20 : 10) {
 
@@ -200,6 +213,7 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
 
             Text(accountsManager.currentAccount?.name ?? "")
                 .font(.headline)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                 .accessibilityAddTraits(.isHeader)
 
             bookInfoView
@@ -272,12 +286,15 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
         }
         .padding([.horizontal, .top])
         .padding(.bottom, 40) // SQ-008: ensure Cancel Hold button clears the home indicator safe area
+        .scrollsAtAccessibilitySizes()
         .accessibleAnimation(.easeInOut(duration: 0.2), value: viewModel.bookState)
         .accessibleAnimation(.easeInOut(duration: 0.2), value: viewModel.buttonState)
         .accessibleAnimation(.easeInOut(duration: 0.15), value: viewModel.downloadProgress)
-        .presentationDetents(viewModel.isManagingHold
-            ? [.medium, .large]  // SQ-008: Cancel Hold button needs more room than .medium provides
-            : [UIDevice.current.isIpad ? .height(540) : .medium])
+        .presentationDetents(Self.detents(
+            isManagingHold: viewModel.isManagingHold,
+            isIpad: UIDevice.current.isIpad,
+            dynamicTypeSize: dynamicTypeSize
+        ))
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(viewModel.isProcessing(for: .returning))
         // Single .alert(item:): stacking two .alert modifiers on one view
@@ -436,12 +453,14 @@ private extension HalfSheetView {
                     Text(viewModel.book.title)
                         .font(.body)
                         .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                         .accessibilityFocused($isBookTitleFocused)
 
                     if let authors = viewModel.book.authors, !authors.isEmpty {
                         Text(authors)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                     }
                 }
                 Spacer()
@@ -510,14 +529,7 @@ private extension HalfSheetView {
     var borrowingInfoView: some View {
         if let timeRemaining = viewModel.book.loanTimeRemaining() {
             VStack(alignment: .leading) {
-                HStack {
-                    Text(DisplayStrings.borrowingFor)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(timeRemaining.displayText)
-                        .foregroundStyle(colorScheme == .dark ? Color.palaceSuccessLight : Color.palaceSuccessDark)
-                }
+                LoanStatusRow(label: DisplayStrings.borrowingFor, value: timeRemaining.displayText)
 
                 Divider()
                     .padding(.vertical, 8)
@@ -529,14 +541,7 @@ private extension HalfSheetView {
     var borrowedInfoView: some View {
         if let availableUntil = viewModel.book.getExpirationDate()?.monthDayYearString {
             VStack(alignment: .leading) {
-                HStack {
-                    Text(DisplayStrings.borrowedUntil)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(availableUntil)
-                        .foregroundStyle(colorScheme == .dark ? Color.palaceSuccessLight : Color.palaceSuccessDark)
-                }
+                LoanStatusRow(label: DisplayStrings.borrowedUntil, value: availableUntil)
 
                 Divider()
                     .padding(.vertical, 8)
@@ -548,18 +553,34 @@ private extension HalfSheetView {
     var returningInfoView: some View {
         if let expirationDate = viewModel.book.getExpirationDate() {
             VStack(alignment: .leading) {
-                HStack {
-                    Text("\(DisplayStrings.due) \(expirationDate.monthDayYearString)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(LoanTimeRemaining(dueDate: expirationDate).displayText)
-                        .foregroundStyle(colorScheme == .dark ? Color.palaceSuccessLight : Color.palaceSuccessDark)
-                }
+                LoanStatusRow(
+                    label: "\(DisplayStrings.due) \(expirationDate.monthDayYearString)",
+                    value: LoanTimeRemaining(dueDate: expirationDate).displayText
+                )
 
                 Divider()
                     .padding(.vertical, 8)
             }
         }
+    }
+}
+
+/// At accessibility text sizes the sheet's content can be taller than the
+/// screen, so it scrolls instead of being squeezed and cut off.
+struct ScrollsAtAccessibilitySizes: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            ScrollView { content }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func scrollsAtAccessibilitySizes() -> some View {
+        modifier(ScrollsAtAccessibilitySizes())
     }
 }
