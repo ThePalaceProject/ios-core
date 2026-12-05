@@ -283,7 +283,7 @@ def _audit_step(tmp_path, rc, reviewed):
     summary = tmp_path / "summary"
     summary.write_text("")
     env = {"PATH": f"{stub}:/usr/bin:/bin", "REVIEWED": reviewed, "GITHUB_STEP_SUMMARY": str(summary)}
-    return subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True).returncode
+    return subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True).returncode
 
 
 @pytest.mark.parametrize("rc,reviewed,expected", [

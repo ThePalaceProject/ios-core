@@ -84,9 +84,12 @@ jobs:
           REVIEWED: ${{ inputs.reviewed }}
         run: |
           set -uo pipefail
+          # The default shell runs with -e; `||` keeps a red audit from ending
+          # the step before the reviewed check below.
+          rc=0
           python3 scripts/ci-test-selection-audit.py audit --failures failures.json \
-            --selections selections --out audit.json | tee -a "$GITHUB_STEP_SUMMARY"
-          rc=${PIPESTATUS[0]}
+            --selections selections --out audit.json | tee -a "$GITHUB_STEP_SUMMARY" \
+            || rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ] && [ "$REVIEWED" = "true" ]; then
             echo "::notice::reviewed=true: the findings above are acknowledged; selection may run again"
             exit 0
