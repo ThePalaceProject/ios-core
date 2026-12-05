@@ -457,7 +457,7 @@ struct BookDetailView: View {
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: isExpanded || !descriptionOverflows ? 0 : 70)
+                        .frame(height: Self.descriptionFadeHeight(isExpanded: isExpanded, overflows: descriptionOverflows))
                     }
                 )
 
@@ -710,6 +710,12 @@ struct BookDetailView: View {
     /// its end faded and More offered; text that fits keeps full contrast.
     static func descriptionOverflows(contentHeight: CGFloat, collapsedHeight: CGFloat) -> Bool {
         contentHeight > collapsedHeight
+    }
+
+    /// Height of the fade over the bottom of the description: only a collapsed
+    /// description that overflows is faded.
+    static func descriptionFadeHeight(isExpanded: Bool, overflows: Bool) -> CGFloat {
+        isExpanded || !overflows ? 0 : 70
     }
 
     /// The web URL an INFORMATION value should link to, or `nil` when the value

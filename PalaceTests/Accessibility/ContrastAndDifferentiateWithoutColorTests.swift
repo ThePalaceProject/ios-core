@@ -118,6 +118,15 @@ final class ContrastAndDifferentiateWithoutColorTests: XCTestCase {
         XCTAssertTrue(BookDetailView.descriptionOverflows(contentHeight: 151, collapsedHeight: 150))
     }
 
+    /// Every state of the collapsed description: only collapsed text that
+    /// overflows is faded; expanded or fitting text is drawn at full contrast.
+    func testDescriptionFadeHeight_FadesOnlyCollapsedOverflowingText() {
+        XCTAssertEqual(BookDetailView.descriptionFadeHeight(isExpanded: false, overflows: true), 70)
+        XCTAssertEqual(BookDetailView.descriptionFadeHeight(isExpanded: false, overflows: false), 0)
+        XCTAssertEqual(BookDetailView.descriptionFadeHeight(isExpanded: true, overflows: true), 0)
+        XCTAssertEqual(BookDetailView.descriptionFadeHeight(isExpanded: true, overflows: false), 0)
+    }
+
     // MARK: - Color assets
 
     /// Secondary text keeps 4.5:1 on the plain and grouped backgrounds in every
