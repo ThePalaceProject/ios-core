@@ -73,70 +73,6 @@
   ],
   "findings": [
     {
-      "description": "Contrast failed",
-      "element": "<date>",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "A Field Guide to Quiet Harbors",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "English",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "June Calloway",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "LANGUAGE",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "PUBLISHED",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "bookDetail.author",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "ePub",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "contrast"
-    },
-    {
       "description": "Dynamic Type font sizes are partially unsupported",
       "element": "Back",
       "elementType": "staticText",
@@ -146,51 +82,11 @@
     },
     {
       "description": "Text clipped",
-      "element": "A Field Guide to Quiet Harbors",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "textClipped"
-    },
-    {
-      "description": "Text clipped",
       "element": "INFORMATION",
       "elementType": "staticText",
       "screen": "book_detail",
       "textSize": "default",
       "type": "textClipped"
-    },
-    {
-      "description": "Text clipped",
-      "element": "June Calloway",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "textClipped"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "A Field Guide to Quiet Harbors",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "largest",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "A short open-licence book written for the Palace UI journeys.",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "largest",
-      "type": "contrast"
-    },
-    {
-      "description": "Contrast failed",
-      "element": "June Calloway",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "largest",
-      "type": "contrast"
     },
     {
       "description": "Dynamic Type font sizes are partially unsupported",
@@ -281,10 +177,17 @@
   "version": 1,
   "volatile": [
     {
-      "element": "Borrow|bookDetail.getButton",
-      "reason": "The get button (Borrow label, or its bookDetail.getButton identifier) showed in 1 of 3 runs; it is still settling into its borrowed state when the audit runs.",
+      "element": "ePub|LANGUAGE|English|PUBLISHED|<date>|<none>",
+      "reason": "INFORMATION rows behind the tab bar at the first screenful; label on white when scrolled into view. The audit often cannot read these elements back, so they also show as <none> (5 per pass in CI and locally).",
       "screen": "book_detail",
       "textSize": "default",
+      "type": "contrast"
+    },
+    {
+      "element": "DESCRIPTION",
+      "reason": "At the largest text size the DESCRIPTION heading sits behind the tab bar at the first screenful (3 of 3 passes in CI and locally); label on white when scrolled into view.",
+      "screen": "book_detail",
+      "textSize": "largest",
       "type": "contrast"
     },
     {
@@ -302,8 +205,8 @@
       "type": "contrast"
     },
     {
-      "element": "[0-9]+ days?",
-      "reason": "The loan's time-left label sits behind the tab bar when the audit runs, so whether it is audited depends on the scroll position; its text also changes every day.",
+      "element": "[0-9]+ days?|Due .*",
+      "reason": "The loan's time-left label and due-date line sit behind the tab bar when the audit runs, so whether they are audited depends on the scroll position; their text also changes every day.",
       "screen": "my_books",
       "type": "contrast"
     }
