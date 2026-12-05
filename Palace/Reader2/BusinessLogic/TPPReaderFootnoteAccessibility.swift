@@ -99,6 +99,14 @@ enum TPPReaderFootnoteAccessibility {
   ///    `"chapter"`) alongside `role="doc-noteref"` must still classify as a
   ///    reference.
   ///
+  /// A reference that draws text with `::before` / `::after` (the DAISY test
+  /// books put square brackets around the number this way) is read by
+  /// VoiceOver piece by piece, and its `aria-label` is not spoken. The script
+  /// re-declares each such pseudo-element's `content` with an empty
+  /// alternative text (`content: "[" / ""`), so the brackets still draw and
+  /// VoiceOver reads the label. A linked stylesheet can load after the script
+  /// runs at the end of parsing, so this step runs again on `load`.
+  ///
   /// Returns the element count it labelled (for logging / verification).
   static func annotationJavaScript() -> String {
     // Localized label templates passed into the DOM so wording stays centralized.
@@ -110,8 +118,39 @@ enum TPPReaderFootnoteAccessibility {
     (function() {
       var NUMBERED = \(numbered), GENERIC = \(generic), NOTE = \(note), BACKLINK = \(backlink);
       \(roleOfJavaScript)
+      var GENERATED = 'data-pp-noteref-generated';
+      function generatedContentStyle() {
+        var style = document.querySelector('style[' + GENERATED + '-style]');
+        if (!style) {
+          style = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
+          style.setAttribute(GENERATED + '-style', '');
+          document.documentElement.appendChild(style);
+        }
+        return style;
+      }
+      function quietGeneratedContent(ref) {
+        var els = [ref].concat(Array.prototype.slice.call(ref.getElementsByTagName('*')));
+        for (var e = 0; e < els.length; e++) {
+          var el = els[e];
+          if (el.hasAttribute(GENERATED)) continue;
+          var rules = [];
+          ['::before', '::after'].forEach(function(pseudo) {
+            var content = getComputedStyle(el, pseudo).content;
+            if (content && content !== 'none' && content !== 'normal') {
+              rules.push(pseudo + ' { content: ' + content + ' / "" !important; }');
+            }
+          });
+          if (!rules.length) continue;
+          var key = String(document.querySelectorAll('[' + GENERATED + ']').length + 1);
+          el.setAttribute(GENERATED, key);
+          var style = generatedContentStyle();
+          for (var k = 0; k < rules.length; k++) {
+            style.appendChild(document.createTextNode('[' + GENERATED + '="' + key + '"]' + rules[k]));
+          }
+        }
+      }
       var nodes = document.querySelectorAll('*');
-      var n = 0;
+      var n = 0, refs = [];
       for (var i = 0; i < nodes.length; i++) {
         var el = nodes[i], r = roleOf(el);
         if (!r) continue;
@@ -119,6 +158,7 @@ enum TPPReaderFootnoteAccessibility {
         if (r === 'reference') {
           var marker = (el.textContent || '').trim();
           label = marker ? NUMBERED.replace('%@', marker) : GENERIC;
+          refs.push(el);
         } else if (r === 'note') {
           label = NOTE;
         } else {
@@ -127,6 +167,9 @@ enum TPPReaderFootnoteAccessibility {
         el.setAttribute('aria-label', label);
         n++;
       }
+      function quietAll() { for (var q = 0; q < refs.length; q++) quietGeneratedContent(refs[q]); }
+      quietAll();
+      if (document.readyState !== 'complete') window.addEventListener('load', quietAll);
       return n;
     })()
     """

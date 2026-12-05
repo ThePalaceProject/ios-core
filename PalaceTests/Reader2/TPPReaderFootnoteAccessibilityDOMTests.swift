@@ -197,6 +197,8 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
   /// `aria-label` probes.
   private func loadAndAnnotate(
     mimeType: String,
+    fixture: String = TPPReaderFootnoteAccessibilityDOMTests.fixture,
+    footnoteElements: Int = 8,
     bound: Duration = TPPReaderFootnoteAccessibilityDOMTests.loadBound,
     file: StaticString = #filePath,
     line: UInt = #line
@@ -205,7 +207,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     let waiter = LoadWaiter()
     webView.navigationDelegate = waiter
     defer { webView.navigationDelegate = nil }
-    let data = Data(Self.fixture.utf8)
+    let data = Data(fixture.utf8)
     webView.load(data,
                  mimeType: mimeType,
                  characterEncodingName: "utf-8",
@@ -231,7 +233,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     // The fixture must have parsed, or a "0 labelled" result below would be
     // meaningless rather than a finding.
     let truth = try await evalInt(webView, Self.groundTruthJS)
-    XCTAssertEqual(truth, 8,
+    XCTAssertEqual(truth, footnoteElements,
                    "fixture did not parse as \(mimeType) — 0 labels would be vacuous, not a defect",
                    file: file, line: line)
 
@@ -359,6 +361,182 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(ref, "Footnote 1", "a rebuilt web view read the reference as a plain link")
     let back = try await label(webView, "a[href='#r1']")
     XCTAssertEqual(back, "Back to reference")
+  }
+
+  // MARK: - Generated content inside a reference
+
+  /// Shaped like the DAISY reading-420 book: its stylesheet draws square
+  /// brackets around the reference number with ::before and ::after. Adds a
+  /// reference that carries the brackets itself, one with no generated content,
+  /// and an ordinary link with generated content.
+  private static let bracketFixture = """
+  <?xml version="1.0" encoding="UTF-8"?>
+  <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+  <head><title>Brackets</title><meta charset="utf-8"/>
+  <style>
+  a[role=doc-noteref] sup:before { content: '['; }
+  a[role=doc-noteref] sup:after { content: ']'; }
+  a.self::before { content: '('; }
+  a.self::after { content: ')'; }
+  a.plain::before { content: '>'; }
+  </style></head>
+  <body>
+  <p id="r1">Horses.<a id="ref1" href="#n1" role="doc-noteref" epub:type="noteref"><sup>1</sup></a></p>
+  <p>Brackets on the link.<a id="ref2" class="self" href="#n2" epub:type="noteref">2</a></p>
+  <p>No generated content.<a id="ref3" href="#n3" epub:type="noteref"><sup>3</sup></a></p>
+  <p>An ordinary link.<a id="plain" class="plain" href="#n1">more</a></p>
+  <aside id="n1" epub:type="footnote"><p>One.</p></aside>
+  <aside id="n2" epub:type="footnote"><p>Two.</p></aside>
+  <aside id="n3" epub:type="footnote"><p>Three.</p></aside>
+  </body>
+  </html>
+  """
+
+  /// The computed `content` of a pseudo-element of the first element matching
+  /// `selector`. An empty alternative after the slash keeps it out of the
+  /// accessibility tree while the text still draws.
+  private func generatedContent(_ webView: WKWebView, _ selector: String, _ pseudo: String) async throws -> String {
+    let js = """
+    (function() {
+      var el = document.querySelector(\(Self.jsQuoted(selector)));
+      if (!el) { return "<<no such element>>"; }
+      return getComputedStyle(el, \(Self.jsQuoted(pseudo))).content;
+    })()
+    """
+    return (try await webView.evaluateJavaScript(js) as? String) ?? "<<not a string>>"
+  }
+
+  /// VoiceOver reads generated text inside a reference piece by piece ("[",
+  /// "1", "]") and skips its aria-label. Empty alternative text keeps the
+  /// brackets on screen and lets the label be spoken.
+  func testAnnotate_referenceWithGeneratedBrackets_givesThemEmptyAlternativeText() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml",
+                                                 fixture: Self.bracketFixture,
+                                                 footnoteElements: 6)
+
+    let before = try await generatedContent(webView, "#ref1 sup", "::before")
+    XCTAssertEqual(before, "\"[\" / \"\"")
+    let after = try await generatedContent(webView, "#ref1 sup", "::after")
+    XCTAssertEqual(after, "\"]\" / \"\"")
+    let ref = try await label(webView, "#ref1")
+    XCTAssertEqual(ref, "Footnote 1")
+  }
+
+  /// Generated content on the reference link itself, not on a child.
+  func testAnnotate_generatedContentOnTheReferenceItself_getsEmptyAlternativeText() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml",
+                                                 fixture: Self.bracketFixture,
+                                                 footnoteElements: 6)
+
+    let before = try await generatedContent(webView, "#ref2", "::before")
+    XCTAssertEqual(before, "\"(\" / \"\"")
+    let after = try await generatedContent(webView, "#ref2", "::after")
+    XCTAssertEqual(after, "\")\" / \"\"")
+  }
+
+  /// Only references change: an ordinary link keeps its generated content as
+  /// spoken text, and a reference without generated content is left as it was.
+  func testAnnotate_generatedContentOutsideReferences_isLeftAsItWas() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml",
+                                                 fixture: Self.bracketFixture,
+                                                 footnoteElements: 6)
+
+    let plain = try await generatedContent(webView, "#plain", "::before")
+    XCTAssertEqual(plain, "\">\"")
+    let marked = try await evalInt(webView, "document.querySelectorAll('[data-pp-noteref-generated]').length")
+    XCTAssertEqual(marked, 2, "only #ref1's sup and #ref2 draw generated content")
+    let untouched = try await evalInt(webView, "document.querySelectorAll('#ref3 [data-pp-noteref-generated], #ref3[data-pp-noteref-generated]').length")
+    XCTAssertEqual(untouched, 0)
+  }
+
+  /// Re-running the script keeps one rule per pseudo-element: the second run
+  /// reads the already-quiet value and must not nest a second alternative.
+  func testAnnotate_generatedBrackets_rerunKeepsOneEmptyAlternative() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml",
+                                                 fixture: Self.bracketFixture,
+                                                 footnoteElements: 6)
+
+    _ = try await evalInt(webView, FA.annotationJavaScript())
+
+    let before = try await generatedContent(webView, "#ref1 sup", "::before")
+    XCTAssertEqual(before, "\"[\" / \"\"")
+    let rules = try await evalInt(webView, "document.querySelector('style[data-pp-noteref-generated-style]').sheet.cssRules.length")
+    XCTAssertEqual(rules, 4, "two pseudo-elements on #ref1's sup and two on #ref2")
+  }
+
+  /// Serves a chapter whose stylesheet arrives after the document is parsed,
+  /// the way a book's linked CSS can load after the user script runs.
+  @MainActor
+  final class LateStylesheetHandler: NSObject, WKURLSchemeHandler {
+    static let scheme = "pp-footnote-test"
+    let document: String
+    let stylesheet: String
+    let delay: Duration
+
+    init(document: String, stylesheet: String, delay: Duration) {
+      self.document = document
+      self.stylesheet = stylesheet
+      self.delay = delay
+    }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+      guard let url = task.request.url else { return }
+      let isCSS = url.pathExtension == "css"
+      let body = Data((isCSS ? stylesheet : document).utf8)
+      let mime = isCSS ? "text/css" : "application/xhtml+xml"
+      let respond = {
+        task.didReceive(URLResponse(url: url, mimeType: mime, expectedContentLength: body.count, textEncodingName: "utf-8"))
+        task.didReceive(body)
+        task.didFinish()
+      }
+      guard isCSS else { respond(); return }
+      let delay = delay
+      Task { @MainActor in
+        try? await Task.sleep(for: delay)
+        respond()
+      }
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+  }
+
+  /// A linked stylesheet can finish loading after the user script has run at
+  /// the end of parsing. The brackets it draws must still get empty
+  /// alternative text once the page has loaded.
+  func testUserScript_stylesheetLoadedAfterTheScript_stillQuietsGeneratedBrackets() async throws {
+    let document = Self.bracketFixture
+      .replacingOccurrences(of: #"<style>"#, with: #"<link rel="stylesheet" type="text/css" href="late.css"/><style>"#)
+      .replacingOccurrences(of: "a[role=doc-noteref] sup:before { content: '['; }\n", with: "")
+      .replacingOccurrences(of: "a[role=doc-noteref] sup:after { content: ']'; }\n", with: "")
+    let handler = LateStylesheetHandler(
+      document: document,
+      stylesheet: "a[role=doc-noteref] sup:before { content: '['; }\na[role=doc-noteref] sup:after { content: ']'; }\n",
+      delay: .milliseconds(500))
+    let configuration = WKWebViewConfiguration()
+    configuration.setURLSchemeHandler(handler, forURLScheme: LateStylesheetHandler.scheme)
+    configuration.userContentController.addUserScript(FA.userScript())
+    let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: configuration)
+    let waiter = LoadWaiter()
+    webView.navigationDelegate = waiter
+    defer {
+      webView.stopLoading()
+      webView.navigationDelegate = nil
+    }
+
+    webView.load(URLRequest(url: URL(string: "\(LateStylesheetHandler.scheme)://book/chapter.xhtml")!))
+
+    let outcome = await waiter.awaitLoad(within: Self.loadBound)
+    switch outcome {
+    case .finished:
+      break
+    case .failed:
+      XCTFail("fixture load failed")
+      return
+    case .notFinished, .webContentProcessTerminated:
+      throw XCTSkip("WebContent load ended as \(outcome); runner, not a labelling result")
+    }
+    let before = try await generatedContent(webView, "#ref1 sup", "::before")
+    XCTAssertEqual(before, "\"[\" / \"\"", "brackets from a late stylesheet are still read piece by piece")
   }
 
   // MARK: - Focus after following a link
