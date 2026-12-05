@@ -11,7 +11,10 @@ when tests WERE required, a re-run that cannot replace its own artifacts.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -62,14 +65,43 @@ def _changes_step(name):
     return found[0]
 
 
-SELECTOR_ON = ("github.event_name == 'pull_request' && (vars.CI_TEST_SELECTION == 'package' "
-               "|| vars.CI_TEST_SELECTION == 'impact')")
+SELECTOR_ON = ("github.event_name == 'pull_request' && (env.SELECTION_SWITCH == 'package' "
+               "|| env.SELECTION_SWITCH == 'impact')")
+
+
+def test_the_switch_defaults_to_impact_and_every_step_reads_it_from_the_job():
+    """Unset, the repository variable selects at `impact`; `off` stays the kill switch."""
+    job = JOBS["changes"]
+    assert job["env"]["SELECTION_SWITCH"] == "${{ vars.CI_TEST_SELECTION || 'impact' }}"
+    assert "vars.CI_TEST_SELECTION" not in yaml.safe_dump(job["steps"])
+
+
+def test_the_decide_step_runs_full_when_the_switch_is_off(tmp_path):
+    step = next(s for s in _steps("changes") if s.get("id") == "decide")
+    (tmp_path / "scripts").symlink_to(REPO / "scripts")
+    (tmp_path / "changed.txt").write_text("Palace/Packages/PalaceBookModel/Sources/X.swift\n")
+    (tmp_path / "labels.txt").write_text("")
+    (tmp_path / "selection").mkdir()
+    (tmp_path / "selection/proposal-impact.json").write_text(json.dumps(
+        {"stage": "impact", "mode": "selected", "classes": {"PalaceTests/TPPBookTests": "x"},
+         "reasons": ["x"]}))
+    for name in ("out", "summary"):
+        (tmp_path / name).write_text("")
+    base = {**os.environ, "GITHUB_OUTPUT": str(tmp_path / "out"),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"), "EVENT": "pull_request",
+            "BASE_REF": "develop", "HEAD_REF": "fix/x"}
+    modes = {}
+    for switch in ("off", "impact"):
+        subprocess.run(["bash", "-c", step["run"]], cwd=tmp_path, check=True, capture_output=True,
+                       env={**base, "SWITCH": switch})
+        modes[switch] = json.loads((tmp_path / "selection/selection.json").read_text())["mode"]
+    assert modes == {"off": "full", "impact": "selected"}
 
 
 def test_changes_job_reads_the_switch_the_labels_and_the_base():
     step = next(s for s in _steps("changes") if s.get("id") == "decide")
     env = step["env"]
-    assert env["SWITCH"] == "${{ vars.CI_TEST_SELECTION }}"
+    assert env["SWITCH"] == "${{ env.SELECTION_SWITCH }}"
     assert env["BASE_REF"] == "${{ github.base_ref }}" and env["HEAD_REF"] == "${{ github.head_ref }}"
     assert env["EVENT"] == "${{ github.event_name }}"
     run = step["run"]
@@ -311,7 +343,7 @@ def test_the_impact_stage_fetches_the_coverage_map_and_its_distance_from_the_bas
     leave the flag off, so an app change runs the full suite."""
     fetch = _changes_step("Fetch the coverage map")
     assert fetch["if"] == ("${{ github.event_name == 'pull_request' && "
-                           "vars.CI_TEST_SELECTION == 'impact' }}")
+                           "env.SELECTION_SWITCH == 'impact' }}")
     assert fetch["continue-on-error"] is True
     run = fetch["run"]
     # Only a completed dispatched run on develop in this repository, newest first.
