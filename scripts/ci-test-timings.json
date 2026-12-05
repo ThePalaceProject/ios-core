@@ -1358,8 +1358,8 @@
   "iPadOnMacRMSDKGuardTests": 0.015
  },
  "extras": {
-  "packages": 280.0,
-  "streaming-on": 840.0
+  "packages": 330.0,
+  "streaming-on": 480.0
  },
  "runs": [
   46464747448,
@@ -1399,5 +1399,5 @@
   43115613973,
   43085798745
  ],
- "serial_launch_seconds": 250.0
+ "serial_launch_seconds": 60.0
 }

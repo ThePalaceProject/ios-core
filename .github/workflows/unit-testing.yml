@@ -538,17 +538,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Start the boot now so it runs while the submodule and the test products
-      # download; the shard script then waits for it to finish (`simctl
-      # bootstatus -b`). The first boot of a runner's simulator took 102-127 s
-      # before the first pass could start (run 47399757979). Best effort: the
-      # shard script boots the device itself when this did not.
-      - name: Start booting the simulator
-        continue-on-error: true
-        run: |
-          SIMULATOR_ID=$(python3 scripts/reference_toolchain.py select-sim --profile reference)
-          xcrun simctl boot "$SIMULATOR_ID" || echo "::warning::simctl boot $SIMULATOR_ID failed; the shard script boots it"
-
       # BookmarkSpecConformanceTests reads the mobile-specs corpus from the
       # checkout through #filePath, so the one submodule the tests read has to
       # be here. It is public; .gitmodules names it by SSH, which this job has
