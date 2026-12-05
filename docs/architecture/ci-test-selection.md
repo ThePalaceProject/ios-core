@@ -30,7 +30,10 @@ off.
 
 The estimate for a selected run is the class seconds from
 `scripts/ci-test-timings.json` plus 0.24 s per test (the measured gap between
-tests in the main pass) plus the extra legs. A shard with no class would run
+tests in the main pass) plus the extra legs. The planner balances the shards
+on the same wall-time weight, for full and selected runs alike: each class
+weighs its class seconds plus 0.24 s per test, and each extra leg weighs its
+measured wall time (`extras` in the timings file). A shard with no class would run
 xcodebuild with no `-only-testing` filter, which runs the whole bundle, so the
 planner uses fewer shards rather than plan an empty one.
 

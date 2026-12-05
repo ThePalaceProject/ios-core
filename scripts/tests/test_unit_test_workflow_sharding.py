@@ -425,3 +425,10 @@ def test_the_coverage_map_job_cannot_turn_the_nightly_red():
     assert upload["id"] == "upload_map" and upload["continue-on-error"] is True
     assert "GITHUB_STEP_SUMMARY" in last["run"] and "::warning" in last["run"]
     assert "coverage-map" not in JOBS["build-and-test"]["needs"]
+
+
+def test_the_shard_step_runs_one_worker_so_the_main_pass_needs_no_clone():
+    """ci-run-test-shard.sh runs the main pass on the warmed template only when it
+    is given one worker; a larger default brings back the clone's start-up."""
+    step = next(s for s in _steps("test") if s.get("name") == "Run test shard")
+    assert step["env"]["CI_TEST_WORKERS"] == "${{ github.event.inputs.workers || '1' }}"

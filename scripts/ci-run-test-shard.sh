@@ -41,7 +41,9 @@
 #     SIGKILL, and no pass starts after it (see the watchdog).
 #   * The budget does not interrupt a pass that has logged its last suite and
 #     is only saving its results (see the watchdog).
-#   * The simulator template is booted before xcodebuild clones it.
+#   * The simulator template is booted before the first pass. With one worker
+#     (the workflow's setting) every pass runs on it; with more, xcodebuild
+#     clones it.
 #
 # Why not xcode-test-optimized.sh: it builds and tests in one `xcodebuild test`
 # and cannot run against prebuilt products or a class subset.
@@ -95,6 +97,17 @@ if [ ! -x "$PERL" ]; then
 fi
 WORKERS="${CI_TEST_WORKERS:-2}"
 echo "Shard $SHARD on simulator $SIMULATOR_ID, $WORKERS parallel worker(s)"
+# The main pass's flags. With one worker it runs on the warmed template itself,
+# with parallel testing off. Parallel testing with one worker still clones the
+# template: xcodebuild shuts the warmed device down to copy it, the clone pays
+# its own start-up, and the serial pass after it boots the template again (run
+# 47399757979: 4.4 min on average from xcodebuild start to the first test in
+# a cloned pass, against 3.1 min in a pass on the template).
+if [ "$WORKERS" -gt 1 ]; then
+    MAIN_PASS_ARGS=(-parallel-testing-enabled YES -maximum-parallel-testing-workers "$WORKERS")
+else
+    MAIN_PASS_ARGS=(-parallel-testing-enabled NO)
+fi
 
 bounded() {  # $1 = seconds, rest = command. `timeout` is coreutils; macOS has
              # it as gtimeout from brew, and the runner image may have neither.
@@ -105,22 +118,23 @@ bounded() {  # $1 = seconds, rest = command. `timeout` is coreutils; macOS has
     fi
 }
 
-# Warm the template before xcodebuild clones it. Each parallel clone is a whole
-# simulated device, and xcodebuild cold-boots it with a 60 s allowance the
-# 3-CPU runner has missed: "Failed to prepare device 'Clone 2 of iPhone 16 Pro'
-# for impending launch. (Underlying Error: Timed out trying to boot simulator
-# after waiting 60.00s.)", and three runs where a runner "hung before
-# establishing connection". A clone of a booted template inherits a warm
-# runtime and an already-running simulator service, so the boot the clone has
-# to do itself is the short one. Best effort: a template that will not boot
-# still runs the shard, because xcodebuild boots its own clones either way.
+# Warm the template before the first pass. With one worker every pass runs on
+# it, so this boot is the shard's only one. With more workers xcodebuild clones
+# it, and each clone is a whole simulated device that xcodebuild cold-boots
+# with a 60 s allowance the 3-CPU runner has missed: "Failed to prepare device
+# 'Clone 2 of iPhone 16 Pro' for impending launch. (Underlying Error: Timed out
+# trying to boot simulator after waiting 60.00s.)", and three runs where a
+# runner "hung before establishing connection". A clone of a booted template
+# inherits a warm runtime, so its own boot is the short one. Best effort: a
+# template that will not boot still runs the shard, because xcodebuild boots
+# its destination (or its clones) itself.
 SIM_WARM_SECONDS="${SIM_WARM_SECONDS:-180}"
 echo "Shard $SHARD: warming simulator $SIMULATOR_ID (up to ${SIM_WARM_SECONDS}s)"
 mark warmup_start
 if bounded "$SIM_WARM_SECONDS" xcrun simctl bootstatus "$SIMULATOR_ID" -b; then
     echo "Shard $SHARD: simulator $SIMULATOR_ID is booted"
 else
-    echo "::warning title=Simulator warm-up did not finish::shard $SHARD: 'simctl bootstatus -b' on $SIMULATOR_ID did not report a booted device within ${SIM_WARM_SECONDS}s. Continuing, because xcodebuild boots its own clones; a clone boot timeout later in this log is the thing this was meant to avoid."
+    echo "::warning title=Simulator warm-up did not finish::shard $SHARD: 'simctl bootstatus -b' on $SIMULATOR_ID did not report a booted device within ${SIM_WARM_SECONDS}s. Continuing, because xcodebuild boots the device itself; a boot timeout later in this log is the thing this was meant to avoid."
 fi
 mark warmup_end
 
@@ -193,10 +207,14 @@ phase_fits() {  # $1 = seconds the phase needs, $2 = what it is -> 0 when it fit
 #
 # At the budget it interrupts the pass that is running, unless that pass has
 # already logged its last test suite ("Test Suite 'Selected tests' passed|failed",
-# which only a serial pass prints): it is saving its bundle and coverage, and an
-# interrupt then sets aside a pass whose every test ran (#1922: 11 s after the
-# line; #1918: 17 s). Such a pass gets up to SHARD_FINISH_GRACE_SECONDS to end on
-# its own. A pass with no such line is interrupted at the budget as before.
+# which only a pass with parallel testing off prints): it is saving its bundle
+# and coverage, and an interrupt then sets aside a pass whose every test ran
+# (#1922: 11 s after the line; #1918: 17 s). Such a pass gets up to
+# SHARD_FINISH_GRACE_SECONDS to end on its own. With one worker the main pass
+# has parallel testing off too, and it runs two test bundles; if the line comes
+# once per bundle, a pass still running its second bundle can get this grace
+# as well, which the hard stop below still bounds. A pass with no such line is
+# interrupted at the budget as before.
 #
 # At the hard stop it ends whatever xcodebuild still runs: SIGINT, then SIGTERM,
 # then SIGKILL, each only if one is still alive. On #1923 shard 2, xcodebuild
@@ -609,10 +627,7 @@ set_aside_if_interrupted() {  # $1 = bundle, $2 = log, $3 = 1 if interrupted, $4
 PASS_LOG=""
 PARALLEL_EXIT=0
 if [ ${#PARALLEL_ARGS[@]} -gt 0 ]; then
-    run_pass "$OUT/parallel.xcresult" retry \
-        -parallel-testing-enabled YES \
-        -maximum-parallel-testing-workers "$WORKERS" \
-        "${PARALLEL_ARGS[@]}"
+    run_pass "$OUT/parallel.xcresult" retry "${MAIN_PASS_ARGS[@]}" "${PARALLEL_ARGS[@]}"
     PARALLEL_EXIT=$PASS_EXIT
     echo "Parallel pass exit code: $PARALLEL_EXIT"
     [ -d "$OUT/parallel.xcresult" ] || { echo "🔴 ERROR: parallel pass wrote no result bundle"; exit 1; }
@@ -715,10 +730,7 @@ if [ "$LOST_COUNT" -gt 0 ] && [ "$RELAUNCH_SKIPPED" -eq 0 ]; then
     RELAUNCH_INTERRUPTED=0
     RELAUNCH_BUNDLES=()
     if [ ${#LOST_PARALLEL[@]} -gt 0 ]; then
-        run_pass "$OUT/relaunch-parallel.xcresult" retry \
-            -parallel-testing-enabled YES \
-            -maximum-parallel-testing-workers "$WORKERS" \
-            "${LOST_PARALLEL[@]}"
+        run_pass "$OUT/relaunch-parallel.xcresult" retry "${MAIN_PASS_ARGS[@]}" "${LOST_PARALLEL[@]}"
         e=$PASS_EXIT
         if [ "$e" -ne 0 ]; then RELAUNCH_EXIT=$e; fi
         if [ "$PASS_INTERRUPTED" -eq 1 ]; then RELAUNCH_INTERRUPTED=1; fi
