@@ -402,18 +402,9 @@ private extension HalfSheetView {
     var progressIndicator: some View {
         switch progressCue {
         case .borrowing:
-            HStack(spacing: 8) {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle())
-                    .controlSize(.small)
-                Text(Strings.BookDetailView.borrowingInProgress)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            }
-            .frame(height: 6)
-            .accessibilityIdentifier(AccessibilityID.BookDetail.borrowingProgress)
-            .accessibilityLabel(Strings.BookDetailView.borrowingInProgress)
+            BorrowingProgressRow()
+                .accessibilityIdentifier(AccessibilityID.BookDetail.borrowingProgress)
+                .accessibilityLabel(Strings.BookDetailView.borrowingInProgress)
         case .downloading:
             ProgressView(value: viewModel.downloadProgress, total: 1.0)
                 .progressViewStyle(LinearProgressViewStyle())
@@ -562,6 +553,29 @@ private extension HalfSheetView {
                     .padding(.vertical, 8)
             }
         }
+    }
+}
+
+/// A spinner and "Borrowing…" while a borrow request is in flight. Below
+/// accessibility sizes it keeps the 6-point slot the other progress cues use;
+/// at accessibility sizes it takes the height of its text so it does not draw
+/// over the next row.
+struct BorrowingProgressRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let grows = dynamicTypeSize.isAccessibilitySize
+        HStack(spacing: 8) {
+            ProgressView()
+                .progressViewStyle(CircularProgressViewStyle())
+                .controlSize(.small)
+            Text(Strings.BookDetailView.borrowingInProgress)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: grows)
+            Spacer(minLength: 0)
+        }
+        .frame(height: grows ? nil : 6)
     }
 }
 

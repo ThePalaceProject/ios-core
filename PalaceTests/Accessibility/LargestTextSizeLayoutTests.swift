@@ -217,6 +217,22 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertEqual(standard.height, 2000, accuracy: 0.5, "content scrolls at the default size")
     }
 
+    /// The borrow sheet's "Borrowing…" line takes the height of its text at the largest size,
+    /// so it does not draw over the next row.
+    func testBorrowingProgressRow_AtLargestTextSize_TakesTheHeightOfItsText() {
+        let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: largestTraits)
+        let needed = wrappedHeight(Strings.BookDetailView.borrowingInProgress, font: font, width: phoneContentWidth)
+
+        let squeezed = squeezedHeight(of: BorrowingProgressRow(), at: .accessibility5)
+
+        XCTAssertGreaterThanOrEqual(squeezed, needed * 0.9, "the Borrowing line is shorter than its text")
+    }
+
+    /// At the default size the "Borrowing…" line keeps the 6-point slot shared with the other progress cues.
+    func testBorrowingProgressRow_AtDefaultTextSize_KeepsTheProgressSlotHeight() {
+        XCTAssertEqual(fittingSize(of: BorrowingProgressRow(), at: .large).height, 6, accuracy: 0.5)
+    }
+
     /// The borrow sheet opens at full height at accessibility sizes and keeps its usual heights otherwise.
     func testBorrowSheetDetents_AtAccessibilitySizes_AreFullHeight() {
         typealias Sheet = HalfSheetView<BookCellModel>
