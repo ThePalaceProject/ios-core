@@ -286,6 +286,9 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
         }
         .padding([.horizontal, .top])
         .padding(.bottom, 40) // SQ-008: ensure Cancel Hold button clears the home indicator safe area
+        // Set inside the scroll view: on the outside it would name only the
+        // scroll view at accessibility sizes, and the sheet's texts would lose it.
+        .accessibilityIdentifier(AccessibilityID.BookDetail.halfSheet)
         .scrollsAtAccessibilitySizes()
         .accessibleAnimation(.easeInOut(duration: 0.2), value: viewModel.bookState)
         .accessibleAnimation(.easeInOut(duration: 0.2), value: viewModel.buttonState)
@@ -336,7 +339,6 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
                 )
             }
         }
-        .accessibilityIdentifier(AccessibilityID.BookDetail.halfSheet)
         .onAppear {
             originalState = bookRegistry.state(for: viewModel.book.identifier)
             appContainer.accessibilityAnnouncer.notifyScreenTransition()
