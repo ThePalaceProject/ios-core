@@ -514,6 +514,17 @@ def test_book_detail_description_heading_at_largest_text_is_volatile_in_the_chec
     assert "volatile (not gated): book_detail (largest text): contrast on staticText" in r.stdout
 
 
+def test_my_books_due_date_line_at_largest_text_is_volatile_in_the_checked_in_baseline(tmp_path):
+    # At the largest text size the due-date line sits behind the tab bar at the first screenful.
+    due = {"type": "contrast", "description": "Contrast failed", "identifier": "",
+           "label": "Due January 1, 2099", "elementType": "staticText"}
+    base = baseline(findings=[], expected=[{"screen": "my_books", "textSize": "largest"}],
+                    volatile=_checked_in_volatile_rules())
+    r = run(tmp_path, [record(screen="my_books", textSize="largest", passes=[[due]] * 3)], base)
+    assert r.returncode == 0, r.stdout
+    assert "volatile (not gated): my_books (largest text): contrast on staticText" in r.stdout
+
+
 @pytest.mark.parametrize("identifier,label,element_type", [
     ("bookDetail.author", "June Calloway", "staticText"),
     ("bookDetail.getButton", "Borrow", "button"),

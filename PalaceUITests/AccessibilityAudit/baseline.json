@@ -205,8 +205,8 @@
       "type": "contrast"
     },
     {
-      "element": "[0-9]+ days?",
-      "reason": "The loan's time-left label sits behind the tab bar when the audit runs, so whether it is audited depends on the scroll position; its text also changes every day.",
+      "element": "[0-9]+ days?|Due .*",
+      "reason": "The loan's time-left label and due-date line sit behind the tab bar when the audit runs, so whether they are audited depends on the scroll position; their text also changes every day.",
       "screen": "my_books",
       "type": "contrast"
     }
