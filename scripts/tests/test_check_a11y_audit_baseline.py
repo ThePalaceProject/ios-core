@@ -525,6 +525,16 @@ def test_my_books_due_date_line_at_largest_text_is_volatile_in_the_checked_in_ba
     assert "volatile (not gated): my_books (largest text): contrast on staticText" in r.stdout
 
 
+def test_settings_unreadable_row_behind_the_tab_bar_is_volatile_in_the_checked_in_baseline(tmp_path):
+    # The bottom Settings rows sit behind the tab bar; one of them is sometimes read back with no element.
+    row = {"type": "contrast", "description": "Contrast failed", "identifier": "", "label": "", "elementType": ""}
+    base = baseline(findings=[], expected=[{"screen": "settings", "textSize": "default"}],
+                    volatile=_checked_in_volatile_rules())
+    r = run(tmp_path, [record(screen="settings", passes=[[row]] * 3)], base)
+    assert r.returncode == 0, r.stdout
+    assert "volatile (not gated): settings (default text): contrast on" in r.stdout
+
+
 @pytest.mark.parametrize("identifier,label,element_type", [
     ("bookDetail.author", "June Calloway", "staticText"),
     ("bookDetail.getButton", "Borrow", "button"),
