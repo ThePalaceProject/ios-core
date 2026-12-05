@@ -218,7 +218,7 @@ struct BookDetailView: View {
                         Text(Strings.Generic.back)
                             .palaceFont(.body)
                     }
-                    .foregroundStyle(headerColor.isDark ? .white : .black)
+                    .foregroundStyle(toolbarForeground)
                 })
                 .accessibilityLabel(Strings.Generic.goBack)
             }
@@ -226,6 +226,7 @@ struct BookDetailView: View {
             // kill-switch via HelpEntryPointPolicy; monochrome per Palace chrome.
             ToolbarItem(placement: .navigationBarTrailing) {
                 HelpButton(entryPoint: .bookDetail)
+                    .foregroundStyle(toolbarForeground)
             }
         }
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -234,6 +235,14 @@ struct BookDetailView: View {
     }
 
     // MARK: - View Components
+
+    private var toolbarForeground: Color {
+        BookDetailHeaderStyle.foreground(on: headerColor, colorScheme, BookDetailHeaderStyle.toolbarOpacities)
+    }
+
+    private var collapsedHeaderForeground: Color {
+        BookDetailHeaderStyle.foreground(on: headerColor, colorScheme, BookDetailHeaderStyle.collapsedHeaderOpacities)
+    }
 
     private func dynamicTopPadding() -> CGFloat {
         let basePadding: CGFloat = 20
@@ -349,7 +358,7 @@ struct BookDetailView: View {
                     .padding(.top)
             }
         }
-        .foregroundStyle(viewModel.isFullSize ? (headerColor.isDark ? .white : .black) : Color(UIColor.label))
+        .foregroundStyle(viewModel.isFullSize ? collapsedHeaderForeground : Color(UIColor.label))
         .accessibleAnimation(scaleAnimation, value: imageScale)
     }
 
@@ -378,12 +387,12 @@ struct BookDetailView: View {
                     .lineLimit(nil)
                     .multilineTextAlignment(.center)
                     .font(.subheadline)
-                    .foregroundStyle(headerColor.isDark ? .white : .black)
+                    .foregroundStyle(collapsedHeaderForeground)
 
                 if let authors = viewModel.book.authors, !authors.isEmpty {
                     Text(authors)
                         .font(.caption)
-                        .foregroundStyle(headerColor.isDark ? .white.opacity(0.8) : .black.opacity(0.8))
+                        .foregroundStyle(collapsedHeaderForeground)
                 }
             }
             Spacer()
@@ -934,7 +943,7 @@ struct BookDetailView: View {
                         Text("Back")
                             .palaceFont(.body)
                     }
-                    .foregroundStyle(headerColor.isDark ? .white : .black)
+                    .foregroundStyle(toolbarForeground)
                 })
                 .padding(.leading, 8)
                 .padding(.top, UIDevice.current.isIpad ? 8 : 0)

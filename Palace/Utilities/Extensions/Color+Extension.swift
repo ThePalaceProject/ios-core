@@ -22,6 +22,11 @@ extension Color {
 
     static let palaceRed = Color("PalaceRed")
 
+    /// Secondary text that keeps 4.5:1 on the plain and grouped backgrounds in
+    /// light and dark mode; the system `.secondary` falls just short at small
+    /// sizes. Its High Contrast variants apply with Increase Contrast.
+    static let palaceSecondaryLabel = Color("PalaceSecondaryLabel")
+
     static let palaceSuccessBase = Color("PalaceSuccessBase")
     static let palaceSuccessDark = Color("PalaceSuccessDark")
     static let palaceSuccessLight = Color("PalaceSuccessLight")

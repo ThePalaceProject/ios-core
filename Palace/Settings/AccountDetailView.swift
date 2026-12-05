@@ -124,7 +124,7 @@ struct AccountDetailView: View {
 
             Text(viewModel.libraryName)
                 .palaceFont(.headline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.palaceSecondaryLabel)
 
             Spacer()
         }
@@ -263,7 +263,7 @@ struct AccountDetailView: View {
 
             Text(viewModel.libraryName)
                 .palaceFont(.headline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.palaceSecondaryLabel)
 
             Spacer()
         }

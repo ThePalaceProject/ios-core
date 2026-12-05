@@ -33,6 +33,14 @@ def test_forgeos_reference_is_flagged(tmp_path):
     assert len(v) == 1 and "ForgeOS" in v[0]
 
 
+def test_forgeos_api_host_url_is_flagged(tmp_path):
+    # The \bforgeos\b pattern covers API host names too, because "-" is a word boundary.
+    doc = tmp_path / "CLAUDE.md"
+    doc.write_text("Gates post to https://forgeos-api.example/v1 on push.\n")
+    v = mod.check_docs([doc])
+    assert len(v) == 1 and "ForgeOS" in v[0]
+
+
 def test_each_private_marker_is_flagged(tmp_path):
     doc = tmp_path / "CLAUDE.md"
     lines = [

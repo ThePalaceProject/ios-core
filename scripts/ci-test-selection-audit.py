@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit test selection against the nightly full run, and report whether selection may run.
+"""Audit test selection against the nightly full run, and report the audit's state.
 
 After each nightly full Unit Tests run on develop, `audit` compares the tests
 that failed every iteration of that run with the selection.json of every pull
@@ -8,15 +8,16 @@ request merged since the previous green nightly. A failing test whose class a
 A selection that cannot be found is also red: an unproven selection counts as a
 possible miss. A test that failed some iterations only is listed, not counted.
 
-`state` runs in the Unit Tests `changes` job. It reads the audit workflow's
-recent runs and prints `ok`, or the reason selection must stay off:
+`state` reads the audit workflow's recent runs and prints `ok`, or why not.
+The Unit Tests `changes` job does not call it; selection does not wait for
+the audit:
 
   missing   no audit run has finished
   stale     the newest finished run is more than 48 hours old
   red       a run failed, and no reviewed run has passed since
 
-Selection comes back after a red audit only when a person dispatches the audit
-with `reviewed=true` and that run passes; a later scheduled green run does not
+A red state clears only when a person dispatches the audit with
+`reviewed=true` and that run passes; a later scheduled green run does not
 clear a red one on its own.
 
     python3 scripts/ci-test-selection-audit.py audit --failures failures.json \\
