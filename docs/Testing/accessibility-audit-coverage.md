@@ -19,7 +19,7 @@ runtime audit and its baseline work.
 | What VoiceOver speaks: the utterance for each element as focus moves, and where focus lands after activating a control | `XCUIVoiceOverService` speech tests in `PalaceUITests/VoiceOver/` | written; run locally with Xcode 27 on an iOS 27 simulator; skipped in CI until CI moves to Xcode 27 |
 | VoiceOver announcements + rotor custom actions (dynamic) | simdrive `get_announcements`, `perform_accessibility_action` | **capability, not a standing suite** — driven on demand. No journey files exist in this repo: `.simdrive/` is absent and nothing under it is tracked. |
 | Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run on a new finding; another iOS version or device warns with no verdict |
-| Contrast of the app's own named colors (default and Increase Contrast variants), the book detail header text color, and the checkmark shown on selected options with Differentiate Without Color | `PalaceTests/Accessibility/ContrastAndDifferentiateWithoutColorTests.swift` (unit tests on `WCAGContrast`, `BookDetailHeaderStyle`, `SelectionCue`) | active |
+| Contrast of the app's own named colors (default and Increase Contrast variants), the book detail header text color, the book detail description fade (only when the text overflows), and the checkmark shown on selected options with Differentiate Without Color | `PalaceTests/Accessibility/ContrastAndDifferentiateWithoutColorTests.swift` (unit tests on `WCAGContrast`, `BookDetailHeaderStyle`, `BookDetailView.descriptionOverflows`, `SelectionCue`) | active |
 | Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | same gate; first screenful only |
 | VoiceOver reach, labels, double-tap activation and 44x44 pt touch targets, in process | `AccessibilityTraversalAudit` in `PalaceTests/Accessibility/Runtime/`: `CriticalScreensVoiceOverAuditTests` (catalog lane, book detail, EPUB reader chrome, audiobook full and mini player) and `ShelfAndLibraryListAccessibilityAuditTests` (sort and filter buttons, Add Library search field) | unit tests, fail on a violation |
 
@@ -65,6 +65,12 @@ compares the records with `PalaceUITests/AccessibilityAudit/baseline.json`:
   releases. `--update` refuses an incomplete run or another runtime.
 - `ignore` entries drop findings and `volatile` entries report them without
   gating; each needs a reason.
+- Text laid out behind the tab bar at the first screenful is read against the
+  bar, so it fails contrast although it is label on white once scrolled into
+  view. Those elements are `volatile` (book detail's INFORMATION rows, the
+  Settings rows at the bottom edge, the My Books time-left label).
+- Text kept in the view tree at zero opacity is still audited. Book detail
+  builds its collapsed header only while it is shown for this reason.
 
 Run and compare locally:
 

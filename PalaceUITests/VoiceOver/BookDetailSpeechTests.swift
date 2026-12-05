@@ -29,4 +29,26 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
             try expectSpoken(SpokenText.BookDetail.format)
         }
     }
+
+    /// The fixture's short description fits, so no More button is read, and the
+    /// collapsed header's hidden copy of the title is never a stop.
+    func testBookDetail_ShortDescription_SpeaksTitleOnceAndNoMoreButton() throws {
+        launch(scenario: FixtureLibrary.scenario, resetState: true)
+        step("Open the book's detail page") {
+            openTab(AccessibilityID.TabBar.catalogTab)
+            let row = waitFor(app.buttons[AccessibilityID.BookList.cell(FixtureLibrary.bookID)],
+                              "the catalog does not list the book")
+            tapWhenHittable(row.staticTexts[FixtureLibrary.bookTitle], "the catalog row's title takes no taps")
+            waitFor(app.staticTexts[AccessibilityID.BookDetail.title], "the book detail page did not open")
+        }
+        try step("VoiceOver reads from the title to the first information row") {
+            try startVoiceOver()
+            try expectSpoken(SpokenText.BookDetail.title)
+            try expectSpoken(SpokenText.BookDetail.format)
+            let heard = speech.transcript.utterances
+            XCTAssertFalse(heard.contains { $0.hasPrefix(SpokenText.BookDetail.more) }, "Heard:\n\(speech.transcript)")
+            XCTAssertEqual(heard.filter { $0.contains(FixtureLibrary.bookTitle) }.count, 1,
+                           "Heard:\n\(speech.transcript)")
+        }
+    }
 }

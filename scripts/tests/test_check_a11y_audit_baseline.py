@@ -491,16 +491,31 @@ def _checked_in_volatile_rules() -> list[dict]:
     return json.loads(_BASELINE.read_text()).get("volatile", [])
 
 
-@pytest.mark.parametrize("identifier,label", [("bookDetail.getButton", "Get"), ("", "Borrow")])
-def test_book_detail_get_button_contrast_is_volatile_in_the_checked_in_baseline(tmp_path, identifier, label):
-    # The get button is still settling into its borrowed state when the audit runs; it showed in 1 of 3 passes.
-    get_button = {"type": "contrast", "description": "Contrast failed", "identifier": identifier,
-                  "label": label, "elementType": "button"}
+@pytest.mark.parametrize("label", ["ePub", "LANGUAGE", "English", "PUBLISHED", "<date>"])
+def test_book_detail_information_rows_behind_the_tab_bar_are_volatile_in_the_checked_in_baseline(tmp_path, label):
+    # These rows sit behind the tab bar at the first screenful, so the audit reads them against the bar.
+    row = {"type": "contrast", "description": "Contrast failed", "identifier": "",
+           "label": label, "elementType": "staticText"}
     base = baseline(findings=[], expected=[{"screen": "book_detail", "textSize": "default"}],
                     volatile=_checked_in_volatile_rules())
-    r = run(tmp_path, [record(screen="book_detail", passes=[[get_button]] * 3)], base)
+    r = run(tmp_path, [record(screen="book_detail", passes=[[row]] * 3)], base)
     assert r.returncode == 0, r.stdout
-    assert "volatile (not gated): book_detail (default text): contrast on button" in r.stdout
+    assert "volatile (not gated): book_detail (default text): contrast on staticText" in r.stdout
+
+
+@pytest.mark.parametrize("identifier,label,element_type", [
+    ("bookDetail.author", "June Calloway", "staticText"),
+    ("bookDetail.getButton", "Borrow", "button"),
+])
+def test_book_detail_header_contrast_is_gated_in_the_checked_in_baseline(tmp_path, identifier, label, element_type):
+    # The header text and Borrow button are on screen above the tab bar; a contrast finding there is new.
+    finding = {"type": "contrast", "description": "Contrast failed", "identifier": identifier,
+               "label": label, "elementType": element_type}
+    base = baseline(findings=[], expected=[{"screen": "book_detail", "textSize": "default"}],
+                    volatile=_checked_in_volatile_rules())
+    r = run(tmp_path, [record(screen="book_detail", passes=[[finding]] * 3)], base)
+    assert r.returncode == 1, r.stdout
+    assert "new finding: book_detail (default text): contrast on " + element_type in r.stdout
 
 
 def test_baseline_finding_on_a_screen_not_expected_is_not_listed_as_not_seen(tmp_path):

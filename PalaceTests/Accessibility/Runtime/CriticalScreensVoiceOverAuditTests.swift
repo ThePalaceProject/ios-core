@@ -82,6 +82,8 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         let (container, coordinator) = makeDetailContainer()
         coordinator.push(.catalogLaneMore(title: "Staff Picks", url: URL(string: "https://example.com/lanes/staff-picks")!))
         let book = TPPBookMocker.snapshotEPUB()
+        // Long enough to overflow the collapsed description, so More is offered.
+        book.summary = String(repeating: "A timeless classic of the Jazz Age, told by a narrator who moves next door. ", count: 12)
 
         let root = NavigationStack { BookDetailView(book: book) }
             .environment(\.appContainer, container)
@@ -108,6 +110,23 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
             notFired: [Strings.BookButton.borrow],
             resetAfterActivation: { host.dismissPresented() }
         )
+    }
+
+    /// A description that fits the collapsed height is drawn at full opacity
+    /// with no More button: the fade is only for text that continues.
+    func testBookDetail_shortDescription_offersNoMoreButton() {
+        let (container, _) = makeDetailContainer()
+        let book = TPPBookMocker.snapshotEPUB()
+        book.summary = "A timeless classic."
+        let root = NavigationStack { BookDetailView(book: book) }
+            .environment(\.appContainer, container)
+        let host = mount(UIHostingController(rootView: root))
+        host.settle(0.6)
+
+        let labels = AccessibilityTraversalAudit.traverse(host.window).map(\.label)
+        XCTAssertTrue(labels.contains { $0.contains("A timeless classic.") },
+                      "the description must be in the tree, or the absence below proves nothing: \(labels)")
+        XCTAssertFalse(labels.contains(Strings.BookDetailView.more.capitalized), "\(labels)")
     }
 
     // MARK: - Book covers
