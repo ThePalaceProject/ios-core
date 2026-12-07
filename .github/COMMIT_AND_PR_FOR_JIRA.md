@@ -35,6 +35,10 @@ Use the template in [`PULL_REQUEST_TEMPLATE.md`](./PULL_REQUEST_TEMPLATE.md):
 20 lines; `scripts/check-pr-hygiene.py` fails a body over ~1,500 characters
 (images and HTML comments excluded).
 
-When the PR is opened, `jira-pr-opened.yml` copies the **What** and **Why**
-sections into a comment on each linked ticket and uses **How verified** as the
-testing steps, so keep those sections readable on their own.
+When the PR is opened, `jira-pr-opened.yml` keeps one "Ready for QA" comment on
+each linked ticket. It copies the **What** section as "What changed" and the
+Evidence `Simulator:` line as "How to check", and adds one line for the PR. Write
+both for a tester who does not read code: what a patron sees now, and the in-app
+steps to see it. **How verified** (the test list) is not copied. A later PR for
+the same ticket edits the same comment and adds its own line; the merge marks the
+line merged and does not add a comment.

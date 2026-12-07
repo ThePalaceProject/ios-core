@@ -112,13 +112,15 @@ have it, and the sub-task PR numbers would be gone from `develop`.
 ## Jira
 
 - A sub-task PR into `feature/**` moves its ticket to Code Review when it opens
-  (`jira-pr-opened.yml`).
+  (`jira-pr-opened.yml`), only from To Do or In Progress. It adds a line for the
+  sub-task PR to the ticket's one "Ready for QA" comment.
 - When the feature PR merges into `develop`, `jira-update-on-merge.yml` reads
   the PP keys from the title, the branch and the subject line of every commit
   in the PR, and moves each one to QA/Review, as it does for a single PR.
   Commit bodies are not read, because they name related tickets that the change
-  does not implement.
-- Moving a ticket to Done stays a manual step after QA, as for a single PR.
+  does not implement. On each sub-task ticket it marks the sub-task PR line
+  "merged ... with #<feature PR>"; it does not copy the feature PR's text.
+- QA moves a ticket to Done after checking it, as for a single PR.
 
 ## Not done
 
