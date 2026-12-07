@@ -19,7 +19,7 @@ public enum LoanTimeRemaining: Equatable {
             self = .expired
             return
         }
-        // Calendar days between the two local dates (PP-5631): whole 24-hour
+        // Calendar days between the two local dates: whole 24-hour
         // periods would show a new 21-day loan as "20 days".
         let days = calendar.dateComponents(
             [.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: dueDate)

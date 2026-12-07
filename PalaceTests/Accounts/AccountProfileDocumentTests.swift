@@ -365,7 +365,7 @@ final class AccountProfileDocumentTests: XCTestCase {
                       + "document the app reads back as \"signed out\", which is the defect this gate exists for.")
     }
 
-    // MARK: - enableTokenRefresh reaches the executor (PP-3649)
+    // MARK: - enableTokenRefresh reaches the executor
 
     /// The gate above deliberately lets an EXPIRED-but-repairable token through
     /// on the reasoning that a refresh will fix it. Nothing was doing the
@@ -373,7 +373,7 @@ final class AccountProfileDocumentTests: XCTestCase {
     /// so the expired bearer went out as-is and the repair was left entirely to
     /// the reactive 401 path — which, for the Adobe borrow, means a 401 on
     /// `/patrons/me/`, a `markCredentialsStale`, and a licensor refresh that
-    /// silently falls back to the stale stored token. That is the PP-3649 case
+    /// silently falls back to the stale stored token. That is the expired-licensor case
     /// the fix is FOR, so the fix would have missed it.
     ///
     /// The flag is threaded through the seam rather than read inside the
@@ -669,7 +669,7 @@ final class AccountProfileDocumentTests: XCTestCase {
     }
 
     /// A 401 stays an error for callers with no other record of it, such as
-    /// the Adobe licensor refresh on borrow (PP-3649).
+    /// the Adobe licensor refresh on borrow.
     func testGetProfileDocument_When401_ByDefault_ReportsError() async {
         let (reporter, outcomes) = await fetchFailing(status: 401)
 

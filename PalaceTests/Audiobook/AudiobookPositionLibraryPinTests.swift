@@ -2,7 +2,7 @@
 //  AudiobookPositionLibraryPinTests.swift
 //  PalaceTests
 //
-//  PP-5578: the audiobook session saves its local position to the library it was
+//  The audiobook session saves its local position to the library it was
 //  opened from, so a position saved after the patron selects another library is
 //  kept on the device and found when the book is reopened offline.
 //

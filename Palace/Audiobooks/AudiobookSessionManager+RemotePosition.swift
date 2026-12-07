@@ -71,7 +71,7 @@ extension AudiobookSessionManager {
     ///
     /// - Keeping the final position (a close): run `saveFinalPosition`, then
     ///   post the queued position now instead of when the writer's throttle
-    ///   window ends (PP-5595). The returned Task keeps the logic and its
+    ///   window ends. The returned Task keeps the logic and its
     ///   writer alive past teardown; the post runs in a background task.
     /// - Not keeping it (a return): cancel the queued write first, so a stale
     ///   snapshot cannot flush after teardown and resurrect an old server

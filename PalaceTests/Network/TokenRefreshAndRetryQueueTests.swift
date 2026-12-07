@@ -753,7 +753,7 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
                        "Completion must fire EXACTLY once (kills mutation that emits both success-and-failure)")
     }
 
-    // MARK: - Test 10: the delivery executor is characterized, not assumed (PP-5299)
+    // MARK: - Test 10: the delivery executor is characterized, not assumed
     //
     // This completion is NOT delivered on the main actor. It fires from inside
     // the refresh `Task`, i.e. the global concurrent executor, and has since at
@@ -761,7 +761,7 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
     // -> 6.0, SWIFT_STRICT_CONCURRENCY = complete) only promoted the
     // consumer-side isolation check from a warning to an assert.
     //
-    // Who depends on that fact changed with PP-5301. It used to be the
+    // Who depends on that fact changed when the completion callers became `async`. It used to be the
     // main-actor hop in `AudiobookLoader.refreshTokenIfNeeded`, which is gone:
     // that caller awaits `refreshToken(accountId:)` and resumes on its own
     // actor. What depends on it now is that wrapper itself — it bridges this

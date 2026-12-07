@@ -1,5 +1,5 @@
 //
-//  Library A's bearer token must not reach Library B's requests (PP-3702). Also
+//  Library A's bearer token must not reach Library B's requests. Also
 //  pins: a 401 problem document propagates via `NSError.makeFromHTTPResponse` and
 //  does not corrupt the other library's token; the retry queue drains once per
 //  reconnect; retried POSTs keep their idempotency key and body across an account
@@ -305,7 +305,7 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
                        "B's bearer untouched by A's refresh even with B as current")
     }
 
-    // MARK: - PP-4986: a queued retry must carry the credentials of the
+    // MARK: - A queued retry must carry the credentials of the
     // library its request was DISPATCHED for, not whichever library is
     // selected when the 401 arrives or when the queue drains.
     //
@@ -393,7 +393,7 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
                        "B's stored bearer must be untouched by A's refresh-and-retry")
     }
 
-    /// PP-4986: a retry for a library that signed out after dispatch carries no
+    /// A retry for a library that signed out after dispatch carries no
     /// bearer. Keeping the original header would resend B's token; A's is the leak.
     func test_QueuedRetry_DispatchAccountSignedOut_SendsNoAuthorization() async throws {
         await executor.resetRefreshAttemptCount()
@@ -440,7 +440,7 @@ final class MultiLibraryTokenIsolationTests: XCTestCase {
                        "the original carries B's bearer; the retry must carry neither B's old bearer nor A's fresh one")
     }
 
-    // MARK: - PP-4986 gap 2: a request BUILT for another library
+    // MARK: - A request BUILT for another library
 
     /// Review found that `executeRequest` resolves `currentAccountId` and
     /// discards whatever account the caller built the request for, so a 401

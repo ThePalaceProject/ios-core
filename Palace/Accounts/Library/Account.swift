@@ -106,7 +106,7 @@ protocol AccountLogoDelegate: AnyObject {
         /// URI template that must be expanded before use.
         let oidcLogoutHrefIsTemplated: Bool?
         /// Raw href from the SAML auth document's "logout" rel link,
-        /// added by CM PP-3452 for SP-initiated Single Logout.
+        /// added by the circulation manager for SP-initiated Single Logout.
         let samlLogoutHref: String?
         /// True when the SAML "logout" link is an RFC 6570 URI template
         /// (the `{&post_logout_redirect_uri}` form emitted by the CM).
@@ -826,8 +826,8 @@ private final class AccountBoolFlag: @unchecked Sendable {
         // the main actor. What this change moves is everything after the fetch:
         // `logo`, the `logoDelegate` callback and `imageCache` used to reach
         // the main queue through a `DispatchQueue.main.async` inside the
-        // network completion, carrying the non-`Sendable` values in a box
-        // (PP-5301). `fetchImage` is `@MainActor`, so the language places them
+        // network completion, carrying the non-`Sendable` values in a box.
+        // `fetchImage` is `@MainActor`, so the language places them
         // now, and the cache-hit path resets the flag on the main actor too,
         // which the hop-based version did not.
         Task { @MainActor [weak self] in

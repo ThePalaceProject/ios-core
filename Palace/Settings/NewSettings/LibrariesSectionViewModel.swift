@@ -2,8 +2,8 @@
 //  LibrariesSectionViewModel.swift
 //  Palace
 //
-//  Owns state for the inline MY LIBRARIES section on the Settings screen
-//  (PP-917): sorted accounts, current-account identification, stale-uuid
+//  Owns state for the inline MY LIBRARIES section on the Settings screen:
+//  sorted accounts, current-account identification, stale-uuid
 //  filter, secondary-library deletion with FCM token cleanup, and refresh
 //  on current-library changes.
 //

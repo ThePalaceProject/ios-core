@@ -227,7 +227,7 @@ final class TPPLastReadPositionPosterTests: XCTestCase {
                       "Payload must carry the locator JSON; got \(payloadString)")
     }
 
-    /// PP-5138: the payload handed to the writer becomes the annotation's
+    /// The payload handed to the writer becomes the annotation's
     /// `selector.value` verbatim, so it must be a spec `LocatorHrefProgression`.
     /// It used to be `locator.jsonString()` — the Readium shape, which carries
     /// neither `@type` nor `progressWithinChapter`, and which the Android
@@ -312,9 +312,9 @@ final class TPPLastReadPositionPosterTests: XCTestCase {
         XCTAssertTrue(saved.allSatisfy { $0.bookID == testBook.identifier })
     }
 
-    // MARK: - Write-task ownership (PP-5554)
+    // MARK: - Write-task ownership
 
-    /// Each finished post must leave the poster's task set; before PP-5554 the
+    /// Each finished post must leave the poster's task set; before this the
     /// poster kept one handle per accepted page turn for the whole session.
     func testStoreReadPosition_manyAcceptedLocators_keepsNoFinishedWriteTasks() async throws {
         let turns = 50
@@ -367,7 +367,7 @@ final class TPPLastReadPositionPosterTests: XCTestCase {
                        "each post must leave the task set once it finishes")
     }
 
-    // MARK: - Send the last position on close (PP-5595)
+    // MARK: - Send the last position on close
 
     /// Close hands the final position to the writer, then asks it to send what it queued.
     func testStoreFinalPositionAndFlush_savesFinalPositionThenFlushesTheWriter() async throws {

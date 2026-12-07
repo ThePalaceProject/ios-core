@@ -2,15 +2,15 @@
 //  MyBooksDownloadCenter+ChallengeAccount.swift
 //  Palace
 //
-//  PP-4969 — which account's credentials answer an authentication challenge on a
+//  Which account's credentials answer an authentication challenge on a
 //  book download.
 //
 //  The challenge must be answered with the account the download was started
 //  for, not the one current when the challenge arrives; otherwise a library
 //  switch mid-download sends one library's card to another library's server
-//  (same boundary as F-034 / PP-4020 in `AccountCredentialResolver`). The
+//  (same boundary as F-034 in `AccountCredentialResolver`). The
 //  lookup needs the actor-isolated task→book map, so it relies on the `async`
-//  challenge callback (PP-4895).
+//  challenge callback.
 //
 
 import Foundation
@@ -60,7 +60,7 @@ extension MyBooksDownloadCenter {
     /// bookID, so there is at most one per book and it names the account the
     /// download started under. Re-issued tasks (`RightsManagementDispatcher`,
     /// `BackgroundDownloadHandler.followAcquisitionLink`) carry that account
-    /// forward via `persistReissuedTask` (PP-5023), including across a changed
+    /// forward via `persistReissuedTask`, including across a changed
     /// book id; launch reconciliation's adopt seeds from the record itself.
     /// `persistStartedTaskRecord` writes nothing when it can resolve no URL, so
     /// a live task can still be unrecorded.
@@ -93,7 +93,7 @@ extension MyBooksDownloadCenter {
     }
 
     /// The answer to `challenge` on download `task`: the started account's
-    /// card, only from that account's own library hosts (PP-5639).
+    /// card, only from that account's own library hosts.
     func challengeResponse(
         to challenge: URLAuthenticationChallenge,
         on task: URLSessionTask

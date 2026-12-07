@@ -27,7 +27,7 @@ import PalaceBookRegistry
 /// One registry entry, not one per call. `SingletonResetRegistry` never drops
 /// entries and `PalaceSingletonResetObserver` calls `invokeAll()` at every test
 /// boundary, so registering a resetter per suite would make cleanup quadratic in
-/// the number of containers the run builds — and since PP-5411 every
+/// the number of containers the run builds — and every
 /// `makeTestAppContainer()` call builds one. `register(_:resetter:)` replaces an
 /// entry with the same name, so re-registering on each call keeps exactly one.
 ///
@@ -142,7 +142,7 @@ enum TestContainerDefaults {
 ///     `TPPCurrentAccountIdentifier` into that suite. The default used to be
 ///     `.standard`, which on a simulator is the app's own container, so a
 ///     fixture uuid that outlived its test left the app with no resolvable
-///     library (PP-5411). A manager built this way starts with an empty
+///     library. A manager built this way starts with an empty
 ///     registry, so `currentAccount` reads `nil` until the test seeds one.
 ///     Pass `.standard` only to assert against the app's own container, and
 ///     declare the file in the `UserDefaultsIsolationLintTests` whitelist.
@@ -253,12 +253,12 @@ func makeTestAppContainer(
     offlineActionRemover: { _ in }
   )
 
-  // PP-4957: force the LCP-audiobook-streaming flag OFF for the test download
+  // Force the LCP-audiobook-streaming flag OFF for the test download
   // center. `MyBooksDownloadCenter.contentPresence` consults this provider, and
   // its production default reads `RemoteFeatureFlags.shared` — a global whose
   // value in the test host is non-deterministic (FirebaseManager init state +
   // `.standard` + parallel ordering). Pinning it OFF keeps every reconcile /
-  // download-first test deterministic (the pre-PP-4957 behavior they assert);
+  // download-first test deterministic (the non-streaming behavior they assert);
   // streaming tests opt IN by setting the provider on their own instance.
   downloadCenter.lcpStreamingEnabledProvider = { false }
 
@@ -281,7 +281,7 @@ func makeTestAppContainer(
     return dir
   }
 
-  // PP-5022 — the two hubs (built above) are one unit: the navigation hub
+  // The two hubs (built above) are one unit: the navigation hub
   // resolves "which stack is on screen" by asking this router which tab is
   // selected. A test container that pairs a router-less hub with a live router
   // is exactly the pre-fix state (`hub.coordinator` degrades to
@@ -290,7 +290,7 @@ func makeTestAppContainer(
   let container = AppContainer(
     bookRegistry: resolvedBookRegistry,
     networkExecutor: executor,
-    // Per-container temp store, never the app's real `simplified.db`. PP-4987
+    // Per-container temp store, never the app's real `simplified.db`. Passing the transport error through
     // made the offline branch reachable, so any test touching this container
     // now writes DURABLE rows into Application Support that a later
     // reachability event can replay as live POSTs. The credential provider is

@@ -156,7 +156,7 @@ final class BookContentResetService: @unchecked Sendable {
     ///
     /// The sweep itself lives in `AudiobookCacheSweep` so the per-book delete
     /// path in `LocalBookContentService` can reach it without depending on
-    /// this service (PP-5127).
+    /// this service.
     func purgeAllAudiobookCaches(force: Bool = false) {
         AudiobookCacheSweep(bookRegistry: bookRegistry, fileManager: fileManager)
             .purge(force: force)

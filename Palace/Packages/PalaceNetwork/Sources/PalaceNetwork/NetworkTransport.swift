@@ -222,7 +222,7 @@ public final class ActiveTasksStore {
         urlSession.configuration.urlCache?.removeAllCachedResponses()
     }
 
-    /// Bytes the response cache holds in memory now (PP-5509).
+    /// Bytes the response cache holds in memory now.
     // PUBLIC_INTENT: read by the app target's memory event record.
     public var cacheMemoryUsage: Int {
         urlSession.configuration.urlCache?.currentMemoryUsage ?? 0

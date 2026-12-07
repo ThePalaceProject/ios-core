@@ -216,7 +216,7 @@ extension AudiobookSessionManager {
         do {
             details = try await account.awaitReady(timeout: accountReadinessTimeout)
         } catch {
-            // PP-5135: readiness usually fails because the device is offline.
+            // Readiness usually fails because the device is offline.
             // Fall back to stored credentials (keychain, no network) so a
             // signed-in patron can play a downloaded book; see
             // `offlineAuthFallback`.

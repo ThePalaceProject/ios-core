@@ -22,7 +22,7 @@ import PalaceUtilities
     public let book: TPPBook
     private let registry: TPPBookRegistryProvider
     /// The library the book was opened from; nil means the selected library at
-    /// each write. Local position writes go to its shelf (PP-5578).
+    /// each write. Local position writes go to its shelf.
     private let accountId: String?
     private let annotationsManager: AnnotationsManager
     private let positionWriter: PositionWriter
@@ -62,7 +62,7 @@ import PalaceUtilities
         self.init(book: book, positionTrace: nil)
     }
 
-    /// Production entry point that also wires the PP-4963 trace.
+    /// Production entry point that also wires the position trace.
     convenience init(book: TPPBook, positionTrace: AudiobookPositionTraceRecorder?) {
         let container = AppContainer.production()
         self.init(
@@ -74,7 +74,7 @@ import PalaceUtilities
     }
 
     /// The book opens from the selected library. Pinning that library here
-    /// keeps its annotations (PP-5552) and its local position (PP-5578) there
+    /// keeps its annotations and its local position there
     /// after the patron selects another library while it plays.
     convenience init(
         book: TPPBook,
@@ -147,7 +147,7 @@ import PalaceUtilities
         }
     }
 
-    /// PP-4963 position trace, notified on every local position write (a
+    /// Position trace, notified on every local position write (a
     /// successful save leaves no other record).
     ///
     /// A `let` so the `@unchecked Sendable` invariant holds, and held strongly
@@ -167,7 +167,7 @@ import PalaceUtilities
     }
 
     /// Posts this book's queued listening position now instead of when the
-    /// writer's throttle window ends. Called when the player closes (PP-5595).
+    /// writer's throttle window ends. Called when the player closes.
     /// Waits for the last `saveListeningPosition` write first, so the final
     /// position is queued before the flush. The writer runs the post in a
     /// background task.
@@ -199,7 +199,7 @@ import PalaceUtilities
         }
         registry.setLocation(tppLocation, forIdentifier: self.book.identifier, account: accountId)
         Log.debug(#file, "💾 Immediately saved position locally: track=\(position.track.key), time=\(position.timestamp)")
-        // PP-4963: the LOCAL write is what decides whether the patron keeps
+        // The LOCAL write is what decides whether the patron keeps
         // their place, so the trace is notified here rather than after the
         // annotation post below (whose failures are a separate defect).
         positionTrace?.noteSave(at: Date())
@@ -225,7 +225,7 @@ import PalaceUtilities
         let audioBookmarkBox = AudioBookmarkBox(audioBookmark)
         // This Task runs off the main actor, and the caller (the toolkit's
         // `@MainActor` AudiobookManager) expects its closure on main, as with
-        // every other bookmark-delegate completion here (PP-4955).
+        // every other bookmark-delegate completion here.
         let complete: @Sendable (String?) async -> Void = { serverID in
             await MainActor.run { completionBox.call?(serverID) }
         }
@@ -287,7 +287,7 @@ import PalaceUtilities
                 // Commit the server-assigned annotationId to the local
                 // registry so subsequent reads carry the server linkage. The
                 // position itself was persisted before the post, so this adds
-                // no registry save of its own (PP-5500); the id reaches disk
+                // no registry save of its own; the id reaches disk
                 // with the next save.
                 audioBookmark.annotationId = serverID
 
@@ -298,7 +298,7 @@ import PalaceUtilities
                 // Deliberately not `.error`: `postReadingPosition` reports a
                 // deferred write, a sync-disabled account and a refusal through
                 // one content-free error, and the 15-second autosave interval
-                // would turn a persisted line per deferral into the PP-4965
+                // would turn a persisted line per deferral into the "Error posting annotation"
                 // volume again. A refusal is persisted with the book and
                 // motivation by `TPPAnnotations.postAnnotation`.
                 Log.warn(#file, "⚠️ Server sync failed, but local position was already saved: \(error)")
@@ -362,7 +362,7 @@ import PalaceUtilities
                     // queued for delivery while offline, or sync is off, and a
                     // refusal is already persisted with the book and motivation
                     // by `TPPAnnotations.postAnnotation`. Reporting a queued
-                    // write as a failure was the bulk of the PP-4965 volume.
+                    // write as a failure was the bulk of the "Error posting annotation" volume.
                     Log.warn(#file, "Bookmark post returned no server id for \(self.book.identifier) at \(location.uniqueIdentifier); the bookmark is stored locally and not yet confirmed on the server: \(error)")
                 }
             }
@@ -555,7 +555,7 @@ import PalaceUtilities
             guard let self else { return }
             // Fetch before uploading, so a stored unsynced copy of a bookmark
             // the server already holds takes the server's ID instead of being
-            // posted again (PP-5577).
+            // posted again.
             let remoteBookmarks = await fetchServerBookmarks()
             await uploadUnsyncedBookmarks(serverBookmarks: remoteBookmarks)
 
@@ -654,7 +654,7 @@ import PalaceUtilities
     ///
     /// An unsynced bookmark at the position of a bookmark the server holds
     /// takes that annotation's ID instead of being posted: earlier versions
-    /// stored fetched bookmarks without their server IDs (PP-5577).
+    /// stored fetched bookmarks without their server IDs.
     private func uploadUnsyncedBookmarks(serverBookmarks: [AudioBookmark]) async {
         let syncedOnServer = annotationsManager.syncIsPossibleAndPermitted
             ? serverBookmarks.filter { !$0.isUnsynced }
@@ -845,7 +845,7 @@ import PalaceUtilities
             registry.setLocation(tppLocation, forIdentifier: self.book.identifier, account: accountId)
             Log.warn(#file, "⚠️ Registry doesn't support sync save, using async fallback")
         }
-        // PP-4963: the termination path is a save like any other, and leaving
+        // The termination path is a save like any other, and leaving
         // it out would make a session that only ever saved on termination look
         // as though it had never saved at all.
         positionTrace?.noteSave(at: Date())

@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Leaving the PDF reader saves a page the one-second debounce has not saved
-//  yet, then asks the position writer to post its queued page now (PP-5595).
+//  yet, then asks the position writer to post its queued page now.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
