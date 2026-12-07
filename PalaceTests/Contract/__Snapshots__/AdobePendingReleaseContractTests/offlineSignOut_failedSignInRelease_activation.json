@@ -1,0 +1,56 @@
+[
+  {
+    "args" : {
+      "answer" : "failed",
+      "deviceID" : "adobe-device",
+      "hasCredentials" : "true",
+      "userID" : "adobe-user"
+    },
+    "method" : "adept.deauthorize"
+  },
+  {
+    "args" : {
+      "after" : "sign-out",
+      "pending" : "adobe-user\/adobe-device retries=0"
+    },
+    "method" : "ledger"
+  },
+  {
+    "args" : {
+      "answer" : "failed",
+      "deviceID" : "adobe-device",
+      "hasCredentials" : "true",
+      "userID" : "adobe-user"
+    },
+    "method" : "adept.deauthorize"
+  },
+  {
+    "args" : {
+      "after" : "sign-in",
+      "pending" : "adobe-user\/adobe-device retries=1"
+    },
+    "method" : "ledger"
+  },
+  {
+    "args" : {
+      "answer" : "released",
+      "deviceID" : "adobe-device",
+      "hasCredentials" : "true",
+      "userID" : "adobe-user"
+    },
+    "method" : "adept.deauthorize"
+  },
+  {
+    "args" : {
+      "vendor" : "NYPL"
+    },
+    "method" : "adept.authorize"
+  },
+  {
+    "args" : {
+      "after" : "activation",
+      "pending" : ""
+    },
+    "method" : "ledger"
+  }
+]

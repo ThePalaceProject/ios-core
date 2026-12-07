@@ -148,10 +148,10 @@ extension TPPSignInBusinessLogic {
         //      — the next sign-in would try to refresh the broken activation
         //      instead of doing a clean activation, and the patron would stay
         //      stuck. Mirrors the call site in TPPSignInBusinessLogic+SignOut.swift
-        //      `deauthorizeDevice()`. Fire-and-forget: RMSDK clears local
-        //      activation state regardless of network result; success=false
-        //      with E_DEACT_USER_MISMATCH or similar is expected for stuck
-        //      patrons and that's exactly the case we want to recover.
+        //      `deauthorizeDevice()`. Fire-and-forget. When Adobe cannot be
+        //      reached the release fails and RMSDK keeps the activation on the
+        //      device; success=false with E_DEACT_USER_MISMATCH or similar is
+        //      expected for stuck patrons.
         //      MUST run BEFORE step 3 (credential clear) — deauth needs the
         //      licensor + Adobe userID/deviceID stored on userAccount.
         deauthorizeDeviceForReset()
@@ -196,8 +196,8 @@ extension TPPSignInBusinessLogic {
     /// + deauthorize call from `TPPSignInBusinessLogic+SignOut.swift:337-396`,
     /// but fire-and-forget — Reset Account explicitly does NOT gate downstream
     /// cleanup on the deauth callback (the callback may never fire if Adobe's
-    /// deauth endpoint is the thing that's broken). RMSDK clears the local
-    /// activation files regardless of network result; that's what enables a
+    /// deauth endpoint is the thing that's broken). A successful release also
+    /// removes the activation from the device; that's what enables a
     /// clean re-activation on the next sign-in.
     ///
     /// Skipped (with log) when there's no DRM authorizer (e.g. -noDRM build)
@@ -216,14 +216,11 @@ extension TPPSignInBusinessLogic {
             return
         }
 
-        // A token we cannot parse must NOT skip the call here. Reset Account
+        // A token we cannot parse does not skip the call here; Reset Account
         // exists to unwedge a patron whose Adobe state has gone bad, and the
-        // LOCAL activation clear — which RMSDK performs whatever the network
-        // answers — is the whole repair. Skipping would withhold it from
-        // precisely the malformed-token case this screen is for, while freeing
-        // no slot that was ever freeable.
+        // call is the only Adobe step it makes.
         if !attempt.canReleaseServerSlot {
-            Log.error(#file, "[RESET_ACCOUNT] step 2.5 — client token is unparseable; the server-side activation will NOT be released, but the local activation clear still runs (PP-3649). Token: \(AdobeClientToken.redacted(licensor?["clientToken"] as? String))")
+            Log.error(#file, "[RESET_ACCOUNT] step 2.5 — client token is unparseable; the server-side activation will NOT be released, deauthorizing anyway. Token: \(AdobeClientToken.redacted(licensor?["clientToken"] as? String))")
         } else if AdobeLicensorRefresh.isExpired(licensor) {
             Log.error(#file, "[RESET_ACCOUNT] step 2.5 — licensor is past its expiry; the server-side activation will NOT be released (PP-3649)")
         }
@@ -236,17 +233,16 @@ extension TPPSignInBusinessLogic {
             userID: attempt.userID,
             deviceID: attempt.deviceID
         ) { success, error in
-            // RMSDK clears the LOCAL activation either way, which is what makes
-            // the next sign-in re-activate cleanly. The server-side slot is a
-            // different thing and is not cleared by failing — so for a patron
-            // who reached here BECAUSE they hit the activation ceiling, a failed
+            // When Adobe cannot be reached RMSDK keeps the activation on the
+            // device. The server-side slot is not cleared by failing, so for a
+            // patron who reached here because they hit the activation ceiling, a failed
             // deauthorize means Reset Account spends another slot rather than
             // recovering one. Log it where that is legible.
             switch AdobeDeauthorization.outcome(success: success, error: error) {
             case .freed:
                 Log.info(#file, "[RESET_ACCOUNT] step 2.5 — Adobe activation released")
             case .notFreed(let reason):
-                Log.error(#file, "[RESET_ACCOUNT] step 2.5 — Adobe activation NOT released: \(reason). Local activation cleared regardless; the server-side slot stays consumed.")
+                Log.error(#file, "[RESET_ACCOUNT] step 2.5 — Adobe activation NOT released: \(reason). The server-side slot stays consumed.")
             }
         }
     }

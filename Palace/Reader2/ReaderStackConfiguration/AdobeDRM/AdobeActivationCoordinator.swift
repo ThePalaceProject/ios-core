@@ -18,6 +18,9 @@ import Foundation
 /// blocking `accountInfoQueue.sync`, which would tie up cooperative-pool
 /// threads.
 protocol AdobeActivationAccount: AnyObject, Sendable {
+    /// The library this account belongs to; pending activation releases are
+    /// recorded per library.
+    var libraryUUID: String? { get }
     var userID: String? { get }
     var deviceID: String? { get }
     var licensor: [String: Any]? { get }

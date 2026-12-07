@@ -199,6 +199,13 @@ class PalaceTestSetup: NSObject {
             }
         }
 
+        // Sign-out tests that do not inject a ledger record failed Adobe
+        // releases in the standard defaults; a later sign-in or activation test
+        // for the same mock library would then see an extra release call.
+        registry.register("AdobePendingReleaseLedger.standard") {
+            UserDefaults.standard.removeObject(forKey: AdobePendingReleaseLedger.defaultsKey)
+        }
+
         registry.register("AppContainer._resetForTesting") {
             #if DEBUG
             // `AppContainer._resetForTesting()` is `@MainActor`-isolated, so
