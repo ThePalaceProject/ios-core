@@ -99,6 +99,8 @@ jobs:
           JIRA_API_TOKEN: ${{ secrets.JIRA_PERSONAL_API_TOKEN }}
           PR_NUM: ${{ steps.pr.outputs.num }}
           PR_TITLE: ${{ steps.pr.outputs.title }}
+          PR_BRANCH: ${{ steps.pr.outputs.branch }}
+          PR_BASE: ${{ steps.pr.outputs.base }}
           TICKETS: ${{ steps.tickets.outputs.list }}
         run: |
           # Create temp config for script
@@ -115,6 +117,12 @@ jobs:
             ./scripts/jira-integration.sh transition "$TICKET" "Code Review" --only-from "To Do|In Progress" || {
               echo "⚠️ Could not transition $TICKET"
             }
+
+            # A feature PR's text covers the whole story; its sub-task PRs
+            # already wrote the comment, and the merge adds the feature PR line.
+            if [ "$PR_BASE" = "develop" ] && [[ "$PR_BRANCH" == feature/* ]]; then
+              continue
+            fi
 
             # One Ready for QA comment per ticket, edited in place: the PR's What
             # and the in-app steps from its Simulator: Evidence line.

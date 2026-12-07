@@ -93,7 +93,7 @@ echo "Ready for QA comment:"
 
 printf '%s\n' "## What" "Speak the link target." "## Evidence" "- Simulator: tap footnote 1, hear the chapter" > "$WORK/body.md"
 
-# PP-5669 shape: an older hand-written comment with the phrase, then our own.
+# An older hand-written comment with the phrase, then our own.
 COMMENTS='{"comments":[
  {"id":"100","created":"2026-12-01T10:00:00.000+0000","author":{"accountId":"acct-me"},
   "body":{"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"Ready for QA after the device check."}]}]}},

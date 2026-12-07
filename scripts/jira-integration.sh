@@ -359,7 +359,7 @@ update_qa_comment() {
   comments=$(curl -s \
     -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
     -H "Content-Type: application/json" \
-    "$JIRA_URL/rest/api/3/issue/$ticket/comment?maxResults=100&orderBy=created")
+    "$JIRA_URL/rest/api/3/issue/$ticket/comment?maxResults=100&orderBy=-created")
 
   local existing_id
   existing_id=$(printf '%s' "$comments" | python3 "$QA_HELPER" select --account "$account" || true)

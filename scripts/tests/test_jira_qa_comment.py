@@ -76,7 +76,7 @@ Links said "1 Link". PP-5669.
 
 
 def test_select_skips_older_hand_written_comment_that_mentions_ready_for_qa():
-    # PP-5669: the old lookup took the OLDEST comment containing the phrase.
+    # A phrase match is not ownership: only our own titled comment may be edited.
     hand = comment("100", [para("Ready for QA once the device check is done, see notes.")])
     merged = comment("101", [para("Merged to develop."), para("Ready for QA — use the steps above.")])
     ours = comment("102", [heading("Ready for QA"), para("x")], created="2026-12-02T10:00:00.000+0000")
@@ -312,3 +312,31 @@ def test_text_of_the_second_pr_stays_with_it_when_the_first_had_none():
     c = qa.update(b, pr=1, title="A", state="merged", body="no sections", date="3 Dec",
                   base="develop", version="3.5.0", build="523")
     assert "#2: B text." in texts(c)
+
+
+def test_feature_pr_that_was_open_on_the_ticket_is_marked_merged_not_merged_with_itself():
+    opened = qa.update(None, pr=1989, title="Add test selection to CI", state="open",
+                       body="## What\nThe whole feature.\n", date="1 Dec")
+    merged = qa.update(opened, pr=1989, title="Add test selection to CI", state="merged",
+                       body="## What\nThe whole feature.\n", date="3 Dec", base="develop",
+                       version="3.5.0", build="523", feature_pr=True)
+    lines = texts(merged)
+    assert "#1989 Add test selection to CI — merged 3 Dec" in lines
+    assert not any("with #1989" in l for l in lines)
+
+
+def test_simulator_not_run_points_at_acceptance_criteria():
+    body = "## What\nFix.\n\n## Evidence\n- Simulator: not run: no test library\n"
+    assert qa.how_to_check(body) == qa.FOLLOW_CRITERIA
+
+
+def test_merge_to_main_names_the_release_build():
+    b = qa.update(None, pr=4, title="T", state="merged", body=PR_BODY, date="2 Dec",
+                  base="main", uploaded=False, version="3.5.0", build="530")
+    assert "Build: in TestFlight 3.5.0 (530)." in texts(b)
+
+
+def test_long_what_text_is_cut_to_the_limit():
+    body = "## What\n" + "word " * 300 + "\n"
+    text = qa.what_changed(body)
+    assert len(text) == qa.MAX_ENTRY and text.endswith("…")

@@ -254,11 +254,13 @@ def update(existing: Optional[dict], *, pr: int, title: str, state: str, body: s
     s = parse(existing)
     if feature_pr:
         # The feature PR's text describes the whole story, not this ticket's part.
-        in_review = [k for k, (_, st) in s.changes.items() if st == "in review"]
+        in_review = [k for k, (_, st) in s.changes.items() if st == "in review" and k != pr]
         for k in in_review:
             t, _ = s.changes[k]
             s.changes[k] = (t, f"merged {date} with #{pr}")
-        if not in_review and pr not in s.changes:
+        if pr in s.changes:
+            s.changes[pr] = (s.changes[pr][0], f"merged {date}")
+        elif not in_review:
             s.changes[pr] = ("", f"merged {date}")
     else:
         what = what_changed(body)
