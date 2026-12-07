@@ -73,6 +73,7 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     private var bookmarkButton: UIButton?
     private(set) var stackView: UIStackView!
     private(set) var navigatorContainer: UIView!
+    private var navigatorTopConstraint: NSLayoutConstraint?
     private(set) lazy var positionLabel = UILabel()
     private(set) lazy var bookTitleLabel = UILabel()
 
@@ -203,13 +204,16 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
         navigatorContainer.addSubview(navigator.view)
         navigator.view.translatesAutoresizingMaskIntoConstraints = false
 
-        // IMPORTANT: Use FIXED offsets from container edges (not safe area) to prevent
-        // content shifting when navigation bar appears/disappears.
-        let fixedTopInset: CGFloat = 100.0  // Letterbox space for navbar + status bar
+        // Offsets from the container edges, not the safe area, so the page does
+        // not move when the navigation bar appears or disappears. The top one is
+        // set from the bar's geometry in `viewDidLayoutSubviews`.
         let fixedBottomInset: CGFloat = 50.0  // Letterbox space for home indicator
+        let navigatorTop = navigator.view.topAnchor.constraint(equalTo: navigatorContainer.topAnchor,
+                                                               constant: Self.minimumNavigatorTopInset)
+        navigatorTopConstraint = navigatorTop
 
         NSLayoutConstraint.activate([
-            navigator.view.topAnchor.constraint(equalTo: navigatorContainer.topAnchor, constant: fixedTopInset),
+            navigatorTop,
             navigator.view.bottomAnchor.constraint(equalTo: navigatorContainer.bottomAnchor, constant: -fixedBottomInset),
             navigator.view.leadingAnchor.constraint(equalTo: navigatorContainer.leadingAnchor),
             navigator.view.trailingAnchor.constraint(equalTo: navigatorContainer.trailingAnchor)
@@ -329,8 +333,28 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
 
+        let top = Self.navigatorTopInset(
+            windowSafeAreaTop: view.window?.safeAreaInsets.top ?? 0,
+            navigationBarHeight: navigationController?.navigationBar.frame.height ?? 0)
+        if let navigatorTopConstraint, navigatorTopConstraint.constant != top {
+            navigatorTopConstraint.constant = top
+        }
+
         // Ensure scroll views never adjust for content insets
         configureScrollViewInsets()
+    }
+
+    /// The top letterbox on a phone without a tall status area: room for the
+    /// status bar, the navigation bar and the book title.
+    static let minimumNavigatorTopInset: CGFloat = 100
+
+    /// Distance from the top of the screen to the page. The page starts below
+    /// where the navigation bar sits when shown, so a link target or chapter
+    /// start scrolled to the top is not under the bar. The window's top safe
+    /// area and the bar's height stay the same while the bar hides and shows,
+    /// so the page does not move with it.
+    static func navigatorTopInset(windowSafeAreaTop: CGFloat, navigationBarHeight: CGFloat) -> CGFloat {
+        max(minimumNavigatorTopInset, windowSafeAreaTop + navigationBarHeight)
     }
 
     private func configureScrollViewInsets() {

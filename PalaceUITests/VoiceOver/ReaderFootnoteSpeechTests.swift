@@ -51,6 +51,12 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
             XCTAssertEqual(try currentAfterFocusSettles(), SpokenText.Footnote.noteArrival)
         }
 
+        try step("The note the link scrolled to sits below the navigation bar") {
+            let backlink = app.webViews.links[SpokenText.Footnote.backlinkLabel].firstMatch
+            waitFor(backlink, "the note has no link labelled \(SpokenText.Footnote.backlinkLabel)")
+            assertBelowNavigationBar(backlink, "the footnote's backlink")
+        }
+
         try step("The next swipes read the note's backlink, then the note's own text") {
             let first = try speech.next()
             XCTAssertTrue(first.hasPrefix(SpokenText.Footnote.backlinkLabel),
@@ -65,7 +71,7 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
             XCTAssertTrue(back.hasPrefix(SpokenText.Footnote.backlinkLabel), "swiping back spoke \"\(back)\"")
             let backlink = app.webViews.links[SpokenText.Footnote.backlinkLabel].firstMatch
             waitFor(backlink, "the note has no link labelled \(SpokenText.Footnote.backlinkLabel)")
-            doubleTapVisiblePart(of: backlink)
+            backlink.doubleTap()
             // Compared with what the swipe spoke at the reference, so this step
             // checks where focus lands, not the label.
             let spoken = try currentAfterFocusSettles()
@@ -113,7 +119,8 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
             XCTAssertTrue(next.hasPrefix(SpokenText.Endnote.backlinkLabel), "the swipe after the note text spoke \"\(next)\"")
             let backlink = app.webViews.links[SpokenText.Endnote.backlinkLabel].firstMatch
             waitFor(backlink, "the note has no link labelled \(SpokenText.Endnote.backlinkLabel)")
-            doubleTapVisiblePart(of: backlink)
+            assertBelowNavigationBar(backlink, "the endnote's backlink")
+            backlink.doubleTap()
             // The backlink loads the chapter again, so VoiceOver adds its
             // first-stop hint to the reference.
             let expected = referenceUtterance.map { "\($0) \(SpokenText.Endnote.newDocumentHint)" }
@@ -124,13 +131,17 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
 
     // MARK: - Helpers
 
-    /// With VoiceOver on, a synthesized double tap moves focus to whatever is
-    /// under the touch and activates it. XCUITest touches an element's centre,
-    /// and a note scrolled to the top of the page sits partly under the
-    /// navigation bar on taller iPhones (iPhone 17 Pro: link 101-125 pt, bar
-    /// 62-116 pt), so the centre is the bar. Touch the link's lowest line instead.
-    private func doubleTapVisiblePart(of link: XCUIElement) {
-        link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).doubleTap()
+    /// With VoiceOver on the reader keeps its navigation bar shown, and a
+    /// synthesized double tap activates what is under the element's centre, so
+    /// an element under the bar is clipped for sighted readers and its centre
+    /// tap reaches the bar.
+    private func assertBelowNavigationBar(_ element: XCUIElement, _ what: String,
+                                          file: StaticString = #filePath, line: UInt = #line) {
+        let bar = app.navigationBars.firstMatch
+        waitFor(bar, "the reader shows no navigation bar")
+        XCTAssertGreaterThanOrEqual(element.frame.minY, bar.frame.maxY,
+                                    "\(what) at \(element.frame) is under the navigation bar at \(bar.frame)",
+                                    file: file, line: line)
     }
 
     /// Reads the current element once a second until `matches` holds or five
