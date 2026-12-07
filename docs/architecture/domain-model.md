@@ -285,7 +285,9 @@ half sheet. `BorrowSheetFocusSequencer.Phase`: `notShown`, `waitingForBook`, `wa
 or download is running, or the loan still needs its download) waits for Read,
 Listen or streaming Read, then asks `TPPAccessibilityAnnouncementCenter` to
 report when speech has settled, then focuses that button. Any other sheet
-focuses the book title. Every phase and event pair is pinned by
+focuses the book title. A waiting sheet that never shows Read or Listen
+(the borrow or download failed, or the loan still needs its download) moves
+no focus. Every phase and event pair is pinned by
 `BorrowSheetFocusSequencerTests`; the spoken result by
 `BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`.
 

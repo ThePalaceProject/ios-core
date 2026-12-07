@@ -64,6 +64,7 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
     private let deduplicationInterval: TimeInterval
     private let transitionSettleDelay: TimeInterval
     private let announcementTimeout: TimeInterval
+    private let settleGracePeriod: TimeInterval
     private let lock = NSLock()
 
     private var lastProgressBucketByKey: [String: Int] = [:]
@@ -107,7 +108,8 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
         progressStep: Int = 20,
         deduplicationInterval: TimeInterval = 2.0,
         transitionSettleDelay: TimeInterval = 1.5,
-        announcementTimeout: TimeInterval = 4.0
+        announcementTimeout: TimeInterval = 4.0,
+        settleGracePeriod: TimeInterval = 0.5
     ) {
         self.postHandler = postHandler
         // When no provider is injected (production), read the lock-backed
@@ -122,6 +124,7 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
         self.deduplicationInterval = deduplicationInterval
         self.transitionSettleDelay = transitionSettleDelay
         self.announcementTimeout = announcementTimeout
+        self.settleGracePeriod = settleGracePeriod
         setupObservers()
         // Seed the cache from the real flag. When constructed on the main thread
         // (the production path, via AppContainer) seed SYNCHRONOUSLY so there is
@@ -282,18 +285,27 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
     // MARK: - Settling
 
     /// Runs `action` on the main actor once no announcement is queued or still
-    /// being spoken. Runs on the next main-queue turn when nothing is pending,
-    /// including when VoiceOver is off.
+    /// being spoken. When nothing is pending it waits `settleGracePeriod` first:
+    /// a download callback can change the book's state on a background thread
+    /// just before it posts "Download completed", and that message must be
+    /// spoken before focus moves.
     func whenAnnouncementsSettle(_ action: @escaping SettleAction) {
+        guard !enqueueSettleActionIfBusy(action) else { return }
+        scheduler.schedule(after: settleGracePeriod) { [weak self] in
+            guard let self, self.enqueueSettleActionIfBusy(action) else {
+                action()
+                return
+            }
+        }
+    }
+
+    /// Holds `action` until speech settles and returns true, or returns false when idle.
+    private func enqueueSettleActionIfBusy(_ action: @escaping SettleAction) -> Bool {
         lock.lock()
-        let isIdle = !isProcessingQueue && !isImmediateAnnouncementInFlight
-        if !isIdle {
-            settleActions.append(action)
-        }
-        lock.unlock()
-        if isIdle {
-            scheduler.schedule(after: 0) { action() }
-        }
+        defer { lock.unlock() }
+        guard isProcessingQueue || isImmediateAnnouncementInFlight else { return false }
+        settleActions.append(action)
+        return true
     }
 
     // MARK: - Private — Announcement Delivery

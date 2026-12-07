@@ -37,7 +37,8 @@ final class AnnouncementCoalescingTests: XCTestCase {
             scheduler: scheduler,
             notificationCenter: notifications,
             transitionSettleDelay: 1.5,
-            announcementTimeout: 4.0
+            announcementTimeout: 4.0,
+            settleGracePeriod: 0.5
         )
     }
 
@@ -103,6 +104,34 @@ final class AnnouncementCoalescingTests: XCTestCase {
             Strings.DownloadAnnouncements.borrowStarted("Emma"),
             Strings.DownloadAnnouncements.borrowFailed("Dune")
         ])
+    }
+
+    /// A finished message's timeout does not post the next queued message
+    /// while the one after it is still being spoken.
+    func testQueue_FinishedMessageTimeout_DoesNotSkipAhead() {
+        let center = makeCenter()
+        center.notifyScreenTransition()
+        center.announceBorrowStarted(title: "Dune")
+        center.announceBorrowStarted(title: "Emma")
+        center.announceBorrowStarted(title: "Kim")
+        scheduler.advance(by: 1.5)
+        scheduler.advance(by: 0.5)
+        voiceOverFinishedSpeaking()
+        scheduler.advance(by: 0.15)
+        XCTAssertEqual(posted.items.count, 2)
+
+        scheduler.advance(by: 3.5)
+        XCTAssertEqual(posted.items.count, 2, "the first message's timeout posted the third early")
+    }
+
+    /// Download progress for a book is announced as a percentage.
+    func testDownloadProgress_OutsideTransition_IsPosted() {
+        let center = makeCenter()
+
+        center.announceDownloadProgress(title: "Dune", identifier: "dune", progress: 0.42)
+        scheduler.advance(by: 0)
+
+        XCTAssertEqual(posted.items, [Strings.DownloadAnnouncements.downloadProgress("Dune", 42)])
     }
 
     /// Outside a screen transition each message is posted at once, as before.
@@ -180,14 +209,84 @@ final class AnnouncementCoalescingTests: XCTestCase {
         XCTAssertTrue(settled.value)
     }
 
-    /// With nothing pending the work runs on the next turn, not synchronously.
-    func testWhenAnnouncementsSettle_NothingPending_RunsOnNextTurn() {
+    /// A settle action runs once; a later settle cycle does not run it again.
+    func testWhenAnnouncementsSettle_RunsEachActionOnce() {
+        let center = makeCenter()
+        let first = SettleCount()
+        center.announceDownloadCompleted(title: "Dune")
+        center.whenAnnouncementsSettle { first.value += 1 }
+        scheduler.advance(by: 0)
+        voiceOverFinishedSpeaking()
+
+        center.announceDownloadCompleted(title: "Emma")
+        center.whenAnnouncementsSettle {}
+        scheduler.advance(by: 0)
+        voiceOverFinishedSpeaking()
+
+        XCTAssertEqual(first.value, 1)
+    }
+
+    /// Each new message restarts the in-flight timeout, so an earlier
+    /// message's timeout does not end the wait while a later one is spoken.
+    func testWhenAnnouncementsSettle_LaterMessages_RestartTheTimeout() {
+        let center = makeCenter()
+        let settled = SettleFlag()
+        center.announceBorrowStarted(title: "Dune")
+        center.whenAnnouncementsSettle { settled.value = true }
+        scheduler.advance(by: 2)
+        center.announceBorrowSucceeded(title: "Dune")
+        scheduler.advance(by: 1)
+        center.announceDownloadCompleted(title: "Dune")
+
+        scheduler.advance(by: 3.9)
+        XCTAssertFalse(settled.value, "an earlier message's timeout ended the wait")
+        scheduler.advance(by: 0.1)
+        XCTAssertTrue(settled.value)
+    }
+
+    /// After a message finishes, its timeout no longer counts against the next one.
+    func testWhenAnnouncementsSettle_FinishedMessageTimeout_DoesNotEndNextWait() {
+        let center = makeCenter()
+        let settled = SettleFlag()
+        center.announceBorrowStarted(title: "Dune")
+        scheduler.advance(by: 1)
+        voiceOverFinishedSpeaking()
+
+        scheduler.advance(by: 1)
+        center.announceDownloadCompleted(title: "Dune")
+        center.whenAnnouncementsSettle { settled.value = true }
+        scheduler.advance(by: 2.5)
+        XCTAssertFalse(settled.value, "the first message's timeout ended the second wait")
+        scheduler.advance(by: 1.5)
+        XCTAssertTrue(settled.value)
+    }
+
+    /// With nothing pending the work runs after the grace period.
+    func testWhenAnnouncementsSettle_NothingPending_RunsAfterGracePeriod() {
         let center = makeCenter()
         let settled = SettleFlag()
 
         center.whenAnnouncementsSettle { settled.value = true }
+        scheduler.advance(by: 0.4)
         XCTAssertFalse(settled.value)
-        scheduler.advance(by: 0)
+        scheduler.advance(by: 0.1)
+        XCTAssertTrue(settled.value)
+    }
+
+    /// A completion posted just after the request (a download callback that
+    /// changed state first) is still spoken before the work runs.
+    func testWhenAnnouncementsSettle_MessageDuringGracePeriod_WaitsForIt() {
+        let center = makeCenter()
+        let settled = SettleFlag()
+        center.whenAnnouncementsSettle { settled.value = true }
+
+        scheduler.advance(by: 0.2)
+        center.announceDownloadCompleted(title: "Dune")
+        scheduler.advance(by: 0.3)
+        XCTAssertEqual(posted.items, [Strings.DownloadAnnouncements.downloadCompleted("Dune")])
+        XCTAssertFalse(settled.value, "settled while the completion was still being spoken")
+
+        voiceOverFinishedSpeaking()
         XCTAssertTrue(settled.value)
     }
 
@@ -200,7 +299,7 @@ final class AnnouncementCoalescingTests: XCTestCase {
         center.announceDownloadCompleted(title: "Dune")
 
         center.whenAnnouncementsSettle { settled.value = true }
-        scheduler.advance(by: 0)
+        scheduler.advance(by: 0.5)
 
         XCTAssertTrue(settled.value)
         XCTAssertTrue(posted.items.isEmpty)
@@ -217,6 +316,11 @@ private final class PostedAnnouncements {
 @MainActor
 private final class SettleFlag {
     var value = false
+}
+
+@MainActor
+private final class SettleCount {
+    var value = 0
 }
 
 /// Runs scheduled work in time order when the test advances the clock.

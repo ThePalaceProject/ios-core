@@ -91,16 +91,18 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
                        transcript, file: file, line: line)
     }
 
-    /// Reads what VoiceOver says once a second until it says Read or 20
-    /// seconds pass, and returns each change in order. `current()` reports
-    /// announcements as well as the focused element.
+    /// Reads what VoiceOver says four times a second until it says Read or
+    /// 20 seconds pass, and returns each change in order. `current()` reports
+    /// announcements as well as the focused element; a message shorter than
+    /// the sampling interval can be missed, so the order check is the strict one.
     private func utterancesUntilFocusSettles() throws -> [String] {
         var heard: [String] = []
-        for _ in 0..<20 {
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
             let spoken = try speech.current()
             if heard.last != spoken { heard.append(spoken) }
             if spoken == SpokenText.BorrowSheet.read { break }
-            _ = XCTWaiter().wait(for: [XCTestExpectation(description: "speech moves on")], timeout: 1)
+            _ = XCTWaiter().wait(for: [XCTestExpectation(description: "speech moves on")], timeout: 0.25)
         }
         return heard
     }
