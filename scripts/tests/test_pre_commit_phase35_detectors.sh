@@ -646,11 +646,65 @@ fi
 git rm -q --cached Palace/LifecycleDelegate.swift PalaceConfig/Palace-Info.plist
 rm -rf Palace/LifecycleDelegate.swift PalaceConfig
 
-echo "PASS: 14 assertions — hook blocks violations, identifies detector, honors both"
+# --- Assert 15: VERDICT_BEHIND_PIPE blocks a staged status capture under bash -e ---
+# GitHub runs a workflow `run:` block with `bash -e`, so the status line below
+# never runs when the command fails. The clean arm uses `|| RC=` on the command.
+mkdir -p .github/workflows
+cat > .github/workflows/capture.yml <<'EOF'
+name: capture
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - name: report
+        run: |
+          python3 scripts/report.py
+          RC=$?
+          echo "exited $RC"
+EOF
+git add .github/workflows/capture.yml
+set +e
+VBP_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+VBP_EXIT=$?
+set -e
+if [ "$VBP_EXIT" -eq 0 ] || ! echo "$VBP_OUT" | grep -q "VERDICT_BEHIND_PIPE"; then
+  echo "FAIL: a staged errexit status capture did not block (exit $VBP_EXIT)"
+  echo "$VBP_OUT" | sed 's/^/    /'
+  exit 1
+fi
+cat > .github/workflows/capture.yml <<'EOF'
+name: capture
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - name: report
+        run: |
+          python3 scripts/report.py || RC=$?
+          echo "exited ${RC:-0}"
+EOF
+git add .github/workflows/capture.yml
+set +e
+VBP_CLEAN_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+VBP_CLEAN_EXIT=$?
+set -e
+# Other detectors may still hold staged fixtures; only this one must stay quiet.
+if echo "$VBP_CLEAN_OUT" | grep -q "VERDICT_BEHIND_PIPE"; then
+  echo "FAIL: the guarded capture spuriously blocked"
+  echo "$VBP_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
+git rm -q --cached .github/workflows/capture.yml
+rm -rf .github
+
+echo "PASS: 15 assertions — hook blocks violations, identifies detector, honors both"
 echo "      bypass envvars, passes a clean diff (no detector spuriously blocks),"
 echo "      and the unsynchronized-sendable-mock, auth-challenge-async-form,"
 echo "      opaque-blob-egress, formatter-in-function, fixed-font-size (with screen-title and reduce-motion), no-raw-urlsession,"
 echo "      scene-lifecycle-callbacks"
-echo "      and swift-sources-compiled"
+echo "      swift-sources-compiled"
+echo "      and verdict-behind-pipe (errexit status capture)"
 echo "      detectors each fire on a violation and clean-pass on the fix."
 exit 0

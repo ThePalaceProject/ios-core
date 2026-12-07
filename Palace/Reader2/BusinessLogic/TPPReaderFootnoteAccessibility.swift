@@ -266,9 +266,11 @@ enum TPPReaderFootnoteAccessibility {
   /// on, moves focus.
   struct LinkFocus: Equatable {
     private var pendingFragment: String?
+    private var focusedJumpDocument: String?
 
     mutating func linkActivated(href: String, voiceOverRunning: Bool) {
       pendingFragment = nil
+      focusedJumpDocument = nil
       guard voiceOverRunning, let hash = href.firstIndex(of: "#") else { return }
       let raw = String(href[href.index(after: hash)...])
       let fragment = raw.removingPercentEncoding ?? raw
@@ -280,6 +282,25 @@ enum TPPReaderFootnoteAccessibility {
       defer { pendingFragment = nil }
       guard let pendingFragment, fragments.contains(pendingFragment) else { return nil }
       return pendingFragment
+    }
+
+    /// Records the document a followed link's jump moved focus into.
+    mutating func recordFocusedJump(toHREF href: String) {
+      focusedJumpDocument = Self.document(of: href)
+    }
+
+    /// Whether a location change lands in the document the last focused link
+    /// jump moved into. A link to another document also changes the chapter,
+    /// and the reader's chapter announcement would then be spoken after the
+    /// link target and replace it. Consumed by the first location change.
+    mutating func locationChangeLandsOnFocusedLink(href: String) -> Bool {
+      defer { focusedJumpDocument = nil }
+      guard let focusedJumpDocument else { return false }
+      return focusedJumpDocument == Self.document(of: href)
+    }
+
+    private static func document(of href: String) -> String {
+      href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? href
     }
   }
 

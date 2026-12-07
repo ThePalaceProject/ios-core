@@ -25,35 +25,37 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          INPUT_PR: ${{ inputs.pr_number }}
+          EV_NUM: ${{ github.event.pull_request.number }}
+          EV_TITLE: ${{ github.event.pull_request.title }}
+          EV_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EV_BASE: ${{ github.event.pull_request.base.ref }}
+          EV_SHA: ${{ github.event.pull_request.head.sha }}
+          EV_BODY: ${{ github.event.pull_request.body }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            # Manual trigger — fetch PR data via API
-            PR_JSON=$(gh api repos/${{ github.repository }}/pulls/${{ inputs.pr_number }})
-            echo "num=${{ inputs.pr_number }}" >> $GITHUB_OUTPUT
-            echo "title=$(echo "$PR_JSON" | jq -r '.title')" >> $GITHUB_OUTPUT
-            echo "url=$(echo "$PR_JSON" | jq -r '.html_url')" >> $GITHUB_OUTPUT
-            echo "author=$(echo "$PR_JSON" | jq -r '.user.login')" >> $GITHUB_OUTPUT
-            echo "branch=$(echo "$PR_JSON" | jq -r '.head.ref')" >> $GITHUB_OUTPUT
-            echo "base=$(echo "$PR_JSON" | jq -r '.base.ref')" >> $GITHUB_OUTPUT
-            echo "sha=$(echo "$PR_JSON" | jq -r '.head.sha')" >> $GITHUB_OUTPUT
-            
-            # PR body can be multiline — write to file
+          # PR text reaches the shell only through env vars, never through
+          # an expression inside the script, so a title or body cannot run as code.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            PR_JSON=$(gh api "repos/$REPO/pulls/$INPUT_PR")
+            NUM="$INPUT_PR"
+            TITLE=$(echo "$PR_JSON" | jq -r '.title')
+            BRANCH=$(echo "$PR_JSON" | jq -r '.head.ref')
+            BASE=$(echo "$PR_JSON" | jq -r '.base.ref')
+            SHA=$(echo "$PR_JSON" | jq -r '.head.sha')
             echo "$PR_JSON" | jq -r '.body // ""' > /tmp/pr_body.txt
           else
-            # pull_request event — use event payload
-            echo "num=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
-            echo "title=${{ github.event.pull_request.title }}" >> $GITHUB_OUTPUT
-            echo "url=${{ github.event.pull_request.html_url }}" >> $GITHUB_OUTPUT
-            echo "author=${{ github.event.pull_request.user.login }}" >> $GITHUB_OUTPUT
-            echo "branch=${{ github.event.pull_request.head.ref }}" >> $GITHUB_OUTPUT
-            echo "base=${{ github.event.pull_request.base.ref }}" >> $GITHUB_OUTPUT
-            echo "sha=${{ github.event.pull_request.head.sha }}" >> $GITHUB_OUTPUT
-            
-            # Write PR body to file (via env var to avoid injection)
-            cat <<'EOFBODY' > /tmp/pr_body.txt
-          ${{ github.event.pull_request.body }}
-          EOFBODY
+            NUM="$EV_NUM"; TITLE="$EV_TITLE"; BRANCH="$EV_BRANCH"; BASE="$EV_BASE"; SHA="$EV_SHA"
+            printf '%s\n' "$EV_BODY" > /tmp/pr_body.txt
           fi
+          {
+            echo "num=$NUM"
+            echo "title=$(printf '%s' "$TITLE" | tr -d '\r\n')"
+            echo "branch=$BRANCH"
+            echo "base=$BASE"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,15 +63,6 @@ jobs:
           ref: ${{ steps.pr.outputs.sha }}
           fetch-depth: 10
           
-      - name: Get build number
-        id: build
-        run: |
-          # Read the Palace app target's build number (max), not whichever
-          # CURRENT_PROJECT_VERSION sorts first (a placeholder target carries "=1").
-          BUILD_NUM=$(grep -oE 'CURRENT_PROJECT_VERSION = [0-9]+' Palace.xcodeproj/project.pbxproj | grep -oE '[0-9]+' | sort -n | tail -1)
-          echo "number=$BUILD_NUM" >> $GITHUB_OUTPUT
-          echo "📦 Build number: $BUILD_NUM"
-
       - name: Extract Jira tickets
         id: tickets
         env:
@@ -93,14 +86,6 @@ jobs:
             echo "list=$TICKETS" >> $GITHUB_OUTPUT
           fi
 
-      - name: Get latest commit info
-        id: commit
-        run: |
-          echo "sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-          echo "author=$(git log -1 --format='%an')" >> $GITHUB_OUTPUT
-          echo "date=$(git log -1 --format='%ai')" >> $GITHUB_OUTPUT
-          echo "msg=$(git log -1 --format='%s')" >> $GITHUB_OUTPUT
-
       - name: Move tickets to Code Review
         id: jira-update
         if: steps.tickets.outputs.found == 'true'
@@ -113,15 +98,9 @@ jobs:
           JIRA_EMAIL: ${{ secrets.JIRA_PERSONAL_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_PERSONAL_API_TOKEN }}
           PR_NUM: ${{ steps.pr.outputs.num }}
-          PR_URL: ${{ steps.pr.outputs.url }}
           PR_TITLE: ${{ steps.pr.outputs.title }}
-          AUTHOR: ${{ steps.pr.outputs.author }}
-          BRANCH: ${{ steps.pr.outputs.branch }}
-          BUILD_NUM: ${{ steps.build.outputs.number }}
-          COMMIT_SHA: ${{ steps.commit.outputs.sha }}
-          COMMIT_AUTHOR: ${{ steps.commit.outputs.author }}
-          COMMIT_DATE: ${{ steps.commit.outputs.date }}
-          COMMIT_MSG: ${{ steps.commit.outputs.msg }}
+          PR_BRANCH: ${{ steps.pr.outputs.branch }}
+          PR_BASE: ${{ steps.pr.outputs.base }}
           TICKETS: ${{ steps.tickets.outputs.list }}
         run: |
           # Create temp config for script
@@ -131,76 +110,31 @@ jobs:
           JIRA_API_TOKEN="$JIRA_API_TOKEN"
           JIRA_PROJECT_KEY="PP"
           EOF
-          
-          # Parse structured sections from PR body
-          PR_BODY=$(cat /tmp/pr_body.txt 2>/dev/null || true)
-
-          # Extract What + Why (legacy: Summary)
-          ROOT_CAUSE=$(echo "$PR_BODY" | python3 -c "
-          import sys, re
-          body = sys.stdin.read()
-          # Strip template comments, then take ## What + ## Why (or a legacy ## Summary)
-          body = re.sub(r'<!--.*?-->', '', body, flags=re.DOTALL)
-          parts = [m.group(1).strip() for h in ('Summary', 'What', 'Why')
-                   for m in [re.search(r'##\s*' + h + r'\s*\n(.*?)(?=\n##|\Z)', body, re.DOTALL)] if m]
-          parts = [p for p in parts if p]
-          if parts:
-              text = '\n\n'.join(parts)
-              # Clean up markdown bullet points for plain text
-              text = re.sub(r'^\s*[-*]\s*', '• ', text, flags=re.MULTILINE)
-              print(text)
-          " 2>/dev/null || true)
-
-          # Extract How verified / Test plan, or a legacy "How to verify" line
-          TESTING_STEPS=$(echo "$PR_BODY" | python3 -c "
-          import sys, re
-          body = sys.stdin.read()
-          body = re.sub(r'<!--.*?-->', '', body, flags=re.DOTALL)
-          # ## How verified (template) or a legacy ## Test Plan section first
-          m = re.search(r'##\s*(?:How verified|Test [Pp]lan)\s*\n(.*?)(?=\n##|\Z)', body, re.DOTALL)
-          if m:
-              text = m.group(1).strip()
-              lines = [re.sub(r'^\s*[-*]\s*(?:\[.\]\s*)?', '', l).strip()
-                       for l in text.splitlines() if l.strip()]
-              for i, line in enumerate(lines, 1):
-                  print(f'{i}. {line}')
-          else:
-              # Fallback: How to verify from Summary for JIRA
-              m2 = re.search(r'\*\*How to verify:\*\*\s*(.+?)(?=\n\*\*|\n---|\Z)', body, re.DOTALL)
-              if m2:
-                  text = m2.group(1).strip()
-                  lines = [l.strip() for l in text.splitlines() if l.strip()]
-                  for i, line in enumerate(lines, 1):
-                      print(f'{i}. {line}')
-          " 2>/dev/null || true)
-
-          # Fallback: use first 20 lines of PR body if no Summary section found
-          if [ -z "$ROOT_CAUSE" ]; then
-            ROOT_CAUSE=$(echo "$PR_BODY" | head -20 | sed 's/^#.*//g' | tr '\n' ' ' | xargs)
-          fi
 
           for TICKET in $TICKETS; do
-            echo "🔍 Moving $TICKET to Code Review..."
-            
-            # Transition to Code Review
-            ./scripts/jira-integration.sh transition "$TICKET" "Code Review" || {
-              echo "⚠️ Could not transition $TICKET (may already be in review or different workflow)"
+            # Only forward: a follow-up PR on a ticket already in QA/Review or
+            # Done leaves its status alone.
+            ./scripts/jira-integration.sh transition "$TICKET" "Code Review" --only-from "To Do|In Progress" || {
+              echo "⚠️ Could not transition $TICKET"
             }
-            
-            # Post structured fix details (root cause, testing steps, commit)
-            if [ -n "$ROOT_CAUSE" ]; then
-              ./scripts/jira-integration.sh add-fix-comment "$TICKET" \
-                "$ROOT_CAUSE" \
-                "${TESTING_STEPS:-See PR for testing details.}" \
-                "${COMMIT_SHA}" || {
-                echo "⚠️ Failed to add fix details to $TICKET"
-              }
+
+            # A feature PR's text covers the whole story; its sub-task PRs
+            # already wrote the comment, and the merge adds the feature PR line.
+            if [ "$PR_BASE" = "develop" ] && [[ "$PR_BRANCH" == feature/* ]]; then
+              continue
             fi
+
+            # One Ready for QA comment per ticket, edited in place: the PR's What
+            # and the in-app steps from its Simulator: Evidence line.
+            ./scripts/jira-integration.sh update-qa-comment "$TICKET" \
+              --pr "$PR_NUM" --title "$PR_TITLE" --state open \
+              --body-file /tmp/pr_body.txt || {
+              echo "⚠️ Failed to update the Ready for QA comment on $TICKET"
+            }
           done
-          
-          # Cleanup
+
           rm -f .jira-config
-          
+
       - name: Summary
         if: always() && steps.tickets.outputs.found == 'true'
         run: |
@@ -211,4 +145,4 @@ jobs:
             echo "" >> $GITHUB_STEP_SUMMARY
           fi
           echo "**Tickets:** ${{ steps.tickets.outputs.list }}" >> $GITHUB_STEP_SUMMARY
-          echo "**PR:** #${{ steps.pr.outputs.num }} | **Build:** ${{ steps.build.outputs.number }}" >> $GITHUB_STEP_SUMMARY
+          echo "**PR:** #${{ steps.pr.outputs.num }}" >> $GITHUB_STEP_SUMMARY

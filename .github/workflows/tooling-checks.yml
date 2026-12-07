@@ -255,6 +255,16 @@ jobs:
           fi
           bash scripts/tests/test_jira_worked_tickets.sh
 
+      # 3b-iv. The PR workflows move a ticket only forward and edit only their
+      #        own "Ready for QA" comment, never a comment a person wrote.
+      - name: Jira transition guard and Ready for QA comment
+        run: |
+          if [ ! -f scripts/tests/test_jira_transition_guard.sh ]; then
+            echo "::error::scripts/tests/test_jira_transition_guard.sh is missing — the gate cannot be verified."
+            exit 1
+          fi
+          bash scripts/tests/test_jira_transition_guard.sh
+
       # 3c. Documentation references must resolve. A tooling extraction left the
       #     docs pointing at scripts and workflows that no longer exist, and one
       #     of those pointers was the coverage summary telling reviewers that

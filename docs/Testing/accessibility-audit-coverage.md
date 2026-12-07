@@ -109,7 +109,7 @@ VoiceOver on with `XCUIDevice.shared.voiceOverService` (Xcode 27 SDK, iOS 27
 runtime), move focus, and assert what VoiceOver says.
 
 - `Support/VoiceOverSpeech.swift` wraps the service: `enable`, `disable`,
-  `next`, `current`, and `moveForward(until:maxSteps:)`, which
+  `next`, `previous`, `current`, and `moveForward(until:maxSteps:)`, which
   stops at a step cap or when focus stops moving. Every call keeps a
   transcript.
 - `Support/VoiceOverSpeechTestCase.swift` is the base class. A test walks to
@@ -124,7 +124,10 @@ runtime), move focus, and assert what VoiceOver says.
   unexpected pass that removes the wrapper.
 
 The service has no "activate" call. A test focuses an element with a tap and
-activates it with a double tap, as a patron does with VoiceOver on.
+activates it with a double tap, as a patron does with VoiceOver on. The double
+tap lands on the element's centre, so `ReaderFootnoteSpeechTests` also checks
+that a followed note sits below the reader's navigation bar, which VoiceOver
+keeps shown.
 
 On an older SDK or runtime, `setUpWithError` throws `XCTSkip`, so the tests
 report skipped and do not launch the app. The UI Journeys job runs Xcode 26.6,
@@ -159,9 +162,13 @@ run is killed, turn it off in the simulator's Settings > Accessibility.
   by hand in the simulator with a test library's titles.
 - VoiceOver announcements and reading order are not covered by the audit.
   The VoiceOver speech tests cover reading order and spoken text on the
-  screens they walk; they do not capture announcements the app posts.
-  Announcement order is covered in process instead:
-  `AnnouncementCoalescingTests` drives `TPPAccessibilityAnnouncementCenter`
-  with a manual clock (a book's queued status messages collapse to the latest;
-  `whenAnnouncementsSettle` waits for the last one to finish), and
-  `BookDetailSpeechTests` checks that focus lands on Read after a borrow.
+  screens they walk. `current()` reports the last utterance, so an
+  announcement posted with `UIAccessibility.post(.announcement)` is heard
+  only when the test polls while it is spoken:
+  `BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`
+  polls four times a second and checks that "Download completed" comes
+  before focus lands on Read. Announcement order is covered in process by
+  `AnnouncementCoalescingTests`, which drives
+  `TPPAccessibilityAnnouncementCenter` with a manual clock (a book's queued
+  status messages collapse to the latest; `whenAnnouncementsSettle` waits for
+  the last one to finish).
