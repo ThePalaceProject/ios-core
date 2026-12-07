@@ -995,13 +995,14 @@ struct BookDetailSectionHeading: View {
 
 /// The collapsed book detail header: title and author beside the book's buttons.
 ///
-/// The header takes the height of its content, so at accessibility text sizes the
-/// background behind it covers the title, author and buttons. At the default size
-/// it is 80 points, the collapsed header height.
+/// The header takes the height of its content, so the background behind it covers
+/// the title, author and buttons at every text size. With a one-line title at the
+/// default size it is 80 points, the collapsed header height.
 ///
-/// At accessibility sizes the title and author keep one line each: wrapped in the
-/// narrow column beside the buttons, a long title would fill the screen. The full
-/// title and author stay in the page below and in the VoiceOver label.
+/// The title keeps at most two lines (one at accessibility sizes) and the author
+/// one line: wrapped in the narrow column beside the buttons, a long title would
+/// fill the screen. The full title and author stay in the page below and in the
+/// VoiceOver label.
 struct CollapsedBookHeaderLayout<Buttons: View>: View {
     let title: String
     let authors: String?
@@ -1010,8 +1011,8 @@ struct CollapsedBookHeaderLayout<Buttons: View>: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var textLineLimit: Int? {
-        dynamicTypeSize.isAccessibilitySize ? 1 : nil
+    private var titleLineLimit: Int {
+        dynamicTypeSize.isAccessibilitySize ? 1 : 2
     }
 
     /// Height of the title and author column at the default size.
@@ -1024,14 +1025,14 @@ struct CollapsedBookHeaderLayout<Buttons: View>: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading) {
                 Text(title)
-                    .lineLimit(textLineLimit)
+                    .lineLimit(titleLineLimit)
                     .multilineTextAlignment(.center)
                     .font(.subheadline)
                     .foregroundStyle(foreground)
 
                 if let authors, !authors.isEmpty {
                     Text(authors)
-                        .lineLimit(textLineLimit)
+                        .lineLimit(1)
                         .font(.caption)
                         .foregroundStyle(foreground)
                 }

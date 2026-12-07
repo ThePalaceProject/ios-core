@@ -302,18 +302,22 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(height, titleLine + authorLine + verticalPadding, "the text is taller than the header")
     }
 
-    /// At accessibility sizes a long title and author keep one line each in the collapsed
-    /// header, so the header does not fill the screen; at the default size they wrap.
-    func testCollapsedHeader_WithLongTitle_WrapsOnlyAtDefaultSize() {
+    /// A long title keeps one line in the collapsed header at accessibility sizes and two at
+    /// the default size, so the header does not fill the screen.
+    func testCollapsedHeader_WithLongTitle_KeepsOneLineAtAccessibilitySizesAndTwoAtDefault() {
         let longTitle = "Advanced Accessibility Tests: Extended Descriptions"
-        let long = CollapsedBookHeaderLayout(title: longTitle, authors: "The DAISY Consortium", foreground: .black) { EmptyView() }
+        let long = CollapsedBookHeaderLayout(title: longTitle, authors: "The DAISY Consortium and Friends", foreground: .black) { EmptyView() }
         let short = CollapsedBookHeaderLayout(title: "Emma", authors: "Jane Austen", foreground: .black) { EmptyView() }
         let column: CGFloat = 200
+        let titleLine = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: defaultTraits).lineHeight
+        let authorLine = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: defaultTraits).lineHeight
+        let paddingAndSpacing: CGFloat = 30 + 10
 
         XCTAssertEqual(collapsedHeaderHeight(of: long, at: .accessibility5, width: column),
                        collapsedHeaderHeight(of: short, at: .accessibility5, width: column), accuracy: 0.5)
-        XCTAssertGreaterThan(collapsedHeaderHeight(of: long, at: .large, width: column),
-                             collapsedHeaderHeight(of: short, at: .large, width: column))
+        let defaultHeight = collapsedHeaderHeight(of: long, at: .large, width: column)
+        XCTAssertGreaterThan(defaultHeight, 30 + 2 * titleLine + authorLine, "a long title keeps fewer than two lines")
+        XCTAssertLessThan(defaultHeight, 2 * titleLine + authorLine + paddingAndSpacing, "a long title or author takes more lines")
     }
 
     /// At the default size the collapsed header keeps its 80-point design height,
