@@ -9,8 +9,8 @@ import XCTest
 
 final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
 
-    /// The title is a heading and Borrow is a button, in reading order, so a
-    /// patron can jump to the title and reach the action right after it.
+    /// The title and section headings are headings and Borrow is a button, in reading
+    /// order, so a patron can jump between sections and reach the action after the title.
     func testBookDetail_BeforeBorrow_SpeaksTitleAuthorAndBorrowButton() throws {
         launch(scenario: FixtureLibrary.scenario, resetState: true)
         step("Open the book's detail page") {
@@ -26,6 +26,7 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
             XCTAssertEqual(try speech.next(), SpokenText.BookDetail.author)
             XCTAssertEqual(try speech.next(), SpokenText.BookDetail.borrow)
             try expectSpoken(SpokenText.BookDetail.descriptionHeading)
+            try expectSpoken(SpokenText.BookDetail.informationHeading)
             try expectSpoken(SpokenText.BookDetail.format)
         }
     }
