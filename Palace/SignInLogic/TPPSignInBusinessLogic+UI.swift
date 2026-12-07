@@ -14,6 +14,20 @@ import PalaceCatalog
 
 extension TPPSignInBusinessLogic {
 
+    /// - Returns: Whether it is possible to sign up for a new account or not.
+    @objc func registrationIsPossible() -> Bool {
+        return !isSignedIn() && loadedAccountDetails?.signUpUrl != nil
+    }
+
+    @objc func isSamlPossible() -> Bool {
+        // SAML reauth inherits the existing 15s reauth-coordinator
+        // timeout — do not wrap in additional `withTimeout`. Sync `@objc`
+        // signature is preserved; reading `loadState` does not block.
+        // On `.detailsFailed` this returns `false`, matching the legacy
+        // nil-semantic — the migration does NOT crash on `.detailsFailed`.
+        loadedAccountDetails?.auths.contains { $0.isSaml } ?? false
+    }
+
     /// Finalizes the sign in process by updating the user account for the
     /// library we are signing in to and calling the completion handler in
     /// case that was set, as well as dismissing the presented view controller

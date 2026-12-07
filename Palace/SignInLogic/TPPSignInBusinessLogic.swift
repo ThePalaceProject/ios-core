@@ -994,20 +994,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
         return userAccount.hasCredentials()
     }
 
-    /// - Returns: Whether it is possible to sign up for a new account or not.
-    @objc func registrationIsPossible() -> Bool {
-        return !isSignedIn() && loadedAccountDetails?.signUpUrl != nil
-    }
-
-    @objc func isSamlPossible() -> Bool {
-        // SAML reauth inherits the existing 15s reauth-coordinator
-        // timeout — do not wrap in additional `withTimeout`. Sync `@objc`
-        // signature is preserved; reading `loadState` does not block.
-        // On `.detailsFailed` this returns `false`, matching the legacy
-        // nil-semantic — the migration does NOT crash on `.detailsFailed`.
-        loadedAccountDetails?.auths.contains { $0.isSaml } ?? false
-    }
-
     @objc func shouldShowEULALink() -> Bool {
         // BUG-002 — Account screen leaked "By signing in, you agree to the End
         // User License Agreement." copy post-auth, directly under the Sign-out
