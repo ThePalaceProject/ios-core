@@ -124,7 +124,10 @@ runtime), move focus, and assert what VoiceOver says.
   unexpected pass that removes the wrapper.
 
 The service has no "activate" call. A test focuses an element with a tap and
-activates it with a double tap, as a patron does with VoiceOver on.
+activates it with a double tap, as a patron does with VoiceOver on. The double
+tap lands on the element's centre, so `ReaderFootnoteSpeechTests` also checks
+that a followed note sits below the reader's navigation bar, which VoiceOver
+keeps shown.
 
 On an older SDK or runtime, `setUpWithError` throws `XCTSkip`, so the tests
 report skipped and do not launch the app. The UI Journeys job runs Xcode 26.6,
@@ -158,5 +161,7 @@ run is killed, turn it off in the simulator's Settings > Accessibility.
   VoiceOver page controls by `PDFAccessibilityToolbarTests`, and both screens
   by hand in the simulator with a test library's titles.
 - VoiceOver announcements and reading order are not covered by the audit.
+  The speech tests cover reading order on their screens; announcements the
+  app posts with `UIAccessibility.post(.announcement)` are not captured.
   The VoiceOver speech tests cover reading order and spoken text on the
   screens they walk; they do not capture announcements the app posts.
