@@ -129,6 +129,81 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         XCTAssertFalse(labels.contains(Strings.BookDetailView.more.capitalized), "\(labels)")
     }
 
+    // MARK: - Book detail at the largest text size
+
+    /// At the largest size the INFORMATION heading is a VoiceOver heading that keeps most of
+    /// the text column's width: it shows the whole word without shrinking to a small size.
+    func testBookDetail_atLargestTextSize_informationHeadingIsAWideHeading() throws {
+        let host = mountLargestTextDetail(book: TPPBookMocker.snapshotEPUB())
+        let column: CGFloat = 402 - 60
+
+        let elements = AccessibilityTraversalAudit.traverse(host.window)
+        let heading = try XCTUnwrap(elements.first { $0.label == Strings.BookDetailView.information.uppercased() },
+                                    "no INFORMATION heading in the tree")
+
+        XCTAssertTrue(heading.traits.contains(.header), "INFORMATION is not a heading")
+        XCTAssertGreaterThan(heading.frame.width, column * 0.8, "the heading shrank to \(heading.frame.width) points")
+        XCTAssertLessThanOrEqual(heading.frame.width, column)
+    }
+
+    /// At the largest size, once the header collapses, its colored background reaches below
+    /// the collapsed title, author and buttons.
+    func testBookDetail_atLargestTextSize_collapsedHeaderBackgroundCoversItsContent() throws {
+        let book = TPPBookMocker.snapshotEPUB()
+        let host = mountLargestTextDetail(book: book)
+        let scrollView = try XCTUnwrap(host.window.firstSubview(of: UIScrollView.self))
+
+        for offset in stride(from: CGFloat(100), through: 1200, by: 100) {
+            scrollView.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            host.settle(0.1)
+        }
+        host.settle(0.6)
+
+        let elements = AccessibilityTraversalAudit.traverse(host.window)
+        let collapsedTitle = try XCTUnwrap(elements.filter { $0.label == book.title }.min { $0.frame.minY < $1.frame.minY })
+        let headerContent = elements.filter {
+            $0.frame.minY >= collapsedTitle.frame.minY - 1 && $0.frame.minY < collapsedTitle.frame.maxY + 200
+                && ($0.label == book.title || $0.label == book.authors || $0.isActionable)
+        }
+        let contentBottom = try XCTUnwrap(headerContent.map(\.frame.maxY).max())
+        let backgroundBottom = try XCTUnwrap(headerBackgroundBottom(in: host.window))
+
+        XCTAssertGreaterThanOrEqual(backgroundBottom, contentBottom - 1,
+                                    "the collapsed header's content runs below its background: \(headerContent.map(\.displayName))")
+    }
+
+    private func mountLargestTextDetail(book: TPPBook) -> AccessibilityAuditHost {
+        let (container, _) = makeDetailContainer()
+        let root = NavigationStack { BookDetailView(book: book) }
+            .environment(\.appContainer, container)
+            .environment(\.dynamicTypeSize, .accessibility5)
+        let host = mount(UIHostingController(rootView: root))
+        host.settle(0.6)
+        return host
+    }
+
+    /// The first row, scanning down the window's left edge, drawn in the page's background
+    /// color (read at the bottom-left corner): the bottom of the colored header background.
+    private func headerBackgroundBottom(in window: UIWindow) -> CGFloat? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { context in
+            window.layer.render(in: context.cgContext)
+        }
+        guard let cgImage = image.cgImage, let data = cgImage.dataProvider?.data,
+              let bytes = CFDataGetBytePtr(data) else { return nil }
+        let rowBytes = cgImage.bytesPerRow, pixelBytes = cgImage.bitsPerPixel / 8
+        func pixel(_ y: Int) -> [UInt8] {
+            let start = y * rowBytes + 1 * pixelBytes
+            return (0..<3).map { bytes[start + $0] }
+        }
+        let page = pixel(cgImage.height - 2)
+        for y in 1..<cgImage.height where pixel(y) == page {
+            return CGFloat(y)
+        }
+        return nil
+    }
+
     // MARK: - Book covers
 
     /// The detail cover and badge are decorative, so VoiceOver has no stop on them.
@@ -534,5 +609,15 @@ private extension AccessibilityAuditHost {
     func dismissPresented() {
         window.rootViewController?.presentedViewController?.dismiss(animated: false)
         settle(0.2)
+    }
+}
+
+private extension UIView {
+    /// The first view of the given type in a depth-first walk of this view's subviews.
+    func firstSubview<T: UIView>(of type: T.Type) -> T? {
+        for subview in subviews {
+            if let match = subview as? T ?? subview.firstSubview(of: type) { return match }
+        }
+        return nil
     }
 }

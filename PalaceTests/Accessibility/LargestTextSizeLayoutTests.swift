@@ -320,6 +320,18 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertLessThan(defaultHeight, 2 * titleLine + authorLine + paddingAndSpacing, "a long title or author takes more lines")
     }
 
+    /// A missing or empty author takes no line in the collapsed header at the largest size.
+    func testCollapsedHeader_AtLargestTextSize_WithoutAuthor_TakesOnlyTheTitleLine() {
+        func header(_ authors: String?) -> some View {
+            CollapsedBookHeaderLayout(title: "Emma", authors: authors, foreground: .black) { EmptyView() }
+        }
+        let withAuthor = collapsedHeaderHeight(of: header("Jane Austen"), at: .accessibility5)
+
+        XCTAssertLessThan(collapsedHeaderHeight(of: header(nil), at: .accessibility5), withAuthor)
+        XCTAssertEqual(collapsedHeaderHeight(of: header(""), at: .accessibility5),
+                       collapsedHeaderHeight(of: header(nil), at: .accessibility5), accuracy: 0.5)
+    }
+
     /// At the default size the collapsed header keeps its 80-point design height,
     /// with or without buttons beside the text.
     func testCollapsedHeader_AtDefaultTextSize_Keeps80PointHeight() {
