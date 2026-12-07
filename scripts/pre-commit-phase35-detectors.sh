@@ -36,10 +36,11 @@ if [ ! -s "$DIFF_FILE" ]; then
 fi
 
 # (id|script-basename|severity|mode)  severity: block | warn
-# mode: diff | scan | project
+# mode: diff | scan | project | staged
 # `diff` detectors accept `--diff <file>` (diff-scoped). `scan` detectors only
 # accept a whole-tree scan (`check-lcp-acquisition-recursive.py` has no --diff
 # flag — passing one is an argparse error that surfaces as a spurious block).
+# `staged` detectors read the index themselves (`--staged`), from the work tree.
 # `project` detectors compare Palace.xcodeproj with the index; they run with
 # `--root` and only in a tree that has the project file.
 DETECTORS=(
@@ -55,6 +56,7 @@ DETECTORS=(
   "COMMENT_HYGIENE|check-comment-hygiene.py|block|diff"
   "FIXED_FONT_SIZE|check-fixed-font-size.py|block|diff"
   "SWIFT_SOURCES_COMPILED|check-swift-sources-compiled.py|block|project"
+  "VERDICT_BEHIND_PIPE|check-verdict-behind-pipe.py|block|staged"
 )
 
 OVERALL_EXIT=0
@@ -78,6 +80,8 @@ for entry in "${DETECTORS[@]}"; do
   if [ "$MODE" = "project" ]; then
     [ -f "$REPO_ROOT/Palace.xcodeproj/project.pbxproj" ] || continue
     OUT=$(python3 "$SCRIPT_PATH" --root "$REPO_ROOT" --quiet 2>&1) && EXIT=0 || EXIT=$?
+  elif [ "$MODE" = "staged" ]; then
+    OUT=$(cd "$REPO_ROOT" && python3 "$SCRIPT_PATH" --staged --quiet 2>&1) && EXIT=0 || EXIT=$?
   elif [ "$MODE" = "scan" ]; then
     OUT=$(python3 "$SCRIPT_PATH" --quiet 2>&1) && EXIT=0 || EXIT=$?
   else

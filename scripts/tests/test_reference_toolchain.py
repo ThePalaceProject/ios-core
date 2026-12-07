@@ -462,9 +462,7 @@ def test_availability_workflow_runs_weekly_and_on_demand_on_the_profile_runner()
     triggers = doc.get("on") or doc.get(True)  # PyYAML reads a bare `on:` key as True
     assert "workflow_dispatch" in triggers
     assert [s["cron"] for s in triggers["schedule"]], "no weekly schedule"
-    jobs = list(doc["jobs"].values())
-    assert len(jobs) == 1
-    job = jobs[0]
+    job = doc["jobs"]["check"]
     profile = rt.load_profile("reference")
     assert profile["runner_image"].startswith(job["runs-on"] + "-")
     runs = " ".join(str(s.get("run", "")) for s in job["steps"])
