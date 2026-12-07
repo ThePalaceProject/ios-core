@@ -30,7 +30,7 @@ final class MockBackgroundDownloadDelegate: BackgroundDownloadHandlerDelegate {
     var fulfillLCPCalls: [(fileUrl: URL, book: TPPBook)] = []
     var fileUrls: [String: URL] = [:]
 
-    /// PP-4978: accounts this spy will return from `userAccount(forCapturedId:)`.
+    /// Accounts this spy will return from `userAccount(forCapturedId:)`.
     /// Unset ids fall back to `userAccount`, mirroring the production resolver's
     /// no-record behaviour.
     var accountsForCapturedId: [String: TPPUserAccount] = [:]

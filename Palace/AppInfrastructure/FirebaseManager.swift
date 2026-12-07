@@ -95,7 +95,7 @@ final class FirebaseManager: @unchecked Sendable {
         case managedLibraryConfigurationEnabled = "managed_library_configuration_enabled"
         case lcpAudiobookStreamingEnabled = "lcp_audiobook_streaming_enabled"
         case perBookRegistryStorageEnabled = "per_book_registry_storage_enabled"
-        // App-rating prompt (Epic PP-4086). Master switch + tunable thresholds.
+        // App-rating prompt. Master switch + tunable thresholds.
         case appRatingPromptEnabled = "app_rating_prompt_enabled"
         case appRatingMinSessions = "app_rating_min_sessions"
         case appRatingMinBooksCompleted = "app_rating_min_books_completed"
@@ -295,7 +295,7 @@ final class FirebaseManager: @unchecked Sendable {
     }
 
     /// Best-effort "was the previous app session crash-free?" signal for the
-    /// app-rating eligibility policy (PP-4088). Returns `true` when crash
+    /// app-rating eligibility policy. Returns `true` when crash
     /// reporting is unavailable (non-production or `FEATURE_CRASH_REPORTING`
     /// off), so an absent signal never blocks an otherwise-eligible patron.
     func wasLastSessionCrashFree() -> Bool {

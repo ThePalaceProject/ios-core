@@ -82,7 +82,7 @@ extension AnnotationsManager {
 @objcMembers final class TPPAnnotationsWrapper: NSObject, AnnotationsManager {
     /// The library whose annotations these are; nil means the selected library.
     /// An audiobook keeps playing when the patron selects another library, so
-    /// its writes must not follow the selection (PP-5552).
+    /// its writes must not follow the selection.
     let accountId: String?
 
     init(accountId: String? = nil) {
@@ -142,8 +142,8 @@ extension AnnotationsManager {
     /// Never set from production code.
     nonisolated(unsafe) static var offlineQueueOverride: AnnotationOfflineQueueing?
 
-    /// Test-only seam for observing what this type reports to error logging
-    /// (PP-4965). Never set from production code.
+    /// Test-only seam for observing what this type reports to error logging.
+    /// Never set from production code.
     nonisolated(unsafe) static var errorLoggerOverride: ErrorLogging?
 
     /// Test-only seam for the timer that drains the offline queue after a
@@ -373,7 +373,7 @@ extension AnnotationsManager {
             return
         }
 
-        // PP-5138: the spec asks for a UUID URN device, or the literal "null";
+        // The spec asks for a UUID URN device, or the literal "null";
         // `AnnotationDevice.currentID()` supplies that, including for libraries
         // without Adobe DRM, which cross-device detection depends on.
         let bookmark = TPPBookmarkSpec(time: NSDate(),
@@ -384,7 +384,7 @@ extension AnnotationsManager {
         let parameters = bookmark.dictionaryForJSONSerialization()
 
         // The offline queue UPDATES the row matching (libraryID, queueKey), so
-        // the key decides what supersedes what (PP-4987 made this reachable):
+        // the key decides what supersedes what (reachable since the network responder passes the transport error through):
         //
         //  - readingProgress: key on the book. Collapsing IS correct — a newer
         //    position supersedes an older one for the same book, and delivering
@@ -445,7 +445,7 @@ extension AnnotationsManager {
             case let .queuedForRetry(underlying):
                 // NOT an error. The position is already in local storage and the
                 // write is queued for delivery. Reporting this was the bulk of
-                // the "Error posting annotation" volume (PP-4965).
+                // the "Error posting annotation" volume.
                 Log.debug(#file, "Reading position for \(bookID) queued for retry")
                 let timedOut = underlying.code == NSURLErrorTimedOut
                 if reporting.isFinal {
@@ -553,7 +553,7 @@ extension AnnotationsManager {
 
     /// How a POST to the annotations endpoint concluded.
     ///
-    /// PP-4965: `queuedForRetry` is distinct from `failed` because a queued
+    /// `queuedForRetry` is distinct from `failed` because a queued
     /// write has not been lost and must not be reported as a failure.
     enum AnnotationPostResult {
         /// The server accepted the annotation. Both values may still be nil if
@@ -562,7 +562,7 @@ extension AnnotationsManager {
 
         /// Transport failed, but the request was handed to the offline queue
         /// and will be retried. Delivery is pending, not lost — do not report
-        /// this as an error. Reachable since PP-4987.
+        /// this as an error.
         case queuedForRetry(underlying: NSError)
 
         /// The write did not happen and nothing will retry it.
@@ -875,7 +875,7 @@ extension AnnotationsManager {
     ///
     /// Audiobook bookmarks are kept on return. Bookmarks this app wrote carry
     /// `"annotationId": ""` in their selector and parsed without a server ID
-    /// until PP-5577, so shipped builds kept them. Deleting them is a product
+    /// in earlier versions, so shipped builds kept them. Deleting them is a product
     /// decision, like the listening position above.
     private static func serverAnnotationId(of bookmark: Bookmark) -> String? {
         if let readium = bookmark as? TPPReadiumBookmark {
@@ -1002,7 +1002,7 @@ extension AnnotationsManager {
 
     /// Details of a library named by `accountId`. Selecting another library
     /// marks the previous one `.detailsEvicted` but keeps its parsed `details`,
-    /// and an audiobook from that library keeps playing and syncing (PP-5552).
+    /// and an audiobook from that library keeps playing and syncing.
     /// Every other state still requires `.detailsLoaded`.
     fileprivate static func details(ofBookLibrary account: Account?) -> AccountDetails? {
         if let details = loadedDetails(of: account) {
@@ -1074,7 +1074,7 @@ extension AnnotationsManager {
     }
 
     /// Sends `request` as `accountId`, so a token refresh and the 401 retry
-    /// also use that library's credentials (PP-4986).
+    /// also use that library's credentials.
     private static func execute(_ request: URLRequest,
                                 accountId: String,
                                 enableTokenRefresh: Bool,

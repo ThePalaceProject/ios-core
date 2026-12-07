@@ -115,7 +115,8 @@ These five scripts handle most of the day-to-day work. Read these first if you o
 |--------|--------------|-----------|
 | `fetch-crashlytics.py` | Pulls crash data from GA4 Analytics for Palace iOS. | dev/local (weekly check) |
 | `update-crashlytics-report.py` | Updates the PP-4020 report HTML with fresh Crashlytics data. | dev/local |
-| `jira-integration.sh` | Helpers for transitioning Jira tickets and adding fix comments from CI. | `jira-pr-opened.yml`, `jira-update-on-merge.yml` |
+| `jira-integration.sh` | Helpers for moving Jira tickets forward and keeping the one "Ready for QA" comment current from CI. | `jira-pr-opened.yml`, `jira-update-on-merge.yml` |
+| `jira_qa_comment.py` | Finds and builds the "Ready for QA" comment; decides whether a status move is allowed. | `jira-integration.sh` |
 | `test-push-notifications.py` | Test harness for sending push notifications to a development build. | dev/local |
 
 ### Maintainer-local tooling

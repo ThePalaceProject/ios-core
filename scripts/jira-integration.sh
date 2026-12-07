@@ -11,7 +11,7 @@
 # - Create new tickets (bug, task, story)
 # - Assign tickets, set story points
 # - Move tickets to sprints, transition status
-# - Add comments, link commits, add structured fix details
+# - Add comments, link commits, keep the Ready for QA comment current
 #
 # Common workflows:
 #   # Find an existing ticket and update it
@@ -35,6 +35,7 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CONFIG_FILE="$REPO_ROOT/.jira-config"
+QA_HELPER="$SCRIPT_DIR/jira_qa_comment.py"
 
 # Colors for output
 RED='\033[0;31m'
@@ -171,20 +172,55 @@ sys.exit(1)
 " 2>/dev/null
 }
 
-# Transition a ticket to a new status
+# The ticket's current status name, or nothing if it cannot be read.
+current_status() {
+  local ticket="$1"
+
+  curl -s \
+    -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
+    -H "Content-Type: application/json" \
+    "$JIRA_URL/rest/api/3/issue/$ticket?fields=status" \
+    | jq -r '.fields.status.name // empty' 2>/dev/null || true
+}
+
+# Transition a ticket to a new status.
+#
+# No call is made when the ticket is already in that status. With
+# --only-from "A|B" the ticket moves only from one of those statuses, so a
+# workflow cannot move a ticket backwards (for example from QA/Review to Code
+# Review when a follow-up PR opens).
 transition_ticket() {
   local ticket="$1"
   local status="$2"
+  local only_from=""
+  if [[ "${3:-}" == "--only-from" ]]; then
+    only_from="${4:-}"
+  fi
   
   if ! load_config; then
     return 1
   fi
   
   if [[ -z "$ticket" || -z "$status" ]]; then
-    echo -e "${RED}❌ Usage: jira-integration.sh transition <ticket> <status>${NC}"
+    echo -e "${RED}❌ Usage: jira-integration.sh transition <ticket> <status> [--only-from 'A|B']${NC}"
     echo -e "   Status can be: 'Code Review', 'Done', 'In Progress', etc."
     return 1
   fi
+
+  local current decision
+  current=$(current_status "$ticket")
+  decision=$(python3 "$QA_HELPER" transition-decision \
+    --current "$current" --target "$status" --only-from "$only_from")
+  case "$decision" in
+    already)
+      echo -e "${YELLOW}↩︎ $ticket is already in '$status'${NC}"
+      return 0
+      ;;
+    skip)
+      echo -e "${YELLOW}↩︎ Leaving $ticket in '${current:-unknown}' (moves to '$status' only from: $only_from)${NC}"
+      return 0
+      ;;
+  esac
   
   echo -e "${BLUE}🔄 Transitioning $ticket to '$status'...${NC}"
   
@@ -289,204 +325,88 @@ add_comment() {
   fi
 }
 
-# Convert text with numbered items to Jira ADF list format
-# Input: "1. First item 2. Second item" or "1. First\n2. Second"
-# Output: One item per line with number prefixes stripped
-# Note: Uses python3 for reliable cross-platform regex (BSD sed on macOS
-#       does not support \+, \s, or \n in replacements)
-build_list_items() {
-  local text="$1"
-  
-  python3 -c "
-import re, sys
-
-text = sys.argv[1]
-
-# Normalize literal backslash-n to real newlines
-text = text.replace(r'\n', '\n')
-
-# Split on numbered prefixes: '1. ', '2. ', etc.
-# Handles both inline ('1. foo 2. bar') and newline-separated formats
-items = re.split(r'(?:^|\s)(?=\d+\.\s)', text.strip())
-
-for item in items:
-    # Strip the leading number prefix and whitespace
-    item = re.sub(r'^\d+\.\s*', '', item).strip()
-    if item:
-        print(item)
-" "$text"
-}
-
-# Find existing "Ready for QA" or "Fix Details" comment ID for a ticket
-find_fix_comment_id() {
+# The one "Ready for QA" comment the PR workflows keep on a ticket. Each PR for
+# the ticket edits it in place (one line per PR); the merge updates that line.
+# The comment is found by its heading and author in jira_qa_comment.py, so a
+# comment a person wrote with the same words is never edited.
+#
+# Usage: update_qa_comment <ticket> --pr N --title T --state open|merged
+#          [--body-file F] [--base B] [--uploaded true|false] [--version V]
+#          [--build N] [--feature-pr]
+update_qa_comment() {
   local ticket="$1"
-  
-  local response
-  response=$(curl -s \
-    -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
-    -H "Content-Type: application/json" \
-    "$JIRA_URL/rest/api/3/issue/$ticket/comment")
-  
-  # Find comment containing our fix-details heading (updated text or legacy)
-  echo "$response" | jq -r '
-    [.comments[]? | select(
-      (.body.content[]?.content[]?.text? // empty) | test("Ready for QA|Fix Details")
-    ) | .id] | first // empty
-  ' 2>/dev/null
-}
-
-# Add a structured fix comment for QA: what changed + how to verify
-# Strip Markdown emphasis/code markers so text reads clean in a Jira ADF
-# plain-text node (which renders Markdown literally). Removes *, `, ~ and
-# leading heading #'s — e.g. "****PP-4788**** fixes `foo`" -> "PP-4788 fixes foo".
-# Deliberately leaves "_" alone (it appears in identifiers like customfield_10033).
-strip_markdown() {
-  printf '%s' "$1" | sed -E 's/[*`~]+//g; s/(^|[[:space:]])#{1,6}[[:space:]]+/\1/g'
-}
-
-add_fix_comment() {
-  local ticket="$1"
-  local root_cause="$2"
-  local testing_steps="$3"
-  local commit_sha="${4:-$(git rev-parse HEAD 2>/dev/null || echo '')}"
+  shift || true
 
   if ! load_config; then
     return 1
   fi
 
   if [[ -z "$ticket" ]]; then
-    echo -e "${RED}❌ Usage: jira-integration.sh add-fix-comment <ticket> <what_changed> <how_to_verify_qa> [commit_sha]${NC}"
+    echo -e "${RED}❌ Usage: jira-integration.sh update-qa-comment <ticket> --pr N --title T --state open|merged [--body-file F] [--base B] [--uploaded true|false] [--version V] [--build N] [--feature-pr]${NC}"
     return 1
   fi
 
-  # Clean the human-supplied text so it renders as readable prose, not raw
-  # Markdown (the PR-body extraction upstream leaves ** and ` in the content).
-  root_cause=$(strip_markdown "$root_cause")
-  testing_steps=$(strip_markdown "$testing_steps")
+  # Our own comments are told apart by author, so without the account id the
+  # script cannot tell ours from a person's. Stop rather than add a duplicate.
+  local account
+  account=$(get_myself | jq -r '.accountId // empty' 2>/dev/null || true)
+  if [[ -z "$account" ]]; then
+    echo -e "${RED}❌ Could not read the Jira account for these credentials${NC}"
+    return 1
+  fi
 
-  echo -e "${BLUE}📝 Adding fix details to $ticket...${NC}"
-  
-  # Check for existing fix comment to update
-  local existing_comment_id
-  existing_comment_id=$(find_fix_comment_id "$ticket")
-  
-  if [[ -n "$existing_comment_id" ]]; then
-    echo -e "${YELLOW}   Found existing fix comment, updating...${NC}"
-  fi
-  
-  # Get commit info if available
-  local commit_info=""
-  if [[ -n "$commit_sha" ]]; then
-    local commit_msg
-    commit_msg=$(git log -1 --format="%s" "$commit_sha" 2>/dev/null || echo "")
-    local commit_date
-    commit_date=$(git log -1 --format="%ai" "$commit_sha" 2>/dev/null || echo "")
+  local comments
+  comments=$(curl -s \
+    -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
+    -H "Content-Type: application/json" \
+    "$JIRA_URL/rest/api/3/issue/$ticket/comment?maxResults=100&orderBy=-created")
 
-    # No author line: the local git identity (e.g. "t <t@t.io>") is meaningless
-    # to a QA/PM reader and just clutters the ticket. The commit SHA is the
-    # traceability anchor.
-    if [[ -n "$commit_msg" ]]; then
-      commit_info="Commit: ${commit_sha:0:12}
-Date: $commit_date
-Message: $commit_msg"
-    fi
+  local existing_id
+  existing_id=$(printf '%s' "$comments" | python3 "$QA_HELPER" select --account "$account" || true)
+
+  local existing_file
+  existing_file=$(mktemp)
+  if [[ -n "$existing_id" ]]; then
+    printf '%s' "$comments" \
+      | jq --arg id "$existing_id" '.comments[] | select(.id == $id) | .body' > "$existing_file"
   fi
-  
-  # Build list items from testing steps
-  local list_items_json="[]"
-  if [[ "$testing_steps" =~ [0-9]+\. ]]; then
-    # Has numbered items - build as ordered list
-    list_items_json=$(build_list_items "$testing_steps" | jq -R -s 'split("\n") | map(select(length > 0)) | map({
-      type: "listItem",
-      content: [{
-        type: "paragraph",
-        content: [{ type: "text", text: . }]
-      }]
-    })')
-  fi
-  
-  # Use jq for proper JSON construction with escaping
+
   local json_payload
-  # Omit Build/commit section when commit_info is empty (empty codeBlock can break JIRA API)
-  if [[ "$list_items_json" != "[]" ]]; then
-    # Use ordered list for testing steps
-    json_payload=$(jq -n \
-      --arg root_cause "$root_cause" \
-      --argjson list_items "$list_items_json" \
-      --arg commit_info "$commit_info" \
-      '(
-        [
-          { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "✅ Ready for QA" }] },
-          { type: "heading", attrs: { level: 4 }, content: [{ type: "text", text: "What changed" }] },
-          { type: "paragraph", content: [{ type: "text", text: $root_cause }] },
-          { type: "heading", attrs: { level: 4 }, content: [{ type: "text", text: "How to verify (QA)" }] },
-          { type: "orderedList", attrs: { order: 1 }, content: $list_items }
-        ] + (if ($commit_info | length) > 0 then [
-          { type: "heading", attrs: { level: 4 }, content: [{ type: "text", text: "Build/commit (traceability)" }] },
-          { type: "codeBlock", attrs: { language: "text" }, content: [{ type: "text", text: $commit_info }] }
-        ] else [] end)
-      ) as $content
-      | { body: { type: "doc", version: 1, content: $content } }')
-  else
-    # Plain text for testing steps
-    json_payload=$(jq -n \
-      --arg root_cause "$root_cause" \
-      --arg testing_steps "$testing_steps" \
-      --arg commit_info "$commit_info" \
-      '(
-        [
-          { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "✅ Ready for QA" }] },
-          { type: "heading", attrs: { level: 4 }, content: [{ type: "text", text: "What changed" }] },
-          { type: "paragraph", content: [{ type: "text", text: $root_cause }] },
-          { type: "heading", attrs: { level: 4 }, content: [{ type: "text", text: "How to verify (QA)" }] },
-          { type: "paragraph", content: [{ type: "text", text: $testing_steps }] }
-        ] + (if ($commit_info | length) > 0 then [
-          { type: "heading", attrs: { level: 4 }, content: [{ type: "text", text: "Build/commit (traceability)" }] },
-          { type: "codeBlock", attrs: { language: "text" }, content: [{ type: "text", text: $commit_info }] }
-        ] else [] end)
-      ) as $content
-      | { body: { type: "doc", version: 1, content: $content } }')
+  if ! json_payload=$(python3 "$QA_HELPER" render --existing "$existing_file" "$@"); then
+    rm -f "$existing_file"
+    echo -e "${RED}❌ Could not build the Ready for QA comment for $ticket${NC}"
+    return 1
   fi
-  
-  local response
-  local api_url
-  local http_method
-  local expected_code
-  
-  if [[ -n "$existing_comment_id" ]]; then
-    # Update existing comment
-    api_url="$JIRA_URL/rest/api/3/issue/$ticket/comment/$existing_comment_id"
-    http_method="PUT"
-    expected_code="200"
+  rm -f "$existing_file"
+
+  local api_url http_method expected_code
+  if [[ -n "$existing_id" ]]; then
+    api_url="$JIRA_URL/rest/api/3/issue/$ticket/comment/$existing_id"
+    http_method="PUT"; expected_code="200"
+    echo -e "${BLUE}📝 Updating the Ready for QA comment on $ticket...${NC}"
   else
-    # Create new comment
     api_url="$JIRA_URL/rest/api/3/issue/$ticket/comment"
-    http_method="POST"
-    expected_code="201"
+    http_method="POST"; expected_code="201"
+    echo -e "${BLUE}📝 Adding the Ready for QA comment to $ticket...${NC}"
   fi
-  
+
+  local response
   response=$(curl -s -w "\n%{http_code}" \
     -X "$http_method" \
     -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
     -H "Content-Type: application/json" \
     -d "$json_payload" \
     "$api_url")
-  
-  local http_code
+
+  local http_code body
   http_code=$(echo "$response" | tail -1)
-  local body
   body=$(echo "$response" | sed '$d')
-  
+
   if [[ "$http_code" == "$expected_code" ]]; then
-    if [[ -n "$existing_comment_id" ]]; then
-      echo -e "${GREEN}✅ Fix details updated on $ticket${NC}"
-    else
-      echo -e "${GREEN}✅ Fix details added to $ticket${NC}"
-    fi
-    echo -e "${GREEN}   View at: $JIRA_URL/browse/$ticket${NC}"
+    echo -e "${GREEN}✅ Ready for QA comment saved on $ticket${NC}"
     return 0
   else
-    echo -e "${RED}❌ Failed to add/update fix details (HTTP $http_code)${NC}"
+    echo -e "${RED}❌ Failed to save the Ready for QA comment (HTTP $http_code)${NC}"
     echo "$body"
     return 1
   fi
@@ -587,149 +507,6 @@ change-id: $patch_id"
   add_comment "$ticket" "$comment"
 }
 
-# Find an existing build-info comment for a given PR (so re-runs update, not duplicate).
-# Matches a comment that says "Merged to" AND references the PR marker (its URL).
-find_build_comment_id() {
-  local ticket="$1"
-  local marker="$2"
-
-  local response
-  response=$(curl -s \
-    -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
-    -H "Content-Type: application/json" \
-    "$JIRA_URL/rest/api/3/issue/$ticket/comment")
-
-  echo "$response" | jq -r --arg marker "$marker" '
-    [ .comments[]?
-      | select(
-          ( ([.. | .text? // empty] | join(" ")) | test("Merged to") )
-          and
-          ( ([.. | (.href? // .text? // empty)] | join(" ")) | contains($marker) )
-        )
-      | .id
-    ] | first // empty
-  ' 2>/dev/null
-}
-
-# Add build/merge info to a Jira ticket as proper ADF (bold marks + a real PR link).
-#
-# Honesty rule: a merge is NOT a TestFlight upload. Only when uploaded=true (a
-# release/main merge, or a develop merge that bumped the build number) do we claim
-# "uploaded to TestFlight as <version> (<build>)". Otherwise we say the change is
-# merged and will ride the NEXT release build — and tell QA to hold. This exists
-# because the old comment asserted "TestFlight build N" on every develop merge,
-# pointing QA at a build that predated (and therefore lacked) the fix.
-#
-# Usage: add_build_info <ticket> <build> [pr_number] [pr_title] [branch] [version] [uploaded] [repo_url]
-add_build_info() {
-  local ticket="$1"
-  local build_number="$2"
-  local pr_number="$3"
-  local pr_title="$4"
-  local branch="${5:-the merge branch}"
-  local marketing_version="${6:-the next release}"
-  local uploaded_raw="${7:-false}"
-  local repo_url="${8:-https://github.com/ThePalaceProject/ios-core}"
-
-  if ! load_config; then
-    return 1
-  fi
-
-  if [[ -z "$ticket" || -z "$build_number" ]]; then
-    echo -e "${RED}❌ Usage: jira-integration.sh add-build-info <ticket> <build_number> [pr_number] [pr_title] [branch] [version] [uploaded]${NC}"
-    return 1
-  fi
-
-  # Normalize the uploaded flag to a JSON boolean for jq.
-  local uploaded_bool="false"
-  case "$(echo "$uploaded_raw" | tr '[:upper:]' '[:lower:]')" in
-    true|1|yes) uploaded_bool="true" ;;
-  esac
-
-  echo -e "${BLUE}📦 Adding build info to $ticket (uploaded=$uploaded_bool)...${NC}"
-
-  local pr_url=""
-  [[ -n "$pr_number" ]] && pr_url="${repo_url}/pull/${pr_number}"
-
-  local json_payload
-  json_payload=$(jq -n \
-    --arg branch "$branch" \
-    --arg version "$marketing_version" \
-    --arg build "$build_number" \
-    --arg pr "$pr_number" \
-    --arg pr_url "$pr_url" \
-    --arg title "$pr_title" \
-    --argjson uploaded "$uploaded_bool" \
-    '
-    def statusPara:
-      if $uploaded then
-        { type: "paragraph", content: [
-          { type: "text", text: ("✅ Merged to " + $branch + " — uploaded to TestFlight as ") },
-          { type: "text", text: ($version + " (" + $build + ")"), marks: [{ type: "strong" }] },
-          { type: "text", text: "." }
-        ] }
-      else
-        { type: "paragraph", content: [
-          { type: "text", text: ("Merged to " + $branch + "."), marks: [{ type: "strong" }] }
-        ] }
-      end;
-    def qaPara:
-      if $uploaded then
-        { type: "paragraph", content: [
-          { type: "text", text: ("Ready for QA — use the “How to verify (QA)” steps above to validate this change in TestFlight " + $version + " (" + $build + ").") }
-        ] }
-      else
-        { type: "paragraph", content: [
-          { type: "text", text: ("Not yet in a TestFlight build. This change is on " + $branch + " and will ship in the next " + $version + " TestFlight build (not yet cut; current build number " + $build + "). Hold QA until that build is available — this fix is not in any uploaded build yet.") }
-        ] }
-      end;
-    def prPara:
-      if ($pr | length) > 0 then
-        [ { type: "paragraph", content: (
-            [ { type: "text", text: "PR: " },
-              { type: "text", text: ("#" + $pr), marks: [{ type: "link", attrs: { href: $pr_url } }] }
-            ] + (if ($title | length) > 0 then [{ type: "text", text: (" — " + $title) }] else [] end)
-          ) } ]
-      else [] end;
-    { body: { type: "doc", version: 1, content: ([statusPara, qaPara] + prPara) } }
-    ')
-
-  # Idempotency: update an existing build comment for this PR instead of duplicating.
-  local existing_id=""
-  [[ -n "$pr_url" ]] && existing_id=$(find_build_comment_id "$ticket" "$pr_url")
-
-  local api_url http_method expected_code
-  if [[ -n "$existing_id" ]]; then
-    api_url="$JIRA_URL/rest/api/3/issue/$ticket/comment/$existing_id"
-    http_method="PUT"; expected_code="200"
-    echo -e "${YELLOW}   Updating existing build comment for PR #${pr_number}...${NC}"
-  else
-    api_url="$JIRA_URL/rest/api/3/issue/$ticket/comment"
-    http_method="POST"; expected_code="201"
-  fi
-
-  local response
-  response=$(curl -s -w "\n%{http_code}" \
-    -X "$http_method" \
-    -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
-    -H "Content-Type: application/json" \
-    -d "$json_payload" \
-    "$api_url")
-
-  local http_code body
-  http_code=$(echo "$response" | tail -1)
-  body=$(echo "$response" | sed '$d')
-
-  if [[ "$http_code" == "$expected_code" ]]; then
-    echo -e "${GREEN}✅ Build info added to $ticket${NC}"
-    return 0
-  else
-    echo -e "${RED}❌ Failed to add build info (HTTP $http_code)${NC}"
-    echo "$body"
-    return 1
-  fi
-}
-
 # Get Jira link URL for a ticket
 get_jira_link() {
   local ticket="$1"
@@ -738,37 +515,6 @@ get_jira_link() {
   else
     echo "$JIRA_URL/browse/$ticket"
   fi
-}
-
-# Interactive fix comment for post-commit hook
-interactive_fix_comment() {
-  local ticket="$1"
-  
-  if [[ -z "$ticket" ]]; then
-    echo -e "${RED}❌ No ticket provided${NC}"
-    return 1
-  fi
-  
-  echo -e "${BLUE}📋 Adding fix details to $ticket${NC}"
-  echo ""
-  
-  echo -e "${YELLOW}Enter what changed (user-facing summary for QA; press Enter twice when done):${NC}"
-  local root_cause=""
-  local line
-  while IFS= read -r line; do
-    [[ -z "$line" ]] && break
-    root_cause+="$line\n"
-  done
-  
-  echo ""
-  echo -e "${YELLOW}Enter how to verify (QA steps; press Enter twice when done):${NC}"
-  local testing_steps=""
-  while IFS= read -r line; do
-    [[ -z "$line" ]] && break
-    testing_steps+="$line\n"
-  done
-  
-  add_fix_comment "$ticket" "$root_cause" "$testing_steps"
 }
 
 # ---------------------------------------------------------------------------
@@ -1300,8 +1046,7 @@ batch_update() {
 
   # 2. Move to sprint
   if [[ -n "$sprint_ref" ]]; then
-    move_to_sprint "$ticket" "$sprint_ref" > /dev/null 2>&1
-    if [[ $? -eq 0 ]]; then
+    if move_to_sprint "$ticket" "$sprint_ref" > /dev/null 2>&1; then
       echo -e "${GREEN}   ✅ Moved to sprint${NC}"
     else
       echo -e "${RED}   ❌ Failed to move to sprint${NC}"
@@ -1311,8 +1056,7 @@ batch_update() {
 
   # 3. Transition
   if [[ -n "$transition_status" ]]; then
-    transition_ticket "$ticket" "$transition_status" > /dev/null 2>&1
-    if [[ $? -eq 0 ]]; then
+    if transition_ticket "$ticket" "$transition_status" > /dev/null 2>&1; then
       echo -e "${GREEN}   ✅ Transitioned to '$transition_status'${NC}"
     else
       echo -e "${RED}   ❌ Failed to transition to '$transition_status'${NC}"
@@ -1366,14 +1110,8 @@ main() {
     link-commit)
       link_commit "$@"
       ;;
-    add-fix-comment)
-      add_fix_comment "$@"
-      ;;
-    add-build-info)
-      add_build_info "$@"
-      ;;
-    interactive)
-      interactive_fix_comment "$@"
+    update-qa-comment)
+      update_qa_comment "$@"
       ;;
     # --- Utilities ---
     get-sprints)
@@ -1411,19 +1149,17 @@ main() {
       echo "  set-points <ticket> <points>      Set story points"
       echo "  move-to-sprint <ticket> <id|current>"
       echo "                                    Move ticket to a sprint"
-      echo "  transition <ticket> <status>      Change status (e.g., 'Code Review', 'Done')"
+      echo "  transition <ticket> <status> [--only-from 'A|B']"
+      echo "                                    Change status; no call when already there"
       echo "  batch-update <ticket> [--assign me] [--points 3] [--sprint current] [--transition status]"
       echo "                                    Update multiple fields at once"
       echo ""
       echo "Comments & Linking:"
       echo "  comment <ticket> <text>           Add a comment to a ticket"
       echo "  link-commit <ticket> [sha]        Link a commit to a ticket"
-      echo "  add-fix-comment <ticket> <what_changed> <how_to_verify_qa> [sha]"
-      echo "                                    Add structured fix details"
-      echo "  add-build-info <ticket> <build> [pr_num] [pr_title] [branch] [version] [uploaded]"
-      echo "                                    Add merge/build info (honest: only claims a"
-      echo "                                    TestFlight build when uploaded=true)"
-      echo "  interactive <ticket>              Interactive fix comment entry"
+      echo "  update-qa-comment <ticket> --pr N --title T --state open|merged [--body-file F]"
+      echo "                    [--base B] [--uploaded true|false] [--version V] [--build N] [--feature-pr]"
+      echo "                                    Create or edit the one Ready for QA comment (PR workflows)"
       echo ""
       echo "Utilities:"
       echo "  get-sprints [active|future|closed] List sprints"

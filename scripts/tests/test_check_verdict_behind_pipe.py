@@ -19,6 +19,7 @@ write-up into calling it live.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -180,3 +181,144 @@ def test_non_shell_files_are_ignored(tmp_path):
     swift = tmp_path / "NotShell.swift"
     swift.write_text('let x = a | b\nlet y = "$?"\n')
     assert run_detector(swift).returncode == 0
+
+
+# ------------------------------------------- P3: `$?` under errexit (workflows)
+
+def write_workflow(tmp_path: Path, run_body: str, shell: str | None = None) -> Path:
+    """A workflow file under .github/, as the detector locates them."""
+    wf = tmp_path / ".github" / "workflows"
+    wf.mkdir(parents=True, exist_ok=True)
+    indented = "".join(f"          {line}\n" for line in run_body.strip("\n").splitlines())
+    shell_line = f"        shell: {shell}\n" if shell else ""
+    path = wf / "w.yml"
+    path.write_text(
+        "name: w\n"
+        "on: push\n"
+        "jobs:\n"
+        "  j:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - name: step\n"
+        f"{shell_line}"
+        "        run: |\n"
+        f"{indented}"
+    )
+    return path
+
+
+# The shape of the step before it was changed to `|| RC=$?`: GitHub runs it with
+# `bash -e`, so a non-zero exit from coverage-report.py ended the step.
+OLD_COVERAGE_STEP = """
+ARGS+=(--expect-host-package "$pkg")
+python3 scripts/coverage-report.py "$RESULT_PATH" "${ARGS[@]}"
+RC=$?
+echo "coverage-report.py exited $RC"
+"""
+
+
+def test_flags_status_capture_on_the_next_line_under_the_default_shell(tmp_path):
+    result = run_detector(write_workflow(tmp_path, OLD_COVERAGE_STEP))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "RC=$?" in result.stderr
+    assert "errexit is on" in result.stderr
+
+
+def test_flags_status_capture_on_the_same_line_under_the_default_shell(tmp_path):
+    body = 'python3 scripts/report.py "$X"; RC=$?\necho "$RC"\n'
+    assert run_detector(write_workflow(tmp_path, body)).returncode == 1
+
+
+def test_flags_a_continued_multiline_command_followed_by_a_capture(tmp_path):
+    body = "xcodebuild test \\\n  -scheme Palace \\\n  -quiet\nXCB=$?\n"
+    assert run_detector(write_workflow(tmp_path, body)).returncode == 1
+
+
+def test_flags_a_script_capture_only_after_set_e(tmp_path):
+    off = write_script(tmp_path, "run_it\nrc=$?\n", "off.sh")
+    on = write_script(tmp_path, "set -euo pipefail\nrun_it\nrc=$?\n", "on.sh")
+    assert run_detector(off).returncode == 0
+    assert run_detector(on).returncode == 1
+
+
+@pytest.mark.parametrize("body,label", [
+    ('python3 scripts/report.py || RC=$?\necho "$RC"\n', "|| RC=$? runs because of the failure"),
+    ('set +e\npython3 scripts/report.py\nRC=$?\nset -e\n', "set +e switches errexit off"),
+    ('set +e\npython3 scripts/report.py; RC=$?\nset -e\n', "set +e before a same-line capture"),
+    ('if python3 scripts/report.py; then RC=0; else RC=$?; fi\n', "an if condition is exempt from errexit"),
+    ('python3 scripts/report.py | tee log\nRC=$?\n', "a pipeline is the pipe rules' case"),
+    ('if ! python3 scripts/report.py; then\n  RC=$?\nfi\n', "the first statement of a then-block"),
+    ("echo 'exit was $?'\n", "$? inside single quotes is prose"),
+    ('python3 scripts/report.py "$X" > /dev/null 2>&1 || RC=$?\nif [ "$RC" -ne 0 ]; then exit "$RC"; fi\n', "RC read, not $?"),
+])
+def test_does_not_flag_guarded_or_merely_similar_workflow_idioms(tmp_path, body, label):
+    wf = write_workflow(tmp_path, body)
+    result = run_detector(wf)
+    assert result.returncode == 0, f"false positive on {label}:\n{result.stderr}"
+
+
+def test_a_step_with_a_shell_that_has_no_errexit_is_not_scanned(tmp_path):
+    wf = write_workflow(tmp_path, OLD_COVERAGE_STEP, shell="pwsh")
+    assert run_detector(wf).returncode == 0
+
+
+def test_a_step_with_shell_bash_is_scanned(tmp_path):
+    wf = write_workflow(tmp_path, OLD_COVERAGE_STEP, shell="bash")
+    assert run_detector(wf).returncode == 1
+
+
+def test_default_shell_really_ends_the_step_before_the_status_is_read(tmp_path):
+    """The pattern is a real defect, not only a regex match: under `bash -e`
+    the line after the failing command never runs."""
+    script = tmp_path / "step.sh"
+    script.write_text('false\nRC=$?\necho "reached with $RC"\n')
+    out = subprocess.run(["bash", "-e", str(script)], capture_output=True, text=True)
+    assert out.returncode == 1 and "reached" not in out.stdout
+    script.write_text('false || RC=$?\necho "reached with $RC"\n')
+    out = subprocess.run(["bash", "-e", str(script)], capture_output=True, text=True)
+    assert "reached with 1" in out.stdout
+
+
+def test_staged_mode_scans_only_the_index(tmp_path):
+    repo = tmp_path / "r"
+    repo.mkdir()
+    env = {"GIT_CONFIG_GLOBAL": "/dev/null", "PATH": os.environ["PATH"], "HOME": str(tmp_path)}
+    def git(*a):
+        subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True, env=env)
+    git("init", "-q")
+    write_workflow(repo, OLD_COVERAGE_STEP)
+    result = subprocess.run([sys.executable, str(DETECTOR), "--staged", "--quiet"],
+                            cwd=repo, capture_output=True, text=True, env=env)
+    assert result.returncode == 0, "an unstaged file must not be scanned"
+    git("add", ".github")
+    result = subprocess.run([sys.executable, str(DETECTOR), "--staged", "--quiet"],
+                            cwd=repo, capture_output=True, text=True, env=env)
+    assert result.returncode == 1
+
+
+def test_flags_a_double_quoted_status_read(tmp_path):
+    body = 'python3 scripts/report.py\nRC="$?"\n'
+    assert run_detector(write_workflow(tmp_path, body)).returncode == 1
+
+
+def test_a_shell_template_without_errexit_is_not_scanned(tmp_path):
+    flagged = write_workflow(tmp_path, OLD_COVERAGE_STEP, shell="bash -e {0}")
+    assert run_detector(flagged).returncode == 1
+    quiet = write_workflow(tmp_path, OLD_COVERAGE_STEP, shell="bash {0}")
+    assert run_detector(quiet).returncode == 0
+
+
+def test_the_flagged_line_is_the_step_under_test(tmp_path):
+    """A clean body must exit 0, so a flag on the dirty body is about that body."""
+    assert run_detector(write_workflow(tmp_path, "echo hello\n")).returncode == 0
+    result = run_detector(write_workflow(tmp_path, "echo start\nrun_it\nRC=$?\n"))
+    assert result.returncode == 1 and "w.yml:11" in result.stderr
+
+
+def test_a_continued_command_ending_in_an_assignment_argument_is_still_a_command(tmp_path):
+    body = "xcodebuild test \\\n  -scheme Palace \\\n  ENABLE_TESTABILITY=YES\nXCB=$?\n"
+    assert run_detector(write_workflow(tmp_path, body)).returncode == 1
+
+
+def test_a_plain_assignment_cannot_fail_so_a_status_read_after_it_is_quiet(tmp_path):
+    assert run_detector(write_workflow(tmp_path, "LEVEL=debug\nRC=$?\n")).returncode == 0

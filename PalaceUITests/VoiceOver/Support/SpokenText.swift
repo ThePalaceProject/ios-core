@@ -68,4 +68,17 @@ enum SpokenText {
         static let backlinkLabel = "Back to reference"
         static let noteTextStart = "1 The grooves are deepest"
     }
+
+    /// The endnote in Chapter Two of the fixture EPUB: the reference links to a
+    /// note in a separate Notes document. The reader labels references and
+    /// notes the same way for footnotes and endnotes.
+    enum Endnote {
+        static let referenceLabel = "Footnote 1"
+        /// The hint VoiceOver adds on its first stop in a newly loaded chapter
+        /// document, where the reader offers the Blocks rotor.
+        static let newDocumentHint = "Use the rotor to access Blocks"
+        static let noteArrival = "Footnote \(newDocumentHint)"
+        static let noteTextStart = "The lens was ground by hand"
+        static let backlinkLabel = "Back to reference"
+    }
 }

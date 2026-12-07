@@ -176,6 +176,37 @@ final class RedirectPolicyTests: XCTestCase {
         XCTAssertNotNil(result)
     }
 
+    // MARK: - Scheme case
+
+    /// URL schemes are case-insensitive (RFC 3986), and `URL.scheme` keeps the
+    /// case it was written in, so an `HTTPS://` link must still block a downgrade.
+    func testDecide_UppercaseHTTPSOriginalToHTTP_RejectsDowngrade() async {
+        let store = CounterStore()
+        let policy = makePolicy(store: store)
+
+        let result = await policy.decide(
+            taskIdentifier: 1,
+            originalScheme: "HTTPS",
+            newRequest: request("http://example.com/next")
+        )
+
+        XCTAssertNil(result)
+    }
+
+    /// A redirect to an `HTTPS://` location is still HTTPS and is followed.
+    func testDecide_HTTPSToUppercaseHTTPS_Follows() async {
+        let store = CounterStore()
+        let policy = makePolicy(store: store)
+
+        let result = await policy.decide(
+            taskIdentifier: 1,
+            originalScheme: "https",
+            newRequest: request("HTTPS://cdn.example.com/next")
+        )
+
+        XCTAssertEqual(result?.url?.absoluteString, "HTTPS://cdn.example.com/next")
+    }
+
     // MARK: - Per-task isolation
 
     func testDecide_CounterIsPerTask() async {

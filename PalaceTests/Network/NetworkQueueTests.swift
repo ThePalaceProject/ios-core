@@ -40,11 +40,11 @@ class NetworkQueueTests: XCTestCase {
         super.tearDown()
     }
 
-    // MARK: - PP-4987: a dropped enqueue must not be silent
+    // MARK: - A dropped enqueue must not be silent
 
-    /// PP-4965 stops reporting a write once it is handed to this queue, on the
+    /// `TPPAnnotations` stops reporting a write once it is handed to this queue, on the
     /// grounds that it is pending rather than lost. That trade is only sound if
-    /// the queue actually TAKES the write. Before PP-4987 both failure paths
+    /// the queue actually TAKES the write. Previously both failure paths
     /// here returned without telling anyone — a `guard let db ... else
     /// { return }` and a `catch` whose only output was a local `Log.error`
     /// invisible in production telemetry. Combined, a patron's reading position
@@ -82,7 +82,7 @@ class NetworkQueueTests: XCTestCase {
 
     /// The same queue, working normally, must stay silent — otherwise the test
     /// above would pass for a queue that reports on EVERY write, which would be
-    /// its own defect (and would re-inflate the bucket PP-4965 shrank).
+    /// its own defect (and would re-inflate the "Error posting annotation" bucket).
     func testAddRequest_WhenDatabaseIsWritable_ReportsNothing() {
         let spy = ErrorLoggerSpy()
         let dir = NSTemporaryDirectory() + "pp4987-ok-" + UUID().uuidString
@@ -162,13 +162,14 @@ class NetworkQueueTests: XCTestCase {
                        "The report must distinguish WHICH drop path fired")
     }
 
-    // MARK: - PP-4987: the credential must never reach disk
+    // MARK: - The credential must never reach disk
 
     /// `simplified.db` is an unencrypted file in Application Support, and
     /// callers build headers from `TPPNetworkExecutor.request(for:)` whose
     /// `useTokenIfAvailable` defaults to TRUE — so a live bearer token is in
-    /// the header set unless it is stripped. Nothing was ever queued before
-    /// PP-4987 on CURRENT builds — but it did run historically (see
+    /// the header set unless it is stripped. On CURRENT builds nothing was queued
+    /// until the network responder stopped replacing the transport error — but it
+    /// did run historically (see
     /// `testMigrate_PurgesACredentialLeftBehindByAnOlderBuild`), and turning
     /// the queue back on is what would resume it.
     func testHeadersSafeToPersist_RemovesTheCredentialAndKeepsEverythingElse() {
@@ -197,7 +198,7 @@ class NetworkQueueTests: XCTestCase {
         }
     }
 
-    // MARK: - PP-4987: proofs against the PERSISTED BYTES, not a helper
+    // MARK: - Proofs against the PERSISTED BYTES, not a helper
 
     private func makeWritableQueue(
         _ spy: ErrorLoggerSpy = ErrorLoggerSpy(),
@@ -464,7 +465,7 @@ class NetworkQueueTests: XCTestCase {
     ///
     /// `retryQueue` deletes rows with `retries > MaxRetriesInQueue` BEFORE it
     /// drains, so a reading position landing on an exhausted row was deleted
-    /// having never been sent once — silent, on the very path PP-4965 removed
+    /// having never been sent once — silent, on the very path `TPPAnnotations` removed
     /// the error report from. Reachable specifically because positions are
     /// keyed to collapse on the book.
     ///

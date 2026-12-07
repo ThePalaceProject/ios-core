@@ -38,7 +38,7 @@ class TPPAccountListDataSourceTests: XCTestCase {
   
   // MARK: - Sorting Tests
   
-  /// Regression test for PP-3671: Library names starting with a lowercase letter
+  /// Regression test: library names starting with a lowercase letter
   /// (e.g. "eRead Kids") were sorted to the bottom of the list because the sort
   /// was case-sensitive. They should appear in proper alphabetical position.
   func testLoadData_MixedCaseLibraryNames_SortsCaseInsensitively() {
@@ -126,7 +126,7 @@ class TPPAccountListDataSourceTests: XCTestCase {
 
   // MARK: - Reload Tests
 
-  /// PP-5542: a pull-to-refresh or a finished catalog load reloads the list while the
+  /// A pull-to-refresh or a finished catalog load reloads the list while the
   /// patron's search text is still in the search bar; the reload must keep that search.
   func testLoadData_AfterSearchTyped_KeepsSearchFilter() {
     let accounts = [
@@ -147,7 +147,7 @@ class TPPAccountListDataSourceTests: XCTestCase {
     XCTAssertEqual(allNames(from: dataSource), ["eRead Kids - Springfield"])
   }
 
-  /// PP-5542: a reload also picks up libraries the catalog added, filtered by the search.
+  /// A reload also picks up libraries the catalog added, filtered by the search.
   func testLoadData_AfterSearchSubmitted_FiltersNewlyLoadedAccounts() {
     var accounts = [makeAccount(name: "Austin Public Library")]
     let dataSource = TPPAccountListDataSource(
@@ -165,7 +165,7 @@ class TPPAccountListDataSourceTests: XCTestCase {
     XCTAssertEqual(allNames(from: dataSource), ["eRead Illinois"])
   }
 
-  /// PP-5542: after the patron cancels the search, a reload shows every library again.
+  /// After the patron cancels the search, a reload shows every library again.
   func testLoadData_AfterSearchCancelled_ShowsAllAccounts() {
     let accounts = [
       makeAccount(name: "eRead Kids - Springfield"),
@@ -186,7 +186,7 @@ class TPPAccountListDataSourceTests: XCTestCase {
     XCTAssertEqual(allNames(from: dataSource), ["Austin Public Library", "eRead Kids - Springfield"])
   }
 
-  /// PP-5542: the search bar's clear button sends empty text; a reload after it shows every library.
+  /// The search bar's clear button sends empty text; a reload after it shows every library.
   func testLoadData_AfterSearchCleared_ShowsAllAccounts() {
     let accounts = [
       makeAccount(name: "eRead Kids - Springfield"),
@@ -205,7 +205,7 @@ class TPPAccountListDataSourceTests: XCTestCase {
     XCTAssertEqual(allNames(from: dataSource), ["Austin Public Library", "eRead Kids - Springfield"])
   }
 
-  /// PP-5542: a reload applies the search to the national section too, so only
+  /// A reload applies the search to the national section too, so only
   /// matching national libraries stay at the top of the list.
   func testLoadData_AfterSearchTyped_FiltersNationalAccounts() {
     let accounts = [

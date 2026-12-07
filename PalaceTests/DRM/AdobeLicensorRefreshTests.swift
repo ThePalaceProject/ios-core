@@ -1,5 +1,5 @@
 //
-//  PP-3649. The CM's client token expires after 60 minutes, and activation now
+//  The CM's client token expires after 60 minutes, and activation now
 //  happens at first borrow, so the token stored at sign-in is often stale; Adobe
 //  rejects it as "Incorrect barcode or PIN". Android re-fetches the patron profile
 //  before activating. These pin which licensor activation uses.
@@ -218,7 +218,7 @@ final class AdobeLicensorRefreshTests: XCTestCase {
 
     /// The CM writes SHORTNAME|expires|patron|signature with a 60-minute TTL.
     /// Before this predicate existed, staleness was not a state the codebase
-    /// could name — which is why no test could fail and PP-3649 shipped.
+    /// could name — which is why no test could fail and the expired-licensor failure shipped.
     ///
     /// The reader itself now lives on `AdobeClientToken` (see
     /// `AdobeClientTokenSplitTests` for its own coverage); what this asserts is

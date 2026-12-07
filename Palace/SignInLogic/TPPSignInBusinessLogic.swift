@@ -512,11 +512,11 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
             return
         }
 
-        // PP-4986: this request was built for `libraryAccountID`, which may not
+        // This request was built for `libraryAccountID`, which may not
         // be the currently selected library (Settings signs in/out for any
         // library). Naming it here keeps a 401 retry authenticating as the right
         // one.
-        // PP-5301: awaited directly. A completion would arrive off the main
+        // Awaited directly. A completion would arrive off the main
         // actor (`delegateQueue: nil`) while the closure inherited this
         // method's `@MainActor` isolation and type-checked anyway — the crash
         // class. This method is `async`, so no `Task` wrapper: one here would
@@ -543,7 +543,7 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
                 self.uiDelegate?.businessLogicDidReceiveCredentials?(self)
 
                 #if FEATURE_DRM_CONNECTOR
-                // PP-3649: Save DRM credentials from profile document but defer Adobe
+                // Save DRM credentials from profile document but defer Adobe
                 // device activation to borrow time. This avoids burning device activations
                 // for users who never borrow Adobe DRM content.
                 self.saveDRMCredentials(responseData, loggingContext: loggingContext)

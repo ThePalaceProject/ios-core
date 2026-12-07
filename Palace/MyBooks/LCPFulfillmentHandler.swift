@@ -67,7 +67,7 @@ final class LCPFulfillmentHandler: @unchecked Sendable {
     /// service per fulfillment — same lifetime as the prior MBDC body.
     private let lcpServiceFactory: () -> LCPLibraryService
 
-    /// PP-4957: reads the LCP-audiobook-streaming feature flag. Injected as a
+    /// Reads the LCP-audiobook-streaming feature flag. Injected as a
     /// closure so tests drive BOTH flag states without touching
     /// `RemoteFeatureFlags.shared`. Production default reads the shared flag
     /// (local override > Firebase remote, default `false` → download-first).
@@ -117,7 +117,7 @@ final class LCPFulfillmentHandler: @unchecked Sendable {
             return
         }
 
-        // PP-4957 — streaming-from-license. When the feature flag is ON and this
+        // Streaming-from-license. When the feature flag is ON and this
         // is an LCP audiobook, the `.lcpl` license alone makes the book playable:
         // the player streams the encrypted audio on demand via the swift-toolkit
         // #579 fork. Short-circuit HERE — before the progress cue
@@ -372,7 +372,7 @@ final class LCPFulfillmentHandler: @unchecked Sendable {
 
     // MARK: - Earlier loan's package
 
-    /// Removes an `.lcpa` left by an earlier loan of this book (PP-5440).
+    /// Removes an `.lcpa` left by an earlier loan of this book.
     ///
     /// This arm fetches no package, and a package opens on the licence embedded
     /// in it, so one left by a loan that ended without an in-app Return would

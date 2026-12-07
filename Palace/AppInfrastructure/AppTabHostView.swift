@@ -7,7 +7,7 @@ import PalaceBookModel
 import PalaceBookRegistry
 import PalaceUtilities
 
-/// What a tab-bar tap means. PP-5051 — a tap on the already-selected tab is a
+/// What a tab-bar tap means. A tap on the already-selected tab is a
 /// distinct gesture from a switch, and SwiftUI cannot tell them apart for you.
 enum TabTapOutcome: Equatable {
     /// Move to a different tab.
@@ -46,7 +46,7 @@ struct AppTabHostView: View {
     /// own `@ObservedObject`) re-renders when the presenter publishes.
     @ObservedObject private var audiobookSessionPresenter: AudiobookSessionPresenter
 
-    /// Drives the app-rating sentiment gate overlay (PP-4089). Process-cached
+    /// Drives the app-rating sentiment gate overlay. Process-cached
     /// on the AppContainer so the trigger sites (book completion / borrow) and
     /// this overlay share one instance.
     @ObservedObject private var ratingPromptPresenter: RatingPromptPresenter
@@ -95,7 +95,7 @@ struct AppTabHostView: View {
             },
             bookRegistry: appContainer.bookRegistry,
             imageCache: appContainer.imageCache,
-            // PP-2679: the "Side Loaded" catalog lane. The flag gate lives here,
+            // The "Side Loaded" catalog lane. The flag gate lives here,
             // not in the VM — the provider returns [] when side-loading is off.
             // Read lazily so registry/flag changes take effect on the next
             // catalog conversion.
@@ -390,7 +390,7 @@ struct AppTabHostView: View {
 
     // MARK: - Shared side effects
 
-    /// Routes a tab-bar tap. PP-5051 — a tap on the tab you are ALREADY on is
+    /// Routes a tab-bar tap. A tap on the tab you are ALREADY on is
     /// the standard iOS "back to the top" gesture, and it is the only way back
     /// to a tab's root now that switching away preserves the stack.
     ///
@@ -438,14 +438,14 @@ struct AppTabHostView: View {
     /// Runs on tab selection change: dismiss top VC, sync, announce.
     /// Extracted so the iOS 18+ and legacy builders share one implementation.
     func handleTabSelectionChange(from previousTab: AppTab, to newTab: AppTab) {
-        // PP-5051 — a tab switch no longer resets the tab being left. Each tab
+        // A tab switch no longer resets the tab being left. Each tab
         // keeps its own stack, as on every other iOS app, so browsing deep into
         // a lane and stepping over to My Books no longer costs you your place.
         // The way back to a tab's root is tapping the tab you are already on
         // (see `tabTapOutcome`), which is the gesture patrons already know.
         //
         // The reset this replaces was never a decision: it arrived in an
-        // unrelated cleanup with no rationale, and until PP-5022 it popped
+        // unrelated cleanup with no rationale, and until the navigation hub existed it popped
         // whichever stack a global pointer happened to hold — sometimes the tab
         // being left, sometimes the one being entered.
         if let appDelegate = UIApplication.shared.delegate as? TPPAppDelegate,

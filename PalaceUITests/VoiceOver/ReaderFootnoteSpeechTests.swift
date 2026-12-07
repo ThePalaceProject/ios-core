@@ -2,12 +2,12 @@
 //  ReaderFootnoteSpeechTests.swift
 //  PalaceUITests
 //
-//  What VoiceOver says at a footnote in the EPUB reader. The fixture's
-//  Chapter Three marks up its footnote like the DAISY reading-420 test: a
-//  doc-noteref link around a <sup> number, a doc-footnote aside, and a
-//  doc-backlink at the start of the note. The reader labels these with
-//  aria-label and moves focus when a link is followed
-//  (TPPReaderFootnoteAccessibility).
+//  What VoiceOver says at a footnote and an endnote in the EPUB reader. The
+//  fixture's Chapter Three marks up its footnote like the DAISY reading-420
+//  test: a doc-noteref link around a <sup> number, a doc-footnote aside, and a
+//  doc-backlink at the start of the note. Chapter Two links to an endnote in a
+//  separate Notes document. The reader labels these with aria-label and moves
+//  focus when a link is followed (TPPReaderFootnoteAccessibility).
 //
 
 import XCTest
@@ -15,6 +15,7 @@ import XCTest
 final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
 
     private let chapter = "Chapter Three: The Slipway"
+    private let endnoteChapter = "Chapter Two: The Lantern Room"
 
     /// Walks the footnote the way a VoiceOver patron does: swipe to the
     /// reference, touch it, double-tap it, read on, and return by the backlink.
@@ -22,7 +23,7 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
         launch(scenario: FixtureLibrary.scenario, resetState: true)
         signInWithLibraryCard()
         borrowFixtureBookFromDetailPage()
-        step("Open the book at \(chapter)") { openChapterThree() }
+        step("Open the book at \(chapter)") { openChapter(chapter) }
         try startVoiceOver()
         // From here each criterion reports on its own; one failing must not
         // hide the result of the next.
@@ -50,16 +51,21 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
             XCTAssertEqual(try currentAfterFocusSettles(), SpokenText.Footnote.noteArrival)
         }
 
-        try step("The next swipe reads inside the note") {
-            let next = try speech.next()
-            XCTAssertTrue(next.hasPrefix(SpokenText.Footnote.backlinkLabel) || next.hasPrefix(SpokenText.Footnote.noteTextStart),
-                          "the swipe after the note label spoke \"\(next)\"")
+        try step("The next swipes read the note's backlink, then the note's own text") {
+            let first = try speech.next()
+            XCTAssertTrue(first.hasPrefix(SpokenText.Footnote.backlinkLabel),
+                          "the first swipe after the note label spoke \"\(first)\"")
+            let second = try speech.next()
+            XCTAssertTrue(second.hasPrefix(SpokenText.Footnote.noteTextStart),
+                          "the second swipe after the note label spoke \"\(second)\"")
         }
 
         try step("The backlink returns focus to the reference") {
+            let back = try speech.previous()
+            XCTAssertTrue(back.hasPrefix(SpokenText.Footnote.backlinkLabel), "swiping back spoke \"\(back)\"")
             let backlink = app.webViews.links[SpokenText.Footnote.backlinkLabel].firstMatch
             waitFor(backlink, "the note has no link labelled \(SpokenText.Footnote.backlinkLabel)")
-            backlink.doubleTap()
+            doubleTapVisiblePart(of: backlink)
             // Compared with what the swipe spoke at the reference, so this step
             // checks where focus lands, not the label.
             let spoken = try currentAfterFocusSettles()
@@ -67,9 +73,78 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
         }
     }
 
+    /// The same walk for an endnote, whose note is in another document: the
+    /// reference is spoken as a footnote reference, following it lands on the
+    /// note and reads its text, and its backlink returns to the reference.
+    func testEndnote_FollowedWithVoiceOver_ReadsTheNoteAndReturns() throws {
+        launch(scenario: FixtureLibrary.scenario, resetState: true)
+        signInWithLibraryCard()
+        borrowFixtureBookFromDetailPage()
+        step("Open the book at \(endnoteChapter)") { openChapter(endnoteChapter) }
+        try startVoiceOver()
+        continueAfterFailure = true
+
+        var referenceUtterance: String?
+        try step("Swiping reaches the endnote reference and speaks it as a footnote reference") {
+            referenceUtterance = try expectSpoken(where: { $0.contains("Link") || $0.contains("link") },
+                                                  described: "a link in \(endnoteChapter)")
+            XCTAssertTrue(referenceUtterance?.hasPrefix(SpokenText.Endnote.referenceLabel) == true,
+                          "the reference was spoken as \"\(referenceUtterance ?? "nothing")\"")
+        }
+
+        let reference = app.webViews.links[SpokenText.Endnote.referenceLabel].firstMatch
+        try step("Double-tapping the reference opens the Notes document with focus on the note") {
+            waitFor(reference, "the page has no link labelled \(SpokenText.Endnote.referenceLabel)")
+            reference.tap()
+            _ = try speech.current()
+            reference.doubleTap()
+            let spoken = try current(until: { !$0.contains("Link") })
+            XCTAssertEqual(spoken, SpokenText.Endnote.noteArrival)
+        }
+
+        try step("The next swipe reads the note's own text") {
+            let next = try speech.next()
+            XCTAssertTrue(next.contains(SpokenText.Endnote.noteTextStart),
+                          "the swipe after the note label spoke \"\(next)\"")
+        }
+
+        try step("The backlink returns focus to the reference in \(endnoteChapter)") {
+            let next = try speech.next()
+            XCTAssertTrue(next.hasPrefix(SpokenText.Endnote.backlinkLabel), "the swipe after the note text spoke \"\(next)\"")
+            let backlink = app.webViews.links[SpokenText.Endnote.backlinkLabel].firstMatch
+            waitFor(backlink, "the note has no link labelled \(SpokenText.Endnote.backlinkLabel)")
+            doubleTapVisiblePart(of: backlink)
+            // The backlink loads the chapter again, so VoiceOver adds its
+            // first-stop hint to the reference.
+            let expected = referenceUtterance.map { "\($0) \(SpokenText.Endnote.newDocumentHint)" }
+            let spoken = try current(until: { $0 == expected })
+            XCTAssertEqual(spoken, expected, "after the backlink VoiceOver is not on the reference")
+        }
+    }
+
     // MARK: - Helpers
 
-    private func openChapterThree() {
+    /// With VoiceOver on, a synthesized double tap moves focus to whatever is
+    /// under the touch and activates it. XCUITest touches an element's centre,
+    /// and a note scrolled to the top of the page sits partly under the
+    /// navigation bar on taller iPhones (iPhone 17 Pro: link 101-125 pt, bar
+    /// 62-116 pt), so the centre is the bar. Touch the link's lowest line instead.
+    private func doubleTapVisiblePart(of link: XCUIElement) {
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).doubleTap()
+    }
+
+    /// Reads the current element once a second until `matches` holds or five
+    /// readings pass, and returns the last reading.
+    private func current(until matches: (String) -> Bool) throws -> String {
+        var spoken = try speech.current()
+        for _ in 0..<5 where !matches(spoken) {
+            _ = XCTWaiter().wait(for: [XCTestExpectation(description: "focus moves")], timeout: 1)
+            spoken = try speech.current()
+        }
+        return spoken
+    }
+
+    private func openChapter(_ chapter: String) {
         openTab(AccessibilityID.TabBar.myBooksTab)
         let shelf = waitFor(app.descendants(matching: .any)[AccessibilityID.MyBooks.gridView], "My Books shows no shelf")
         waitFor(shelf.buttons.matching(identifier: AccessibilityID.BookDetail.readButton).firstMatch,

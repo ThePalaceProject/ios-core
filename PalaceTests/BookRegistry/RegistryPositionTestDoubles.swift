@@ -2,7 +2,7 @@
 //  RegistryPositionTestDoubles.swift
 //  PalaceTests
 //
-//  Doubles for the position-write tests (PP-5507): a stepped clock, a switchable
+//  Doubles for the position-write tests: a stepped clock, a switchable
 //  account scope, and a recorder that counts registry writes and can hold one
 //  write or one save snapshot so a test can place a sign-out next to it.
 //

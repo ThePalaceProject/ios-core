@@ -80,7 +80,7 @@ final class LCPFulfillmentHandlerTests: XCTestCase {
             backgroundDownloadHandler: backgroundHandler,
             fileManager: .default,
             lcpServiceFactory: { [unowned self] in self.lcpService },
-            // PP-4957: the download-first tests in this suite assert the flag-OFF
+            // The download-first tests in this suite assert the flag-OFF
             // path; pin the streaming flag OFF so they don't read the shared flag
             // (non-deterministic in the test host). The streaming tests build their
             // own handler via makeStreamingHandler() with the provider forced ON.
@@ -364,7 +364,7 @@ final class LCPFulfillmentHandlerTests: XCTestCase {
                       "the license landing must NOT mark the book successful — the .lcpa content is still transferring")
     }
 
-    // MARK: - PP-4957 streaming-from-license (feature flag ON)
+    // MARK: - Streaming-from-license (feature flag ON)
 
     /// Builds a handler with the LCP-audiobook-streaming flag forced ON. The
     /// setUp handler leaves the flag at its production default (OFF), so every
@@ -400,7 +400,7 @@ final class LCPFulfillmentHandlerTests: XCTestCase {
     /// Flag ON + LCP audiobook: the license alone makes the book playable, so the
     /// handler marks it successful immediately, records the fulfillment ID from
     /// the parsed license, and NEVER starts the `.lcpa` content download — the
-    /// player streams via the swift-toolkit #579 fork. This is the core PP-4957
+    /// player streams via the swift-toolkit #579 fork. This is the core streaming
     /// behavior; deleting the streaming branch regresses every assertion here.
     func testFulfill_streamingEnabled_audiobook_marksSuccessfulOnLicense_noDownload() async throws {
         let audiobook = TPPBookMocker.mockBook(distributorType: .AudiobookLCP)
@@ -509,7 +509,7 @@ final class LCPFulfillmentHandlerTests: XCTestCase {
         return contentURL
     }
 
-    /// PP-5440: a re-borrow after a loan ended without an in-app Return. The
+    /// A re-borrow after a loan ended without an in-app Return. The
     /// earlier loan's package opens on its own embedded licence, so it has to go
     /// when a different licence arrives, or Listen fails with "returned".
     func testFulfill_streamingEnabled_newLicenseReplacesAnEarlierLoan_removesTheEarlierArchive() async throws {
@@ -629,7 +629,7 @@ final class LCPFulfillmentHandlerTests: XCTestCase {
 
     // MARK: - LCP audiobook phase-2 download failure must not downgrade
 
-    /// Regression of PP-4114-adjacent iPad bug.
+    /// Regression test for an iPad download bug.
     ///
     /// LCP audiobooks have a two-phase download: the .lcpl license file
     /// completes first, then the LCP toolkit runs a SECONDARY background

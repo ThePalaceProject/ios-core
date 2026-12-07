@@ -576,7 +576,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
             return
         }
 
-        // PP-4958: wait for the auth document before `getProfileDocument`, which
+        // Wait for the auth document before `getProfileDocument`, which
         // returns nil without one. The FCM callback fires at launch before the
         // document lands, and a library switch notifies before the new account's
         // document is fetched; nothing else would retry registration.
@@ -677,7 +677,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
     /// Registration proper. Split out of `updateToken()` so the readiness gate
     /// above reads as one decision; the body below is unchanged behaviour.
     ///
-    /// `async` because `getProfileDocument` is awaited now (PP-5301). The body
+    /// `async` because `getProfileDocument` is awaited now. The body
     /// is otherwise unchanged; `self` no longer needs the weak dance because
     /// the awaiting frame holds it.
     private func performTokenRegistration(for account: Account) async {
@@ -713,7 +713,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
                 return
             }
 
-            // Wording corrected in PP-4958. This previously blamed
+            // This message previously blamed
             // "SAML-stale credentials, no credentials, network failure",
             // which is what this volume was triaged against for months and
             // is not what the device logs showed: the dominant cause was an
@@ -792,7 +792,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
 
     /// Latches `hasUpdatedToken = true` once the FCM token is confirmed on the
     /// server, on the account the attempt was made for rather than the current
-    /// one. Registration is asynchronous (PP-4958), so a library switch can land
+    /// one. Registration is asynchronous, so a library switch can land
     /// mid-attempt; latching the new current account would leave it marked
     /// registered and never retried.
     private func markTokenRegistered(for account: Account) {
@@ -856,7 +856,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
 
     /// Five sign-out and library-removal call sites invoke this and return, so
     /// it keeps a synchronous signature and starts the work itself. The profile
-    /// fetch is awaited inside (PP-5301), which is also what puts the
+    /// fetch is awaited inside, which is also what puts the
     /// continuation on the main actor rather than wherever the network layer
     /// delivered.
     func deleteToken(for account: Account) {
@@ -1099,7 +1099,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
 
     /// Push payload keys that may be logged. The payload also carries patron
     /// identifiers such as `authorization_identifier`, and the device log is
-    /// attached to support emails, so only listed keys are written (PP-5576).
+    /// attached to support emails, so only listed keys are written.
     static let loggableUserInfoKeys = ["event_type", "type", "identifier", "library", "days_to_expiry"]
 
     static func notificationLogMessage(

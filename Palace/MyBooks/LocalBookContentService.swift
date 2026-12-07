@@ -4,7 +4,7 @@
 //
 //  On-disk lifecycle for downloaded content: local-content deletion
 //  (epub/pdf/audiobook, including LCP variants) and re-fetching an LCP
-//  audiobook's `.lcpa` when only the `.lcpl` license is on disk (PP-3704).
+//  audiobook's `.lcpa` when only the `.lcpl` license is on disk.
 //  MyBooksDownloadCenter's `deleteLocalContent` / `redownloadLCPContentFile`
 //  delegate here.
 //
@@ -37,7 +37,7 @@ class LocalBookContentService {
     private let bookFileManager: BookFileManager
     private let fileManager: FileManager
     private let lcpContentFulfiller: LCPContentFulfilling
-    // PP-5135: no streaming-flag input by design. Skipping the `.lcpa`
+    // No streaming-flag input by design. Skipping the `.lcpa`
     // re-download while streaming is on left "Downloaded" LCP audiobooks with
     // no audio on disk, so the content fetch is unconditional.
 
@@ -156,7 +156,7 @@ class LocalBookContentService {
         liveCount < cap
     }
 
-    /// PP-5135: whether a BACKGROUND `.lcpa` fetch may start right now, given
+    /// Whether a BACKGROUND `.lcpa` fetch may start right now, given
     /// connectivity and the patron's download preference.
     ///
     /// The archive is hundreds of megabytes, and `downloadOnlyOnWiFi` must be
@@ -477,7 +477,7 @@ class LocalBookContentService {
             case .audiobook:
                 try deleteLocalAudiobookContent(forAudiobook: book, at: bookURL, account: currentAccount)
             case .streamingHTML:
-                // PP-4161: streaming-HTML has no local on-device asset to
+                // Streaming-HTML has no local on-device asset to
                 // delete. The reader streams from the server every open;
                 // returning the title is the only side effect of "remove".
                 break
@@ -505,7 +505,7 @@ class LocalBookContentService {
         // So they skip this logic that deleted the local audio files, used by other
         // audiobook types.
         // TODO: Update LCP so we don't have to special case it here.
-        // PP-5127: clear decrypted chapters before anything below can throw.
+        // Clear decrypted chapters before anything below can throw.
         // LCP titles skip the manifest branch (no loadable manifest; chapter
         // filenames are hashes that cannot be rebuilt without the licence), so
         // without this their decrypted MP3s outlive the loan. Every loan ending
@@ -557,7 +557,7 @@ class LocalBookContentService {
     /// its `.lcpl` license on disk. Runs in the background; the book's registry
     /// state is left alone (see the `lcpContentDownloadPublisher` note in
     /// `DownloadProgressPublisher` for why this path does not move the book to
-    /// `.downloading`). Originally PP-3704.
+    /// `.downloading`).
     ///
     /// Idempotent in two dimensions:
     ///  - content already on disk → skip (`fileExists`)
@@ -573,12 +573,12 @@ class LocalBookContentService {
     /// The protocol-facing entry point. Keeps its existing contract: resolve the
     /// destination against whichever library is current at the moment the file
     /// lands. Every pre-existing caller — the registry reconciler, the audiobook
-    /// open gate — reaches the fetch this way and is unchanged by PP-5146.
+    /// open gate — reaches the fetch this way and is unchanged by the account-pinned overload.
     func redownloadLCPContentFile(for book: TPPBook) {
         redownloadLCPContentFile(for: book, account: nil)
     }
 
-    /// PP-5146: the same fetch, resolving its library ONCE.
+    /// The same fetch, resolving its library ONCE.
     ///
     /// The caller that knows which library a book belongs to says so, and the
     /// licence lookup and the destination both use that, instead of each
@@ -592,7 +592,7 @@ class LocalBookContentService {
     /// that same property — with only straight-line synchronous code in between.
     /// So this is not a shipped wrong-directory bug, and no patron is known to
     /// have hit one. What it removes is the STRUCTURE that permitted one: three
-    /// independent resolutions of a value that must agree, on a path PP-5135
+    /// independent resolutions of a value that must agree, on a path that the background `.lcpa` fetch
     /// changed from rarely-run to run-after-every-download.
     ///
     /// The `account=nil` an earlier probe recorded was the test double's own
@@ -604,15 +604,15 @@ class LocalBookContentService {
     func redownloadLCPContentFile(for book: TPPBook, account: String?) {
         #if LCP
         guard LCPAudiobooks.canOpenBook(book) else { return }
-        // PP-5135: this is deliberately NOT gated on the streaming flag.
+        // This is deliberately NOT gated on the streaming flag.
         //
-        // PP-4957 short-circuited here when streaming was ON, on the reasoning
+        // The streaming change short-circuited here when the flag was ON, on the reasoning
         // that a streaming LCP audiobook is "intentionally content-absent"
         // because its `.lcpl` license alone makes it playable. That holds only
         // while the device is online — and the same book is reported to the
         // patron as Downloaded, so going offline (the whole point of
         // downloading) left the open with no audio behind it and it dead-ended
-        // in `PublicationOpenError`. Measured on device for PP-5135: every
+        // in `PublicationOpenError`. Measured on device: every
         // borrowed LCP audiobook had its `.lcpl` and not one `.lcpa`.
         //
         // Streaming keeps its benefit — the patron starts playing immediately
@@ -627,7 +627,7 @@ class LocalBookContentService {
         // The package is built around this licence, so one from an earlier loan
         // would produce a package that fails with that loan's status. The next
         // open checks it against the loan and replaces or confirms it
-        // (`LCPAdapter.prepareLCPSource`, PP-5440), which lifts this skip.
+        // (`LCPAdapter.prepareLCPSource`), which lifts this skip.
         if LCPLoanLicense.needsCheck(licenseAt: licenseURL, loanStart: LCPLoanLicense.loanStart(of: book)) {
             Log.warn(#file, "📥 [LCP RE-DOWNLOAD] The license for '\(book.title)' may be from an earlier loan and is not yet checked — skipping")
             return
@@ -751,7 +751,7 @@ class LocalBookContentService {
                 try fileManager.moveItem(at: localUrl, to: destURL)
                 Log.info(#file, "📥 [LCP RE-DOWNLOAD] ✅ .lcpa stored for '\(book.title)' — local playback now available")
                 // A player opened before this landed is still streaming; this
-                // moves its later chapters to the package (PP-5532).
+                // moves its later chapters to the package.
                 NotificationCenter.default.post(name: .lcpAudiobookArchiveStored, object: destURL)
 
                 // The streaming read path kept this archive's byte ranges in a

@@ -109,7 +109,7 @@ VoiceOver on with `XCUIDevice.shared.voiceOverService` (Xcode 27 SDK, iOS 27
 runtime), move focus, and assert what VoiceOver says.
 
 - `Support/VoiceOverSpeech.swift` wraps the service: `enable`, `disable`,
-  `next`, `current`, and `moveForward(until:maxSteps:)`, which
+  `next`, `previous`, `current`, and `moveForward(until:maxSteps:)`, which
   stops at a step cap or when focus stops moving. Every call keeps a
   transcript.
 - `Support/VoiceOverSpeechTestCase.swift` is the base class. A test walks to

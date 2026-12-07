@@ -4,7 +4,7 @@
 //
 //  A library switch tells per-account services to reset before its cleanup
 //  runs, leaves process-lifetime services such as audiobook playback alone,
-//  and every stored service has a recorded decision (PP-5545).
+//  and every stored service has a recorded decision.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //

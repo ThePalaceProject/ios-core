@@ -354,6 +354,8 @@ else
         
         for SIM in "${FALLBACK_SIMULATORS[@]}"; do
             echo "Trying fallback simulator: $SIM"
+            # errexit would end the script on a failing run before the status is read.
+            set +e
             xcodebuild test \
                 -project Palace.xcodeproj \
                 -scheme Palace \
@@ -373,6 +375,7 @@ else
                 SWIFT_OPTIMIZATION_LEVEL=-Onone \
                 ENABLE_TESTABILITY=YES
             TEST_EXIT_CODE=$?
+            set -e
             
             if [ -d "TestResults.xcresult" ]; then
                 exit_status_line "Tests executed with: $SIM" "$TEST_EXIT_CODE"
