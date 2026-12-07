@@ -48,7 +48,9 @@ public struct RedirectPolicy: Sendable {
 
         await incrementRedirectAttempts(taskIdentifier)
 
-        if originalScheme == "https" && newRequest.url?.scheme != "https" {
+        // Schemes are case-insensitive (RFC 3986) and `URL.scheme` keeps the
+        // case it was written in.
+        if originalScheme?.lowercased() == "https" && newRequest.url?.scheme?.lowercased() != "https" {
             return nil
         }
 
