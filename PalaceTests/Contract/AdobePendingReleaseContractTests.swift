@@ -104,11 +104,12 @@ final class AdobePendingReleaseContractTests: XCTestCase {
         account.setLicensor(["vendor": "NYPL", "clientToken": "Token|user|password"])
 
         await businessLogic.performLogOut()
-        if !uiDelegate.didCallDidFinishDeauthorizing {
-            let exp = expectation(description: "sign-out finishes")
-            uiDelegate.didFinishDeauthorizingHandler = { exp.fulfill() }
-            await fulfillment(of: [exp], timeout: 5)
+        // The end of sign-out is a main-actor task; yielding lets it run
+        // without a wall-clock deadline.
+        for _ in 0..<10_000 where !uiDelegate.didCallDidFinishDeauthorizing {
+            await Task.yield()
         }
+        XCTAssertTrue(uiDelegate.didCallDidFinishDeauthorizing, "sign-out did not finish")
     }
 
     #if FEATURE_DRM_CONNECTOR

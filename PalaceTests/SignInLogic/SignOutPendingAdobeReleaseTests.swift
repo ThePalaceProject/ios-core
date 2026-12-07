@@ -85,11 +85,13 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         if let licensor { account.setLicensor(licensor) }
     }
 
-    private func awaitSignOutFinished(timeout: TimeInterval = 5.0) async {
-        if uiDelegate.didCallDidFinishDeauthorizing { return }
-        let exp = expectation(description: "sign-out finishes")
-        uiDelegate.didFinishDeauthorizingHandler = { exp.fulfill() }
-        await fulfillment(of: [exp], timeout: timeout)
+    /// The end of sign-out is a main-actor task; yielding lets it run without
+    /// a wall-clock deadline.
+    private func awaitSignOutFinished() async {
+        for _ in 0..<10_000 where !uiDelegate.didCallDidFinishDeauthorizing {
+            await Task.yield()
+        }
+        XCTAssertTrue(uiDelegate.didCallDidFinishDeauthorizing, "sign-out did not finish")
     }
 
     // MARK: - Sign-out
