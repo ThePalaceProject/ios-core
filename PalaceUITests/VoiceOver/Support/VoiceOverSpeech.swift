@@ -87,6 +87,17 @@ struct VoiceOverSpeech {
         #endif
     }
 
+    mutating func previous() throws -> String {
+        #if compiler(>=6.4)
+        guard #available(iOS 27.0, *) else { throw Self.unavailable() }
+        let utterance = try XCUIDevice.shared.voiceOverService.moveBackward().utterance
+        transcript.append("[back] \(utterance)")
+        return utterance
+        #else
+        throw Self.unavailable()
+        #endif
+    }
+
     /// Swipes forward until an utterance matches, at most `maxSteps` times.
     /// Returns the matching utterance, or nil when the cap is reached or focus
     /// stops moving (VoiceOver repeats the last element at the end of a screen).
