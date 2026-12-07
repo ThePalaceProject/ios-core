@@ -253,6 +253,7 @@ final class LargestTextSizeLayoutTests: XCTestCase {
 
         XCTAssertGreaterThan(ink.height, defaultInk.height * 1.5, "the heading did not grow at the largest size")
         XCTAssertGreaterThan(ink.lastColumnHeight, ink.height * 0.6, "the heading ends in an ellipsis")
+        XCTAssertGreaterThan(ink.width, headingColumnWidth * 0.8, "the heading shrank further than it needs to fit")
     }
 
     /// At the default size the heading keeps the full headline size.
@@ -290,6 +291,20 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(height, titleLine + authorLine + verticalPadding, "the text is taller than the header")
     }
 
+    /// At accessibility sizes a long title and author keep one line each in the collapsed
+    /// header, so the header does not fill the screen; at the default size they wrap.
+    func testCollapsedHeader_WithLongTitle_WrapsOnlyAtDefaultSize() {
+        let longTitle = "Advanced Accessibility Tests: Extended Descriptions"
+        let long = CollapsedBookHeaderLayout(title: longTitle, authors: "The DAISY Consortium", foreground: .black) { EmptyView() }
+        let short = CollapsedBookHeaderLayout(title: "Emma", authors: "Jane Austen", foreground: .black) { EmptyView() }
+        let column: CGFloat = 200
+
+        XCTAssertEqual(collapsedHeaderHeight(of: long, at: .accessibility5, width: column),
+                       collapsedHeaderHeight(of: short, at: .accessibility5, width: column), accuracy: 0.5)
+        XCTAssertGreaterThan(collapsedHeaderHeight(of: long, at: .large, width: column),
+                             collapsedHeaderHeight(of: short, at: .large, width: column))
+    }
+
     /// At the default size the collapsed header keeps its 80-point design height,
     /// with or without buttons beside the text.
     func testCollapsedHeader_AtDefaultTextSize_Keeps80PointHeight() {
@@ -319,24 +334,47 @@ final class LargestTextSizeLayoutTests: XCTestCase {
     }
 
     private func collapsedHeaderHeight(
-        of view: some View, at size: DynamicTypeSize, offeredHeight: CGFloat = .greatestFiniteMagnitude
+        of view: some View, at size: DynamicTypeSize, width: CGFloat? = nil, offeredHeight: CGFloat = .greatestFiniteMagnitude
     ) -> CGFloat {
         let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
-        return host.sizeThatFits(in: CGSize(width: phoneScreenWidth, height: offeredHeight)).height
+        return host.sizeThatFits(in: CGSize(width: width ?? phoneScreenWidth, height: offeredHeight)).height
     }
 
-    /// Ink of the INFORMATION heading drawn black on white in the book detail's
-    /// 342-point text column: its overall height and the height of its last ink column.
-    private func headingInk(at size: DynamicTypeSize) throws -> (height: CGFloat, lastColumnHeight: CGFloat) {
-        let columnWidth: CGFloat = 342
-        let view = BookDetailSectionHeading(title: "Information")
-            .foregroundStyle(Color.black)
-            .frame(width: columnWidth, alignment: .leading)
-            .background(Color.white)
-            .environment(\.dynamicTypeSize, size)
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 1
-        let image = try XCTUnwrap(renderer.cgImage)
+    /// The book detail's text column on a 402-point phone, after its 30-point margins.
+    private let headingColumnWidth: CGFloat = 342
+
+    /// Ink of the INFORMATION heading drawn black on white above its divider, laid out as on
+    /// the book detail screen (a stack in a scroll view, 30-point margins on a 402-point
+    /// window): its overall height and width, and the height of its last ink column.
+    private func headingInk(at size: DynamicTypeSize) throws -> (height: CGFloat, width: CGFloat, lastColumnHeight: CGFloat) {
+        let screen = ScrollView {
+            VStack {
+                VStack(spacing: 20) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        BookDetailSectionHeading(title: "Information")
+                        Divider()
+                    }
+                }
+            }
+            .padding(.horizontal, (phoneScreenWidth - headingColumnWidth) / 2)
+        }
+        .foregroundStyle(Color.black)
+        .background(Color.white)
+        .environment(\.dynamicTypeSize, size)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: phoneScreenWidth, height: 300))
+        defer { window.isHidden = true }
+        let host = UIHostingController(rootView: screen)
+        window.rootViewController = host
+        window.isHidden = false
+        host.view.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let rendered = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(window.bounds)
+            host.view.layer.render(in: context.cgContext)
+        }
+        let image = try XCTUnwrap(rendered.cgImage)
         let width = image.width, height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let context = try XCTUnwrap(CGContext(
@@ -355,7 +393,8 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         let lastColumn = try XCTUnwrap(inkColumns.last, "the heading drew no ink")
         let all = try XCTUnwrap(inkRows(inColumns: 0...(width - 1)))
         let last = try XCTUnwrap(inkRows(inColumns: max(0, lastColumn - 2)...lastColumn))
-        return (CGFloat(all.1 - all.0 + 1), CGFloat(last.1 - last.0 + 1))
+        let firstColumn = try XCTUnwrap(inkColumns.first)
+        return (CGFloat(all.1 - all.0 + 1), CGFloat(lastColumn - firstColumn + 1), CGFloat(last.1 - last.0 + 1))
     }
 
 
