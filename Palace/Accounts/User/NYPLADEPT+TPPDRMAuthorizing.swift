@@ -17,7 +17,10 @@ extension NYPLADEPT: TPPDRMAuthorizing {
         var soleUserID: NSString?
         var soleDeviceID: NSString?
         getMigrationUserID(&soleUserID, deviceID: &soleDeviceID)
-        return soleUserID as String? == userID && soleDeviceID as String? == deviceID
+        return AdobePendingReleases.isSole(soleUserID: soleUserID as String?,
+                                           soleDeviceID: soleDeviceID as String?,
+                                           userID: userID,
+                                           deviceID: deviceID)
     }
 }
 #endif

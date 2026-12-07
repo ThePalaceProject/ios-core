@@ -104,6 +104,28 @@ final class AdobePendingReleaseTests: XCTestCase {
         XCTAssertEqual(next.last?.failedRetries, 0)
     }
 
+    // MARK: - Sole activation
+
+    func testIsSole_ConnectorReportsNoSoleActivation_IsFalse() {
+        XCTAssertFalse(AdobePendingReleases.isSole(soleUserID: nil, soleDeviceID: nil,
+                                                   userID: userID, deviceID: deviceID))
+    }
+
+    func testIsSole_BothIdentifiersMatch_IsTrue() {
+        XCTAssertTrue(AdobePendingReleases.isSole(soleUserID: userID, soleDeviceID: deviceID,
+                                                  userID: userID, deviceID: deviceID))
+    }
+
+    func testIsSole_SamePatronOnANewDevice_IsFalse() {
+        XCTAssertFalse(AdobePendingReleases.isSole(soleUserID: userID, soleDeviceID: "urn:uuid:device-2",
+                                                   userID: userID, deviceID: deviceID))
+    }
+
+    func testIsSole_OnlyTheDeviceMatches_IsFalse() {
+        XCTAssertFalse(AdobePendingReleases.isSole(soleUserID: "urn:uuid:user-2", soleDeviceID: deviceID,
+                                                   userID: userID, deviceID: deviceID))
+    }
+
     // MARK: - Ledger: recording and persistence
 
     func testRecordSignOutNotReleased_PersistsAcrossARelaunch() {

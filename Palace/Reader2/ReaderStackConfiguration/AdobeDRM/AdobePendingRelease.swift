@@ -52,6 +52,14 @@ enum AdobePendingReleases {
     /// library) would otherwise delay every later activation by one Adobe call.
     static let maxFailedRetries = 3
 
+    /// Whether the device's only activation, as the connector reports it, is
+    /// the named one. Both identifiers must match: the same patron activated
+    /// again keeps the user ID and gets a new device ID.
+    static func isSole(soleUserID: String?, soleDeviceID: String?,
+                       userID: String, deviceID: String) -> Bool {
+        soleUserID == userID && soleDeviceID == deviceID
+    }
+
     static func reduce(_ records: [AdobePendingRelease],
                        _ event: AdobePendingReleaseEvent) -> [AdobePendingRelease] {
         switch event {
