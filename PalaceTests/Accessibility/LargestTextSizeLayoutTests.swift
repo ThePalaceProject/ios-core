@@ -243,7 +243,107 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertEqual(Sheet.detents(isManagingHold: true, isIpad: false, dynamicTypeSize: .large), [.medium, .large])
     }
 
+    // MARK: - Book detail headings and collapsed header
+
+    /// A book detail section heading shows its whole word at the largest size: its last
+    /// glyph is a full-height letter, not the dots of a truncation ellipsis.
+    func testSectionHeading_AtLargestTextSize_ShowsTheWholeWord() throws {
+        let ink = try headingInk(at: .accessibility5)
+        let defaultInk = try headingInk(at: .large)
+
+        XCTAssertGreaterThan(ink.height, defaultInk.height * 1.5, "the heading did not grow at the largest size")
+        XCTAssertGreaterThan(ink.lastColumnHeight, ink.height * 0.6, "the heading ends in an ellipsis")
+    }
+
+    /// At the default size the heading keeps the full headline size.
+    func testSectionHeading_AtDefaultTextSize_KeepsHeadlineSize() throws {
+        let ink = try headingInk(at: .large)
+        let capHeight = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: defaultTraits).capHeight
+
+        XCTAssertEqual(ink.height, capHeight, accuracy: 2)
+        XCTAssertGreaterThan(ink.lastColumnHeight, ink.height * 0.6)
+    }
+
+    /// The collapsed header is as tall as its title, author and buttons at the largest
+    /// size, so its background covers them.
+    func testCollapsedHeader_AtLargestTextSize_TakesTheHeightOfItsContent() {
+        let header = collapsedHeader()
+        let titleLine = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: largestTraits).lineHeight
+        let authorLine = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: largestTraits).lineHeight
+        let verticalPadding: CGFloat = 30
+
+        let buttons = BookButtonsView(provider: StubButtonProvider(types: [.return]), size: .small)
+        let buttonsBottomPadding: CGFloat = 16, topPadding: CGFloat = 20
+
+        let height = collapsedHeaderHeight(of: header, at: .accessibility5)
+
+        XCTAssertGreaterThanOrEqual(height, titleLine + authorLine + verticalPadding, "the text is taller than the header")
+        XCTAssertGreaterThanOrEqual(height, topPadding + collapsedHeaderHeight(of: buttons, at: .accessibility5) - buttonsBottomPadding,
+                                    "the Return button runs past the header")
+    }
+
+    /// At the default size the collapsed header keeps its 80-point design height.
+    func testCollapsedHeader_AtDefaultTextSize_Keeps80PointHeight() {
+        XCTAssertEqual(collapsedHeaderHeight(of: collapsedHeader(), at: .large), 80, accuracy: 0.5)
+    }
+
+    /// The header background grows to the collapsed header's height only while that header shows.
+    func testHeaderBackgroundHeight_CoversTheCollapsedHeaderOnlyWhileItShows() {
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 80, collapsedHeaderHeight: 190, showsCollapsedHeader: true), 190)
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 110, collapsedHeaderHeight: 80, showsCollapsedHeader: true), 110)
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 225, collapsedHeaderHeight: 190, showsCollapsedHeader: false), 225)
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 80, collapsedHeaderHeight: 190, showsCollapsedHeader: false), 80)
+    }
+
     // MARK: - Helpers
+
+    /// Width of an iPhone 16 Pro screen, which the collapsed header spans.
+    private let phoneScreenWidth: CGFloat = 402
+
+    private func collapsedHeader() -> some View {
+        CollapsedBookHeaderLayout(title: "The Long Book Title", authors: "An Author", foreground: .black) {
+            BookButtonsView(provider: StubButtonProvider(types: [.return]), size: .small)
+        }
+    }
+
+    private func collapsedHeaderHeight(of view: some View, at size: DynamicTypeSize) -> CGFloat {
+        let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+        return host.sizeThatFits(in: CGSize(width: phoneScreenWidth, height: .greatestFiniteMagnitude)).height
+    }
+
+    /// Ink of the INFORMATION heading drawn black on white in the book detail's
+    /// 342-point text column: its overall height and the height of its last ink column.
+    private func headingInk(at size: DynamicTypeSize) throws -> (height: CGFloat, lastColumnHeight: CGFloat) {
+        let columnWidth: CGFloat = 342
+        let view = BookDetailSectionHeading(title: "Information")
+            .foregroundStyle(Color.black)
+            .frame(width: columnWidth, alignment: .leading)
+            .background(Color.white)
+            .environment(\.dynamicTypeSize, size)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        let image = try XCTUnwrap(renderer.cgImage)
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        func isInk(_ x: Int, _ y: Int) -> Bool { pixels[(y * width + x) * 4] < 128 }
+        func inkRows(inColumns columns: ClosedRange<Int>) -> (Int, Int)? {
+            var top = Int.max, bottom = Int.min
+            for x in columns { for y in 0..<height where isInk(x, y) { top = min(top, y); bottom = max(bottom, y) } }
+            return top <= bottom ? (top, bottom) : nil
+        }
+        let inkColumns = (0..<width).filter { x in (0..<height).contains { isInk(x, $0) } }
+        let lastColumn = try XCTUnwrap(inkColumns.last, "the heading drew no ink")
+        let all = try XCTUnwrap(inkRows(inColumns: 0...(width - 1)))
+        let last = try XCTUnwrap(inkRows(inColumns: max(0, lastColumn - 2)...lastColumn))
+        return (CGFloat(all.1 - all.0 + 1), CGFloat(last.1 - last.0 + 1))
+    }
+
 
     private func fittingSize(of view: some View, at size: DynamicTypeSize) -> CGSize {
         let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
