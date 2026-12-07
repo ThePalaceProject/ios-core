@@ -161,7 +161,6 @@ run is killed, turn it off in the simulator's Settings > Accessibility.
   VoiceOver page controls by `PDFAccessibilityToolbarTests`, and both screens
   by hand in the simulator with a test library's titles.
 - VoiceOver announcements and reading order are not covered by the audit.
-  The speech tests cover reading order on their screens; announcements the
-  app posts with `UIAccessibility.post(.announcement)` are not captured.
   The VoiceOver speech tests cover reading order and spoken text on the
-  screens they walk; they do not capture announcements the app posts.
+  screens they walk; they do not capture announcements the app posts with
+  `UIAccessibility.post(.announcement)`.

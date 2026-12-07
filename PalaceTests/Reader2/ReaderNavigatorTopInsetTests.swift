@@ -50,7 +50,8 @@ final class ReaderNavigatorTopInsetTests: XCTestCase {
     // MARK: - Reader layout
 
     /// The mounted reader with its bar shown: the page's top edge is at or
-    /// below the bar's bottom edge on the device running the test.
+    /// below the bar's bottom edge. Only a simulator whose status area and bar
+    /// exceed 100 pt (an iPhone with the Dynamic Island) can fail it.
     func testReader_WithTheBarShown_PageStartsBelowTheBar() throws {
         let (reader, nav) = try mountReader()
 
