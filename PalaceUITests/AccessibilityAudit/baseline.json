@@ -169,7 +169,7 @@
   "version": 1,
   "volatile": [
     {
-      "element": "ePub|LANGUAGE|English|PUBLISHED|<date>|<none>",
+      "element": "FORMAT|ePub|LANGUAGE|English|PUBLISHED|<date>|<none>",
       "reason": "INFORMATION rows behind the tab bar at the first screenful; label on white when scrolled into view. The audit often cannot read these elements back, so they also show as <none> (5 per pass in CI and locally).",
       "screen": "book_detail",
       "textSize": "default",
