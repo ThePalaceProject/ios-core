@@ -267,24 +267,32 @@ final class LargestTextSizeLayoutTests: XCTestCase {
     /// The collapsed header is as tall as its title, author and buttons at the largest
     /// size, so its background covers them.
     func testCollapsedHeader_AtLargestTextSize_TakesTheHeightOfItsContent() {
-        let header = collapsedHeader()
-        let titleLine = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: largestTraits).lineHeight
-        let authorLine = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: largestTraits).lineHeight
-        let verticalPadding: CGFloat = 30
-
         let buttons = BookButtonsView(provider: StubButtonProvider(types: [.return]), size: .small)
         let buttonsBottomPadding: CGFloat = 16, topPadding: CGFloat = 20
 
-        let height = collapsedHeaderHeight(of: header, at: .accessibility5)
+        let height = collapsedHeaderHeight(of: collapsedHeader(), at: .accessibility5)
 
-        XCTAssertGreaterThanOrEqual(height, titleLine + authorLine + verticalPadding, "the text is taller than the header")
         XCTAssertGreaterThanOrEqual(height, topPadding + collapsedHeaderHeight(of: buttons, at: .accessibility5) - buttonsBottomPadding,
                                     "the Return button runs past the header")
     }
 
-    /// At the default size the collapsed header keeps its 80-point design height.
+    /// The title and author both count toward the header height at the largest size,
+    /// even when the screen offers the header less height than it needs.
+    func testCollapsedHeader_AtLargestTextSize_CoversTitleAndAuthor() {
+        let titleLine = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: largestTraits).lineHeight
+        let authorLine = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: largestTraits).lineHeight
+        let verticalPadding: CGFloat = 30
+
+        let height = collapsedHeaderHeight(of: collapsedHeader(withButtons: false), at: .accessibility5, offeredHeight: 1)
+
+        XCTAssertGreaterThanOrEqual(height, titleLine + authorLine + verticalPadding, "the text is taller than the header")
+    }
+
+    /// At the default size the collapsed header keeps its 80-point design height,
+    /// with or without buttons beside the text.
     func testCollapsedHeader_AtDefaultTextSize_Keeps80PointHeight() {
         XCTAssertEqual(collapsedHeaderHeight(of: collapsedHeader(), at: .large), 80, accuracy: 0.5)
+        XCTAssertEqual(collapsedHeaderHeight(of: collapsedHeader(withButtons: false), at: .large), 80, accuracy: 0.5)
     }
 
     /// The header background grows to the collapsed header's height only while that header shows.
@@ -300,15 +308,19 @@ final class LargestTextSizeLayoutTests: XCTestCase {
     /// Width of an iPhone 16 Pro screen, which the collapsed header spans.
     private let phoneScreenWidth: CGFloat = 402
 
-    private func collapsedHeader() -> some View {
+    private func collapsedHeader(withButtons: Bool = true) -> some View {
         CollapsedBookHeaderLayout(title: "The Long Book Title", authors: "An Author", foreground: .black) {
-            BookButtonsView(provider: StubButtonProvider(types: [.return]), size: .small)
+            if withButtons {
+                BookButtonsView(provider: StubButtonProvider(types: [.return]), size: .small)
+            }
         }
     }
 
-    private func collapsedHeaderHeight(of view: some View, at size: DynamicTypeSize) -> CGFloat {
+    private func collapsedHeaderHeight(
+        of view: some View, at size: DynamicTypeSize, offeredHeight: CGFloat = .greatestFiniteMagnitude
+    ) -> CGFloat {
         let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
-        return host.sizeThatFits(in: CGSize(width: phoneScreenWidth, height: .greatestFiniteMagnitude)).height
+        return host.sizeThatFits(in: CGSize(width: phoneScreenWidth, height: offeredHeight)).height
     }
 
     /// Ink of the INFORMATION heading drawn black on white in the book detail's
