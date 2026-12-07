@@ -253,7 +253,18 @@ final class LargestTextSizeLayoutTests: XCTestCase {
 
         XCTAssertGreaterThan(ink.height, defaultInk.height * 1.5, "the heading did not grow at the largest size")
         XCTAssertGreaterThan(ink.lastColumnHeight, ink.height * 0.6, "the heading ends in an ellipsis")
-        XCTAssertGreaterThan(ink.width, headingColumnWidth * 0.8, "the heading shrank further than it needs to fit")
+    }
+
+    /// At the largest size the heading takes the largest text size that fits its column,
+    /// so it fills most of the width on wide and narrow columns alike.
+    func testSectionHeading_AtLargestTextSize_FillsMostOfItsColumn() throws {
+        for column: CGFloat in [342, 300, 250, 210] {
+            let ink = try headingInk(at: .accessibility5, columnWidth: column)
+
+            XCTAssertGreaterThan(ink.width, column * 0.8, "the heading is much smaller than its \(column)-point column")
+            XCTAssertLessThanOrEqual(ink.width, column, "the heading is wider than its \(column)-point column")
+            XCTAssertGreaterThan(ink.lastColumnHeight, ink.height * 0.6, "the heading ends in an ellipsis in a \(column)-point column")
+        }
     }
 
     /// At the default size the heading keeps the full headline size.
@@ -344,9 +355,12 @@ final class LargestTextSizeLayoutTests: XCTestCase {
     private let headingColumnWidth: CGFloat = 342
 
     /// Ink of the INFORMATION heading drawn black on white above its divider, laid out as on
-    /// the book detail screen (a stack in a scroll view, 30-point margins on a 402-point
-    /// window): its overall height and width, and the height of its last ink column.
-    private func headingInk(at size: DynamicTypeSize) throws -> (height: CGFloat, width: CGFloat, lastColumnHeight: CGFloat) {
+    /// the book detail screen (a stack in a scroll view on a 402-point window, by default
+    /// with 30-point margins): its overall height and width, and the height of its last ink column.
+    private func headingInk(
+        at size: DynamicTypeSize, columnWidth: CGFloat? = nil
+    ) throws -> (height: CGFloat, width: CGFloat, lastColumnHeight: CGFloat) {
+        let column = columnWidth ?? headingColumnWidth
         let screen = ScrollView {
             VStack {
                 VStack(spacing: 20) {
@@ -356,7 +370,7 @@ final class LargestTextSizeLayoutTests: XCTestCase {
                     }
                 }
             }
-            .padding(.horizontal, (phoneScreenWidth - headingColumnWidth) / 2)
+            .padding(.horizontal, (phoneScreenWidth - column) / 2)
         }
         .foregroundStyle(Color.black)
         .background(Color.white)
