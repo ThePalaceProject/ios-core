@@ -62,7 +62,7 @@ extension Account {
     ///   Defaults to `false`: background profile polls for arbitrary libraries
     ///   should not spend a token exchange. The Adobe borrow path passes `true`
     ///   so an expired session gets a fresh token and the current licensor
-    ///   (PP-3649) instead of a 401 and a stale stored licensor. The executor
+    /// instead of a 401 and a stale stored licensor. The executor
     ///   only refreshes token/OAuth credentials with a `tokenURL`, so this is a
     ///   no-op for basic auth and for a healthy session.
     /// - Parameter cachePolicy: the request's cache policy. The production
@@ -70,10 +70,10 @@ extension Account {
     ///   that needs the current Adobe client token passes
     ///   `.reloadIgnoringLocalCacheData`.
     ///
-    /// `async` (PP-5301). This used to take a completion and hop it to the main
+    /// `async`. This used to take a completion and hop it to the main
     /// queue itself, because the network layer delivers off the main actor
     /// while the closure a `@MainActor` caller passed inherited main-actor
-    /// isolation — the PP-5299 crash class. Awaiting resumes on the caller's
+    /// isolation, and crashed the isolation check. Awaiting resumes on the caller's
     /// own actor, so no hop is needed and none can be forgotten.
     ///
     /// Deliberately NOT `@MainActor`. All three callers are nonisolated
@@ -122,7 +122,7 @@ extension Account {
         // (Palace Bookshelf / DPLA) advertise a `userProfileUrl` in their
         // auth document but no app surface needs the result for an anonymous
         // user. Skipping avoids a /patrons/me/ 401 storm on every cold relaunch,
-        // since NotificationService calls this on each account rehydration (PP-4164).
+        // since NotificationService calls this on each account rehydration.
         let userAccount = injectedUserAccount ?? TPPUserAccount.sharedAccount(libraryUUID: self.uuid)
         if !Account.canAuthenticateProfileRequest(
             hasCredentials: userAccount.hasCredentials(),
@@ -133,7 +133,7 @@ extension Account {
 
         var request = URLRequest(url: profileUrl)
         request.cachePolicy = cachePolicy
-        // PP-4986: this is `self.uuid`'s profile, fetched with that library's
+        // This is `self.uuid`'s profile, fetched with that library's
         // credentials — and `getProfileDocument` is called for non-current
         // libraries (LibrariesSectionViewModel). Naming the account keeps a 401
         // retry authenticating as this library rather than the selected one.

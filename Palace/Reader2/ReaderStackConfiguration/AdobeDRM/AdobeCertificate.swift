@@ -213,7 +213,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
     /// Single-flight gate for on-demand device activation. Adobe's RMSDK is not
     /// safe to call concurrently; this collapses racing borrows onto one
     /// activation. See `AdobeActivationCoordinator` for the crash forensics
-    /// (PP-4952 / Crashlytics ed05e903). Internal rather than private so
+    /// (Crashlytics ed05e903). Internal rather than private so
     /// concurrency tests can await the "all racers arrived" edge deterministically.
     @nonobjc let activationCoordinator: AdobeActivationCoordinator
 
@@ -495,7 +495,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
         userAccount: TPPUserAccount? = nil
     ) async -> [String: Any]? {
         // `enableTokenRefresh: true`. This fetch is the whole point of the
-        // PP-3649 refresh, and the case it exists for — a session old
+        // licensor refresh, and the case it exists for — a session old
         // enough that the stored licensor died — is also the case where the
         // bearer token has expired. Sending it as-is earns a 401 and a
         // fallback to the stale licensor, i.e. no refresh at all.
@@ -540,7 +540,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
     /// continuation and the caller genuinely unwinds.
     ///
     /// The producer is `async` rather than callback-shaped because
-    /// `Account.getProfileDocument` is awaited now (PP-5301). There was briefly
+    /// `Account.getProfileDocument` is awaited now. There was briefly
     /// a second, callback-shaped overload beside this one so the existing tests
     /// could keep driving the old shape; it is gone, because it had no
     /// production caller and its deadline race was a verbatim copy of this one.
@@ -662,7 +662,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
                                refreshLicensor: (() async -> [String: Any]?)? = nil) async throws {
         // `isUserAuthorized` is the signal that LIES across a connector change:
         // the Wipro binaries report an Adobe-era activation as authorized and
-        // then fail every operation with `E_ACT_NOT_READY` (PP-5026). So
+        // then fail every operation with `E_ACT_NOT_READY`. So
         // "already activated" has to mean "activated under THIS connector".
         //
         // An absent marker is backfilled to the pre-marker generation rather
@@ -690,7 +690,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
             throw PalaceError.drm(.noActivation)
         }
 
-        // PP-5025. The licensor is written on the user-profile-document leg of
+        // The licensor is written on the user-profile-document leg of
         // sign-in, which can complete AFTER the auth gate releases a queued
         // borrow — measured at 13 seconds late on a real device. Reading once
         // and failing made that surface as a flat "Device not activated", which
@@ -698,11 +698,11 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
         // testing down the wrong path. Wait a bounded moment for credentials
         // that are already on their way; a licensor that never arrives still
         // fails below, so this defers the guard rather than removing it.
-        // PP-3649. The stored licensor is written once at sign-in and never
+        // The stored licensor is written once at sign-in and never
         // updated; its short client token dies after 60 minutes, while
         // activation now happens at first Adobe borrow — arbitrarily later.
         // Re-mint before activating, as Android's BorrowACSM does. The
-        // grace-period read stays FIRST so the PP-5025 sign-in race is still
+        // grace-period read stays FIRST so the sign-in race is still
         // handled for a licensor that has not landed yet.
         let storedLicensor = await Self.awaitLicensor(userAccount, within: licensorGracePeriod)
         let resolved = try await AdobeLicensorRefresh.resolve(
@@ -729,7 +729,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
             // Previously this could not fail: a token with no "|" produced an
             // EMPTY username, which Adobe rejects as `authenticationFailed` —
             // indistinguishable from a genuine credential rejection. That is
-            // one of the shapes hiding inside PP-3649's 25k events. Never log
+            // one of the shapes hiding inside the 25k activation failure events. Never log
             // the token itself; its SHAPE is what is diagnostic.
             Log.error(#file, "Adobe client token is malformed — cannot activate")
             TPPErrorLogger.logError(
@@ -746,7 +746,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
         let tokenUsername = token.username
         let tokenPassword = token.password
 
-        // SINGLE-FLIGHT (PP-4952 / Crashlytics ed05e903). Everything below this
+        // SINGLE-FLIGHT (Crashlytics ed05e903). Everything below this
         // line enters Adobe's non-thread-safe C++ RMSDK. Concurrent borrows
         // MUST NOT both get here — two simultaneous `authorize` calls corrupt
         // RMSDK's shared heap and abort the process. The coordinator collapses
@@ -839,7 +839,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
                         Log.error(#file, "On-demand Adobe activation failed: \(activationError.localizedDescription)")
                         // `localizedDescription` on a custom-domain NSError is
                         // only "The operation couldn't be completed. (domain
-                        // error N.)" — which is why 25k PP-3649 events since
+                        // error N.)" — which is why 25k activation failure events since
                         // 3.0.0 carry no usable cause. ADEPT stashes Adobe's own
                         // code under `originalCode`; record it, plus the domain
                         // and code, so the next rollout can name the failure

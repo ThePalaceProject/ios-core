@@ -2,7 +2,7 @@
 //  LibrariesView.swift
 //  Palace
 //
-//  The Libraries screen (PP-5098), pushed from a row on Settings so that tab
+//  The Libraries screen, pushed from a row on Settings so that tab
 //  stays short for patrons with many libraries. Hosts `LibrariesSectionViewModel`
 //  for switching, adding, and removing libraries.
 //
@@ -255,7 +255,7 @@ struct LibrariesView: View {
 ///
 /// A named container so the screen that starts a switch owns the overlay. A
 /// `ZStack` sibling of a navigation stack's root renders behind whatever is
-/// pushed onto it (PP-5098).
+/// pushed onto it.
 ///
 /// The stacking is not unit-tested: reading accessibility labels back from a
 /// `UIHostingController` returns nothing on the CI simulator, and SwiftUI layers
@@ -319,7 +319,7 @@ private struct LibrarySwitchingOverlayView: View {
 /// The navigable body of a library row: logo, name, and description. Loads the
 /// logo lazily through `AccountLogoDelegate` if it isn't already cached.
 ///
-/// The name and description have no `lineLimit`: PP-5098 requires library names
+/// The name and description have no `lineLimit`: library names need
 /// to reflow rather than truncate at large Dynamic Type sizes, so they wrap to
 /// as many lines as they need (`fixedSize` vertical stops the row from
 /// compressing them back down).

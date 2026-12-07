@@ -32,7 +32,7 @@ extension MyBooksDownloadCenter {
 
     /// Pure mapping helper exposed for integration-test callers.
     /// See `BorrowOperation.borrowResponseState(for:preBorrowBook:)` for
-    /// the canonical implementation, PP-4178 rationale, and Place Hold
+    /// the canonical implementation, its rationale, and Place Hold
     /// disambiguation.
     static func borrowResponseState(
         for postBorrowBook: TPPBook,

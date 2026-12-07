@@ -2,7 +2,7 @@
 //  AdobeLicensorRefresh.swift
 //  Palace
 //
-//  Re-mints the Adobe licensor immediately before device activation (PP-3649).
+//  Re-mints the Adobe licensor immediately before device activation.
 //  The CM's short client token expires after 60 minutes, but it is stored once
 //  at sign-in and activation happens at the first Adobe borrow, which can be
 //  much later. Adobe rejects a stale token as "Incorrect barcode or PIN". This
@@ -70,7 +70,7 @@ enum AdobeLicensorRefresh {
         fetch: () async -> [String: Any]?
     ) async throws -> (licensor: [String: Any]?, wasRefreshed: Bool) {
         if isExpired(stored) {
-            // The line that would have named PP-3649 in one reading.
+            // Names an expired licensor as the cause in one log line.
             Log.info(#file, "Stored Adobe licensor is past its expiry — refreshing before activation")
         }
 

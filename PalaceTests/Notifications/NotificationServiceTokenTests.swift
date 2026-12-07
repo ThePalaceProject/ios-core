@@ -162,7 +162,7 @@ final class NotificationServiceTokenTests: XCTestCase {
             ),
             "LoggedOut→LoggedOut: no transition, no retry")
     }
-    // MARK: - PP-4958: which nil-profile outcomes are worth reporting
+    // MARK: - Which nil-profile outcomes are worth reporting
 
     /// The whole states x report table. A signed-out patron has nothing to
     /// register, so a nil profile is the CORRECT outcome, not a failure — the
@@ -185,7 +185,7 @@ final class NotificationServiceTokenTests: XCTestCase {
                       "stale credentials still mean a patron who should be registered is not")
     }
 
-    // MARK: - PP-4958: the readiness gate must stay bounded
+    // MARK: - The readiness gate must stay bounded
 
     /// An unbounded `awaitReady()` behind a background path is the documented
     /// HelpSpot #18414 load-forever wedge, and this gate runs from a Firebase
@@ -203,7 +203,7 @@ final class NotificationServiceTokenTests: XCTestCase {
         XCTAssertGreaterThan(timeout, AuthDocumentLoader.authDocInflightTimeout,
                              "must EXCEED authDocInflightTimeout, or the wait expires exactly as the wedge-reclaim re-fires")
     }
-    // MARK: - PP-4958: readiness-failure classification (this arm was wrong twice)
+    // MARK: - Readiness-failure classification (this arm was wrong twice)
 
     /// The COMPLETE `AccountLoadError` table. Two of these are expected outcomes
     /// and must stay quiet; three mean the authentication document will not
@@ -233,7 +233,7 @@ final class NotificationServiceTokenTests: XCTestCase {
         XCTAssertEqual(NotificationService.disposition(forReadinessFailure: .accountNotFound(uuid: "u")), .report)
     }
 
-    // MARK: - PP-4958: per-account claim
+    // MARK: - Per-account claim
 
     func testRegistrationClaims_firstClaimSucceeds_secondForSameAccountIsRejected() {
         let claims = NotificationService.RegistrationClaims()

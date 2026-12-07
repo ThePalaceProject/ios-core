@@ -2,7 +2,7 @@
 //  LoanTimeRemainingTests.swift
 //  PalaceTests
 //
-//  Loan time remaining counts calendar days in the device's time zone (PP-5631),
+//  Loan time remaining counts calendar days in the device's time zone,
 //  so a new 21-day loan shows "21 days" and the count drops at local midnight.
 //
 
@@ -60,7 +60,7 @@ final class LoanTimeRemainingTests: XCTestCase {
     XCTAssertEqual(remaining(due: local(2026, 12, 22, 22), now: local(2026, 12, 22, 0, 30)), .dueToday)
   }
 
-  /// At the due time itself the loan is over, as it was before PP-5631.
+  /// At the due time itself the loan is over, as it was before calendar-day counting.
   func testExactlyAtDueTime_isExpired() {
     XCTAssertEqual(remaining(due: local(2026, 12, 22, 10), now: local(2026, 12, 22, 10)), .expired)
   }

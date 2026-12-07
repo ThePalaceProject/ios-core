@@ -2,7 +2,7 @@
 //  LibrariesSectionViewModelTests.swift
 //  PalaceTests
 //
-//  Covers the MY LIBRARIES view model (PP-917), which PP-5098 relocated from
+//  Covers the MY LIBRARIES view model, which was moved from
 //  the Settings tab onto the dedicated Libraries screen unchanged:
 //  sorted ordering, stale-uuid filter + persistence, current-library
 //  deletion guard, secondary-library deletion + FCM token cleanup, and
@@ -351,7 +351,7 @@ final class LibrariesSectionViewModelTests: XCTestCase {
         XCTAssertFalse(sut.isSwitching, "Skipping the work should also skip the overlay state.")
     }
 
-    // MARK: - addedLibraryUUIDs (PP-5591)
+    // MARK: - addedLibraryUUIDs
 
     /// The Add Library list leaves out every library in MY LIBRARIES.
     func test_addedLibraryUUIDs_isEveryLibraryInTheList() {

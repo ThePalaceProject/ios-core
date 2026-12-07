@@ -45,9 +45,9 @@ struct AppContainer: @unchecked Sendable {
     let tabRouterHub: AppTabRouterHub
     /// Universal-link redirects that end a browser sign-in.
     let signInRedirects = SignInRedirectRelay()
-    /// Runs each registered cache's release step on a memory warning (PP-5580).
+    /// Runs each registered cache's release step on a memory warning.
     let memoryRelease: MemoryReleaseCoordinator
-    /// Decoded covers for book objects; released on a memory warning (PP-5583).
+    /// Decoded covers for book objects; released on a memory warning.
     let bookCoverStore: BookCoverStore
     let drmAuthorizerProvider: () -> TPPDRMAuthorizing?
 
@@ -261,7 +261,7 @@ struct AppContainer: @unchecked Sendable {
         )
         services.audiobookSession = session
         // Screen memory goes while the app is in the background with this
-        // session playing (PP-5581). Built with the session, so launch work
+        // session playing. Built with the session, so launch work
         // does not change.
         services.backgroundPlaybackTrimmer = Self.makeBackgroundPlaybackTrimmer(
             isPlaying: session.$isPlaying.eraseToAnyPublisher(),
@@ -277,7 +277,7 @@ struct AppContainer: @unchecked Sendable {
 
     /// The app's image loader. It shares the launch's cover-bytes disk cache
     /// with `TPPBookCoverRegistry.shared`, so a cover fetched for the player is
-    /// not fetched again for a list (PP-5583). The production builder must
+    /// not fetched again for a list. The production builder must
     /// build its loader here: new tests may not call `production()`
     /// (`AppContainerIsolationLintTests`), so a loader built inline there would
     /// go untested.
@@ -285,7 +285,7 @@ struct AppContainer: @unchecked Sendable {
         ImageLoader(imageCache: imageCache, sourceCache: TPPBookCoverRegistry.launchSourceCache)
     }
 
-    /// The trimmer for an audiobook session (PP-5581): a trim runs the screen
+    /// The trimmer for an audiobook session: a trim runs the screen
     /// stages through `memoryRelease` and releases `bookCoverStore`'s covers
     /// outside `keepList`; a restore makes the covers views still hold strong
     /// again. A session built while the app is in the background (a relaunch
@@ -312,7 +312,7 @@ struct AppContainer: @unchecked Sendable {
     }
 
     /// The launch call that sets the cover store's recent-cover floor for the
-    /// device type (PP-5583).
+    /// device type.
     static func applyDeviceIdiom(_ idiom: UIUserInterfaceIdiom, to store: BookCoverStore) {
         store.useDeviceIdiom(isPad: idiom == .pad)
     }
@@ -330,7 +330,7 @@ struct AppContainer: @unchecked Sendable {
         }
     }
 
-    /// Side-loading (PP-2678) — process-wide registry of side-loaded books.
+    /// Side-loading — process-wide registry of side-loaded books.
     /// Source of truth for the sync-exemption set (consumed by
     /// `BookRegistrySync.sync()` via a lazy provider) and the side-loaded
     /// catalog lane. File-backed shared cache, lazy + cached in
@@ -352,7 +352,7 @@ struct AppContainer: @unchecked Sendable {
         }
     }
 
-    /// Side-loading (PP-2677) — orchestrates the import/remove/rehydrate flow on
+    /// Side-loading — orchestrates the import/remove/rehydrate flow on
     /// top of `sideloadedBookRegistry`. Writes the main `bookRegistry` too, so
     /// the reader sees the book as `.downloadSuccessful`. Lazy + cached like
     /// `sideloadedBookRegistry`.
@@ -437,7 +437,7 @@ struct AppContainer: @unchecked Sendable {
         return marker
     }
 
-    /// App-rating service (Epic PP-4086). Owns engagement tracking + eligibility
+    /// App-rating service. Owns engagement tracking + eligibility
     /// evaluation; persists through `self.settings` and reads thresholds from
     /// Remote Config. Lazy + cached like the audiobook services above.
     @MainActor
@@ -464,7 +464,7 @@ struct AppContainer: @unchecked Sendable {
         return service
     }
 
-    /// Root-level presenter driving the app-rating sentiment gate (PP-4089).
+    /// Root-level presenter driving the app-rating sentiment gate.
     /// Observed by the overlay in `AppTabHostView`; lazy + cached like the
     /// audiobook presenter above.
     @MainActor
@@ -508,7 +508,7 @@ struct AppContainer: @unchecked Sendable {
         TPPCirculationAnalytics(network: networkExecutor, offlineQueue: networkQueue)
     }
 
-    /// Process-wide visibility, thermal and power state (PP-5508). The scene
+    /// Process-wide visibility, thermal and power state. The scene
     /// delegates and CarPlay push into it; it reads nothing from the container.
     @MainActor
     var activityPolicy: ActivityPolicy {
@@ -524,7 +524,7 @@ struct AppContainer: @unchecked Sendable {
         return policy
     }
 
-    /// The one play-time uploader (PP-5508). Every audiobook's time tracker
+    /// The one play-time uploader. Every audiobook's time tracker
     /// saves into it, so one queue, one store file and one schedule serve
     /// every book, and entries left by a closed book still get sent.
     @MainActor
@@ -780,7 +780,7 @@ struct AppContainer: @unchecked Sendable {
             switchDependencies: .production
         )
         // A launch made offline leaves the current account unloaded; load it
-        // when the network comes back (PP-5492).
+        // when the network comes back.
         accountsManager.reloadCurrentAccountWhenConnected(reachability.connectivityPublisher)
         // Built before TPPBookRegistry, which takes ImageLoading as a required
         // init parameter (a default-arg resolution here would re-enter the lock).
@@ -838,7 +838,7 @@ struct AppContainer: @unchecked Sendable {
         // from app launch or main-thread test setup, the same precondition
         // `authCoordinator` already asserts above.
         let userAccountPublisher = MainActor.assumeIsolated { UserAccountPublisher.shared }
-        // PP-5022 — the navigation hub resolves "which stack is on screen" by
+        // The navigation hub resolves "which stack is on screen" by
         // asking the tab router which tab is selected, so the two hubs are one
         // unit. Built as a pair here, in the one place both exist, so a
         // mis-paired hub is not something a caller can assemble by accident.
@@ -912,7 +912,7 @@ struct AppContainer: @unchecked Sendable {
     /// the test and pollutes the next one. Tests that need the background load
     /// opt in by setting it `false` in their own setUp.
     ///
-    /// Residual race (PP-4754): crawl tasks are owned and drained
+    /// Residual race: crawl tasks are owned and drained
     /// synchronously, but a crawl that passes its cancellation check while the
     /// cancel happens can spawn a successor; the next boundary's
     /// `_drainAllLiveInstancesForTesting()` catches it.
@@ -1010,7 +1010,7 @@ extension AppContainer {
     /// Sends the patron to a tab's ROOT, for navigation the APP initiates rather
     /// than the patron.
     ///
-    /// PP-5051 — every `tabRouterHub.navigate(to:)` site is "take them to that
+    /// Every `tabRouterHub.navigate(to:)` site is "take them to that
     /// tab to see a specific thing": a ready hold, their downloaded books, the
     /// new library's catalog. Those relied on the destination already being at
     /// its root, which was true only because leaving a tab reset it. Tabs now
@@ -1050,7 +1050,7 @@ extension AppContainer {
 
     /// Clears active content out of EVERY tab before a library switch.
     ///
-    /// PP-5051 — this used to pop only the tab in view, which was sufficient
+    /// This used to pop only the tab in view, which was sufficient
     /// only because leaving a tab reset it, so no other stack could be holding
     /// anything. Tabs now keep their stacks: without this, switching libraries
     /// would leave the previous library's book details, lanes, and search

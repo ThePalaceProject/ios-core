@@ -3,7 +3,7 @@
 //  Palace
 //
 //  Coordinates all updates to MPNowPlayingInfoCenter.
-//  The only writer of Now Playing info in the app (PP-5504).
+//  The only writer of Now Playing info in the app.
 //
 //  Note: Remote commands (play/pause/skip) are handled by the toolkit's MediaControlPublisher.
 //  This coordinator only manages Now Playing INFO, not commands.
@@ -415,7 +415,7 @@ public final class NowPlayingCoordinator {
     private func applyUpdate(_ info: [String: Any], isPlaying: Bool) {
         // Playback ticks arrive four times a second. MediaPlayer advances the
         // elapsed time from the last written time and rate, so write only a
-        // change it cannot extrapolate (PP-4970, PP-5504). A needed write goes
+        // change it cannot extrapolate. A needed write goes
         // out at once in every app state: a delayed write can be lost while
         // the app is suspended (HelpSpot 17865), and in the foreground it
         // would show a seek or chapter change late on CarPlay.

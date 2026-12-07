@@ -35,7 +35,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             updateBadge: { NotificationService.updateAppIconBadge(heldBooks: $0) }
         ))
 
-    /// Counts one rating-prompt session per foreground (PP-5690). UIKit does not
+    /// Counts one rating-prompt session per foreground. UIKit does not
     /// call `applicationDidBecomeActive` in this scene-based app, and an
     /// activation without a foreground (Control Center, an alert) is not a
     /// session. Nil in the unit-test host, for the same reason as the shelf sync.
@@ -50,7 +50,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ? nil
         : AppContainer.production().cleanExitMarker
 
-    /// Work done each time the scene becomes active (PP-5690). Nil in the
+    /// Work done each time the scene becomes active. Nil in the
     /// unit-test host, so a test launch does not fetch Remote Config.
     lazy var activationDuties: SceneActivationDuties? = Self.isRunningUnderXCTest
         ? nil
@@ -68,8 +68,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         return (container.settings.universalLinksURL, container.signInRedirects)
     }
 
-    /// Registry whose coalesced EPUB positions are written on background entry
-    /// (PP-5507). UIKit reports background entry here, not to the app delegate.
+    /// Registry whose coalesced EPUB positions are written on background entry.
+    /// UIKit reports background entry here, not to the app delegate.
     var positionRegistry: () -> TPPBookRegistryProvider = { AppContainer.production().bookRegistry }
 
     /// Receives the main scene's visibility. Resolved on first use; tests set
@@ -220,7 +220,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 
-    // MARK: - PP-4289 Mac geometry
+    // MARK: - Mac geometry
 
     /// Mac-friendly default window dimensions (in points) for "Designed for iPad"
     /// on Apple Silicon Macs. Pulled out as a constant so tests can assert without
@@ -248,7 +248,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 /// What the app does each time its scene becomes active. UIKit does not call
 /// `applicationDidBecomeActive` in this scene-based app, so this runs from
-/// `sceneDidBecomeActive` instead (PP-5690).
+/// `sceneDidBecomeActive` instead.
 @MainActor
 struct SceneActivationDuties {
     /// Fetches and activates Remote Config. Firebase's minimum fetch interval

@@ -1,6 +1,6 @@
 //
-//  Records what `TPPAnnotations` hands to the offline retry queue. PP-4987 made
-//  `.queuedForRetry` reachable, and PP-4965 drops the error report for a queued
+//  Records what `TPPAnnotations` hands to the offline retry queue. The offline queue made
+//  `.queuedForRetry` reachable, and `TPPAnnotations` drops the error report for a queued
 //  write on that basis, so tests need to assert the write was stored, not only
 //  that nothing was reported. Also keeps the cross-device suite out of the real
 //  `simplified.db`.

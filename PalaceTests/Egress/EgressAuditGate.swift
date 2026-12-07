@@ -3,7 +3,7 @@
 //  PalaceTests
 //
 //  Fails the test bundle when the runtime egress auditor saw a violation that
-//  is not on the allowlist below (PP-5639). The auditor is installed for the
+//  is not on the allowlist below. The auditor is installed for the
 //  whole run by `PalaceTestSetup`.
 //
 
@@ -146,8 +146,8 @@ enum EgressAuditAllowlist {
     }
 }
 
-/// Which unlisted violations fail the run and which are only reported
-/// (PP-5639). Traffic a test drives always fails: a request to a fixture host
+/// Which unlisted violations fail the run and which are only reported.
+/// Traffic a test drives always fails: a request to a fixture host
 /// or on a path carrying a run ID. So does a credential sent to any host that
 /// is not a library service of a known account. A User-Agent gap on a host no
 /// test configured is the host app's own background traffic (covers, Firebase,

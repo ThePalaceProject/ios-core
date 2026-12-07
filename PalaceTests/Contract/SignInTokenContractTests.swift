@@ -5,7 +5,7 @@
 //  exchange. Each pins the reducer actions, patron writes, the profile request,
 //  the delegate callbacks and the progress reports, in order. These record the
 //  current behavior so a move of the follow-up validation into an AuthReducer
-//  effect (PP-5558) shows up as a snapshot diff.
+//  effect shows up as a snapshot diff.
 
 import Combine
 import XCTest

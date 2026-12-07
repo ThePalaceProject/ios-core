@@ -83,7 +83,7 @@ public enum AudiobookSessionError: Error, Equatable {
 
 // MARK: - ContentGateResult
 
-/// Outcome of the pre-open LCP content gate (PP-4542). Returned
+/// Outcome of the pre-open LCP content gate. Returned
 /// by `gateOnLCPContentDownload` so `openAudiobook` can act on it without the
 /// gate itself touching UI or instance identity state.
 ///
@@ -126,7 +126,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
     // MARK: - Internal State
 
-    /// PP-5205. `currentChapter` is a cache whose only writer used to be
+    /// `currentChapter` is a cache whose only writer used to be
     /// `handlePositionUpdate` — so a chapter tap changed nothing until the seek
     /// produced a position, and a seek pauses the player, which is the absence of
     /// exactly that stream. The mechanism lives in the collaborator; the decisions
@@ -239,14 +239,14 @@ public final class AudiobookSessionManager: ObservableObject {
     /// flag-branch decision is exercised without touching UserDefaults.
     private let inAppPlaybackNavEnabledProvider: () -> Bool
 
-    /// PP-4542: triggers the LCP `.lcpa` content download for an audiobook whose
+    /// Triggers the LCP `.lcpa` content download for an audiobook whose
     /// `.lcpl` license is on disk but whose content is not (typically lost or
     /// interrupted). Polling alone could wait on a download that is not running.
     /// Production wires `downloadCenter.redownloadLCPContentFile`, the same
     /// idempotent self-heal `BookRegistrySync` uses.
     private let lcpContentDownloadTrigger: (TPPBook) -> Void
 
-    /// PP-4957: reads the LCP-audiobook-streaming feature flag. When ON, an LCP
+    /// Reads the LCP-audiobook-streaming feature flag. When ON, an LCP
     /// audiobook is playable on its license alone, so the open-time content gate
     /// (`gateOnLCPContentDownload`) must NOT force a download before opening —
     /// the player streams via the swift-toolkit #579 fork. Injected so tests
@@ -282,18 +282,18 @@ public final class AudiobookSessionManager: ObservableObject {
     /// else bounds that wait: the open monitor only reports a stalled open.
     let accountReadinessTimeout: TimeInterval
 
-    /// PP-5241: recovers the session after iOS resets its media services
+    /// Recovers the session after iOS resets its media services
     /// (AVError -11819 / `mediaServicesWereResetNotification`). Observes the
     /// injected `NotificationCenter`; this manager is its host. See
     /// `MediaServicesResetRecovery.swift`.
     private let mediaServicesResetRecovery: MediaServicesResetRecovery
 
-    /// Starts OverDrive fulfilment for a book through the download centre
-    /// (PP-4800). Injected so the recovery's bookkeeping is testable without
+    /// Starts OverDrive fulfilment for a book through the download centre.
+    /// Injected so the recovery's bookkeeping is testable without
     /// the production download centre.
     let overdriveRefulfillStarter: @MainActor (TPPBook) -> Void
 
-    /// Reports a loader failure and shows the open-failure alert (PP-3707).
+    /// Reports a loader failure and shows the open-failure alert.
     /// Injected so the call site is observable without presenting UIKit alerts.
     private let showOpenFailureAlert: @MainActor (TPPBook, [String: Any]) -> Void
 
@@ -305,10 +305,10 @@ public final class AudiobookSessionManager: ObservableObject {
     private let awaitContentLocal: ContentLandingWait
 
     /// Whether the book's `.lcpl` may be an earlier loan's and is not yet
-    /// checked against the current loan (PP-5440). Injected for tests.
+    /// checked against the current loan. Injected for tests.
     private let lcpLicenceNeedsCheck: @MainActor (TPPBook) -> Bool
 
-    /// Traces each open and reports one that stalls (PP-4973).
+    /// Traces each open and reports one that stalls.
     private let openMonitor: AudiobookOpenMonitor
 
     // MARK: - Initialization
@@ -458,7 +458,7 @@ public final class AudiobookSessionManager: ObservableObject {
             .store(in: &lifecycleCancellables)
     }
 
-    /// PP-4632: tear the player down when the CURRENTLY-PLAYING book is returned
+    /// Tear the player down when the CURRENTLY-PLAYING book is returned
     /// (or otherwise removed → `.unregistered`). The return flow
     /// (`BookReturnService`) deletes local content + purges caches but cannot
     /// reach this in-memory session; without this, a returned audiobook keeps
@@ -547,7 +547,7 @@ public final class AudiobookSessionManager: ObservableObject {
     /// shell is actually shown). Returns whether the shell was presented.
     ///
     /// Called once from `openAudiobook` immediately after the auth/registry/
-    /// network validation passes and before the PP-4542 content-download wait, so
+    /// network validation passes and before the LCP content-download wait, so
     /// a presenting caller (BookDetail half-sheet) can dismiss its UI as soon as
     /// the player is on screen.
     @discardableResult
@@ -565,9 +565,9 @@ public final class AudiobookSessionManager: ObservableObject {
         return true
     }
 
-    /// Per-book bounds on the OverDrive re-fulfilment (PP-4800), the
-    /// bearer-token re-fulfilment (HelpSpot #18471) and the cold-load re-open
-    /// (PP-4542). Each runs at most once per patron-initiated open, so a
+    /// Per-book bounds on the OverDrive re-fulfilment, the
+    /// bearer-token re-fulfilment (HelpSpot #18471) and the cold-load re-open.
+    /// Each runs at most once per patron-initiated open, so a
     /// persistent failure reaches the patron-facing error instead of looping.
     /// Only a patron open re-arms them; see `AudiobookRecoveryAttempts`.
     private(set) var recoveryAttempts = AudiobookRecoveryAttempts()
@@ -609,7 +609,7 @@ public final class AudiobookSessionManager: ObservableObject {
         recoveryAttempts.finishOverdriveRefulfill(for: bookId)
     }
 
-    /// PP-4542 (A): book ids currently parked in the "awaiting content download"
+    /// Book ids currently parked in the "awaiting content download"
     /// recovery (a fresh-borrow streaming failure whose `.lcpa` hasn't landed
     /// yet). The streaming player emits a *storm* of `.playbackFailed` events for
     /// a single failed open; without this guard, the first failure enters the
@@ -619,10 +619,10 @@ public final class AudiobookSessionManager: ObservableObject {
     /// are swallowed until the await resolves (content lands → reopen, or times
     /// out → alert). Internal so the recovery test can assert the guard.
     var awaitingContentDownloadBookIds = Set<String>()
-    /// The cold-load recovery's content wait; `stopPlayback` cancels it (PP-5451).
+    /// The cold-load recovery's content wait; `stopPlayback` cancels it.
     var coldLoadContentWait: Task<Void, Never>?
 
-    /// PP-5242: the content source of the bound audiobook, captured at bind for
+    /// The content source of the bound audiobook, captured at bind for
     /// the playback-failure record, and the repeat filter for that record.
     private var boundContentSource: (bookId: String, source: AudiobookContentSource)?
     private var playbackFailureDeduplicator = PlaybackFailureRecordDeduplicator()
@@ -646,11 +646,11 @@ public final class AudiobookSessionManager: ObservableObject {
         let openId = openMonitor.begin(book, origin: origin)
         defer { openMonitor.finish(openId) }
 
-        // PP-5241: a patron open ends any media-services-reset episode; a
+        // A patron open ends any media-services-reset episode; a
         // re-open (including the reset recovery's own) must not, or the episode
         // bound never holds. Below the admission check: a repeated tap refused
         // while a recovery holds `.loading` opens nothing, so it must not end
-        // the episode. The same rule re-arms the recovery bounds (PP-4967).
+        // the episode. The same rule re-arms the recovery bounds.
         if noteOpenForRecoveryBounds(of: book.identifier, origin: origin) {
             mediaServicesResetRecovery.handleSessionEnded()
         }
@@ -688,7 +688,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
         // Present the player shell before the loader runs, then fire the early
         // hook so the caller can dismiss its own UI underneath it (present-first
-        // per the PP-4633 iPad ordering).
+        // per the iPad presentation ordering).
         presentLoadingShellIfEligible(
             for: book,
             startPlaying: startPlaying,
@@ -696,7 +696,7 @@ public final class AudiobookSessionManager: ObservableObject {
         )
 
 #if LCP
-        // PP-4542: with streaming off, an LCP audiobook whose `.lcpa` is not on
+        // With streaming off, an LCP audiobook whose `.lcpa` is not on
         // disk is not opened by streaming (Readium 3.9.0 streaming-from-license
         // fails with -11849). `gateOnLCPContentDownload` triggers the download
         // and holds the loading state until it lands; cold-load re-opens skip
@@ -732,7 +732,7 @@ public final class AudiobookSessionManager: ObservableObject {
         }
 #endif
 
-        // PP-4542 follow-up: activate the audio session NOW, while the book
+        // Activate the audio session NOW, while the book
         // loads, so it's live by the time the toolkit issues the first play().
         // Cold launch defers session activation (it ran only on CarPlay connect /
         // foreground re-entry), so a plain first open issued play() against an
@@ -747,7 +747,7 @@ public final class AudiobookSessionManager: ObservableObject {
         openMonitor.enter(.loading, for: openId)
 
         // `load` is awaited rather than wrapped in a continuation plus a
-        // `Task { @MainActor in }` (PP-5301). It resumes on this actor, so the
+        // `Task { @MainActor in }`. It resumes on this actor, so the
         // generation check and every branch below already run here.
         let result = await loader.load(book)
 
@@ -774,7 +774,7 @@ public final class AudiobookSessionManager: ObservableObject {
             // lingers in its last-published `.loading` look.
             playbackStatePublisher.send(state)
             errorPublisher.send(sessionError)
-            // Surface the retry-with-dialog UX (PP-3707) for user-visible
+            // Surface the retry-with-dialog UX for user-visible
             // load failures. Skip for cancellation so a superseded open
             // doesn't flash an error on screen.
             if case .cancelled = loadError {
@@ -807,7 +807,7 @@ public final class AudiobookSessionManager: ObservableObject {
                     }
                 }
             } else {
-                // PP-5242: carry the load error's cause into the open-failure report.
+                // Carry the load error's cause into the open-failure report.
                 let failureMetadata = Self.openFailureMetadata(
                     loadError: loadError, contentSource: Self.contentSourceForOpen(book: book))
                 showOpenFailureAlert(book, failureMetadata)
@@ -882,7 +882,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
         let chapter = currentChapters[index]
 
-        // PP-5205: publish the chosen chapter NOW rather than waiting for the seek
+        // Publish the chosen chapter NOW rather than waiting for the seek
         // to produce a position. `ChapterChangeDetector` is deliberately NOT
         // consulted here — it suppresses same-track/different-title pairs so an
         // anthology does not emit a crossing mid-track, which is right for a
@@ -901,8 +901,7 @@ public final class AudiobookSessionManager: ObservableObject {
         Log.debug(#file, "Skipping to chapter: '\(chapter.title)'")
     }
 
-    /// Skips the playhead backward by the patron's configured back interval
-    /// (PP-4712).
+    /// Skips the playhead backward by the patron's configured back interval.
     /// The async result is discarded; the toolkit publishes the new position
     /// through `positionPublisher`.
     public func skipBack() {
@@ -910,21 +909,21 @@ public final class AudiobookSessionManager: ObservableObject {
             Log.warn(#file, "Cannot skipBack — no active manager")
             return
         }
-        // PP-4712: honor the patron's configured back interval (not a fixed 30).
+        // Honor the patron's configured back interval (not a fixed 30).
         let interval = AudiobookSkipIntervalSettings().backTimeInterval
         (manager as? DefaultAudiobookManager)?.skipPlayhead(-interval)
         Log.debug(#file, "Skipping back \(interval)s")
     }
 
-    /// Skips the playhead forward by the patron's configured forward interval
-    /// (PP-4712). See
+    /// Skips the playhead forward by the patron's configured forward interval.
+    /// See
     /// `skipBack()` for the async-boundary rationale.
     public func skipForward() {
         guard let manager = manager else {
             Log.warn(#file, "Cannot skipForward — no active manager")
             return
         }
-        // PP-4712: honor the patron's configured forward interval (not a fixed 30).
+        // Honor the patron's configured forward interval (not a fixed 30).
         let interval = AudiobookSkipIntervalSettings().forwardTimeInterval
         (manager as? DefaultAudiobookManager)?.skipPlayhead(interval)
         Log.debug(#file, "Skipping forward \(interval)s")
@@ -1110,12 +1109,12 @@ public final class AudiobookSessionManager: ObservableObject {
     ///   - Flag ON: the presenter owns the player chrome (mini-player + root
     ///     overlay), so clearing it IS the dismiss. No nav stack is touched —
     ///     `popToRoot` would wipe whatever non-audio route the user had pushed
-    ///     (book detail, settings subview), violating PP-3783's "back-stack
+    ///     (book detail, settings subview), violating the "back-stack
     ///     preserved" UX.
     ///   - Flag OFF: the player was pushed as an `.audio` route, so the
     ///     dismiss pops that route and drops the cached model. `pop()` (not
     ///     `popToRoot()`) removes only the top `.audio` route, preserving any
-    ///     underlying non-audio route per PP-3783.
+    ///     underlying non-audio route.
     ///
     /// `internal` so `@testable import Palace` tests can drive either branch
     /// directly without going through the full `stopPlayback` lifecycle
@@ -1128,7 +1127,7 @@ public final class AudiobookSessionManager: ObservableObject {
             audiobookSessionPresenterProvider().clearActiveSession()
         } else if let coordinator = navigationCoordinatorHubProvider().coordinator {
             coordinator.removeAudioModel(forBookId: bookId)
-            // PP-4542: only pop if the audio player is actually on top. A stale
+            // Only pop if the audio player is actually on top. A stale
             // unconditional pop here removed the NEW book's detail when tearing
             // down a previous session whose player had already been navigated
             // away — dumping the user on the catalog for the whole download-gate.
@@ -1249,7 +1248,7 @@ public final class AudiobookSessionManager: ObservableObject {
     ///
     /// `presentOnFirstOpen()` is called synchronously here, before the
     /// readiness-gate Task in `startPlaybackAndSyncPosition` runs, so the
-    /// player shows cover art and loading state during the wait (PP-4436).
+    /// player shows cover art and loading state during the wait.
     ///
     /// `playbackModel` is optional because tests cannot easily build an
     /// `AudiobookPlaybackModel`; production always passes one.
@@ -1278,7 +1277,7 @@ public final class AudiobookSessionManager: ObservableObject {
         )
         let bookId = book.identifier
 
-        // PP-4542: resolve the open position (preferring a newer remote
+        // Resolve the open position (preferring a newer remote
         // bookmark) before the first play, so the playhead does not jump after
         // opening. The remote lookup is bounded by `remotePositionResolveTimeout`.
         Task { @MainActor in
@@ -1303,13 +1302,13 @@ public final class AudiobookSessionManager: ObservableObject {
     private func issueFirstPlay(for book: TPPBook, loaded: LoadedAudiobook, initialPosition: TrackPosition) {
         Log.debug(#file, "Opening '\(book.title)' at: track=\(initialPosition.track.key), timestamp=\(initialPosition.timestamp)")
 
-        // PP-4963: measure where we opened against the last position the
+        // Measure where we opened against the last position the
         // playback clock saw. Observation only — the position being opened at
         // has already been decided by `resolveInitialPosition` and is not
         // altered by what this finds.
         loaded.positionTrace.evaluateRestoreGap(restoredPosition: initialPosition, in: loaded.audiobook.tableOfContents)
 
-        // PP-4436: await player readiness before the first `play(at:)`; a play
+        // Await player readiness before the first `play(at:)`; a play
         // issued while the engine is initializing is dropped.
         let probe = readinessProbeFactory(loaded.manager.audiobook.player)
         let command = playbackCommandFactory(loaded.manager.audiobook.player)
@@ -1354,7 +1353,7 @@ public final class AudiobookSessionManager: ObservableObject {
     }
 
 
-    // MARK: - Readiness gate wiring (PP-4436)
+    // MARK: - Readiness gate wiring
 
     /// Awaits readiness via the supplied probe + gate, then issues exactly
     /// one `play(at:)` through the supplied command. On timeout, surfaces
@@ -1476,7 +1475,7 @@ public final class AudiobookSessionManager: ObservableObject {
         }
     }
 
-    /// PP-4542: the upfront LCP content gate. If the audiobook is openable but
+    /// The upfront LCP content gate. If the audiobook is openable but
     /// its `.lcpa` is not on disk, trigger the content download and await it;
     /// otherwise return `.proceed`. Triggering first matters because a
     /// license-only book may have no download in flight. Inputs and the await
@@ -1494,7 +1493,7 @@ public final class AudiobookSessionManager: ObservableObject {
             contentIsLocal: contentIsLocal,
             streamingEnabled: lcpStreamingEnabledProvider()
         ) else {
-            // PP-5135: not blocking is not the same as not fetching. With
+            // Not blocking is not the same as not fetching. With
             // streaming ON this is the common path for a book whose `.lcpa` never
             // arrived, and returning here without a trigger is exactly how such a
             // book stayed content-less for the life of the loan — playable only
@@ -1528,7 +1527,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
         // The package fetch skips a `.lcpl` that may be an earlier loan's until an
         // open checks it, so waiting here would time out for the whole loan. The
-        // adapter checks the licence and streams on it (PP-5440).
+        // adapter checks the licence and streams on it.
         if lcpLicenceNeedsCheck(book) {
             Log.info(#file, "LCP audiobook licence not yet checked against this loan — opening so the adapter checks it before any content is fetched")
             return .proceed
@@ -1545,7 +1544,7 @@ public final class AudiobookSessionManager: ObservableObject {
     }
 
     /// Forwards a content wait's progress to the player while `bookId` is still
-    /// the book this session is loading (PP-5451).
+    /// the book this session is loading.
     private func contentWaitProgressSink(for bookId: String) -> (@MainActor @Sendable (Float) -> Void)? {
         guard inAppPlaybackNavEnabledProvider() else { return nil }
         return { [weak self] fraction in
@@ -1556,7 +1555,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
     /// Dismisses the player UI and shows the honest "couldn't play right now"
     /// alert used by the cold-load failure paths. Factored so the immediate
-    /// failure path and the PP-4542 await-local-content timeout path present an
+    /// failure path and the await-local-content timeout path present an
     /// identical experience.
     private func dismissAndPresentColdLoadUnavailable() async {
         // Cold-load failure path: the player never started, so there is no
@@ -1591,14 +1590,13 @@ public final class AudiobookSessionManager: ObservableObject {
         )
     }
 
-    /// Internal rather than `private` as a test seam; no test drives it yet
-    /// (PP-4951).
+    /// Internal rather than `private` as a test seam; no test drives it yet.
     func handleManagerState(_ managerState: AudiobookManagerState) {
         guard let bookId = currentBook?.identifier else { return }
 
         // Single site, so the state→play-state mapping is reachable by a test.
         // See `AudiobookPlaybackLifecycleSignal.playState(for:bookId:)`; a chapter
-        // ending returns nil and leaves both alone (PP-4951). Publishing stays in
+        // ending returns nil and leaves both alone. Publishing stays in
         // the arms below, each at the point it always published.
         if let applied = AudiobookPlaybackLifecycleSignal.playState(for: managerState, bookId: bookId) {
             (isPlaying, state) = applied
@@ -1612,7 +1610,7 @@ public final class AudiobookSessionManager: ObservableObject {
         case .playbackBegan(let position):
             Log.debug(#file, "Playback began at: \(position.timestamp)")
             hasEverStartedPlayback = true
-            // PP-5241: the re-established session played; close the episode.
+            // The re-established session played; close the episode.
             mediaServicesResetRecovery.handlePlaybackBegan(bookId: bookId)
             currentPosition = position
             updateNowPlayingInfo(position: position)
@@ -1631,7 +1629,7 @@ public final class AudiobookSessionManager: ObservableObject {
             // `AudiobookPlaybackRecoveryReducer`'s header for which case breaks
             // that implication and why.
             let outcome = playbackFailureOutcome(for: currentBook, bookId: bookId, error: error)
-            // PP-4542 (A): if we're already parked awaiting this book's content
+            // If we're already parked awaiting this book's content
             // download (a fresh-borrow streaming failure), swallow the streaming
             // player's follow-on failure storm. Without this, a second
             // `.playbackFailed` slips past the auto-reopen guard (alreadyAttempted
@@ -1643,7 +1641,7 @@ public final class AudiobookSessionManager: ObservableObject {
                 return
             }
 
-            // PP-5241: a media-services reset (-11819) starts a recovery, and
+            // A media-services reset (-11819) starts a recovery, and
             // while one runs the dead player's follow-on failures are swallowed.
             // Read `isPlaying` here, before this arm clears it. The reset itself
             // is still recorded, so -11819 stays measurable in Crashlytics; only
@@ -1664,7 +1662,7 @@ public final class AudiobookSessionManager: ObservableObject {
             // (recovering) state so the presenter shows the loading shell
             // instead of flashing an error dialog that the recovery then
             // immediately undoes — the error-then-recover flicker patrons saw
-            // on the OverDrive expired-URL path (PP-4800). Only a terminal
+            // on the OverDrive expired-URL path. Only a terminal
             // failure publishes `.error`.
             state = keepsPlayerLoading
                 ? .loading(bookId: bookId)
@@ -1672,7 +1670,7 @@ public final class AudiobookSessionManager: ObservableObject {
             playbackStatePublisher.send(state)
 
             // Record a Crashlytics non-fatal with the error code, HTTP status,
-            // track URL, and book id. PP-5242: repeats within a minute are not
+            // track URL, and book id. Repeats within a minute are not
             // re-sent; see `PlaybackFailureRecordDeduplicator`.
             sendPlaybackFailureRecordIfNew(error: error, position: position, bookId: bookId)
 
@@ -1686,7 +1684,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
             switch recovery {
             case .samlReauth:
-                // PP-3703: a 401 on the CM fulfill link after SAML session
+                // A 401 on the CM fulfill link after SAML session
                 // expiry. The reducer decides whether to ask; AuthCoordinator
                 // picks the re-auth mechanism.
                 guard let book = currentBook else { return }
@@ -1713,7 +1711,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
             case .overdriveRefulfill:
 #if FEATURE_OVERDRIVE
-                // PP-4800: expired OverDrive signed URLs. Re-fulfill through the
+                // Expired OverDrive signed URLs. Re-fulfill through the
                 // download path (see `recoverExpiredOverdriveByRefulfilling`), which
                 // sends the OverDrive auth headers; the loader path would 401.
                 // One attempt per session.
@@ -1728,7 +1726,7 @@ public final class AudiobookSessionManager: ObservableObject {
                 return
 
             case .overdriveRefulfillExhausted:
-                // PP-4967: the fresh link from this open's re-fulfilment failed
+                // The fresh link from this open's re-fulfilment failed
                 // the same way. Another re-open replays it, so stop and tell the
                 // patron what to do.
                 Log.info(#file, "OverDrive audiobook still failing on its link after re-fulfilment — dismissing with the link-renewal message")
@@ -1753,11 +1751,11 @@ public final class AudiobookSessionManager: ObservableObject {
                 return
 
             case .coldLoadAwaitContentThenReopen:
-                // PP-4542: a cold-load failure while content is still downloading.
+                // A cold-load failure while content is still downloading.
                 // Re-opening the same stream fails again, so hold the loading
                 // state and re-open from the local file once it lands. Does not
                 // stack with the upfront LCP gate in openAudiobook. The wait runs
-                // while the download makes progress (PP-5451).
+                // while the download makes progress.
                 guard let book = currentBook else { return }
                 Log.info(#file, "Cold-load failure while content still downloading — awaiting local content before re-opening (PP-4542)")
                 // Park this book so the streaming player's follow-on failure
@@ -1784,9 +1782,9 @@ public final class AudiobookSessionManager: ObservableObject {
                 return
 
             case .coldLoadReopen:
-                // PP-4542: a first cold open of an LCP audiobook can fail with
+                // A first cold open of an LCP audiobook can fail with
                 // rangeOutOfBounds before the package is fully materialized
-                // (Readium 3.9.0, PP-4340). Re-open once, silently, before any
+                // (Readium 3.9.0). Re-open once, silently, before any
                 // error; the toolkit's LCPResourceLoaderDelegate retry is the
                 // primary fix.
                 guard let book = currentBook else { return }
@@ -1819,7 +1817,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
 
         case .playbackCompleted(let position):
-            // A chapter ended, not the book (PP-4951): audio continues into the
+            // A chapter ended, not the book: audio continues into the
             // next chapter, so play state is left untouched. Do not set
             // `isPlaying = false` or publish a state here. This arm is not driven
             // by tests (`handleManagerState` needs the full open flow); the
@@ -1862,7 +1860,7 @@ public final class AudiobookSessionManager: ObservableObject {
         updateNowPlayingInfo(position: position, snapshot: snapshot)
     }
 
-    /// Sends one playback-failure report, unless PP-5242's deduplicator has
+    /// Sends one playback-failure report, unless the deduplicator has
     /// already sent the same failure within its window.
     private func sendPlaybackFailureRecordIfNew(error: Error?, position: TrackPosition?, bookId: String) {
         let contentSource = Self.contentSource(bound: boundContentSource, failingBookId: bookId)
@@ -1873,7 +1871,7 @@ public final class AudiobookSessionManager: ObservableObject {
         }
     }
 
-    /// The PP-5241 recovery host's only session-state write, from outside this
+    /// The media-services-reset recovery host's only session-state write, from outside this
     /// file where `state` and `isPlaying` are not writable. It can only mark
     /// the session not playing: the recovery publishes its loading shell and
     /// its terminal error through here, never a playing state.

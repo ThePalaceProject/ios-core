@@ -53,7 +53,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     ///
     ///  1. Secrets at rest. `simplified.db` is an unencrypted SQLite file in
     ///     Application Support. Archiving `Authorization: Bearer …` into it
-    ///     writes a live credential to disk in the clear. Until PP-4987 this
+    ///     writes a live credential to disk in the clear. Until the queue stripped it this was
     ///     dormant on CURRENT builds because nothing was being queued — but it
     ///     DID run historically: up to Release 1.1.0 `postAnnotation` used
     ///     `URLSession.shared` directly, so the raw NSURLError reached the gate
@@ -180,7 +180,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
         case succeeded, inProgressElsewhere, failed
     }
     /// Where `simplified.db` lives. Injectable ONLY so the drop paths can be
-    /// tested: PP-4987 makes a failed enqueue report to Crashlytics instead of
+    /// tested: a failed enqueue reports to Crashlytics instead of
     /// vanishing, and that guarantee is worthless unless something proves it
     /// fires. Pointing this at an unwritable location is the only way to make
     /// `startDatabaseConnection()` return nil deterministically. Production
@@ -352,7 +352,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Writes a row the way a PRE-PP-4987 build did — credential and all.
+    /// Writes a row the way an older build did — credential and all.
     ///
     /// `addRequest` now strips `Authorization`, so a legacy row cannot be
     /// created through the normal API, and the purge that exists to clean those
@@ -401,7 +401,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
 
             let headerData: Data?
             if let headers = headers {
-                // NEVER persist the credential (PP-4987). `simplified.db` is an
+                // NEVER persist the credential. `simplified.db` is an
                 // unencrypted file in Application Support, and callers build
                 // their headers from `TPPNetworkExecutor.request(for:)`, whose
                 // `useTokenIfAvailable` defaults to TRUE — so `Authorization:
@@ -415,7 +415,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
             }
 
             guard let db = self.startDatabaseConnection() else {
-                // PP-4987: never drop a queued write in silence. The caller has
+                // Never drop a queued write in silence. The caller has
                 // already been told "queued for retry" and has stopped
                 // reporting on that basis, so this is the last place the loss
                 // can still be seen.
@@ -436,13 +436,13 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
 
             do {
                 // Try to update row
-                // Reset `retries` (PP-4987). This row is being SUPERSEDED — the
+                // Reset `retries`. This row is being SUPERSEDED — the
                 // body is new even though the key is the same. Without the
                 // reset the new write inherits the old one's retry count, and
                 // because `retryQueue` deletes `retries > MaxRetriesInQueue`
                 // BEFORE it drains, a fresh reading position landing on an
                 // exhausted row is deleted having never been sent once. That is
-                // silent loss, and PP-4965 has already removed the error report
+                // silent loss, and the annotation path has already removed the error report
                 // for this path — so nothing would have said so.
                 let result = try db.run(query.update(self.sqlParameters <- parameters,
                                                      self.sqlHeader <- headerData,
@@ -456,7 +456,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
                 }
             } catch {
                 Log.error(#file, "SQLite Error: Could not insert or update row")
-                // PP-4987: as above — a local Log.error is invisible in
+                // As above — a local Log.error is invisible in
                 // production telemetry, and the caller believes this write is
                 // safely pending.
                 // `logNetworkError(_:code:…)`, not the bare `logError(_:summary:
@@ -673,7 +673,7 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
         // After the saved headers, so nothing from the row replaces it.
         urlRequest.applyCustomUserAgent(clientIdentity)
 
-        // Attach the credential current for THIS ROW'S LIBRARY (PP-4987).
+        // Attach the credential current for THIS ROW'S LIBRARY.
         // Rows carry no `Authorization` by design — see
         // `authorizationHeaderProvider`. A row can be days old, so the token it
         // was queued with may be expired or belong to a signed-out account;

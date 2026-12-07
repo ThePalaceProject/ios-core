@@ -36,7 +36,7 @@ enum NYPLResult<SuccessInfo> {
 /// Provenance travelling with a `URLSessionTask`, for facts the task's own
 /// request cannot answer later.
 ///
-/// PP-4986: when a 401 queues a request for retry, the rebuild needs the account
+/// When a 401 queues a request for retry, the rebuild needs the account
 /// the request was ORIGINALLY dispatched for. Resolving it at retry time — or
 /// even at 401 time — reads whichever library is selected then, which is the
 /// leak: a patron who switched libraries mid-download had the new library's
@@ -305,7 +305,7 @@ struct RefreshOutcomeBox: @unchecked Sendable {
     /// DI-friendly initializer for testing. A `nil` `accountsManager` resolves
     /// the container's manager on first use: `AppContainer` builds the shared
     /// executor while it holds its build lock, so a container read in this
-    /// init would re-enter that lock and abort the launch (PP-4980).
+    /// init would re-enter that lock and abort the launch.
     init(credentialsProvider: NYPLBasicAuthCredentialsProvider? = nil,
          cachingStrategy: NYPLCachingStrategy,
          accountsManager: TPPLibraryAccountsProvider? = nil,
@@ -486,7 +486,7 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
         executeRequest(req, enableTokenRefresh: enableTokenRefresh, accountId: nil, completion: completion)
     }
 
-    /// PP-4986: `accountId` names the library this request was BUILT for. nil
+    /// `accountId` names the library this request was BUILT for. nil
     /// means "the current one", which is what every caller meant before this
     /// existed — so the behaviour of the two-argument form is unchanged.
     func executeRequest(_ req: URLRequest,
@@ -534,7 +534,7 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
 
     private func preflight(enableTokenRefresh: Bool,
                            accountId requestedAccountId: String?) -> RequestPreflight {
-        // PP-4986: nil means the currently selected library, which is what
+        // Nil means the currently selected library, which is what
         // every caller meant before `accountId` existed.
         let accountId = requestedAccountId ?? accountsManager.currentAccountId
         let userAccount = accountId.flatMap { accountsManager.userAccount(for: $0) }
@@ -562,7 +562,7 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
     /// from it: a completion typed `(NYPLResult<Data>) -> Void` cannot say
     /// where it runs, so a closure formed in a `@MainActor` context inherits
     /// that isolation, type-checks, and is then invoked on a background queue
-    /// — the PP-5299 crash class. A continuation resumes on the awaiting
+    /// — and crashes the isolation check. A continuation resumes on the awaiting
     /// caller's actor, so there is nothing for a caller to remember.
     ///
     /// The account resolution, the SAML short-circuit and the near-expiry
@@ -664,7 +664,7 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
         }
         // Stamp the account this task is being DISPATCHED for. Unlike
         // `currentAccountId` read later, this cannot drift under a library
-        // switch — which is the whole defect (PP-4986).
+        // switch — which is the whole defect.
         //
         // Scope, stated precisely because an earlier draft of this comment
         // asserted an invariant that does not hold: an entry point given no
@@ -682,7 +682,7 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
         // (`TPPSignInBusinessLogic.swift:521`). `Account.getProfileDocument`
         // passes `accountId: self.uuid` through the same awaited `execute`
         // (`Account+profileDocument.swift:101`); it used this file's completion
-        // form until PP-5301 converted it.
+        // form until it became `async`.
         //
         // Still not covered: `NotificationService.deleteToken(for:)`. It
         // dispatches through `addBearerAndExecute`, which takes no account and
@@ -722,7 +722,7 @@ extension TPPNetworkExecutor {
 }
 
 extension TPPNetworkExecutor {
-    /// Bytes the response cache holds in memory now (PP-5509).
+    /// Bytes the response cache holds in memory now.
     var cacheMemoryUsage: Int {
         transport.cacheMemoryUsage
     }
@@ -1072,14 +1072,14 @@ extension TPPNetworkExecutor {
                             // for, not whichever library is current now. The queue is
                             // shared across libraries and the patron may have switched
                             // while these were waiting, so resolving credentials here
-                            // sends one library's bearer to another's server (PP-4986).
+                            // sends one library's bearer to another's server.
                             // The task's own provenance first: that is the
                             // account the request was DISPATCHED for, stamped in
                             // `performDataTask` and immune to a library switch
                             // between dispatch and retry. `accountIdAtRefreshStart`
                             // is the fallback for tasks that predate the stamp or
                             // were injected by a test seam; resolving from the
-                            // CURRENT account is what leaked (PP-4986).
+                            // CURRENT account is what leaked.
                             let stamped = TaskProvenance.account(of: oldTask)
                             if stamped == nil {
                                 // The only production tasks reaching here unstamped

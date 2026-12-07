@@ -2,7 +2,7 @@
 //  AdobeActivationRefreshLicensorTests.swift
 //  PalaceTests
 //
-//  PP-3649, the producer side. `AdobeLicensorRefreshTests` pins the pure chooser;
+//  Adobe licensor refresh, the producer side. `AdobeLicensorRefreshTests` pins the pure chooser;
 //  this file pins that `ensureDeviceActivated` calls the refresh, activates with
 //  the refreshed licensor rather than the stored one, persists it back, and fails
 //  cleanly when the refreshed token is malformed. That branch decides whether a
@@ -92,7 +92,7 @@ final class AdobeActivationRefreshLicensorTests: XCTestCase {
 
     // MARK: - THE fix: activate with the token minted seconds ago
 
-    /// The headline assertion of PP-3649. A stored licensor that is past the
+    /// The headline assertion of the licensor refresh. A stored licensor that is past the
     /// CM's 60-minute TTL must not be the credential Adobe sees when a fresh one
     /// is obtainable — that is the `E_<vendor>_AUTH Incorrect barcode or PIN`
     /// the patron reads as a credentials problem and is nothing of the kind.
@@ -247,7 +247,7 @@ final class AdobeActivationRefreshLicensorTests: XCTestCase {
     /// The refresh can succeed at the transport layer and still hand back a
     /// token the app cannot split. That must surface as `.noActivation` with
     /// RMSDK never entered — not as `authenticationFailed`, which is the
-    /// indistinguishable answer PP-3649 exists to stop producing.
+    /// indistinguishable answer the refresh exists to stop producing.
     func test_ensureDeviceActivated_whenRefreshedTokenIsMalformed_failsWithNoActivation() async {
         let account = RecordingAccount(licensor: staleLicensor())
 
@@ -290,7 +290,7 @@ final class AdobeActivationRefreshLicensorTests: XCTestCase {
 
     // MARK: - Ordering: the grace wait comes FIRST
 
-    /// PP-5025 and PP-3649 stack on the same line, in this order: wait for a
+    /// The sign-in grace wait and the licensor refresh stack on the same line, in this order: wait for a
     /// licensor that sign-in has not written yet, THEN re-mint it. A refresh
     /// that ran first would work for the wrong reason — it would paper over the
     /// sign-in race by fetching, and the grace period would go untested and then
@@ -336,7 +336,7 @@ final class AdobeActivationRefreshLicensorTests: XCTestCase {
     /// The already-activated fast path precedes everything, so a borrow on an
     /// activated device must not spend a profile-document round trip.
     func test_ensureDeviceActivated_whenAlreadyAuthorized_neverRefreshes() async throws {
-        // PP-5251: "already authorized" now also requires the recorded connector
+        // "already authorized" now also requires the recorded connector
         // to match, so a record stamped older re-activates and this test stops
         // measuring the skip path it is named for.
         let account = RecordingAccount(licensor: staleLicensor(),

@@ -22,7 +22,7 @@ protocol BackgroundDownloadHandlerDelegate: AnyObject {
     var progressReporter: DownloadProgressReporter { get }
     var bookRegistry: TPPBookRegistryProvider { get }
     var userAccount: TPPUserAccount { get }
-    /// Resolves a specific account by its captured id. PP-4978: follow-up work on
+    /// Resolves a specific account by its captured id. Follow-up work on
     /// a download must use the account the download STARTED under, which is not
     /// necessarily `userAccount` (the current one) after a library switch.
     /// `MyBooksDownloadCenter` already implements this — no new production code.
@@ -188,7 +188,7 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
                 }
             } else if AppContainer.production().accountsManager.currentUserAccount.isTokenRefreshRequired() {
                 // The DECISION still reads the current library's staleness. The
-                // CREDENTIALS are correct — PP-4986 stamps this download's task in
+                // CREDENTIALS are correct — the start path stamps this download's task in
                 // `MyBooksDownloadCenter.persistStartedTaskRecord`, so the retry
                 // rebuild authenticates as the library the download started under
                 // regardless of what is selected now. This is a wrong-TRIGGER bug:
@@ -270,7 +270,7 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
     /// credential via THOSE ARMS — never widen it. The start path writes
     /// `account: currentAccountID ?? ""`, so the empty case is real, not defensive.
     ///
-    /// Same two-hop shape as the challenge-side resolver PP-4969 added; keyed by
+    /// Same two-hop shape as the challenge-side resolver; keyed by
     /// book rather than task because a re-issued task has no record of its own.
     ///
     /// Takes the delegate rather than reading `self.delegate`: every call site has
@@ -367,7 +367,7 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
         let newRights = detectRightsManagement(from: acquisition.type)
 
         var request = URLRequest(url: acquisitionURL, applyingCustomUserAgent: true)
-        // PP-4978: the account this download STARTED under. Keyed on
+        // The account this download STARTED under. Keyed on
         // `originalBook` because the record was written under it at download start;
         // the follow-up may carry an updated book.
         if let token = startedForAccount(for: originalBook, delegate: delegate).authToken {
@@ -384,7 +384,7 @@ final class BackgroundDownloadHandler: NSObject, @unchecked Sendable {
         await stateManager.bookIdentifierToDownloadInfo.set(updatedBook.identifier, value: downloadInfo)
         await stateManager.taskIdentifierToBook.set(newTask.taskIdentifier, value: updatedBook)
 
-        // PP-5023: durably record the task this path starts. Until it did, the
+        // Durably record the task this path starts. Until it did, the
         // task was invisible to launch reconciliation's contested-URL guard,
         // which is computed from persisted records alone — so another book whose
         // record named this same URL saw exactly one live task on it and adopted

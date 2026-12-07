@@ -148,7 +148,7 @@ extension TPPSignInBusinessLogic {
             // Both arms previously hopped through `TPPMainThreadRun`. That hop
             // was redundant: this `Task` is formed in a `@MainActor` type, so it
             // inherits that isolation and its body already runs there. Removing
-            // it is also what lets the re-entry below be awaited (PP-5301).
+            // it is also what lets the re-entry below be awaited.
             do {
                 guard let self else { return }
                 // Details are loaded now; `selectedAuthentication` resolves via
