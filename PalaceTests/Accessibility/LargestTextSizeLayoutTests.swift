@@ -278,6 +278,17 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         }
     }
 
+    /// With Bold Text on, the heading draws in a heavier weight, as SwiftUI text does.
+    func testSectionHeading_WithBoldText_IsWider() {
+        func width(_ weight: LegibilityWeight) -> CGFloat {
+            let host = UIHostingController(rootView: BookDetailSectionHeading(title: "Information")
+                .environment(\.legibilityWeight, weight))
+            return host.sizeThatFits(in: CGSize(width: CGFloat(1000), height: CGFloat.greatestFiniteMagnitude)).width
+        }
+
+        XCTAssertGreaterThan(width(.bold), width(.regular), "Bold Text does not reach the heading")
+    }
+
     /// At the default size the heading keeps the full headline size.
     func testSectionHeading_AtDefaultTextSize_KeepsHeadlineSize() throws {
         let ink = try headingInk(at: .large)

@@ -22,7 +22,12 @@ struct BookDetailSectionHeading: UIViewRepresentable {
     }
 
     func updateUIView(_ label: UILabel, context: Context) {
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(context.environment.dynamicTypeSize))
+        // Both traits come from the SwiftUI environment so the label follows the
+        // text size and Bold Text the way `.font(.headline)` does.
+        let traits = UITraitCollection(traitsFrom: [
+            UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(context.environment.dynamicTypeSize)),
+            UITraitCollection(legibilityWeight: context.environment.legibilityWeight == .bold ? .bold : .regular)
+        ])
         let paragraph = NSMutableParagraphStyle()
         paragraph.hyphenationFactor = 1
         paragraph.lineBreakMode = .byWordWrapping
