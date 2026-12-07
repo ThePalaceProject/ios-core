@@ -290,7 +290,7 @@ func makeTestAppContainer(
   let container = AppContainer(
     bookRegistry: resolvedBookRegistry,
     networkExecutor: executor,
-    // Per-container temp store, never the app's real `simplified.db`. Annotation retries
+    // Per-container temp store, never the app's real `simplified.db`. Passing the transport error through
     // made the offline branch reachable, so any test touching this container
     // now writes DURABLE rows into Application Support that a later
     // reachability event can replay as live POSTs. The credential provider is

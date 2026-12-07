@@ -167,8 +167,9 @@ class NetworkQueueTests: XCTestCase {
     /// `simplified.db` is an unencrypted file in Application Support, and
     /// callers build headers from `TPPNetworkExecutor.request(for:)` whose
     /// `useTokenIfAvailable` defaults to TRUE — so a live bearer token is in
-    /// the header set unless it is stripped. Nothing was ever queued before
-    /// offline queueing came back on CURRENT builds — but it did run historically (see
+    /// the header set unless it is stripped. On CURRENT builds nothing was queued
+    /// until the network responder stopped replacing the transport error — but it
+    /// did run historically (see
     /// `testMigrate_PurgesACredentialLeftBehindByAnOlderBuild`), and turning
     /// the queue back on is what would resume it.
     func testHeadersSafeToPersist_RemovesTheCredentialAndKeepsEverythingElse() {

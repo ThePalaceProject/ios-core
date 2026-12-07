@@ -606,7 +606,7 @@ class LocalBookContentService {
         guard LCPAudiobooks.canOpenBook(book) else { return }
         // This is deliberately NOT gated on the streaming flag.
         //
-        // LCP audiobook streaming short-circuited here when streaming was ON, on the reasoning
+        // The streaming change short-circuited here when the flag was ON, on the reasoning
         // that a streaming LCP audiobook is "intentionally content-absent"
         // because its `.lcpl` license alone makes it playable. That holds only
         // while the device is online — and the same book is reported to the

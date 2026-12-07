@@ -62,7 +62,7 @@ extension Account {
     ///   Defaults to `false`: background profile polls for arbitrary libraries
     ///   should not spend a token exchange. The Adobe borrow path passes `true`
     ///   so an expired session gets a fresh token and the current licensor
-    /// instead of a 401 and a stale stored licensor. The executor
+    ///   instead of a 401 and a stale stored licensor. The executor
     ///   only refreshes token/OAuth credentials with a `tokenURL`, so this is a
     ///   no-op for basic auth and for a healthy session.
     /// - Parameter cachePolicy: the request's cache policy. The production
@@ -73,7 +73,7 @@ extension Account {
     /// `async`. This used to take a completion and hop it to the main
     /// queue itself, because the network layer delivers off the main actor
     /// while the closure a `@MainActor` caller passed inherited main-actor
-    /// isolation, and crashed the isolation check. Awaiting resumes on the caller's
+    /// isolation, so the runtime isolation check crashed the app when it ran off the main actor. Awaiting resumes on the caller's
     /// own actor, so no hop is needed and none can be forgotten.
     ///
     /// Deliberately NOT `@MainActor`. All three callers are nonisolated

@@ -384,7 +384,7 @@ extension AnnotationsManager {
         let parameters = bookmark.dictionaryForJSONSerialization()
 
         // The offline queue UPDATES the row matching (libraryID, queueKey), so
-        // the key decides what supersedes what (the offline queue made this reachable):
+        // the key decides what supersedes what (reachable since the network responder passes the transport error through):
         //
         //  - readingProgress: key on the book. Collapsing IS correct — a newer
         //    position supersedes an older one for the same book, and delivering

@@ -562,7 +562,7 @@ extension TPPNetworkExecutor: TPPRequestExecuting {
     /// from it: a completion typed `(NYPLResult<Data>) -> Void` cannot say
     /// where it runs, so a closure formed in a `@MainActor` context inherits
     /// that isolation, type-checks, and is then invoked on a background queue
-    /// — and crashes the isolation check. A continuation resumes on the awaiting
+    /// — where the runtime isolation check crashes the app. A continuation resumes on the awaiting
     /// caller's actor, so there is nothing for a caller to remember.
     ///
     /// The account resolution, the SAML short-circuit and the near-expiry

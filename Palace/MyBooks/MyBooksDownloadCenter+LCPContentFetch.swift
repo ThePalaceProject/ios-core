@@ -54,7 +54,7 @@ extension MyBooksDownloadCenter {
     ///   error while gigabytes keep moving, on cellular if their settings allow.
     ///
     /// NOT defaulted, deliberately. A default turns a future caller's omission
-    /// into the earlier behaviour — the same shape as the bug this fixes,
+    /// into a fetch after a failed download — the same shape as the bug this fixes,
     /// and no test can catch an argument nobody passed. The compiler can.
     func startLCPContentFetchIfNeeded(for book: TPPBook, account: String, afterFailedDownload: Bool) async {
         guard !afterFailedDownload else { return }

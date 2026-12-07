@@ -53,8 +53,9 @@ final class NetworkQueue: NSObject, @unchecked Sendable {
     ///
     ///  1. Secrets at rest. `simplified.db` is an unencrypted SQLite file in
     ///     Application Support. Archiving `Authorization: Bearer …` into it
-    ///     writes a live credential to disk in the clear. Until the queue stripped it this was
-    ///     dormant on CURRENT builds because nothing was being queued — but it
+    ///     writes a live credential to disk in the clear. On CURRENT builds this
+    ///     was dormant until the network responder began passing the transport
+    ///     error through to the queue, because nothing was being queued — but it
     ///     DID run historically: up to Release 1.1.0 `postAnnotation` used
     ///     `URLSession.shared` directly, so the raw NSURLError reached the gate
     ///     and rows were written carrying `Basic base64(barcode:PIN)`. See

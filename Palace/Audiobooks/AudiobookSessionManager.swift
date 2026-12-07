@@ -916,8 +916,7 @@ public final class AudiobookSessionManager: ObservableObject {
     }
 
     /// Skips the playhead forward by the patron's configured forward interval.
-    /// See
-    /// `skipBack()` for the async-boundary rationale.
+    /// See `skipBack()` for the async-boundary rationale.
     public func skipForward() {
         guard let manager = manager else {
             Log.warn(#file, "Cannot skipForward — no active manager")
