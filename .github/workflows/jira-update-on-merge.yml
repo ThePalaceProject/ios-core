@@ -115,6 +115,8 @@ jobs:
           UPLOADED: ${{ steps.build.outputs.uploaded }}
           PR_NUM: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           BRANCH: ${{ github.event.pull_request.base.ref }}
           TICKETS: ${{ steps.tickets.outputs.list }}
         run: |
@@ -125,31 +127,36 @@ jobs:
           JIRA_API_TOKEN="$JIRA_API_TOKEN"
           JIRA_PROJECT_KEY="PP"
           EOF
-          
-          # Update each ticket
+          printf '%s\n' "$PR_BODY" > /tmp/pr_body.txt
+
+          # A feature PR's text describes the whole story; each sub-task keeps the
+          # text of its own sub-PR and only gets this PR's number on its line.
+          FEATURE_FLAG=""
+          if [ "$BRANCH" = "develop" ] && [[ "$PR_BRANCH" == feature/* ]]; then
+            FEATURE_FLAG="--feature-pr"
+          fi
+
           for TICKET in $TICKETS; do
-            echo "📝 Updating $TICKET..."
-            
-            # Add build info comment (honest: only claims a TestFlight build when UPLOADED=true)
-            ./scripts/jira-integration.sh add-build-info "$TICKET" "$BUILD_NUM" "$PR_NUM" "$PR_TITLE" "$BRANCH" "$APP_VERSION" "$UPLOADED" || {
-              echo "⚠️ Failed to add comment to $TICKET"
+            # No new comment: mark this PR merged on the Ready for QA comment and
+            # set its Build line (a TestFlight build only when UPLOADED=true).
+            # shellcheck disable=SC2086
+            ./scripts/jira-integration.sh update-qa-comment "$TICKET" \
+              --pr "$PR_NUM" --title "$PR_TITLE" --state merged \
+              --body-file /tmp/pr_body.txt --base "$BRANCH" --uploaded "$UPLOADED" \
+              --version "$APP_VERSION" --build "$BUILD_NUM" $FEATURE_FLAG || {
+              echo "⚠️ Failed to update the Ready for QA comment on $TICKET"
             }
-            
-            # Transition to QA/Review — NOT Done.
-            # Merge means "ready for QA", not "verified/done". Closing a ticket is a
-            # human/QA decision after the change is validated (e.g. the device
-            # VoiceOver pass for a11y stories). Auto-closing on merge is what caused
-            # the 2026-06-22 incident where merged-but-unvalidated tickets were
-            # marked Done. The "add-build-info" comment above already says "Ready for QA".
-            echo "🔎 Moving $TICKET to QA/Review..."
-            ./scripts/jira-integration.sh transition "$TICKET" "QA/Review" || {
-              echo "⚠️ Failed to transition $TICKET to QA/Review (may already be there or a different workflow)"
+
+            # QA/Review, not Done: QA moves the ticket to Done after checking it.
+            # Only from In Progress or Code Review, so a ticket QA already closed
+            # stays closed.
+            ./scripts/jira-integration.sh transition "$TICKET" "QA/Review" --only-from "In Progress|Code Review" || {
+              echo "⚠️ Failed to transition $TICKET to QA/Review"
             }
           done
-          
-          # Cleanup
+
           rm -f .jira-config
-          
+
       - name: Summary
         if: steps.tickets.outputs.found == 'true'
         run: |
@@ -159,9 +166,9 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Version:** ${{ steps.build.outputs.version }} (${{ steps.build.outputs.number }})" >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.build.outputs.uploaded }}" = "true" ]; then
-            echo "**TestFlight:** uploaded — tickets told they are ready for QA" >> $GITHUB_STEP_SUMMARY
+            echo "**TestFlight:** uploaded — the Build line names this build" >> $GITHUB_STEP_SUMMARY
           else
-            echo "**TestFlight:** not uploaded (no version bump) — tickets told to hold QA for the next release build" >> $GITHUB_STEP_SUMMARY
+            echo "**TestFlight:** not uploaded (no version bump) — the Build line names the branch" >> $GITHUB_STEP_SUMMARY
           fi
           echo "**PR:** #${{ github.event.pull_request.number }}" >> $GITHUB_STEP_SUMMARY
           echo "**Branch:** ${{ github.event.pull_request.base.ref }}" >> $GITHUB_STEP_SUMMARY

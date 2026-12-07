@@ -207,6 +207,59 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     XCTAssertNil(focus.fragmentToFocus(afterJumpTo: ["ft1"]))
   }
 
+  /// A followed link into another document changes the chapter; VoiceOver
+  /// should speak the focused target there, not the chapter title.
+  func testLinkFocus_locationChangeIntoTheDocumentOfAFocusedJump_isReported() {
+    var focus = FA.LinkFocus()
+
+    focus.recordFocusedJump(toHREF: "OEBPS/ch2.xhtml")
+
+    XCTAssertTrue(focus.locationChangeLandsOnFocusedLink(href: "OEBPS/ch2.xhtml"))
+  }
+
+  func testLinkFocus_focusedJump_isConsumedByTheFirstLocationChange() {
+    var focus = FA.LinkFocus()
+    focus.recordFocusedJump(toHREF: "OEBPS/ch2.xhtml")
+
+    _ = focus.locationChangeLandsOnFocusedLink(href: "OEBPS/ch2.xhtml")
+
+    XCTAssertFalse(focus.locationChangeLandsOnFocusedLink(href: "OEBPS/ch2.xhtml"),
+                   "a later return to the same chapter must be announced")
+  }
+
+  func testLinkFocus_locationChangeIntoAnotherDocument_isNotReportedAndDropsTheRecord() {
+    var focus = FA.LinkFocus()
+    focus.recordFocusedJump(toHREF: "OEBPS/ch2.xhtml")
+
+    XCTAssertFalse(focus.locationChangeLandsOnFocusedLink(href: "OEBPS/ch3.xhtml"))
+    XCTAssertFalse(focus.locationChangeLandsOnFocusedLink(href: "OEBPS/ch2.xhtml"))
+  }
+
+  func testLinkFocus_locationChangeWithoutAFocusedJump_isNotReported() {
+    var focus = FA.LinkFocus()
+
+    XCTAssertFalse(focus.locationChangeLandsOnFocusedLink(href: "OEBPS/ch2.xhtml"))
+  }
+
+  func testLinkFocus_focusedJumpWithAFragment_matchesTheDocument() {
+    var focus = FA.LinkFocus()
+
+    focus.recordFocusedJump(toHREF: "OEBPS/ch2.xhtml#enref1")
+
+    XCTAssertTrue(focus.locationChangeLandsOnFocusedLink(href: "OEBPS/ch2.xhtml"))
+  }
+
+  /// A newly followed link starts over; an older focused jump must not
+  /// silence the chapter change it causes.
+  func testLinkFocus_newLinkActivated_dropsAnEarlierFocusedJump() {
+    var focus = FA.LinkFocus()
+    focus.recordFocusedJump(toHREF: "OEBPS/ch2.xhtml")
+
+    focus.linkActivated(href: "OEBPS/notes.xhtml", voiceOverRunning: true)
+
+    XCTAssertFalse(focus.locationChangeLandsOnFocusedLink(href: "OEBPS/ch2.xhtml"))
+  }
+
   // MARK: - focusTargetJavaScript(elementID:)
 
   /// The element id is passed as a JSON string literal, so an id holding a
@@ -271,6 +324,34 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
 
     XCTAssertTrue(allowed, "following a link must not be blocked")
     XCTAssertEqual(focused, ["ft2f"])
+  }
+
+  /// The reader records the document a focused link jump landed in, so the
+  /// chapter change it causes does not announce the chapter title over it.
+  func testReader_followedLinkWithVoiceOver_recordsTheDocumentItFocusedIn() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    reader.focusLinkTarget = { _ in }
+
+    _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                      shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
+    jump(reader, toFragment: "ft2f")
+
+    var focus = reader.footnoteLinkFocus
+    XCTAssertTrue(focus.locationChangeLandsOnFocusedLink(href: "chapter1.xhtml"))
+  }
+
+  func testReader_jumpThatFocusesNothing_recordsNoDocument() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    reader.focusLinkTarget = { _ in }
+
+    _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                      shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
+    jump(reader, toFragment: "reading-420")
+
+    var focus = reader.footnoteLinkFocus
+    XCTAssertFalse(focus.locationChangeLandsOnFocusedLink(href: "chapter1.xhtml"))
   }
 
   func testReader_followedLinkWithVoiceOver_jumpElsewhere_focusesNothing() throws {

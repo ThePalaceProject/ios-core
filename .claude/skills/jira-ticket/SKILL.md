@@ -1,6 +1,6 @@
 ---
 name: jira-ticket
-description: Create or update Palace (PP) Jira issues in the house documentation style — plain, patron-focused language that explains the WHY and the rough scope in words, not code-soup. Use whenever the user says "create a jira story/ticket/epic", "file a PP ticket", "make subtasks", "point this", "assign to me", "put it in the sprint", "move it to In Progress / Code Review / Done", or asks to track work in Jira. Encodes the PP project's field IDs, board + active-sprint lookup, Fibonacci story points, the Story→Sub-task shape, and the In Progress → Code Review → Done workflow so every ticket comes out consistent.
+description: Create or update Palace (PP) Jira issues in the house documentation style — plain, patron-focused language that explains the WHY and the rough scope in words, not code-soup. Use whenever the user says "create a jira story/ticket/epic", "file a PP ticket", "make subtasks", "point this", "assign to me", "put it in the sprint", "move it to In Progress / Code Review / Done", or asks to track work in Jira. Encodes the PP project's field IDs, board + active-sprint lookup, Fibonacci story points, the Story→Sub-task shape, and the In Progress → Code Review → QA/Review → Done workflow so every ticket comes out consistent.
 tools: Bash, Read
 ---
 
@@ -197,22 +197,50 @@ release work, not when a ticket is filed.
 When this skill is used alongside real delivery, keep Jira honest in lockstep:
 
 - **Starting a stage** -> transition its sub-task to **In Progress** (id 21).
-- **PR opened / up for review** -> **Code Review** (id 51).
-- **PR merged** -> **Done** (id 31).
+- **PR opened / up for review** -> **Code Review** (id 51). The PR workflow does this,
+  only from To Do or In Progress; a follow-up PR leaves a ticket in QA/Review or Done.
+- **PR merged** -> **QA/Review** (id 61). The merge workflow does this.
+- **Done** (id 31) is set by QA after the check passes, or by the developer. A tooling
+  ticket with nothing for QA to check can go to Done after the merge workflow has run.
 
 A Story with sub-tasks gets a feature branch, `feature/PP-XXXX-<slug>` from `develop`.
 Each sub-task PR targets that branch, not `develop`. A sub-task stays in **Code Review**
 when its PR merges into the feature branch. When the feature branch merges into `develop`,
 the merge workflow moves every key in it to **QA/Review**, as for a single PR; moving a
-sub-task to **Done** is the later manual step, the same as for a single PR today. See
+sub-task to **Done** is QA's step, the same as for a single PR. See
 `docs/architecture/feature-branch-workflow.md`.
 
 PR titles, PR bodies and commit messages follow "Writing conventions" in `CLAUDE.md`
 (What / Why / How verified, about 20 lines, no AI footer). Put the PP key in the PR title
-and commit subject; `jira-pr-opened.yml` copies the PR's What and Why onto the ticket.
+and commit subject. `jira-pr-opened.yml` keeps one "Ready for QA" comment on the ticket:
+"What changed" from the PR's What, "How to check" from the Evidence `Simulator:` line,
+and one line per PR. Write those two parts for a tester, not for a developer.
 
 Do the transition at the moment the state changes, not in a batch at the end — the point
 of the board is that it reflects reality right now.
+
+---
+
+## 5. Comments
+
+The description is the story; the status shows progress. A comment exists only when a
+reader must know or do something that the description and the status do not say.
+
+- **At most two automated comments per ticket**, each edited in place by its one writer:
+  - **Ready for QA**, written by the PR workflows: what changed for the patron, how to
+    check it in the app, one line per PR, and a Build line.
+  - **QA result**, written by the QA agent: one line per acceptance criterion, what is
+    still open, one "Earlier runs" line. The QA agent writes nothing on a ticket with no
+    patron-facing change (CI or tooling); it only moves the status.
+- A writer edits only its own comment. Do not edit either of these by hand, except to
+  correct a fact (add "corrected <date>").
+- **A new comment by a person or an agent** only for: a question for a named person, a
+  recorded decision, or an answer to someone's comment. One topic, 600 characters or fewer.
+- Scope found later goes into the description (a dated line under Scope), not a comment.
+- Plain words first. Technical facts (build, device, PR numbers) go in a last "Details"
+  or "Build" line. No file paths, class or test names, run ids, pixel sizes or hex colors
+  above it.
+- No first person. Write "QA checked", "the developer confirmed".
 
 ---
 
@@ -226,4 +254,5 @@ of the board is that it reflects reality right now.
 - [ ] Description written in Markdown (`##`, `-`) and the rendered page LOOKED AT in a browser — the diff above cannot tell a heading from literal `###`.
 - [ ] Labels set: `iOS`, at least one kind label, and an area label if the area is clear.
 - [ ] Pointed with a Fibonacci value on `customfield_10033`; assigned; parent Story in the active sprint.
-- [ ] Statuses reflect reality (In Progress / Code Review / Done set as work moves).
+- [ ] Statuses reflect reality (In Progress / Code Review set as work moves; QA/Review at merge; Done by QA).
+- [ ] No progress comments; any new comment is a question, a decision or an answer.

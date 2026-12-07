@@ -455,6 +455,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// has not been checked with VoiceOver.
     override func didJump(to locator: Locator) {
         guard let elementID = footnoteLinkFocus.fragmentToFocus(afterJumpTo: locator.locations.fragments) else { return }
+        footnoteLinkFocus.recordFocusedJump(toHREF: locator.href.string)
         focusLinkTarget(elementID)
     }
 
@@ -571,6 +572,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         let wasManual = manualNavigationPending
         manualNavigationPending = false
         lastChapterHREF = newHREF
+        let landsOnFocusedLink = footnoteLinkFocus.locationChangeLandsOnFocusedLink(href: newHREF)
 
         // App-rating primary trigger: reaching the end of the book is
         // a positive moment. Fire once; the gate appears only if eligible.
@@ -592,8 +594,12 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         // Readium's accessibilityScroll navigates but never posts
         // .pageScrolled (WWDC 2019 Session 248). Post it immediately
         // so VoiceOver's "Read All" continues into the new chapter.
-        let status = locator.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Page changed"
-        UIAccessibility.post(notification: .pageScrolled, argument: status)
+        // Skipped after a followed link that moved focus into this chapter:
+        // the chapter title would be spoken in place of the link target.
+        if !landsOnFocusedLink {
+            let status = locator.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Page changed"
+            UIAccessibility.post(notification: .pageScrolled, argument: status)
+        }
 
         // Mark logical content blocks for VoiceOver on every chapter render —
         // manual turns AND Read-All — so the "Blocks" rotor can step through the

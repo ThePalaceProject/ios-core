@@ -28,6 +28,9 @@ come from one compiler.
   `toolchain-availability.yml` workflow runs it every Monday and on demand on
   the profile's runner image, so an image update that removes one of them shows
   up before pull requests fail on it.
+  The same workflow's `labels` job runs `scripts/check-workflow-labels.py`, which
+  fails when a workflow condition reads a pull-request label the repository does
+  not have.
 
 ## Local runs
 

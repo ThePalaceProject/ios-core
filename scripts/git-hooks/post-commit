@@ -42,36 +42,12 @@ PROJECT_KEY="${JIRA_PROJECT_KEY:-PP}"
 # extraction lives in the tracked script so every checkout gets the same rule.
 TICKETS=$("$JIRA_SCRIPT" extract-worked-tickets "$COMMIT_MSG" 2>/dev/null)
 
+# Link each worked ticket. The Ready for QA comment is written only by the PR
+# workflows; this hook only links commits.
 if [[ -n "$TICKETS" ]]; then
-  if [[ -t 1 ]]; then
-    echo ""
-    echo "🎫 Detected Jira tickets:"
-    while IFS= read -r ticket; do
-      echo "   - $ticket"
-    done <<< "$TICKETS"
-    echo ""
-    read -p "Add fix details to Jira for the first ticket? (y/N): " -n 1 -r
-    echo ""
-
-    FIRST_TICKET=$(echo "$TICKETS" | head -1)
-    if [[ $REPLY =~ ^[Yy]$ ]]; then
-      "$JIRA_SCRIPT" interactive "$FIRST_TICKET"
-      # Still link the remaining tickets so the rest are cross-referenced.
-      while IFS= read -r ticket; do
-        [[ "$ticket" == "$FIRST_TICKET" ]] && continue
-        "$JIRA_SCRIPT" link-commit "$ticket" HEAD 2>/dev/null || true
-      done <<< "$TICKETS"
-    else
-      while IFS= read -r ticket; do
-        "$JIRA_SCRIPT" link-commit "$ticket" HEAD 2>/dev/null || true
-      done <<< "$TICKETS"
-    fi
-  else
-    # Non-interactive: link every ticket silently.
-    while IFS= read -r ticket; do
-      "$JIRA_SCRIPT" link-commit "$ticket" HEAD 2>/dev/null || true
-    done <<< "$TICKETS"
-  fi
+  while IFS= read -r ticket; do
+    "$JIRA_SCRIPT" link-commit "$ticket" HEAD 2>/dev/null || true
+  done <<< "$TICKETS"
 fi
 
 exit 0
