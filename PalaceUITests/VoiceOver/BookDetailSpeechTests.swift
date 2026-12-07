@@ -31,6 +31,24 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
         }
     }
 
+    /// At the largest text size the INFORMATION heading is hyphenated on screen, and
+    /// VoiceOver still reads the plain word as a heading.
+    func testBookDetail_AtLargestTextSize_SpeaksInformationHeadingAsOneWord() throws {
+        launch(scenario: FixtureLibrary.scenario, resetState: true,
+               arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        step("Open the book's detail page") {
+            openTab(AccessibilityID.TabBar.catalogTab)
+            let row = waitFor(app.buttons[AccessibilityID.BookList.cell(FixtureLibrary.bookID)],
+                              "the catalog does not list the book")
+            tapWhenHittable(row.staticTexts[FixtureLibrary.bookTitle], "the catalog row's title takes no taps")
+            waitFor(app.staticTexts[AccessibilityID.BookDetail.title], "the book detail page did not open")
+        }
+        try step("VoiceOver reads the INFORMATION heading") {
+            try startVoiceOver()
+            try expectSpoken(SpokenText.BookDetail.informationHeading)
+        }
+    }
+
     /// The fixture's short description fits, so no More button is read, and the
     /// collapsed header's hidden copy of the title is never a stop.
     func testBookDetail_ShortDescription_SpeaksTitleOnceAndNoMoreButton() throws {
