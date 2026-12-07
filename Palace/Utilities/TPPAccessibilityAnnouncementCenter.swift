@@ -22,6 +22,15 @@ import PalaceCatalog
 /// and delivered sequentially after the transition settles, so they don't get
 /// cut off by VoiceOver reading new screen elements. Outside transition windows,
 /// announcements are delivered immediately (preserving existing behavior).
+///
+/// **Coalescing:** a book's borrow, download and return messages share one
+/// key (its title). While messages wait in the queue, a newer message for
+/// the same book replaces the older one, so a fast borrow says only the
+/// latest state ("Download completed") instead of every step in turn.
+///
+/// **Settling:** `whenAnnouncementsSettle(_:)` runs work after the queue is
+/// empty and the last announcement finished, so a screen can move VoiceOver
+/// focus without cutting off a status message.
 // `@unchecked Sendable`: all mutable stored state (progress buckets, recent
 // announcements, transition/queue state, pending work item, observers) is
 // guarded by `lock` (NSLock); the injected handlers are immutable `let`s.
@@ -38,8 +47,17 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
     typealias PostHandler = @MainActor @Sendable (UIAccessibility.Notification, String) -> Void
     typealias VoiceOverRunningProvider = @Sendable () -> Bool
     typealias TimeProvider = @Sendable () -> Date
+    typealias SettleAction = @MainActor @Sendable () -> Void
+
+    private struct QueuedAnnouncement {
+        let message: String
+        /// Messages with the same key replace each other while queued.
+        let coalescingKey: String?
+    }
 
     private let postHandler: PostHandler
+    private let scheduler: AnnouncementScheduling
+    private let notificationCenter: NotificationCenter
     private let isVoiceOverRunning: VoiceOverRunningProvider
     private let timeProvider: TimeProvider
     private let progressStep: Int
@@ -53,9 +71,15 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
 
     // Transition-aware queuing state
     private var lastTransitionDate: Date?
-    private var queuedAnnouncements: [String] = []
+    private var queuedAnnouncements: [QueuedAnnouncement] = []
     private var isProcessingQueue = false
-    private var pendingDrainWorkItem: DispatchWorkItem?
+    private var pendingDrainCancel: AnnouncementScheduling.Cancel?
+
+    // An announcement posted outside the queue is "in flight" until VoiceOver
+    // reports it finished or `announcementTimeout` passes.
+    private var isImmediateAnnouncementInFlight = false
+    private var pendingInFlightCancel: AnnouncementScheduling.Cancel?
+    private var settleActions: [SettleAction] = []
     private var announcementFinishedObserver: NSObjectProtocol?
     private var voiceOverStatusObserver: NSObjectProtocol?
 
@@ -78,6 +102,8 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
         postHandler: @escaping PostHandler = { UIAccessibility.post(notification: $0, argument: $1) },
         isVoiceOverRunning: VoiceOverRunningProvider? = nil,
         timeProvider: @escaping TimeProvider = { Date() },
+        scheduler: AnnouncementScheduling = MainQueueAnnouncementScheduler(),
+        notificationCenter: NotificationCenter = .default,
         progressStep: Int = 20,
         deduplicationInterval: TimeInterval = 2.0,
         transitionSettleDelay: TimeInterval = 1.5,
@@ -90,6 +116,8 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
         let cache = voiceOverRunningCache
         self.isVoiceOverRunning = isVoiceOverRunning ?? { cache.get() }
         self.timeProvider = timeProvider
+        self.scheduler = scheduler
+        self.notificationCenter = notificationCenter
         self.progressStep = max(5, progressStep)
         self.deduplicationInterval = deduplicationInterval
         self.transitionSettleDelay = transitionSettleDelay
@@ -109,12 +137,13 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
 
     deinit {
         if let observer = announcementFinishedObserver {
-            NotificationCenter.default.removeObserver(observer)
+            notificationCenter.removeObserver(observer)
         }
         if let observer = voiceOverStatusObserver {
-            NotificationCenter.default.removeObserver(observer)
+            notificationCenter.removeObserver(observer)
         }
-        pendingDrainWorkItem?.cancel()
+        pendingDrainCancel?()
+        pendingInFlightCancel?()
     }
 
     // MARK: - Screen Transition Awareness
@@ -136,43 +165,43 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
             lastProgressBucketByKey.removeValue(forKey: identifier)
             lock.unlock()
         }
-        announce(Strings.DownloadAnnouncements.downloadStarted(title))
+        announce(Strings.DownloadAnnouncements.downloadStarted(title), coalescingKey: Self.bookKey(title))
     }
 
     func announceDownloadCompleted(title: String) {
-        announce(Strings.DownloadAnnouncements.downloadCompleted(title))
+        announce(Strings.DownloadAnnouncements.downloadCompleted(title), coalescingKey: Self.bookKey(title))
     }
 
     func announceDownloadFailed(title: String) {
-        announce(Strings.DownloadAnnouncements.downloadFailed(title))
+        announce(Strings.DownloadAnnouncements.downloadFailed(title), coalescingKey: Self.bookKey(title))
     }
 
     // MARK: - Borrow Announcements
 
     func announceBorrowStarted(title: String) {
-        announce(Strings.DownloadAnnouncements.borrowStarted(title))
+        announce(Strings.DownloadAnnouncements.borrowStarted(title), coalescingKey: Self.bookKey(title))
     }
 
     func announceBorrowSucceeded(title: String) {
-        announce(Strings.DownloadAnnouncements.borrowSucceeded(title))
+        announce(Strings.DownloadAnnouncements.borrowSucceeded(title), coalescingKey: Self.bookKey(title))
     }
 
     func announceBorrowFailed(title: String) {
-        announce(Strings.DownloadAnnouncements.borrowFailed(title))
+        announce(Strings.DownloadAnnouncements.borrowFailed(title), coalescingKey: Self.bookKey(title))
     }
 
     // MARK: - Return Announcements
 
     func announceReturnStarted(title: String) {
-        announce(Strings.DownloadAnnouncements.returnStarted(title))
+        announce(Strings.DownloadAnnouncements.returnStarted(title), coalescingKey: Self.bookKey(title))
     }
 
     func announceReturnSucceeded(title: String) {
-        announce(Strings.DownloadAnnouncements.returnSucceeded(title))
+        announce(Strings.DownloadAnnouncements.returnSucceeded(title), coalescingKey: Self.bookKey(title))
     }
 
     func announceReturnFailed(title: String) {
-        announce(Strings.DownloadAnnouncements.returnFailed(title))
+        announce(Strings.DownloadAnnouncements.returnFailed(title), coalescingKey: Self.bookKey(title))
     }
 
     // MARK: - Retry Announcements
@@ -196,7 +225,7 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
         guard percent < 100 else { return }
         let bucket = progressBucket(for: percent)
         guard shouldAnnounceProgress(identifier: identifier, bucket: bucket) else { return }
-        announce(Strings.DownloadAnnouncements.downloadProgress(title, percent))
+        announce(Strings.DownloadAnnouncements.downloadProgress(title, percent), coalescingKey: Self.bookKey(title))
     }
 
     func resetProgress(identifier: String) {
@@ -250,16 +279,38 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
         announce(message)
     }
 
+    // MARK: - Settling
+
+    /// Runs `action` on the main actor once no announcement is queued or still
+    /// being spoken. Runs on the next main-queue turn when nothing is pending,
+    /// including when VoiceOver is off.
+    func whenAnnouncementsSettle(_ action: @escaping SettleAction) {
+        lock.lock()
+        let isIdle = !isProcessingQueue && !isImmediateAnnouncementInFlight
+        if !isIdle {
+            settleActions.append(action)
+        }
+        lock.unlock()
+        if isIdle {
+            scheduler.schedule(after: 0) { action() }
+        }
+    }
+
     // MARK: - Private — Announcement Delivery
 
-    private func announce(_ message: String) {
+    private static func bookKey(_ title: String) -> String { "book:\(title)" }
+
+    private func announce(_ message: String, coalescingKey: String? = nil) {
         guard isVoiceOverRunning() else { return }
         guard !message.isEmpty else { return }
         guard shouldAnnounce(message: message) else { return }
 
         lock.lock()
         if isProcessingQueue || isInTransitionPeriod() {
-            queuedAnnouncements.append(message)
+            if let coalescingKey {
+                queuedAnnouncements.removeAll { $0.coalescingKey == coalescingKey }
+            }
+            queuedAnnouncements.append(QueuedAnnouncement(message: message, coalescingKey: coalescingKey))
             if !isProcessingQueue {
                 isProcessingQueue = true
                 let delay = remainingTransitionDelay()
@@ -269,66 +320,91 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
                 lock.unlock()
             }
         } else {
+            isImmediateAnnouncementInFlight = true
+            pendingInFlightCancel?()
             lock.unlock()
-            DispatchQueue.main.async { [postHandler] in
-                // On the main queue; `assumeIsolated` to call the `@MainActor`
-                // post handler.
-                MainActor.assumeIsolated {
-                    postHandler(.announcement, message)
-                }
+            let postHandler = postHandler
+            scheduler.schedule(after: 0) { postHandler(.announcement, message) }
+            let cancel = scheduler.schedule(after: announcementTimeout) { [weak self] in
+                self?.finishImmediateAnnouncement()
             }
+            lock.lock()
+            pendingInFlightCancel = cancel
+            lock.unlock()
         }
     }
 
     // MARK: - Private — Queue Processing
 
     private func scheduleQueueDrain(after delay: TimeInterval) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        scheduler.schedule(after: delay) { [weak self] in
             self?.drainNext()
         }
     }
 
+    @MainActor
     private func drainNext() {
         lock.lock()
         guard !queuedAnnouncements.isEmpty else {
             isProcessingQueue = false
-            pendingDrainWorkItem?.cancel()
-            pendingDrainWorkItem = nil
+            pendingDrainCancel?()
+            pendingDrainCancel = nil
+            let actions = takeSettleActionsIfIdle()
             lock.unlock()
+            actions.forEach { $0() }
             return
         }
-        let message = queuedAnnouncements.removeFirst()
+        let message = queuedAnnouncements.removeFirst().message
         lock.unlock()
 
-        // `drainNext` is only ever scheduled via `DispatchQueue.main.asyncAfter`
-        // (see `scheduleQueueDrain` and the work item below), so we are provably
-        // on the main actor; `assumeIsolated` to call the `@MainActor` post handler.
-        MainActor.assumeIsolated {
-            postHandler(.announcement, message)
-        }
+        postHandler(.announcement, message)
 
-        let workItem = DispatchWorkItem { [weak self] in
+        let cancel = scheduler.schedule(after: announcementTimeout) { [weak self] in
             self?.drainNext()
         }
         lock.lock()
-        pendingDrainWorkItem = workItem
+        pendingDrainCancel = cancel
         lock.unlock()
-        DispatchQueue.main.asyncAfter(deadline: .now() + announcementTimeout, execute: workItem)
     }
 
+    @MainActor
     private func onAnnouncementFinished() {
         lock.lock()
+        if isImmediateAnnouncementInFlight {
+            lock.unlock()
+            finishImmediateAnnouncement()
+            lock.lock()
+        }
         guard isProcessingQueue else {
             lock.unlock()
             return
         }
-        pendingDrainWorkItem?.cancel()
-        pendingDrainWorkItem = nil
+        pendingDrainCancel?()
+        pendingDrainCancel = nil
         lock.unlock()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+        scheduler.schedule(after: 0.15) { [weak self] in
             self?.drainNext()
         }
+    }
+
+    @MainActor
+    private func finishImmediateAnnouncement() {
+        lock.lock()
+        isImmediateAnnouncementInFlight = false
+        pendingInFlightCancel?()
+        pendingInFlightCancel = nil
+        let actions = takeSettleActionsIfIdle()
+        lock.unlock()
+        actions.forEach { $0() }
+    }
+
+    /// Call with `lock` held.
+    private func takeSettleActionsIfIdle() -> [SettleAction] {
+        guard !isProcessingQueue, !isImmediateAnnouncementInFlight else { return [] }
+        let actions = settleActions
+        settleActions = []
+        return actions
     }
 
     // MARK: - Private — Transition Helpers
@@ -346,18 +422,18 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
     // MARK: - Private — Observer Setup
 
     private func setupObservers() {
-        announcementFinishedObserver = NotificationCenter.default.addObserver(
+        announcementFinishedObserver = notificationCenter.addObserver(
             forName: UIAccessibility.announcementDidFinishNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.onAnnouncementFinished()
+            MainActor.assumeIsolated { self?.onAnnouncementFinished() }
         }
 
         // Refresh the off-main-readable VoiceOver-running cache whenever the OS
         // toggles VoiceOver. Delivered on `.main`, so the `@MainActor`
         // `UIAccessibility.isVoiceOverRunning` read is valid.
-        voiceOverStatusObserver = NotificationCenter.default.addObserver(
+        voiceOverStatusObserver = notificationCenter.addObserver(
             forName: UIAccessibility.voiceOverStatusDidChangeNotification,
             object: nil,
             queue: .main
@@ -403,6 +479,42 @@ final class TPPAccessibilityAnnouncementCenter: @unchecked Sendable {
         guard bucket > lastBucket else { return false }
         lastProgressBucketByKey[identifier] = bucket
         return true
+    }
+}
+
+// MARK: - Scheduling
+
+/// Runs the announcement center's delayed work on the main actor. Injected so
+/// tests can step the queue without real timers.
+protocol AnnouncementScheduling: Sendable {
+    typealias Cancel = @Sendable () -> Void
+
+    @discardableResult
+    func schedule(after delay: TimeInterval, _ work: @escaping @MainActor @Sendable () -> Void) -> Cancel
+}
+
+/// Production scheduler: the main dispatch queue.
+struct MainQueueAnnouncementScheduler: AnnouncementScheduling {
+    @discardableResult
+    func schedule(after delay: TimeInterval, _ work: @escaping @MainActor @Sendable () -> Void) -> Cancel {
+        let item = DispatchWorkItem {
+            // Only ever run from the main queue below.
+            MainActor.assumeIsolated { work() }
+        }
+        if delay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        } else {
+            DispatchQueue.main.async(execute: item)
+        }
+        let box = WorkItemBox(item)
+        return { box.cancel() }
+    }
+
+    private final class WorkItemBox: @unchecked Sendable {
+        // DispatchWorkItem.cancel() is thread-safe.
+        private let item: DispatchWorkItem
+        init(_ item: DispatchWorkItem) { self.item = item }
+        func cancel() { item.cancel() }
     }
 }
 

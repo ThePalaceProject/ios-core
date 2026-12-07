@@ -77,9 +77,7 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
         }
         try step("VoiceOver speaks the latest status, then moves to Read") {
             let heard = try utterancesUntilFocusSettles()
-            XCTExpectFailure("Every status is spoken in turn and focus stays off Read") {
-                assertBorrowSpeech(heard)
-            }
+            assertBorrowSpeech(heard)
         }
     }
 
