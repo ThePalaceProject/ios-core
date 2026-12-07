@@ -198,6 +198,17 @@ final class AdobePendingReleaseLedger: @unchecked Sendable {
             }
             guard let adept = authorizer() else { return }
 
+            // The connector releases its last activation, not the one named, so
+            // releasing a record while another activation is on the device would
+            // release that one instead (for example, the account's own). When the
+            // recorded activation is not the only one, or is gone, the attempt
+            // counts as failed, so such a record is dropped after the limit.
+            guard adept.isSoleActivation(userID: record.userID, deviceID: record.deviceID) else {
+                Log.warn(#file, "Pending Adobe release skipped — the recorded activation is not the only one on this device")
+                apply(.retryFailed(userID: record.userID, deviceID: record.deviceID))
+                continue
+            }
+
             Log.info(#file, "Retrying the release of an Adobe activation that sign-out could not release")
             let outcome = await release(record, username: username, password: password,
                                         authorizer: adept, timeout: timeout)

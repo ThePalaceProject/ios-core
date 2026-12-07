@@ -667,7 +667,7 @@ extension TPPSignInBusinessLogic {
         // because Adobe cannot be reached leaves the activation on the device,
         // which is what makes the retry possible.
         if !attempt.canReleaseServerSlot {
-            Log.error(#file, "Adobe client token is unparseable at sign-out — the activation slot will NOT be freed; deauthorizing anyway for the local clear (PP-3649). Token: \(AdobeClientToken.redacted(licensor?["clientToken"] as? String))")
+            Log.error(#file, "Adobe client token is unparseable at sign-out — this release cannot free the slot; it will be recorded for a retry. Token: \(AdobeClientToken.redacted(licensor?["clientToken"] as? String))")
             TPPErrorLogger.logInvalidLicensor(withAccountID: libraryAccountID)
         }
 

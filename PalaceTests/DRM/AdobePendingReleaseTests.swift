@@ -245,10 +245,41 @@ final class AdobePendingReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, [])
     }
 
+    func testRetry_FirstRecordIsCurrent_StillReleasesTheNextRecord() async {
+        ledger.recordSignOutNotReleased(libraryUUID: library, userID: userID, deviceID: deviceID)
+        ledger.recordSignOutNotReleased(libraryUUID: library, userID: userID, deviceID: "urn:uuid:device-2")
+
+        await retry(currentUserID: userID, currentDeviceID: deviceID)
+
+        XCTAssertEqual(adept.deauthorizeArgs.map(\.deviceID), ["urn:uuid:device-2"])
+        XCTAssertEqual(ledger.records, [])
+    }
+
     func testRetry_CurrentActivationIsADifferentDevice_StillReleases() async {
         ledger.recordSignOutNotReleased(libraryUUID: library, userID: userID, deviceID: deviceID)
 
         await retry(currentUserID: userID, currentDeviceID: "urn:uuid:device-2")
+
+        XCTAssertEqual(adept.deauthorizeCallCount, 1)
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testRetry_DeviceHoldsAnotherActivation_CountsAFailureWithoutReleasing() async {
+        // The connector would release its last activation, the other one.
+        ledger.recordSignOutNotReleased(libraryUUID: library, userID: userID, deviceID: deviceID)
+        adept.soleActivation = (userID: "urn:uuid:user-2", deviceID: "urn:uuid:device-2")
+
+        await retry(currentUserID: "urn:uuid:user-2", currentDeviceID: "urn:uuid:device-2")
+
+        XCTAssertEqual(adept.deauthorizeCallCount, 0)
+        XCTAssertEqual(ledger.records, records(.pending1))
+    }
+
+    func testRetry_RecordIsTheSoleActivation_Releases() async {
+        ledger.recordSignOutNotReleased(libraryUUID: library, userID: userID, deviceID: deviceID)
+        adept.soleActivation = (userID: userID, deviceID: deviceID)
+
+        await retry()
 
         XCTAssertEqual(adept.deauthorizeCallCount, 1)
         XCTAssertEqual(ledger.records, [])

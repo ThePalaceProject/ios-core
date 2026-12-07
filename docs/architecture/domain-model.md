@@ -255,16 +255,19 @@ release, so the release can be retried: at the next sign-in to that library,
 and before the next device activation, with the newly fetched client token.
 `AdobePendingReleases.reduce` applies `AdobePendingReleaseEvent`
 (`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
-record is dropped after `AdobePendingReleases.maxFailedRetries` failed
-retries. Pinned by `AdobePendingReleaseTests` and
+record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.
+The connector's deauthorize releases the last activation it holds rather than
+the one named, so a release is sent only while the recorded activation is the
+only one on the device (`TPPDRMAuthorizing.isSoleActivation`); otherwise the
+attempt counts as a failed retry. Pinned by `AdobePendingReleaseTests` and
 `AdobePendingReleaseContractTests`.
 
 ```mermaid
 stateDiagram-v2
     [*] --> none
     none --> pending : sign-out could not release
-    pending --> none : release succeeded, or the activation is in use again
-    pending --> pending : retry failed (count below the limit)
+    pending --> none : released, or the activation is in use again
+    pending --> pending : retry failed or skipped (count below the limit)
     pending --> none : retry failed for the last time
 ```
 

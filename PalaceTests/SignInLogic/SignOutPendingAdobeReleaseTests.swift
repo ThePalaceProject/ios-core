@@ -215,6 +215,22 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records.map(\.failedRetries), [1])
     }
 
+    func testSignIn_AccountHoldsANewerActivation_DoesNotReleaseIt() async {
+        // A sign-in that refreshes a signed-in account (an expired session)
+        // must not release that account's activation in place of the record.
+        ledger.recordSignOutNotReleased(libraryUUID: library, userID: adobeUserID, deviceID: adobeDeviceID)
+        let account = businessLogic.userAccount as! TPPUserAccountMock
+        account.setUserID("current-user")
+        account.setDeviceID("current-device")
+        drmAuthorizer.soleActivation = (userID: "current-user", deviceID: "current-device")
+
+        businessLogic.saveDRMCredentials(profileData, loggingContext: [:])
+        await businessLogic.adobePendingReleaseRetry?.value
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+        XCTAssertEqual(ledger.records.map(\.failedRetries), [1])
+    }
+
     func testSignIn_NothingPending_StartsNoRetry() {
         businessLogic.saveDRMCredentials(profileData, loggingContext: [:])
 

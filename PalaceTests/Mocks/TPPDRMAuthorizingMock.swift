@@ -270,6 +270,19 @@ class TPPDRMAuthorizingMock: NSObject, TPPDRMAuthorizing, @unchecked Sendable {
         }
     }
 
+    /// The one activation the device holds, as the connector reports it. Nil
+    /// answers yes for every activation asked about.
+    private var _soleActivation: (userID: String, deviceID: String)?
+    var soleActivation: (userID: String, deviceID: String)? {
+        get { lock.withLock { _soleActivation } }
+        set { lock.withLock { _soleActivation = newValue } }
+    }
+
+    func isSoleActivation(userID: String, deviceID: String) -> Bool {
+        guard let sole = soleActivation else { return true }
+        return sole.userID == userID && sole.deviceID == deviceID
+    }
+
     /// The arguments of one `deauthorize` call, so a test can tell WHICH
     /// activation was released and with which credentials.
     struct DeauthorizeArgs: Equatable {
@@ -308,6 +321,7 @@ class TPPDRMAuthorizingMock: NSObject, TPPDRMAuthorizing, @unchecked Sendable {
         deferredDeauthCompletion = nil
         lock.withLock {
             _deauthorizeArgs = []
+            _soleActivation = nil
             _deauthorizeResult = (true, nil)
             _lastAuthorizeArgs = nil
             _deferredAuthCompletions = []
