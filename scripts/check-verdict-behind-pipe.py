@@ -33,6 +33,14 @@ WHAT IT FLAGS
       (`echo`, `printf`, `:`, `true`). The status being tested is the
       announcement's, never the work's.
 
+  P3  A read of `$?` after a simple command while errexit is on and nothing
+      guards that command. Errexit is on from the first line of a GitHub
+      Actions `run:` block (the default shell is `bash -e`), or after
+      `set -e` in a script. A failing command ends the shell before the read,
+      so `python3 report.py; RC=$?` never reports the code it exists to
+      capture. Guards: `cmd || RC=$?`, `set +e` before the command, or an
+      `if`/`!` around it.
+
 WHAT IT DELIBERATELY DOES NOT FLAG
 
   - Pipelines whose status is discarded entirely (`cmd | tee log` on its own
@@ -48,7 +56,11 @@ USAGE
 
   check-verdict-behind-pipe.py                 # scan the whole tree
   check-verdict-behind-pipe.py --diff [BASE]   # only files changed vs BASE
+  check-verdict-behind-pipe.py --staged        # only files staged in the index
   check-verdict-behind-pipe.py FILE [FILE...]  # explicit files
+
+Shell scripts and the `run:` blocks of workflow and composite-action files
+under `.github/` are scanned.
 
 Exit 0 clean, 1 on any violation. There is deliberately NO baseline: the tree
 scans clean today, and an amnesty file that can never fire is dead machinery
@@ -128,6 +140,8 @@ HEREDOC_OPEN = re.compile(r"<<-?\s*(?P<tag>[\'\"]?[A-Za-z_][A-Za-z0-9_]*[\'\"]?)
 
 
 def is_shell_script(path: Path) -> bool:
+    if is_workflow_file(path):
+        return True
     if path.suffix in {".sh", ".bash", ".zsh"}:
         return True
     try:
@@ -272,14 +286,89 @@ def bare_command(stage: str) -> str:
     return ""
 
 
-def scan_file(path: Path) -> list[tuple[int, str, str]]:
-    """Return (lineno, pattern_id, source_line) for each violation."""
-    try:
-        text = path.read_text(errors="replace")
-    except OSError:
-        return []
+ERREXIT_ON = re.compile(r"(?:^|[;&|(]|\bthen\b|\bdo\b)\s*set\s+(?:-[a-zA-Z]*e[a-zA-Z]*|-o\s+errexit)\b")
+ERREXIT_OFF = re.compile(r"(?:^|[;&|(]|\bthen\b|\bdo\b)\s*set\s+(?:\+[a-zA-Z]*e[a-zA-Z]*|\+o\s+errexit)\b")
+SHEBANG_ERREXIT = re.compile(r"^#!.*\b(?:bash|sh|zsh)\b.*\s-[a-zA-Z]*e")
 
-    lines = text.splitlines()
+# Statement heads whose status is not a plain command's: control-flow keywords
+# and negation, which errexit does not act on, and braces.
+CONTROL_HEAD = re.compile(r"^\s*(then|else|elif|do|fi|done|esac|if|while|until|case|\{|\}|\(|\)|!|function)\b|^\s*[{}()!]")
+PLAIN_ASSIGNMENT = re.compile(r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*=[^\s$`(]*\s*)+$")
+
+
+def split_statements(code: str) -> list[str]:
+    """Split on `;` outside quotes. Crude and adequate: it only has to find
+    the simple command that sits directly left of a `$?` read."""
+    parts: list[str] = []
+    quote: str | None = None
+    buf: list[str] = []
+    for i, ch in enumerate(code):
+        if quote:
+            if ch == quote and code[i - 1] != "\\":
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == ";":
+            parts.append("".join(buf))
+            buf = []
+            continue
+        buf.append(ch)
+    parts.append("".join(buf))
+    return parts
+
+
+def unquoted_status_offset(code: str) -> int:
+    """Index of the first `$?` that the shell expands, or -1.
+
+    Double quotes expand it (`RC="$?"`); only single quotes make it prose.
+    """
+    quote: str | None = None
+    for i, ch in enumerate(code):
+        if quote:
+            if ch == quote and code[i - 1] != "\\":
+                quote = None
+        elif ch == "'":
+            quote = ch
+        elif ch == "$" and code[i + 1:i + 2] == "?":
+            return i
+    return -1
+
+
+def unguarded_command_before_status_read(code: str, prev_stmt: str) -> bool:
+    """P3: is the command whose status `$?` reads one errexit would have stopped on?"""
+    at = unquoted_status_offset(code)
+    if at < 0:
+        return False
+    head = code[:at]
+    if "||" in head or "&&" in head:
+        return False  # `cmd || RC=$?` — the handler runs because of the failure
+    stmts = split_statements(head)
+    consumer_idx = len(stmts) - 1
+    if consumer_idx > 0:
+        command = stmts[consumer_idx - 1]
+    else:
+        command = prev_stmt
+    command = command.strip()
+    if not command or command.rstrip().endswith("&"):
+        return False
+    if CONTROL_HEAD.match(command) or PLAIN_ASSIGNMENT.match(command):
+        return False
+    if re.search(r"(\{|\bthen|\belse|\bdo)$", command):
+        return False  # first statement of a block or function: nothing ran before
+    if has_pipe(command) or ALWAYS_SUCCEEDS.match(command) or "||" in command:
+        return False  # P1 / P2 own the first two; `||` is a guard
+    return True
+
+
+def scan_lines(lines: list[str], errexit: bool, first_lineno: int = 1,
+               only_p3: bool = False) -> list[tuple[int, str, str]]:
+    """Return (lineno, pattern_id, source_line) for each violation in `lines`.
+
+    `errexit` is the starting state: True for a workflow `run:` block, whose
+    default shell is `bash -e`; False for a script until it runs `set -e`.
+    `only_p3` limits the scan to the errexit rule; workflow blocks use it
+    because their `cmd | x || echo fallback` lines are deliberate.
+    """
     pipefail_at = None
     for idx, raw in enumerate(lines):
         if PIPEFAIL.search(strip_comment(raw)):
@@ -288,10 +377,12 @@ def scan_file(path: Path) -> list[tuple[int, str, str]]:
 
     findings: list[tuple[int, str, str]] = []
     prev_code = ""
+    prev_stmt = ""
     heredoc_terminator: str | None = None
     open_quote: str | None = None
 
     for idx, raw in enumerate(lines):
+        lineno = first_lineno + idx
         # Continuation of a multi-line quoted string: data, not shell.
         if open_quote is not None:
             open_quote = quote_state_after(raw, open_quote)
@@ -308,6 +399,7 @@ def scan_file(path: Path) -> list[tuple[int, str, str]]:
         opener = HEREDOC_OPEN.search(strip_comment(raw))
         if opener:
             heredoc_terminator = opener.group("tag").strip("\'\"")
+            prev_stmt = strip_comment(raw).rstrip()
             continue
 
         code = strip_comment(raw).rstrip()
@@ -318,33 +410,113 @@ def scan_file(path: Path) -> list[tuple[int, str, str]]:
         if not code.strip():
             continue
 
+        if ERREXIT_OFF.search(code):
+            errexit = False
+        elif ERREXIT_ON.search(code):
+            errexit = True
+
         protected = pipefail_at is not None and idx > pipefail_at
 
         # P1 — a pipeline whose status is consumed, with pipefail not in force.
-        if not protected and has_pipe(code):
+        if not only_p3 and not protected and has_pipe(code):
             consumed = bool(CONDITION_START.match(code)) or "&&" in code or "||" in code
             if EXPLICIT_DISCARD.search(code):
                 consumed = False
             if (consumed
                     and last_stage_command(code) not in TERMINAL_PREDICATES
                     and not upstream_is_pure(code)):
-                findings.append((idx + 1, "P1", raw.strip()))
+                findings.append((lineno, "P1", raw.strip()))
 
         # P2 — `$?` read immediately after a command that cannot fail.
-        if status_read_unquoted(code) and ALWAYS_SUCCEEDS.match(prev_code) \
+        if not only_p3 and status_read_unquoted(code) and ALWAYS_SUCCEEDS.match(prev_code) \
                 and not command_precedes_status_read(code):
-            findings.append((idx + 1, "P2", raw.strip()))
+            findings.append((lineno, "P2", raw.strip()))
 
         # P1b — `$?` read on the line after an unprotected pipeline.
-        if not protected and status_read_unquoted(code) and has_pipe(prev_code) \
+        if not only_p3 and not protected and status_read_unquoted(code) and has_pipe(prev_code) \
                 and not command_precedes_status_read(code):
             if (last_stage_command(prev_code) not in TERMINAL_PREDICATES
                     and not upstream_is_pure(prev_code)):
-                findings.append((idx + 1, "P1", raw.strip()))
+                findings.append((lineno, "P1", raw.strip()))
+
+        # P3 — `$?` read after an unguarded command while errexit is on.
+        if errexit and unquoted_status_offset(code) >= 0 \
+                and unguarded_command_before_status_read(code, prev_stmt):
+            findings.append((lineno, "P3", raw.strip()))
 
         prev_code = code
+        # A statement continued with a trailing backslash is one command; the
+        # status read belongs to its last line, whose head is on the first.
+        if prev_stmt.endswith("\\"):
+            prev_stmt = prev_stmt[:-1] + " " + code.strip()
+        else:
+            prev_stmt = code
 
     return findings
+
+
+RUN_BLOCK = re.compile(r"^(?P<lead>\s*)(?P<dash>-\s+)?run:\s*[|>][+-]?\d*\s*(?:#.*)?$")
+SHELL_KEY = re.compile(r"^(?P<lead>\s*)(?:-\s+)?shell:\s*(?P<val>\S.*?)\s*$")
+
+
+def indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def workflow_run_blocks(lines: list[str]) -> list[tuple[int, list[str]]]:
+    """(first line number, lines) of each multi-line `run:` block whose shell
+    stops on errexit. GitHub's default shell is `bash -e`, and `shell: bash`
+    or `sh` keep it; `python`, `pwsh`, `cmd` do not run these scripts at all."""
+    blocks: list[tuple[int, list[str]]] = []
+    for i, line in enumerate(lines):
+        m = RUN_BLOCK.match(line)
+        if not m:
+            continue
+        key_indent = len(m.group("lead")) + (len(m.group("dash")) if m.group("dash") else 0)
+        body: list[str] = []
+        j = i + 1
+        while j < len(lines) and (not lines[j].strip() or indent_of(lines[j]) > key_indent):
+            body.append(lines[j])
+            j += 1
+        # The step's `shell:` key, if any, sits at the same indent as `run:`.
+        lo = i
+        while lo > 0 and (not lines[lo - 1].strip() or indent_of(lines[lo - 1]) >= key_indent):
+            lo -= 1
+        shell = None
+        for k in range(max(lo - 1, 0), min(j + 1, len(lines))):
+            sm = SHELL_KEY.match(lines[k])
+            if sm and len(sm.group("lead")) + (2 if lines[k].lstrip().startswith("- ") else 0) == key_indent:
+                shell = sm.group("val")
+        if shell is not None:
+            words = shell.split()
+            if os.path.basename(words[0].strip("\"'")) not in {"bash", "sh"}:
+                continue
+            # A custom template such as `bash {0}` has no errexit unless it says -e.
+            if len(words) > 1 and not re.search(r"\s-[a-zA-Z]*e", " " + " ".join(words[1:])):
+                continue
+        blocks.append((i + 2, body))
+    return blocks
+
+
+def is_workflow_file(path: Path) -> bool:
+    parts = path.parts
+    return path.suffix in {".yml", ".yaml"} and ".github" in parts
+
+
+def scan_file(path: Path) -> list[tuple[int, str, str]]:
+    """Return (lineno, pattern_id, source_line) for each violation."""
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return []
+    lines = text.splitlines()
+    if is_workflow_file(path):
+        found: list[tuple[int, str, str]] = []
+        for first, body in workflow_run_blocks(lines):
+            found.extend(scan_lines(body, errexit=True, first_lineno=first, only_p3=True))
+        return found
+    errexit = bool(lines and SHEBANG_ERREXIT.match(lines[0]))
+    return scan_lines(lines, errexit=errexit)
 
 
 def changed_files(base: str) -> list[Path]:
@@ -362,6 +534,18 @@ def changed_files(base: str) -> list[Path]:
     return [REPO_ROOT / p for p in out.split() if p]
 
 
+def staged_files() -> list[Path]:
+    """Files in the index. Resolved from the current directory's repository, so a
+    hook running in a work tree scans that tree's index."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True, check=False).stdout.strip()
+    out = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+        capture_output=True, text=True, cwd=top or None, check=False,
+    ).stdout
+    return [Path(top) / p for p in out.split() if p]
+
+
 def tracked_files() -> list[Path]:
     out = subprocess.run(
         ["git", "ls-files"], capture_output=True, text=True, cwd=REPO_ROOT, check=False
@@ -374,10 +558,15 @@ def main() -> int:
     ap.add_argument("files", nargs="*", help="explicit files to scan")
     ap.add_argument("--diff", nargs="?", const="origin/develop", default=None,
                     help="scan only files changed vs BASE (default origin/develop)")
+    ap.add_argument("--staged", action="store_true",
+                    help="scan only files staged in the index (pre-commit)")
+    ap.add_argument("--quiet", action="store_true", help="print findings only")
     args = ap.parse_args()
 
     if args.files:
         candidates = [Path(f) for f in args.files]
+    elif args.staged:
+        candidates = staged_files()
     elif args.diff:
         candidates = changed_files(args.diff)
     else:
@@ -394,7 +583,8 @@ def main() -> int:
     new = sorted({f"{rel}:{pat}:{src}" for rel, _, pat, src in findings})
 
     if not new:
-        print(f"[verdict-behind-pipe] clean — {len(targets)} shell script(s) scanned")
+        if not args.quiet:
+            print(f"[verdict-behind-pipe] clean — {len(targets)} shell script(s) and workflow file(s) scanned")
         return 0
 
     if new:
@@ -402,12 +592,15 @@ def main() -> int:
               file=sys.stderr)
         for rel, lineno, pat, src in findings:
             if f"{rel}:{pat}:{src}" in new:
-                why = ("the pipeline's status is the LAST stage's, and pipefail is not set"
-                       if pat == "P1" else
-                       "$? here is the preceding echo/printf's status, not the work's")
+                why = {
+                    "P1": "the pipeline's status is the LAST stage's, and pipefail is not set",
+                    "P2": "$? here is the preceding echo/printf's status, not the work's",
+                    "P3": "errexit is on: a non-zero exit ends the shell before $? is read",
+                }[pat]
                 print(f"  {rel}:{lineno}\n      {src}\n      -> {why}\n", file=sys.stderr)
         print("  Fix: `set -o pipefail` near the top, or capture the status of the\n"
-              "  command you actually mean (`cmd > log; rc=$?`), or use PIPESTATUS.\n",
+              "  command you actually mean (`cmd > log || rc=$?`, or `set +e` around it),\n"
+              "  or use PIPESTATUS.\n",
               file=sys.stderr)
 
 

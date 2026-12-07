@@ -28,3 +28,22 @@ jobs:
 
       - name: Check the reference toolchain is on this image
         run: python3 scripts/reference_toolchain.py check-available --profile reference
+
+  # A condition that reads a label the repository lacks is false for every
+  # pull request; this names the label before an opt-in lane stays off.
+  labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Checkout (no submodules)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      - name: Check every label a workflow reads exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-workflow-labels.py

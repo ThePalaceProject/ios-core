@@ -1300,8 +1300,7 @@ batch_update() {
 
   # 2. Move to sprint
   if [[ -n "$sprint_ref" ]]; then
-    move_to_sprint "$ticket" "$sprint_ref" > /dev/null 2>&1
-    if [[ $? -eq 0 ]]; then
+    if move_to_sprint "$ticket" "$sprint_ref" > /dev/null 2>&1; then
       echo -e "${GREEN}   ✅ Moved to sprint${NC}"
     else
       echo -e "${RED}   ❌ Failed to move to sprint${NC}"
@@ -1311,8 +1310,7 @@ batch_update() {
 
   # 3. Transition
   if [[ -n "$transition_status" ]]; then
-    transition_ticket "$ticket" "$transition_status" > /dev/null 2>&1
-    if [[ $? -eq 0 ]]; then
+    if transition_ticket "$ticket" "$transition_status" > /dev/null 2>&1; then
       echo -e "${GREEN}   ✅ Transitioned to '$transition_status'${NC}"
     else
       echo -e "${RED}   ❌ Failed to transition to '$transition_status'${NC}"
