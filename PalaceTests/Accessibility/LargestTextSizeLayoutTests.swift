@@ -245,25 +245,36 @@ final class LargestTextSizeLayoutTests: XCTestCase {
 
     // MARK: - Book detail headings and collapsed header
 
-    /// A book detail section heading shows its whole word at the largest size: its last
-    /// glyph is a full-height letter, not the dots of a truncation ellipsis.
-    func testSectionHeading_AtLargestTextSize_ShowsTheWholeWord() throws {
-        let ink = try headingInk(at: .accessibility5)
-        let defaultInk = try headingInk(at: .large)
+    /// At the largest size a heading word wider than its column, English or a longer
+    /// German one, wraps onto a second line instead of ending in an ellipsis.
+    func testSectionHeading_AtLargestTextSize_WrapsAWordWiderThanItsColumn() {
+        let font = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: largestTraits)
+        for title in ["Information", "Beschreibung"] {
+            let wordWidth = (title.uppercased() as NSString).size(withAttributes: [.font: font]).width
+            for column: CGFloat in [342, 250, 210] {
+                XCTAssertGreaterThan(wordWidth, column, "\(title) fits a \(column)-point column, so this proves nothing")
+                let host = UIHostingController(rootView: BookDetailSectionHeading(title: title)
+                    .environment(\.dynamicTypeSize, .accessibility5))
 
-        XCTAssertGreaterThan(ink.height, defaultInk.height * 1.5, "the heading did not grow at the largest size")
-        XCTAssertGreaterThan(ink.lastColumnHeight, ink.height * 0.6, "the heading ends in an ellipsis")
+                let size = host.sizeThatFits(in: CGSize(width: column, height: .greatestFiniteMagnitude))
+
+                XCTAssertGreaterThanOrEqual(size.height, font.lineHeight * 1.8, "\(title) keeps one line in a \(column)-point column")
+                XCTAssertLessThanOrEqual(size.width, column, "\(title) is wider than a \(column)-point column")
+            }
+        }
     }
 
-    /// At the largest size the heading takes the largest text size that fits its column,
-    /// so it fills most of the width on wide and narrow columns alike.
-    func testSectionHeading_AtLargestTextSize_FillsMostOfItsColumn() throws {
-        for column: CGFloat in [342, 300, 250, 210] {
+    /// At the largest size the heading keeps the full headline size in wide and narrow
+    /// columns rather than shrinking to fit.
+    func testSectionHeading_AtLargestTextSize_KeepsFullSize() throws {
+        let capHeight = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: largestTraits).capHeight
+        let defaultInk = try headingInk(at: .large)
+        for column: CGFloat in [342, 250, 210] {
             let ink = try headingInk(at: .accessibility5, columnWidth: column)
 
-            XCTAssertGreaterThan(ink.width, column * 0.8, "the heading is much smaller than its \(column)-point column")
+            XCTAssertGreaterThanOrEqual(ink.height, capHeight - 2, "the heading is smaller than the largest headline in a \(column)-point column")
+            XCTAssertGreaterThan(ink.height, defaultInk.height * 1.5)
             XCTAssertLessThanOrEqual(ink.width, column, "the heading is wider than its \(column)-point column")
-            XCTAssertGreaterThan(ink.lastColumnHeight, ink.height * 0.6, "the heading ends in an ellipsis in a \(column)-point column")
         }
     }
 

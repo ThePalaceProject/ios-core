@@ -131,18 +131,22 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
 
     // MARK: - Book detail at the largest text size
 
-    /// At the largest size the INFORMATION heading is a VoiceOver heading that keeps most of
-    /// the text column's width: it shows the whole word without shrinking to a small size.
-    func testBookDetail_atLargestTextSize_informationHeadingIsAWideHeading() throws {
+    /// At the largest size INFORMATION is a VoiceOver heading read as the plain word, kept
+    /// at the full headline size and wrapped onto a second line inside the text column.
+    func testBookDetail_atLargestTextSize_informationHeadingIsAFullSizeWrappedHeading() throws {
         let host = mountLargestTextDetail(book: TPPBookMocker.snapshotEPUB())
         let column: CGFloat = 402 - 60
+        let lineHeight = UIFont.preferredFont(
+            forTextStyle: .headline,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+        ).lineHeight
 
         let elements = AccessibilityTraversalAudit.traverse(host.window)
         let heading = try XCTUnwrap(elements.first { $0.label == Strings.BookDetailView.information.uppercased() },
                                     "no INFORMATION heading in the tree")
 
         XCTAssertTrue(heading.traits.contains(.header), "INFORMATION is not a heading")
-        XCTAssertGreaterThan(heading.frame.width, column * 0.8, "the heading shrank to \(heading.frame.width) points")
+        XCTAssertGreaterThanOrEqual(heading.frame.height, lineHeight * 1.8, "the heading is \(heading.frame.height) points tall")
         XCTAssertLessThanOrEqual(heading.frame.width, column)
     }
 

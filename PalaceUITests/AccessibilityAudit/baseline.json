@@ -81,14 +81,6 @@
       "type": "dynamicType"
     },
     {
-      "description": "Text clipped",
-      "element": "INFORMATION",
-      "elementType": "staticText",
-      "screen": "book_detail",
-      "textSize": "default",
-      "type": "textClipped"
-    },
-    {
       "description": "Dynamic Type font sizes are partially unsupported",
       "element": "Back",
       "elementType": "staticText",

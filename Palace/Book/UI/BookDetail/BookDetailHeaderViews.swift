@@ -1,31 +1,43 @@
 import SwiftUI
+import UIKit
 
 /// A section heading on the book detail screen, such as DESCRIPTION or INFORMATION.
 ///
-/// Each heading is one word in every shipped language. At the largest text sizes
-/// that word is wider than a phone's text column, and SwiftUI truncates a word it
-/// cannot fit rather than breaking it, so the heading takes the largest text size
-/// at which the whole word fits on one line.
-struct BookDetailSectionHeading: View {
+/// Each heading is one word in every shipped language, and at the largest text
+/// sizes that word can be wider than a phone's text column. SwiftUI `Text`
+/// truncates a word it cannot fit and does not hyphenate, so the heading is a
+/// `UILabel` that keeps the full Dynamic Type size and hyphenates the word (or,
+/// with no hyphenation point, breaks it) onto the next line. VoiceOver reads the
+/// plain word as a heading.
+struct BookDetailSectionHeading: UIViewRepresentable {
     let title: String
 
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            heading
-            heading.dynamicTypeSize(...DynamicTypeSize.accessibility4)
-            heading.dynamicTypeSize(...DynamicTypeSize.accessibility3)
-            heading.dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            heading.dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            heading.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .minimumScaleFactor(0.5)
-        }
-        .accessibilityAddTraits(.isHeader)
+    func makeUIView(context: Context) -> UILabel {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.textColor = .label
+        label.accessibilityTraits = .header
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
     }
 
-    private var heading: some View {
-        Text(title.uppercased())
-            .font(.headline)
-            .lineLimit(1)
+    func updateUIView(_ label: UILabel, context: Context) {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(context.environment.dynamicTypeSize))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.hyphenationFactor = 1
+        paragraph.lineBreakMode = .byWordWrapping
+        let text = title.uppercased()
+        label.attributedText = NSAttributedString(string: text, attributes: [
+            .font: UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traits),
+            .paragraphStyle: paragraph
+        ])
+        label.accessibilityLabel = text
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView label: UILabel, context: Context) -> CGSize? {
+        let width = proposal.width ?? .greatestFiniteMagnitude
+        let fitted = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: min(fitted.width, width), height: fitted.height)
     }
 }
 
