@@ -40,8 +40,10 @@ private final class SignOutDeauthorizationLatch: @unchecked Sendable {
     init(_ action: @escaping @MainActor () -> Void) { self.action = action }
 
     /// Runs the action on the first call only.
-    /// - Parameter timedOut: whether this call is the timeout, for the log.
-    func fire(timedOut: Bool) {
+    /// - Parameters:
+    ///   - timedOut: whether this call is the timeout, for the log.
+    ///   - onFirst: runs before the action, and only if this call is first.
+    func fire(timedOut: Bool, onFirst: () -> Void = {}) {
         let first = lock.withLock { () -> Bool in
             guard !fired else { return false }
             fired = true
@@ -51,6 +53,7 @@ private final class SignOutDeauthorizationLatch: @unchecked Sendable {
         if timedOut {
             Log.error(#file, "Adobe deauthorization did not answer in time — signing out locally")
         }
+        onFirst()
         Task { @MainActor in self.action() }
     }
 }
@@ -650,16 +653,19 @@ extension TPPSignInBusinessLogic {
                                                          deviceID: userAccount.deviceID) else {
             Log.error(#file, "Cannot deauthorize this device — the activation stays consumed. Signing out locally anyway.")
             TPPErrorLogger.logInvalidLicensor(withAccountID: libraryAccountID)
+            adobePendingReleases.recordSignOutNotReleased(libraryUUID: libraryAccountID,
+                                                          userID: userAccount.userID,
+                                                          deviceID: userAccount.deviceID)
             completeLogOutProcess()
             return
         }
 
         // A licensor whose client token will not split cannot authenticate, so
-        // the server-side slot is already lost. The call still goes out: RMSDK
-        // clears the LOCAL activation whatever the network answers, and that
-        // clear is what lets the next sign-in re-activate. Refusing to call it
-        // would withhold the repair from the patron who most needs it while
-        // freeing nothing extra.
+        // this release cannot free the server-side slot; the failed answer
+        // records it for a retry with the next sign-in's token. The call still
+        // goes out, as it did before the retry existed. A release that fails
+        // because Adobe cannot be reached leaves the activation on the device,
+        // which is what makes the retry possible.
         if !attempt.canReleaseServerSlot {
             Log.error(#file, "Adobe client token is unparseable at sign-out — the activation slot will NOT be freed; deauthorizing anyway for the local clear (PP-3649). Token: \(AdobeClientToken.redacted(licensor?["clientToken"] as? String))")
             TPPErrorLogger.logInvalidLicensor(withAccountID: libraryAccountID)
@@ -678,6 +684,16 @@ extension TPPSignInBusinessLogic {
 
         if let drmAuthorizer = drmAuthorizer {
             let latch = SignOutDeauthorizationLatch(finishSignOutAfterDeauthorization())
+            // Sign-out deletes the activation identifiers whatever Adobe
+            // answers, so a release that does not complete is recorded with
+            // them and retried with the next fresh licensor.
+            let pendingReleases = adobePendingReleases
+            let libraryUUID = libraryAccountID
+            let recordNotReleased = { @Sendable in
+                pendingReleases.recordSignOutNotReleased(libraryUUID: libraryUUID,
+                                                         userID: attempt.userID,
+                                                         deviceID: attempt.deviceID)
+            }
             drmAuthorizer.deauthorize(
                 withUsername: attempt.username,
                 password: attempt.password,
@@ -699,6 +715,11 @@ extension TPPSignInBusinessLogic {
                         summary: "SignOut: Adobe activation NOT released",
                         metadata: ["reason": reason,
                                    "licensorWasExpired": licensorWasExpired])
+                    recordNotReleased()
+                } else if let userID = attempt.userID, let deviceID = attempt.deviceID {
+                    // Also covers an answer that arrives after the timeout
+                    // recorded the activation.
+                    pendingReleases.apply(.released(userID: userID, deviceID: deviceID))
                 }
                 latch.fire(timedOut: false)
             }
@@ -706,7 +727,7 @@ extension TPPSignInBusinessLogic {
             // The patron asked to sign out, so after the timeout the local
             // cleanup runs without it.
             deauthorizationTimeoutScheduler(adobeDeauthorizationTimeout) {
-                latch.fire(timedOut: true)
+                latch.fire(timedOut: true, onFirst: recordNotReleased)
             }
         } else {
             self.completeLogOutProcess()

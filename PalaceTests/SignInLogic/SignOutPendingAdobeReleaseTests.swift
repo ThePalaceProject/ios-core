@@ -1,0 +1,234 @@
+//  SignOutPendingAdobeReleaseTests.swift
+//
+//  Sign-out records an Adobe activation it could not release (Adobe error,
+//  offline, no licensor, timeout) and records nothing after a release; the
+//  next sign-in to the same library releases the recorded activation.
+
+import XCTest
+@testable import Palace
+import PalaceBookModel
+
+@MainActor
+final class SignOutPendingAdobeReleaseTests: XCTestCase {
+
+    private var businessLogic: TPPSignInBusinessLogic!
+    private var libraryAccountMock: TPPLibraryAccountMock!
+    private var uiDelegate: TPPSignInOutBusinessLogicUIDelegateMock!
+    private var networkExecutor: TPPRequestExecutorMock!
+    private var drmAuthorizer: TPPDRMAuthorizingMock!
+    private var suiteName: String!
+    private var defaults: UserDefaults!
+    private var ledger: AdobePendingReleaseLedger!
+
+    private let adobeUserID = "adobe-user-fixed"
+    private let adobeDeviceID = "adobe-device-fixed"
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        TPPUserAccountMock.resetShared()
+        libraryAccountMock = TPPLibraryAccountMock()
+        uiDelegate = TPPSignInOutBusinessLogicUIDelegateMock()
+        networkExecutor = TPPRequestExecutorMock()
+        drmAuthorizer = TPPDRMAuthorizingMock()
+        suiteName = "SignOutPendingAdobeReleaseTests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        ledger = AdobePendingReleaseLedger(defaults: defaults)
+        businessLogic = TPPSignInBusinessLogic(
+            libraryAccountID: libraryAccountMock.tppAccountUUID,
+            libraryAccountsProvider: libraryAccountMock,
+            urlSettingsProvider: TPPURLSettingsProviderMock(),
+            bookRegistry: TPPBookRegistryMock(),
+            bookDownloadsCenter: TPPMyBooksDownloadsCenterMock(),
+            userAccountProvider: TPPUserAccountMock.self,
+            networkExecutor: networkExecutor,
+            uiDelegate: uiDelegate,
+            drmAuthorizer: drmAuthorizer,
+            appNetwork: SignInAppNetworkSpy()
+        )
+        businessLogic.adobePendingReleases = ledger
+    }
+
+    override func tearDownWithError() throws {
+        networkExecutor.reset()
+        drmAuthorizer.reset()
+        businessLogic.userAccount.removeAll()
+        defaults.removePersistentDomain(forName: suiteName)
+        businessLogic = nil
+        libraryAccountMock = nil
+        uiDelegate = nil
+        networkExecutor = nil
+        drmAuthorizer = nil
+        ledger = nil
+        defaults = nil
+        try super.tearDownWithError()
+    }
+
+    private var library: String { libraryAccountMock.tppAccountUUID }
+
+    private var expectedRecord: [AdobePendingRelease] {
+        [AdobePendingRelease(libraryUUID: library, userID: adobeUserID,
+                             deviceID: adobeDeviceID, failedRetries: 0)]
+    }
+
+    /// A signed-in basic-auth patron whose device was activated.
+    private func seedSignedInWithActivation(licensor: [String: Any]? = ["vendor": "NYPL",
+                                                                        "clientToken": "Token|user|password"],
+                                            activated: Bool = true) {
+        businessLogic.selectedAuthentication = libraryAccountMock.barcodeAuthentication
+        businessLogic.updateUserAccount(forDRMAuthorization: true, withBarcode: "1234567890", pin: "0000",
+                                        authToken: nil, expirationDate: nil, patron: nil, cookies: nil)
+        let account = businessLogic.userAccount as! TPPUserAccountMock
+        if activated {
+            account.setUserID(adobeUserID)
+            account.setDeviceID(adobeDeviceID)
+        }
+        if let licensor { account.setLicensor(licensor) }
+    }
+
+    private func awaitSignOutFinished(timeout: TimeInterval = 5.0) async {
+        if uiDelegate.didCallDidFinishDeauthorizing { return }
+        let exp = expectation(description: "sign-out finishes")
+        uiDelegate.didFinishDeauthorizingHandler = { exp.fulfill() }
+        await fulfillment(of: [exp], timeout: timeout)
+    }
+
+    // MARK: - Sign-out
+
+    func testSignOut_ReleaseSucceeds_RecordsNothing() async {
+        seedSignedInWithActivation()
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 1)
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testSignOut_AdobeUnreachable_RecordsTheActivationAndStillSignsOut() async {
+        seedSignedInWithActivation()
+        drmAuthorizer.deauthorizeResult = (false, NSError(domain: NSURLErrorDomain,
+                                                          code: NSURLErrorNotConnectedToInternet))
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+        XCTAssertNil(businessLogic.userAccount.userID, "sign-out still removes the account's identifiers")
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+    }
+
+    func testSignOut_UnparseableClientToken_RecordsTheActivation() async {
+        seedSignedInWithActivation(licensor: ["vendor": "NYPL", "clientToken": "no-separator"])
+        // A 401 keeps the stored licensor; a profile answer would replace it.
+        networkExecutor.forceFailureStatusCode = 401
+        // ADEPT reports failure for a release it cannot authenticate.
+        drmAuthorizer.deauthorizeResult = (false, nil)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.first?.username, "")
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    func testSignOut_NoLicensor_RecordsTheActivationWithoutCallingAdobe() async {
+        seedSignedInWithActivation(licensor: nil)
+        networkExecutor.forceFailureStatusCode = 401
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    func testSignOut_NeverActivated_RecordsNothingEvenWhenTheReleaseFails() async {
+        seedSignedInWithActivation(activated: false)
+        drmAuthorizer.deauthorizeResult = (false, nil)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testSignOut_NoAnswerBeforeTheTimeout_RecordsTheActivation() async {
+        seedSignedInWithActivation()
+        drmAuthorizer.shouldDeferDeauthorize = true
+        businessLogic.deauthorizationTimeoutScheduler = { _, work in work() }
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    func testSignOut_ReleaseAnswersAfterTheTimeout_ClearsTheRecord() async {
+        seedSignedInWithActivation()
+        drmAuthorizer.shouldDeferDeauthorize = true
+        businessLogic.deauthorizationTimeoutScheduler = { _, work in work() }
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        drmAuthorizer.completeDeferredDeauthorize(success: true)
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testSignOut_FailureAnswersAfterTheTimeout_KeepsOneRecord() async {
+        seedSignedInWithActivation()
+        drmAuthorizer.shouldDeferDeauthorize = true
+        businessLogic.deauthorizationTimeoutScheduler = { _, work in work() }
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        drmAuthorizer.completeDeferredDeauthorize(success: false)
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    // MARK: - Next sign-in
+
+    #if FEATURE_DRM_CONNECTOR
+    private var profileData: Data { TPPFake.validUserProfileJson.data(using: .utf8)! }
+
+    func testSignIn_PendingReleaseForThisLibrary_ReleasesItWithTheNewToken() async {
+        ledger.recordSignOutNotReleased(libraryUUID: library, userID: adobeUserID, deviceID: adobeDeviceID)
+
+        businessLogic.saveDRMCredentials(profileData, loggingContext: [:])
+        await businessLogic.adobePendingReleaseRetry?.value
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs,
+                       [.init(username: "NYPL|1893456000|patron-uuid-fixed", password: "c2lnbmF0dXJl",
+                              userID: adobeUserID, deviceID: adobeDeviceID)])
+        XCTAssertEqual(ledger.records, [])
+        XCTAssertFalse(drmAuthorizer.authorizeWasCalled, "sign-in still does not activate")
+    }
+
+    func testSignIn_ReleaseFailsAgain_KeepsTheRecord() async {
+        ledger.recordSignOutNotReleased(libraryUUID: library, userID: adobeUserID, deviceID: adobeDeviceID)
+        drmAuthorizer.deauthorizeResult = (false, nil)
+
+        businessLogic.saveDRMCredentials(profileData, loggingContext: [:])
+        await businessLogic.adobePendingReleaseRetry?.value
+
+        XCTAssertEqual(ledger.records.map(\.failedRetries), [1])
+    }
+
+    func testSignIn_NothingPending_StartsNoRetry() {
+        businessLogic.saveDRMCredentials(profileData, loggingContext: [:])
+
+        XCTAssertNil(businessLogic.adobePendingReleaseRetry)
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+    }
+
+    func testSignIn_PendingReleaseForAnotherLibrary_IsNotReleased() {
+        ledger.recordSignOutNotReleased(libraryUUID: "another-library", userID: adobeUserID, deviceID: adobeDeviceID)
+
+        businessLogic.saveDRMCredentials(profileData, loggingContext: [:])
+
+        XCTAssertNil(businessLogic.adobePendingReleaseRetry)
+        XCTAssertEqual(ledger.records.count, 1)
+    }
+    #endif
+}

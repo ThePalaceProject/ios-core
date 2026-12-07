@@ -1,0 +1,18 @@
+[
+  {
+    "args" : {
+      "answer" : "released",
+      "deviceID" : "adobe-device",
+      "hasCredentials" : "true",
+      "userID" : "adobe-user"
+    },
+    "method" : "adept.deauthorize"
+  },
+  {
+    "args" : {
+      "after" : "sign-out",
+      "pending" : ""
+    },
+    "method" : "ledger"
+  }
+]

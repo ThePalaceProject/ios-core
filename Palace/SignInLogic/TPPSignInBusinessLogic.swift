@@ -112,6 +112,13 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// Records expected sign-in outcomes outside the error channel.
     var outcomeRecorder: any OutcomeEventRecording = FirebaseOutcomeEventRecorder()
 
+    /// Adobe activations that sign-out could not release, retried at the next
+    /// sign-in. Tests replace it with a ledger on their own defaults.
+    var adobePendingReleases: AdobePendingReleaseLedger = .standard
+
+    /// The pending-release retry the last sign-in started, if any.
+    var adobePendingReleaseRetry: Task<Void, Never>?
+
     /// Makes a business logic object with a network request executor that
     /// performs no persistent storage for caching.
     convenience init(libraryAccountID: String,
