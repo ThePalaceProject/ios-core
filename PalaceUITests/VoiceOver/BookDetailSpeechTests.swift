@@ -51,4 +51,59 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
                            "Heard:\n\(speech.transcript)")
         }
     }
+
+    /// After a borrow with VoiceOver on, the status is spoken first and focus
+    /// then lands on Read, so the patron can open the book with one double tap.
+    func testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus() throws {
+        launch(scenario: FixtureLibrary.scenario, resetState: true)
+        signInWithLibraryCard()
+        step("Open the book's detail page") {
+            openTab(AccessibilityID.TabBar.catalogTab)
+            dismissSavePasswordPromptIfShown()
+            let row = waitFor(app.buttons[AccessibilityID.BookList.cell(FixtureLibrary.bookID)],
+                              "the catalog does not list the book")
+            tapWhenHittable(row.staticTexts[FixtureLibrary.bookTitle], "the catalog row's title takes no taps")
+            waitFor(app.staticTexts[AccessibilityID.BookDetail.title], "the book detail page did not open")
+        }
+        try step("Borrow with VoiceOver gestures") {
+            try startVoiceOver()
+            try expectSpoken(SpokenText.BookDetail.borrow)
+            // The catalog row underneath has its own Get button; use the one on screen.
+            let get = hittable(app.buttons.matching(identifier: AccessibilityID.BookDetail.getButton),
+                               "the detail page's Get button is not on screen")
+            get.doubleTap()
+            waitFor(app.buttons.matching(identifier: AccessibilityID.BookDetail.readButton).firstMatch,
+                    "the borrowed book never became readable", timeout: 60)
+        }
+        try step("VoiceOver speaks the latest status, then moves to Read") {
+            let heard = try utterancesUntilFocusSettles()
+            XCTExpectFailure("Every status is spoken in turn and focus stays off Read") {
+                assertBorrowSpeech(heard)
+            }
+        }
+    }
+
+    /// The fixture download finishes at once, so only its completion is
+    /// spoken, and Read is the last thing VoiceOver says.
+    private func assertBorrowSpeech(_ heard: [String], file: StaticString = #filePath, line: UInt = #line) {
+        let transcript = "Heard:\n\(speech.transcript)"
+        XCTAssertFalse(heard.contains(SpokenText.BorrowSheet.borrowed), transcript, file: file, line: line)
+        XCTAssertFalse(heard.contains(SpokenText.BorrowSheet.downloadStarted), transcript, file: file, line: line)
+        XCTAssertEqual(Array(heard.suffix(2)), [SpokenText.BorrowSheet.downloadCompleted, SpokenText.BorrowSheet.read],
+                       transcript, file: file, line: line)
+    }
+
+    /// Reads what VoiceOver says once a second until it says Read or 20
+    /// seconds pass, and returns each change in order. `current()` reports
+    /// announcements as well as the focused element.
+    private func utterancesUntilFocusSettles() throws -> [String] {
+        var heard: [String] = []
+        for _ in 0..<20 {
+            let spoken = try speech.current()
+            if heard.last != spoken { heard.append(spoken) }
+            if spoken == SpokenText.BorrowSheet.read { break }
+            _ = XCTWaiter().wait(for: [XCTestExpectation(description: "speech moves on")], timeout: 1)
+        }
+        return heard
+    }
 }
