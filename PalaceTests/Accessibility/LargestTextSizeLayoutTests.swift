@@ -283,7 +283,9 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         let authorLine = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: largestTraits).lineHeight
         let verticalPadding: CGFloat = 30
 
-        let height = collapsedHeaderHeight(of: collapsedHeader(withButtons: false), at: .accessibility5, offeredHeight: 1)
+        let oneLineTitle = CollapsedBookHeaderLayout(title: "Emma", authors: "An Author", foreground: .black) { EmptyView() }
+
+        let height = collapsedHeaderHeight(of: oneLineTitle, at: .accessibility5, offeredHeight: 1)
 
         XCTAssertGreaterThanOrEqual(height, titleLine + authorLine + verticalPadding, "the text is taller than the header")
     }
