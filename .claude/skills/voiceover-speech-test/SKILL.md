@@ -11,8 +11,8 @@ tools: Bash, Read, Edit, Grep, Glob
 Use it for any change or bug where the question is "what does VoiceOver say,
 and where does focus go?". The accessibility tree is not proof of speech. The
 EPUB reader's tree labelled a footnote reference "Footnote 1" while VoiceOver
-said "1 Link" (PP-5669). Unit tests on labels and the in-process audit
-(`CriticalScreensVoiceOverAuditTests`) passed that bug. A speech test turns
+said "1 Link" (PP-5669). Unit tests on labels passed that bug, and the in-process audit
+(`CriticalScreensVoiceOverAuditTests`) does not reach web content. A speech test turns
 VoiceOver on in the simulator, moves focus as a patron does, and asserts the
 utterance.
 
@@ -79,20 +79,21 @@ A new file goes in the `PalaceUITests` target:
 
 ### Reader web content (EPUB)
 
-- Web text utterances are cut near 64 characters. Assert with `hasPrefix` or
-  `contains`, not equality, for long paragraphs.
+- In recorded runs, utterances for web text were cut at about 64 characters.
+  Assert with `hasPrefix` or `contains`, not equality, for long paragraphs.
 - At the end of a screen `moveForward` repeats the last element;
   `moveForward(until:maxSteps:)` stops after two repeats and returns nil.
 - Following a link moves focus from page script after the scroll ends, so the
   first `current()` can still be the link. Read again until it changes
-  (`currentAfterFocusSettles()` in `ReaderFootnoteSpeechTests`).
+  (copy the private `currentAfterFocusSettles()` from `ReaderFootnoteSpeechTests`).
 - Set `continueAfterFailure = true` only after `startVoiceOver()`, so each
   speech criterion reports on its own but a failed setup step stops the test.
 
 ### Pin known-wrong speech
 
 When VoiceOver says the wrong thing today and the fix is a separate change,
-assert the RIGHT text inside a strict expected failure:
+assert the RIGHT text inside a strict expected failure. The example shows the
+shape; no test on develop has a pin today, because the footnote fix removed it:
 
 ```swift
 XCTExpectFailure("VoiceOver reads the bracketed number, not the footnote label") {
