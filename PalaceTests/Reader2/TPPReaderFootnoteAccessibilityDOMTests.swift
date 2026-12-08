@@ -8,6 +8,8 @@
 //  script in a real `WKWebView` in both parse modes and assert the `aria-label`s
 //  VoiceOver reads.
 
+import ReadiumNavigator
+import ReadiumShared
 import WebKit
 import XCTest
 @testable import Palace
@@ -461,6 +463,58 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     let bodies = try await click(webView, "a#ref1")
 
     XCTAssertEqual(bodies.count, 1)
+  }
+
+  // MARK: - The reader receives the page's link messages
+
+  /// The reader's own user content setup registers the message handler: a
+  /// link clicked in the page reaches the reader, and the next followed link
+  /// and jump offer that link's address to the note.
+  func testReader_linkClickedInThePage_isOfferedToTheNoteAfterTheJump() async throws {
+    let publication = Publication(manifest: Manifest(
+      metadata: Metadata(title: "Footnote Fixture", languages: ["en"]),
+      readingOrder: [Link(href: "chapter1.xhtml", mediaType: .xhtml)]
+    ))
+    let reader = try TPPEPUBViewController(
+      publication: publication,
+      book: TPPBookMocker.snapshotEPUB(),
+      initialLocation: nil,
+      preferences: EPUBPreferences(),
+      navigationHub: NavigationCoordinatorHub(tabRouterHub: nil)
+    )
+    reader.isVoiceOverRunningNow = { true }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+    let configuration = WKWebViewConfiguration()
+    (reader as EPUBNavigatorDelegate).navigator(reader.epubNavigator,
+                                                setupUserScripts: configuration.userContentController)
+    let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: configuration)
+    let waiter = LoadWaiter()
+    webView.navigationDelegate = waiter
+    defer {
+      webView.navigationDelegate = nil
+      configuration.userContentController.removeScriptMessageHandler(forName: FA.NoteReturn.messageName)
+    }
+    webView.load(Data(Self.fixture.utf8), mimeType: "application/xhtml+xml", characterEncodingName: "utf-8",
+                 baseURL: URL(fileURLWithPath: NSTemporaryDirectory()))
+    let outcome = await waiter.awaitLoad(within: Self.loadBound)
+    guard outcome == .finished else {
+      throw XCTSkip("the fixture did not load (\(outcome)); runner, not a message result")
+    }
+
+    _ = try await webView.evaluateJavaScript("""
+      document.addEventListener('click', function(e) { e.preventDefault(); });
+      document.getElementById('ref1').click(); true
+      """)
+    _ = try await webView.evaluateJavaScript("true")
+    _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                      shouldNavigateToLink: Link(href: "chapter1.xhtml#n1"))
+    (reader as NavigatorDelegate).navigator(reader.epubNavigator, didJumpTo: Locator(
+      href: AnyURL(string: "chapter1.xhtml")!, mediaType: .xhtml,
+      locations: Locator.Locations(fragments: ["n1"])))
+
+    let document = URL(fileURLWithPath: NSTemporaryDirectory()).absoluteString
+    XCTAssertEqual(requests, [FA.FocusRequest(elementID: "n1", returnHREF: document + "#ref1", announcesReturn: false)])
   }
 
   // MARK: - Labels in every new web view
