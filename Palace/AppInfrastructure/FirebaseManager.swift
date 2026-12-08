@@ -100,14 +100,7 @@ final class FirebaseManager: @unchecked Sendable {
 
     private init() {
         // Compute device ID once - it never changes after creation
-        if let existing = UserDefaults.standard.string(forKey: Configuration.deviceIdentifierKey) {
-            self.deviceID = existing
-        } else {
-            let newID = UUID().uuidString
-            UserDefaults.standard.set(newID, forKey: Configuration.deviceIdentifierKey)
-            self.deviceID = newID
-            Log.info(#file, "Generated new device ID: \(newID)")
-        }
+        self.deviceID = Self.loadOrCreateDeviceID(defaults: .standard) { Log.info(#file, $0) }
 
         // Get the shared RemoteConfig instance
         self.remoteConfig = RemoteConfig.remoteConfig()
@@ -115,6 +108,19 @@ final class FirebaseManager: @unchecked Sendable {
         // Configure settings
         configureRemoteConfigSettings()
         setDefaultValues()
+    }
+
+    /// The persisted device ID, created and stored on first launch. `log`
+    /// receives lines that `Log` forwards to Crashlytics on release devices,
+    /// so they never carry the ID itself.
+    static func loadOrCreateDeviceID(defaults: UserDefaults, log: (String) -> Void) -> String {
+        if let existing = defaults.string(forKey: Configuration.deviceIdentifierKey) {
+            return existing
+        }
+        let newID = UUID().uuidString
+        defaults.set(newID, forKey: Configuration.deviceIdentifierKey)
+        log("Generated a new device ID")
+        return newID
     }
 
     private func configureRemoteConfigSettings() {
@@ -334,37 +340,21 @@ final class FirebaseManager: @unchecked Sendable {
         return false
     }
 
-    // MARK: - Analytics User Properties
-
-    /// Sets user properties for Firebase Analytics targeting.
-    func setUserPropertiesForTargeting() {
-        let deviceInfo = getDeviceInfo()
-
-        Analytics.setUserProperty(deviceInfo["device_id"], forName: "device_id")
-        Analytics.setUserProperty(deviceInfo["device_model"], forName: "device_model")
-        Analytics.setUserProperty(deviceInfo["ios_version"], forName: "ios_version")
-        Analytics.setUserProperty(deviceInfo["build_type"], forName: "build_type")
-
-        Log.info(#file, "✅ Firebase user properties set for targeting")
-    }
-
     /// Off-main-safe snapshot of the `@MainActor`-isolated `UIDevice.current`
     /// constants. On the main thread we read them directly via
     /// `MainActor.assumeIsolated` (provably-main branch); off-main we return
-    /// `unknown`/`nil` rather than touch UIKit off the main actor. The values are
+    /// `unknown` rather than touch UIKit off the main actor. The values are
     /// device constants, so a main-thread caller always gets the real values and
     /// there is no behaviour change on the paths that matter (launch-time setup
     /// runs on main).
     nonisolated private static func currentDeviceConstants()
-        -> (model: String, systemVersion: String, vendorID: String?) {
+        -> (model: String, systemVersion: String) {
         if Thread.isMainThread {
             return MainActor.assumeIsolated {
-                (UIDevice.current.model,
-                 UIDevice.current.systemVersion,
-                 UIDevice.current.identifierForVendor?.uuidString)
+                (UIDevice.current.model, UIDevice.current.systemVersion)
             }
         }
-        return ("unknown", "unknown", nil)
+        return ("unknown", "unknown")
     }
 
     /// Returns device information dictionary for targeting and logging.
@@ -397,20 +387,6 @@ final class FirebaseManager: @unchecked Sendable {
 
     // MARK: - Crashlytics
 
-    /// Configures Crashlytics with device-specific information.
-    func configureCrashlytics() {
-        guard Bundle.main.applicationEnvironment == .production else { return }
-
-        #if FEATURE_CRASH_REPORTING
-        Crashlytics.crashlytics().setCustomValue(deviceID, forKey: "PalaceDeviceID")
-
-        // Same `@MainActor` UIDevice guard as `getDeviceInfo()` above.
-        if let vendorID = Self.currentDeviceConstants().vendorID {
-            Crashlytics.crashlytics().setCustomValue(vendorID, forKey: "VendorDeviceID")
-        }
-        #endif
-    }
-
     /// Logs an error to Crashlytics with enhanced metadata if enabled.
     func logError(_ error: NSError) {
         guard Bundle.main.applicationEnvironment == .production else {
@@ -421,7 +397,7 @@ final class FirebaseManager: @unchecked Sendable {
         #if FEATURE_CRASH_REPORTING
         if isEnhancedLoggingEnabled() {
             Crashlytics.crashlytics().setCustomValue(true, forKey: "enhanced_logging_enabled")
-            Crashlytics.crashlytics().setCustomValue(deviceID, forKey: "device_id")
+            Crashlytics.crashlytics().setCustomValue(deviceID, forKey: "device_id") // identifier-egress-ok: only on a device support enrolled through its per-device Remote Config key
             Crashlytics.crashlytics().log("Context: \(error.domain)")
         }
 

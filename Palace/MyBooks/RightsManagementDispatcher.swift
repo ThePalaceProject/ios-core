@@ -162,7 +162,7 @@ final class RightsManagementDispatcher: @unchecked Sendable {
                         let ua = self.userAccountProvider()
                         let userID = ua.userID
                         let deviceID = ua.deviceID
-                        Log.info(#file, "Adobe DRM activated — fulfilling ACSM for '\(book.title)' with userID: \(userID ?? "nil")")
+                        Log.info(#file, Self.acsmFulfilmentLogMessage(bookTitle: book.title, userID: userID))
                         await MainActor.run {
                             self.adobeDRMService.fulfill(withACSMData: acsmData, tag: book.identifier, userID: userID, deviceID: deviceID)
                         }
@@ -237,5 +237,11 @@ final class RightsManagementDispatcher: @unchecked Sendable {
             failureError: updatedFailureError,
             followUpTaskInFlight: followUpTaskInFlight
         )
+    }
+
+    /// The breadcrumb logged before an ACSM fulfilment. `Log.info` reaches
+    /// Crashlytics on release devices, so it says whether the ID exists, not which.
+    static func acsmFulfilmentLogMessage(bookTitle: String, userID: String?) -> String {
+        "Adobe DRM activated — fulfilling ACSM for '\(bookTitle)', Adobe user ID: \(userID == nil ? "missing" : "present")"
     }
 }

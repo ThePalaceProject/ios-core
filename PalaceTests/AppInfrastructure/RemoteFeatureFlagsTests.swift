@@ -300,7 +300,6 @@ final class RemoteFeatureFlagsTests: XCTestCase {
         }
         func isEnhancedLoggingEnabled() -> Bool { enhancedLogging }
         func getDeviceInfo() -> [String: String] { [:] }
-        func setUserPropertiesForTargeting() {}
     }
 
     /// `remote` defaults to an all-false stub, which is the posture the existing
@@ -488,7 +487,6 @@ final class RemoteFeatureFlagsTests: XCTestCase {
         func remoteStringValue(forKey key: FirebaseManager.RemoteConfigKey) -> String? { "1" }
         func isEnhancedLoggingEnabled() -> Bool { true }
         func getDeviceInfo() -> [String: String] { [:] }
-        func setUserPropertiesForTargeting() {}
     }
 
     /// `advancedTypographyEnabled` has no `managerKey`, so `isFeatureEnabled`

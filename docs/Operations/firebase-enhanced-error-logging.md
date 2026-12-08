@@ -1,6 +1,6 @@
 ---
 purpose: How support turns on enhanced error logging for one device from Remote Config, and what it records.
-read_when: A patron's errors need more detail than the default logs, or you change the enhanced-logging key or its consumers.
+read_when: A patron's errors need more detail than the default logs, you change the enhanced-logging key or its consumers, or you add an identifier to a crash or analytics report.
 related: [reset-account-stuck-state-workflow.md]
 ---
 
@@ -68,7 +68,20 @@ App Store builds, so on a TestFlight build only the Analytics events are sent.
   events), filtered on the `device_id` parameter.
 - Crashlytics → filter on the custom key `enhanced_logging_enabled = true`.
 
+Without enrollment, reports carry no device ID, so a crash cannot be matched to
+one patron's device. Use the issue's time window, app version, OS version and
+library, or enroll the device and ask the patron to repeat the steps.
+
 ## Privacy
+
+Palace keeps identifiers on the device. Enrollment is the only path that sends
+the device ID to Firebase, and only for a device support enrolled. No report
+carries the vendor ID (IDFV) as a key, an Adobe user or device ID, or a raw
+response header. Breadcrumbs say whether an Adobe ID is present, not which one.
+A login-error report keeps only the headers in
+`TPPErrorLogger.loginErrorReportableHeaders` (never `Set-Cookie` or
+`Authorization`). `scripts/check-opaque-blob-egress.py` fails a change that
+sends one of these identifiers to Crashlytics, Analytics or `Log`.
 
 The device ID is a random UUID that Palace creates on first launch and keeps
 in the app's UserDefaults. It is not the patron's name, card number or library
@@ -83,4 +96,7 @@ member: FirebaseManager.enhancedLoggingDeviceKey FirebaseManager.isEnhancedLoggi
 member: FirebaseManager.fetchAndActivateRemoteConfig DeveloperSettingsViewModel.sendErrorLogs
 test: RemoteFeatureFlagsTests.testEnhancedLoggingDeviceKey_StripsHyphensFromTheDeviceID
 test: RemoteFeatureFlagsTests.testEnhancedErrorLogging_deviceOverrideOn_flagReadIsOn
+member: TPPErrorLogger.loginErrorReportableHeaders FirebaseManager.loadOrCreateDeviceID
+test: LoginErrorResponseMetadataTests.testLoginErrorResponseMetadata_DropsCookiesAndCredentials
+test: AdobeIdentifierLoggingTests.testDRMActivationCompletionLogMessage_WithBothIDs_ReportsPresenceNotTheIDs
 -->

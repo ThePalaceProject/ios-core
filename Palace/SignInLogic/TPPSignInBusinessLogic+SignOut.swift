@@ -318,7 +318,7 @@ extension TPPSignInBusinessLogic {
             // Set the fresh Adobe token info into the user account so that the
             // following `deauthorizeDevice` call can use it.
             self.userAccount.setLicensor(drm.licensor)
-            Log.info(#file, "Licensor refreshed at sign-out: \(AdobeClientToken.redacted(clientToken)) for adobe user ID \(self.userAccount.userID ?? "N/A")")
+            Log.info(#file, Self.signOutLicensorRefreshLogMessage(clientToken: clientToken, userID: self.userAccount.userID))
         } else {
             // NOT `toJson()`. `Log.error` is persisted to
             // `Documents/Logs/palace_error.log`, which the patron can export and
@@ -743,4 +743,10 @@ extension TPPSignInBusinessLogic {
         }
     }
     #endif
+
+    /// The breadcrumb logged when sign-out refreshes the Adobe licensor.
+    /// `Log.info` reaches Crashlytics on release devices, so it names no Adobe ID.
+    nonisolated static func signOutLicensorRefreshLogMessage(clientToken: String, userID: String?) -> String {
+        "Licensor refreshed at sign-out: \(AdobeClientToken.redacted(clientToken)) Adobe user ID: \(userID == nil ? "missing" : "present")"
+    }
 }
