@@ -9,7 +9,7 @@
 
 import Foundation
 
-public enum PalaceFeatureFlag: String, Sendable {
+public enum PalaceFeatureFlag: String, Sendable, CaseIterable {
     case enhancedErrorLogging = "enhanced_error_logging_enabled"
     case enhancedErrorLoggingDeviceSpecific = "enhanced_error_logging_device_"
     case downloadRetryEnabled = "download_retry_enabled"
