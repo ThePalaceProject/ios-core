@@ -1,7 +1,9 @@
-"""The macOS workflows wait for the cheap checks, and a red one never starts macOS.
+"""The macOS workflows wait for the cheap checks, and a red one never starts the shards.
 
 Unit Tests and NonDRM Build each have a `preflight` job that runs
-scripts/ci-preflight-wait.py. These tests read the workflow YAML and evaluate
+scripts/ci-preflight-wait.py. In Unit Tests the shards wait for it and the
+build does not; the build polls once before it compiles and stops on a red
+check. These tests read the workflow YAML and evaluate
 the real `if:` conditions and gate script, so a condition that reads right but
 evaluates wrong fails here.
 
@@ -129,10 +131,51 @@ PRS = [("pull_request", "true", "success"),
 
 @pytest.mark.parametrize("pre", ["failure", "cancelled", "skipped"])
 @pytest.mark.parametrize("event,run,changes", PRS)
-def test_unit_tests_build_skips_unless_preflight_succeeded(pre, event, run, changes):
+def test_unit_tests_shards_and_report_skip_unless_preflight_succeeded(pre, event, run, changes):
+    jobs = load("unit-testing.yml")["jobs"]
+    for job_id in ("test", "report"):
+        assert "preflight" in needs(jobs[job_id]), job_id
+        ctx = {**_ctx(event, run, changes, pre), "needs.build.result": "success"}
+        assert not evaluate(jobs[job_id]["if"], ctx), job_id
+        if run == "true":
+            assert evaluate(jobs[job_id]["if"], {**ctx, "needs.preflight.result": "success"}), job_id
+
+
+@pytest.mark.parametrize("pre", ["failure", "cancelled", "skipped", "success"])
+def test_the_unit_tests_build_starts_without_waiting_for_preflight(pre):
     build = load("unit-testing.yml")["jobs"]["build"]
-    assert "preflight" in needs(build)
-    assert not evaluate(build["if"], _ctx(event, run, changes, pre))
+    assert "preflight" not in needs(build)
+    assert evaluate(build["if"], _ctx(pre=pre))
+    assert build["permissions"] == {"checks": "read", "contents": "read"}
+
+
+def _build_steps():
+    return load("unit-testing.yml")["jobs"]["build"]["steps"]
+
+
+def _stop_step():
+    return next(s for s in _build_steps() if s.get("name") == "Stop if a cheap check is already red")
+
+
+def test_the_build_polls_the_cheap_checks_once_before_it_compiles():
+    names = [s.get("name") for s in _build_steps()]
+    stop = names.index("Stop if a cheap check is already red")
+    assert stop < names.index("Build for testing")
+    assert names.index("Checkout main repo and submodules") < stop
+    step = _stop_step()
+    words = step["run"].split()
+    assert [words[i + 1] for i, w in enumerate(words) if w == "--check"] == CHEAP
+    assert words[words.index("--deadline-minutes") + 1] == "0"
+    assert step["env"]["SHA"] == "${{ github.event.pull_request.head.sha }}"
+    assert "continue-on-error" not in step
+
+
+@pytest.mark.parametrize("event,author,runs", [
+    ("merge_group", "", False), ("workflow_dispatch", "", False),
+    ("pull_request", "dependabot[bot]", False), ("pull_request", "someone", True)])
+def test_the_build_poll_runs_only_on_human_pull_requests(event, author, runs):
+    ctx = {"github.event_name": event, "github.event.pull_request.user.login": author}
+    assert evaluate(_stop_step()["if"], ctx) == runs
 
 
 @pytest.mark.parametrize("pre", ["failure", "cancelled", "skipped"])
@@ -189,17 +232,18 @@ def test_the_gate_reads_the_preflight_result():
 @pytest.mark.parametrize("run", ["true", "false"])
 def test_a_red_cheap_check_leaves_the_required_checks_red(tmp_path, red, run):
     """The chain end to end: the poll ends red, so preflight fails, the Unit Tests
-    build is skipped and build-and-test is red, and build-nodrm fails on Ubuntu."""
+    shards are skipped and build-and-test is red, and build-nodrm fails on Ubuntu."""
     runs = {n: [{"name": n, "id": 1, "status": "completed", "conclusion": "success"}] for n in CHEAP}
     runs[red] = [{"name": red, "id": 1, "status": "completed", "conclusion": "failure"}]
     rc = pw.wait(lambda: [r for rs in runs.values() for r in rs], CHEAP, deadline_s=0, interval_s=0,
                  now=lambda: 0, sleep=lambda _s: None, log=lambda _m: None)
     assert rc == 1
     pre = "failure"
-    assert not evaluate(load("unit-testing.yml")["jobs"]["build"]["if"], _ctx(pre=pre))
+    assert not evaluate(load("unit-testing.yml")["jobs"]["test"]["if"], _ctx(pre=pre))
     r = _gate(tmp_path, RUN=run, PREFLIGHT=pre)
     assert r.returncode == 1, r.stdout
     assert "preflight: failure" in r.stdout
+    assert "the shards did not run" in r.stdout
     if run == "true":
         assert nodrm_runner(pre) == "ubuntu-latest"
         assert run_nodrm_stop_step(pre).returncode == 1

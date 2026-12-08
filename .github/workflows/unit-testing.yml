@@ -257,14 +257,17 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Wait for the cheap Ubuntu checks on the same commit before any macOS job
-  # starts: a red tooling-integrity, flake-lint or pr-text never starts macOS.
-  # `needs` cannot cross workflows, so this polls the commit's check runs
-  # (scripts/ci-preflight-wait.py). An API error, or a check still absent or
-  # running at the deadline, starts macOS. The merge queue, a dispatch and a
-  # Dependabot pull request (no pr-text run) pass at once. After a red
-  # preflight with no new push, "Re-run failed jobs" on both macOS workflows
-  # (Unit Tests and NonDRM Build) starts their builds.
+  # Wait for the cheap Ubuntu checks on the same commit before the test shards
+  # start: a red tooling-integrity, flake-lint or pr-text never starts a shard.
+  # The build does not wait for it; it starts at once and stops before it
+  # compiles if a cheap check is red by then (its "Stop if a cheap check is
+  # already red" step). `needs` cannot cross workflows, so this polls the
+  # commit's check runs (scripts/ci-preflight-wait.py). An API error, or a
+  # check still absent or running at the deadline, starts the shards. The
+  # merge queue, a dispatch and a Dependabot pull request (no pr-text run) pass
+  # at once. After a red preflight with no new push, "Re-run failed jobs" on
+  # both macOS workflows (Unit Tests and NonDRM Build) starts what was skipped;
+  # a finished build is reused.
   preflight:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -292,15 +295,21 @@ jobs:
   # Build once. The products, the .xctestrun and the shard plan go up as one
   # artifact that every shard downloads, so a re-run shard does not rebuild.
   build:
-    needs: [changes, preflight]
+    needs: [changes]
     # Not in the merge queue: a pull request enters it only with build-and-test
     # green, which this build and the shards already proved. A macOS job here
     # waited behind the pull request queue past the queue's 60-minute check
     # timeout and dropped pull requests with nothing red. The queue re-runs only
     # the Ubuntu checks; the nightly full run builds and tests the combined tree.
-    if: needs.preflight.result == 'success' && needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
+    # The build does not wait for preflight; the shards do. The tooling checks take
+    # about 4 minutes, so the "Stop if a cheap check is already red" step
+    # below usually sees their result.
+    if: needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
     runs-on: macos-26
     timeout-minutes: 60
+    permissions:
+      checks: read
+      contents: read
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       # The plan's mode: the selection's, or `full` when the planner could not
@@ -373,6 +382,19 @@ jobs:
           python3 scripts/reference_toolchain.py report --profile reference \
             --udid "$SIMULATOR_ID" --configuration Debug --strict
           echo "id=$SIMULATOR_ID" >> "$GITHUB_OUTPUT"
+
+      # One poll, no wait (deadline 0): exit 1 only when a cheap check is
+      # already red, which bounds the macOS minutes a red push costs. Pending,
+      # absent or an API error carries on; the preflight job still gates the
+      # shards on the final result.
+      - name: Stop if a cheap check is already red
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci-preflight-wait.py --repo "${{ github.repository }}" --sha "$SHA" \
+            --deadline-minutes 0 --check tooling-integrity --check flake-lint --check pr-text
 
       # Same build settings as scripts/xcode-test-optimized.sh: ad-hoc signed
       # (an unsigned host has no keychain-access-group and 15 classes skip,
@@ -500,8 +522,8 @@ jobs:
   # One job per shard. A failed shard re-runs alone (`gh run rerun --failed`)
   # against the build artifact above; nothing is rebuilt.
   test:
-    needs: [changes, build]
-    if: needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
+    needs: [changes, build, preflight]
+    if: needs.preflight.result == 'success' && needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'
     runs-on: macos-26
     name: test (shard ${{ matrix.shard }})
     # The shard budget inside ci-run-test-shard.sh interrupts xcodebuild at
@@ -956,10 +978,10 @@ jobs:
           if [ "$CHANGES" != "success" ]; then
             echo "::error::could not decide whether the tests must run (changes job: $CHANGES)"; exit 1
           fi
-          # A red cheap check skips the build, and a skipped build must not
+          # A red cheap check skips the shards, and skipped shards must not
           # read as "nothing to test". The preflight job names the red check.
           if [ "$PREFLIGHT" != "success" ]; then
-            echo "::error::preflight: $PREFLIGHT; a cheap check (tooling-integrity, flake-lint or pr-text) is red, so no macOS job ran"; exit 1
+            echo "::error::preflight: $PREFLIGHT; a cheap check (tooling-integrity, flake-lint or pr-text) is red, so the shards did not run"; exit 1
           fi
           if [ "$EVENT" = "merge_group" ]; then
             # The pull request's own build-and-test passed to enter the queue;
@@ -1131,8 +1153,8 @@ jobs:
   # `build-and-test` reads. Runs on macOS only because xcresulttool does;
   # publishing to Pages happens on Linux in `publish-report`.
   report:
-    needs: [changes, build, test]
-    if: always() && github.event_name != 'merge_group' && needs.changes.outputs.run == 'true' && needs.build.result != 'skipped' && needs.build.result != 'cancelled'
+    needs: [changes, preflight, build, test]
+    if: always() && github.event_name != 'merge_group' && needs.preflight.result == 'success' && needs.changes.outputs.run == 'true' && needs.build.result != 'skipped' && needs.build.result != 'cancelled'
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
