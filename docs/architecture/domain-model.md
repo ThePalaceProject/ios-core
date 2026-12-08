@@ -305,6 +305,20 @@ stateDiagram-v2
 so loading-with-error cannot be expressed. Pinned by `CatalogStateTests` and
 `CatalogViewModelStateMachineTests`.
 
+### Loan sheet VoiceOver focus
+
+`BorrowSheetFocusSequencer` decides where VoiceOver focus goes in the book
+half sheet. `BorrowSheetFocusSequencer.Phase`: `notShown`, `waitingForBook`, `waitingForAnnouncements`,
+`finished`. A sheet that opens while the book cannot be opened yet (a borrow
+or download is running, or the loan still needs its download) waits for Read,
+Listen or streaming Read, then asks `TPPAccessibilityAnnouncementCenter` to
+report when speech has settled, then focuses that button. Any other sheet
+focuses the book title. A waiting sheet that never shows Read or Listen
+(the borrow or download failed, or the loan still needs its download) moves
+no focus. Every phase and event pair is pinned by
+`BorrowSheetFocusSequencerTests`; the spoken result by
+`BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`.
+
 ### Triage conversation
 
 `ConversationReducer` drives the in-app help conversation. Its design is in
@@ -366,4 +380,7 @@ test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnRed
 test: TPPAccountAuthStateEnumTests TPPUserAccountAuthStateTests DownloadAccountContextAdapterTests.testDownloadAuthStateMapping_coversEveryState
 test: TPPBookRegistryStateConcurrencyTests AudiobookSessionStateTests
 test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTableTests CatalogStateTests CatalogViewModelStateMachineTests
+test: BorrowSheetFocusSequencerTests
+type: BorrowSheetFocusSequencer.Phase
+cases: BorrowSheetFocusSequencer.Phase = notShown waitingForBook waitingForAnnouncements finished
 -->

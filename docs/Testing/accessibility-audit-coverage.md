@@ -162,5 +162,13 @@ run is killed, turn it off in the simulator's Settings > Accessibility.
   by hand in the simulator with a test library's titles.
 - VoiceOver announcements and reading order are not covered by the audit.
   The VoiceOver speech tests cover reading order and spoken text on the
-  screens they walk; they do not capture announcements the app posts with
-  `UIAccessibility.post(.announcement)`.
+  screens they walk. `current()` reports the last utterance, so an
+  announcement posted with `UIAccessibility.post(.announcement)` is heard
+  only when the test polls while it is spoken:
+  `BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`
+  polls four times a second and checks that "Download completed" comes
+  before focus lands on Read. Announcement order is covered in process by
+  `AnnouncementCoalescingTests`, which drives
+  `TPPAccessibilityAnnouncementCenter` with a manual clock (a book's queued
+  status messages collapse to the latest; `whenAnnouncementsSettle` waits for
+  the last one to finish).

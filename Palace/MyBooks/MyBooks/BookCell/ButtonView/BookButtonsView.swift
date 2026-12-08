@@ -19,6 +19,9 @@ struct BookButtonsView<T: BookButtonProvider>: View {
     var backgroundColor: Color?
     var size: ButtonSize = .large
     var onButtonTapped: ((BookButtonType) -> Void)?
+    /// When set, VoiceOver focus can be moved to the button that opens the book
+    /// (Read, Listen or streaming Read). The half sheet uses it after a borrow.
+    var primaryActionFocus: AccessibilityFocusState<Bool>.Binding?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -39,6 +42,10 @@ struct BookButtonsView<T: BookButtonProvider>: View {
         return provider.buttonTypes.filter { $0 != .sample && $0 != .audiobookSample }
     }
 
+    private var primaryActionType: BookButtonType? {
+        filteredButtonTypes.first(where: BorrowSheetFocusSequencer.isPrimaryAction)
+    }
+
     var body: some View {
         layout {
             ForEach(filteredButtonTypes, id: \.self) { buttonType in
@@ -49,6 +56,7 @@ struct BookButtonsView<T: BookButtonProvider>: View {
                     size: size,
                     onButtonTapped: onButtonTapped
                 )
+                .modifier(PrimaryActionFocus(binding: buttonType == primaryActionType ? primaryActionFocus : nil))
                 .transition(.asymmetric(
                     insertion: .scale(scale: 0.8).combined(with: .opacity),
                     removal: .opacity
@@ -95,6 +103,20 @@ enum ButtonTapDebounce {
     static func shouldAccept(now: TimeInterval, lastAccepted: TimeInterval?) -> Bool {
         guard let lastAccepted else { return true }
         return (now - lastAccepted) >= window
+    }
+}
+
+/// Applies `accessibilityFocused` only when a focus binding is given.
+private struct PrimaryActionFocus: ViewModifier {
+    let binding: AccessibilityFocusState<Bool>.Binding?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let binding {
+            content.accessibilityFocused(binding)
+        } else {
+            content
+        }
     }
 }
 
