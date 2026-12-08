@@ -152,8 +152,11 @@ run_scripts_tests_suite() {
   # Scrub the git hook env (GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE/…) before pytest —
   # inherited, it makes the tests' throwaway-repo git commands operate on the real
   # repo being pushed and corrupt the branch (same cause as the xcodebuild scrub below).
-  local rc=0
-  (cd "$REPO_DIR" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_EXEC_PATH python3 -m pytest scripts/tests -q) >/tmp/pre-push-scripts-tests.log 2>&1 || rc=$?
+  local rc=0 parallel=""
+  # Same parallel run as CI when pytest-xdist is installed; serial otherwise.
+  python3 -c 'import xdist' >/dev/null 2>&1 && parallel="-n 4 --dist worksteal"
+  # shellcheck disable=SC2086  # $parallel is empty or whole words
+  (cd "$REPO_DIR" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_EXEC_PATH python3 -m pytest scripts/tests -q $parallel) >/tmp/pre-push-scripts-tests.log 2>&1 || rc=$?
   if [[ $rc -eq 0 ]]; then
     echo "[pre-push-test-gate] scripts/tests PASS — tooling suite green." >&2
     return 0
