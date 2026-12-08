@@ -22,6 +22,7 @@ final class AdobeActivationDedupTests: XCTestCase {
     /// blocking, so the test measures the coalescing and nothing else.
     private final class StubActivationAccount: AdobeActivationAccount, @unchecked Sendable {
         private let lock = NSLock()
+        var libraryUUID: String? { nil }
         private var _userID: String?
         private var _deviceID: String?
         private var _licensor: [String: Any]?

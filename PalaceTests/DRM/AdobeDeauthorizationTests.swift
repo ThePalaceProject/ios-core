@@ -40,16 +40,16 @@ final class AdobeDeauthorizationTests: XCTestCase {
         // guard returned nil here, on the reasoning that a token which cannot
         // be split cannot authenticate — true, and not the whole story.
         // `deauthorize` has TWO effects: the network release, which this input
-        // genuinely cannot achieve, and RMSDK's clear of the LOCAL activation
-        // files, which it achieves regardless. That local clear is what lets the
-        // next sign-in re-activate, and it is the entire point of Reset Account.
+        // genuinely cannot achieve, and whatever RMSDK does locally. A release
+        // that fails because Adobe cannot be reached leaves the activation on
+        // the device; Reset Account still makes the call.
         // Returning nil withheld it from the patron whose token had gone bad —
         // exactly the patron the screen exists for.
         let attempt = AdobeDeauthorization.attempt(
             licensor: ["vendor": "V", "clientToken": "no-separators-at-all"],
             userID: "user", deviceID: "device")
 
-        XCTAssertNotNil(attempt, "the local activation clear must still be attempted")
+        XCTAssertNotNil(attempt, "the deauthorize call must still be attempted")
         XCTAssertEqual(attempt?.canReleaseServerSlot, false,
                        "but the caller must be able to say the slot is lost")
     }

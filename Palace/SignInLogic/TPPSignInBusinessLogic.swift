@@ -112,6 +112,13 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// Records expected sign-in outcomes outside the error channel.
     var outcomeRecorder: any OutcomeEventRecording = FirebaseOutcomeEventRecorder()
 
+    /// Adobe activations that sign-out could not release, retried at the next
+    /// sign-in. Tests replace it with a ledger on their own defaults.
+    var adobePendingReleases: AdobePendingReleaseLedger = .standard
+
+    /// The pending-release retry the last sign-in started, if any.
+    var adobePendingReleaseRetry: Task<Void, Never>?
+
     /// Makes a business logic object with a network request executor that
     /// performs no persistent storage for caching.
     convenience init(libraryAccountID: String,
@@ -985,20 +992,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
             return false
         }
         return userAccount.hasCredentials()
-    }
-
-    /// - Returns: Whether it is possible to sign up for a new account or not.
-    @objc func registrationIsPossible() -> Bool {
-        return !isSignedIn() && loadedAccountDetails?.signUpUrl != nil
-    }
-
-    @objc func isSamlPossible() -> Bool {
-        // SAML reauth inherits the existing 15s reauth-coordinator
-        // timeout — do not wrap in additional `withTimeout`. Sync `@objc`
-        // signature is preserved; reading `loadState` does not block.
-        // On `.detailsFailed` this returns `false`, matching the legacy
-        // nil-semantic — the migration does NOT crash on `.detailsFailed`.
-        loadedAccountDetails?.auths.contains { $0.isSaml } ?? false
     }
 
     @objc func shouldShowEULALink() -> Bool {

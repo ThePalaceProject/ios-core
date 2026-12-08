@@ -255,16 +255,51 @@ class TPPDRMAuthorizingMock: NSObject, TPPDRMAuthorizing, @unchecked Sendable {
     func deauthorize(withUsername username: String!, password: String!, userID: String!, deviceID: String!, completion: (@Sendable (Bool, Error?) -> Void)!) {
         // One lock acquisition for both writes: `_awaitDeauthorizeCalledForTesting`
         // polls this flag and must never observe the count without the flag.
-        lock.withLock {
+        let result: (success: Bool, error: Error?) = lock.withLock {
             _deauthorizeWasCalled = true
             _deauthorizeCallCount += 1
+            _deauthorizeArgs.append(DeauthorizeArgs(username: username, password: password,
+                                                    userID: userID, deviceID: deviceID))
+            return _deauthorizeResult
         }
 
         if shouldDeferDeauthorize {
             deferredDeauthCompletion = completion
         } else {
-            completion(true, nil)
+            completion(result.success, result.error)
         }
+    }
+
+    /// The one activation the device holds, as the connector reports it. Nil
+    /// answers yes for every activation asked about.
+    private var _soleActivation: (userID: String, deviceID: String)?
+    var soleActivation: (userID: String, deviceID: String)? {
+        get { lock.withLock { _soleActivation } }
+        set { lock.withLock { _soleActivation = newValue } }
+    }
+
+    func isSoleActivation(userID: String, deviceID: String) -> Bool {
+        guard let sole = soleActivation else { return true }
+        return sole.userID == userID && sole.deviceID == deviceID
+    }
+
+    /// The arguments of one `deauthorize` call, so a test can tell WHICH
+    /// activation was released and with which credentials.
+    struct DeauthorizeArgs: Equatable {
+        let username: String?
+        let password: String?
+        let userID: String?
+        let deviceID: String?
+    }
+
+    private var _deauthorizeArgs: [DeauthorizeArgs] = []
+    var deauthorizeArgs: [DeauthorizeArgs] { lock.withLock { _deauthorizeArgs } }
+
+    /// What a non-deferred `deauthorize` reports. Default: released.
+    private var _deauthorizeResult: (success: Bool, error: Error?) = (true, nil)
+    var deauthorizeResult: (success: Bool, error: Error?) {
+        get { lock.withLock { _deauthorizeResult } }
+        set { lock.withLock { _deauthorizeResult = newValue } }
     }
 
     /// Fires the previously captured deauthorization completion.
@@ -285,6 +320,9 @@ class TPPDRMAuthorizingMock: NSObject, TPPDRMAuthorizing, @unchecked Sendable {
         authorizeShouldSucceed = true
         deferredDeauthCompletion = nil
         lock.withLock {
+            _deauthorizeArgs = []
+            _soleActivation = nil
+            _deauthorizeResult = (true, nil)
             _lastAuthorizeArgs = nil
             _deferredAuthCompletions = []
             _authorizeDeferralDrained = false

@@ -42,10 +42,10 @@ enum AdobeDeauthorization {
     ///   licensor whose client token cannot be split still yields an attempt,
     ///   with `canReleaseServerSlot == false`.
     ///
-    ///   `deauthorize` has two effects: it asks Adobe to release the slot, and
-    ///   RMSDK clears the local activation files regardless of the network
-    ///   result. The local clear lets the next sign-in re-activate cleanly and
-    ///   is why Reset Account calls this, so a malformed token must not skip it.
+    ///   `deauthorize` asks Adobe to release the slot, and on success RMSDK
+    ///   removes the activation from the device. When Adobe cannot be reached
+    ///   the activation stays on the device. Reset Account still calls it with
+    ///   a malformed token, so the attempt is not skipped here.
     static func attempt(licensor: [String: Any]?,
                         userID: String?,
                         deviceID: String?) -> Attempt? {
