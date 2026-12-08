@@ -410,11 +410,12 @@ RECOVERED_BY=""  # each recovery that turned a failure into a pass, for the mani
 # 'Clone 1 ...'" and "Test Case '-[B.C m]' passed (0.001 seconds).".
 # A simple command, not a function, so that $! is perl itself and the kill in
 # run_xcodebuild reaches it rather than a subshell that would leave it running.
-# Run as: STAMP_PASS=<pass> STAMP_FILE=<phases> "$PERL" -MTime::HiRes=time,sleep -e "$STAMP_FOLLOW" <log>
+# Run as: STAMP_PASS=<pass> STAMP_FILE=<phases> [STAMP_READY=<file>] "$PERL" -MTime::HiRes=time,sleep -e "$STAMP_FOLLOW" <log>
 STAMP_FOLLOW='
         $| = 1;
         my $stop = 0; $SIG{TERM} = sub { $stop = time + 5 };
         open(my $in, "<", $ARGV[0]) or die "open $ARGV[0]: $!\n";
+        if ($ENV{STAMP_READY} && open(my $r, ">", $ENV{STAMP_READY})) { close $r }
         my ($first, $last, $buf) = (undef, undef, "");
         sub stamp {
             my ($k, $t) = @_;
@@ -471,13 +472,19 @@ run_xcodebuild() {  # $1 = bundle, $2 = log, rest = xcodebuild args
         -enableCodeCoverage YES \
         "$@" > "$log" 2>&1 &
     xcb=$!
-    STAMP_PASS="$name" STAMP_FILE="$PHASES" "$PERL" -MTime::HiRes=time,sleep -e "$STAMP_FOLLOW" "$log" & follower=$!
+    rm -f "$log.ready"
+    STAMP_PASS="$name" STAMP_FILE="$PHASES" STAMP_READY="$log.ready" \
+        "$PERL" -MTime::HiRes=time,sleep -e "$STAMP_FOLLOW" "$log" & follower=$!
     wait "$xcb"
     PASS_EXIT=$?
     set -e
-    sleep 1
+    # The follower drains the log to its end on SIGTERM, but only once its
+    # handler is set; before that, SIGTERM kills it with lines unread. It
+    # writes the ready file after setting the handler (bounded wait, 5 s).
+    for _ in $(seq 50); do [ -e "$log.ready" ] && break; sleep 0.1; done
     kill "$follower" 2>/dev/null || true
     wait "$follower" 2>/dev/null || true
+    rm -f "$log.ready"
     rm -f "$CURRENT_PASS"
     mark "$name.end"
     PASS_INTERRUPTED=0
