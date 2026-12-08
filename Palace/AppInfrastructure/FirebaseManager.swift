@@ -167,27 +167,36 @@ final class FirebaseManager: @unchecked Sendable {
     /// Uses atomic flag to prevent concurrent fetches (which could trigger Firebase mutex issues).
     @discardableResult
     func fetchAndActivateRemoteConfig() async -> Bool {
-        // Atomically check and set fetching flag - if already fetching, skip
+        await Self.runExclusiveFetch(isFetching: isFetching, notificationCenter: .default) {
+            await self.performFetchAndActivate()
+        }
+    }
+
+    /// Runs `attempt` unless one is already in flight, then posts
+    /// `.remoteConfigFetchDidFinish`. A skipped call returns false and posts
+    /// nothing, so a listener never reads the end of a fetch that is still
+    /// running. Static so the rule can be tested without Firebase.
+    static func runExclusiveFetch(
+        isFetching: OSAllocatedUnfairLock<Bool>,
+        notificationCenter: NotificationCenter,
+        _ attempt: @Sendable () async -> Bool
+    ) async -> Bool {
         let alreadyFetching = isFetching.withLock { fetching -> Bool in
             if fetching { return true }
             fetching = true
             return false
         }
-
         guard !alreadyFetching else {
             Log.info(#file, "Remote config fetch already in progress, skipping")
             return false
         }
+        let result = await attempt()
+        isFetching.withLock { $0 = false }
+        notificationCenter.post(name: .remoteConfigFetchDidFinish, object: nil)
+        return result
+    }
 
-        // Declared first, so it runs after the flag reset below. Listeners
-        // treat values that are still defaults after this as final for the launch.
-        defer {
-            NotificationCenter.default.post(name: .remoteConfigFetchDidFinish, object: nil)
-        }
-        defer {
-            isFetching.withLock { $0 = false }
-        }
-
+    private func performFetchAndActivate() async -> Bool {
         do {
             // Bound the fetch so it can never hang indefinitely. Firebase's
             // `fetchAndActivate()` can stall when the network is dead/slow or

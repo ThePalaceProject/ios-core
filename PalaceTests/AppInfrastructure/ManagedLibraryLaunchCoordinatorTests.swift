@@ -33,6 +33,7 @@ final class ManagedLibraryLaunchCoordinatorTests: XCTestCase {
     private var catalogLoaded: PassthroughSubject<Void, Never>!
     private var selected: [String] = []
     private var reported: [ManagedLibraryDecision] = []
+    private var reportedWaitExpired: [Bool] = []
     private var reruns = 0
     private var libraryAppliedCalls = 0
     private var enabled = false
@@ -49,6 +50,7 @@ final class ManagedLibraryLaunchCoordinatorTests: XCTestCase {
         catalogLoaded = PassthroughSubject()
         selected = []
         reported = []
+        reportedWaitExpired = []
         reruns = 0
         libraryAppliedCalls = 0
         enabled = false
@@ -102,7 +104,10 @@ final class ManagedLibraryLaunchCoordinatorTests: XCTestCase {
             catalogLoaded: catalogLoaded.eraseToAnyPublisher(),
             notificationCenter: center,
             now: { [unowned self] in now },
-            reportDiagnostics: { [unowned self] decision, _ in reported.append(decision) }
+            reportDiagnostics: { [unowned self] decision, waitHasExpired in
+                reported.append(decision)
+                reportedWaitExpired.append(waitHasExpired)
+            }
         )
         coordinator.host = ManagedLibraryLaunchCoordinator.Host(
             rerunFirstRunFlow: { [unowned self] in reruns += 1 },
@@ -374,6 +379,111 @@ final class ManagedLibraryLaunchCoordinatorTests: XCTestCase {
         drainMainQueue()
 
         XCTAssertEqual(reruns, 1)
+    }
+
+    /// Unmanaged at launch, configured before the fetch ends, then turned on: applied then.
+    func testFetchFinished_ConfigurationArrivedAfterAnUnmanagedLaunch_FlagOn_Applies() {
+        let coordinator = makeCoordinator()
+        XCTAssertEqual(coordinator.launchStep(accountsHaveLoaded: true), .presentPicker)
+        configure()
+
+        enabled = true
+        coordinator.remoteConfigFetchDidFinish()
+
+        XCTAssertEqual(selected, [schoolId])
+        XCTAssertEqual(libraryAppliedCalls, 1)
+    }
+
+    func testFetchFinished_NoConfiguration_FlagOff_ChangesNothing() {
+        let coordinator = makeCoordinator()
+        XCTAssertEqual(coordinator.launchStep(accountsHaveLoaded: true), .presentPicker)
+
+        coordinator.remoteConfigFetchDidFinish()
+
+        XCTAssertEqual(selected, [])
+        XCTAssertEqual(reruns, 0)
+        XCTAssertEqual(libraryAppliedCalls, 0)
+    }
+
+    /// The hold expired before the fetch ended; a late "on" still applies and dismisses the picker.
+    func testFetchFinished_AfterTheFlagWaitExpired_FlagOn_AppliesAndReportsTheWaitExpired() {
+        configure()
+        let coordinator = makeCoordinator()
+        XCTAssertEqual(coordinator.launchStep(accountsHaveLoaded: true), .waitForRegistry)
+        now += ManagedLibraryPreconfigurator.registryWaitLimit
+        XCTAssertEqual(coordinator.launchStep(accountsHaveLoaded: true), .presentPicker)
+
+        enabled = true
+        coordinator.remoteConfigFetchDidFinish()
+
+        XCTAssertEqual(selected, [schoolId])
+        XCTAssertEqual(libraryAppliedCalls, 1)
+        XCTAssertEqual(reported, [.apply(uuid: schoolId)])
+        XCTAssertEqual(reportedWaitExpired, [true])
+    }
+
+    /// Turned on after the picker, library not in the registry yet: keep trying on registry changes.
+    func testFetchFinished_AfterDecidingWhileOff_LibraryMissing_RetriesOnRegistryChange() {
+        settled = true
+        configure()
+        registry.accounts = []
+        let coordinator = makeCoordinator()
+        XCTAssertEqual(coordinator.launchStep(accountsHaveLoaded: true), .presentPicker)
+
+        enabled = true
+        coordinator.remoteConfigFetchDidFinish()
+        XCTAssertEqual(selected, [])
+        registry.accounts = [makeAccount(schoolId)]
+        catalogLoaded.send(())
+
+        XCTAssertEqual(selected, [schoolId])
+        XCTAssertEqual(libraryAppliedCalls, 1)
+    }
+
+    /// A second fetch after the late apply does not run the apply path again.
+    func testFetchFinished_Twice_AfterDecidingWhileOff_AppliesAndReportsOnce() {
+        settled = true
+        configure()
+        let coordinator = makeCoordinator()
+        XCTAssertEqual(coordinator.launchStep(accountsHaveLoaded: true), .presentPicker)
+
+        enabled = true
+        coordinator.remoteConfigFetchDidFinish()
+        coordinator.remoteConfigFetchDidFinish()
+
+        XCTAssertEqual(reported, [.apply(uuid: schoolId)])
+        XCTAssertEqual(libraryAppliedCalls, 1)
+    }
+
+    // MARK: - Diagnostics
+
+    /// Silent about an unresolved library until the wait has expired, then reported as expired.
+    func testDiagnostics_LaunchStep_ReportsTheWaitAsExpiredOnlyAtTheLimit() {
+        enabled = true
+        configure()
+        registry.accounts = []
+        let coordinator = makeCoordinator()
+
+        _ = coordinator.launchStep(accountsHaveLoaded: true)
+        now += ManagedLibraryPreconfigurator.registryWaitLimit - 0.1
+        _ = coordinator.launchStep(accountsHaveLoaded: true)
+        now += 0.1
+        _ = coordinator.launchStep(accountsHaveLoaded: true)
+
+        XCTAssertEqual(reported, [.unresolved, .unresolved, .unresolved])
+        XCTAssertEqual(reportedWaitExpired, [false, false, true])
+    }
+
+    /// A configuration changed after launch is reported too.
+    func testDiagnostics_WatcherDecision_IsReported() {
+        enabled = true
+        let coordinator = makeCoordinator()
+        coordinator.start()
+
+        configure()
+        postConfigurationChange()
+
+        XCTAssertEqual(reported, [.apply(uuid: schoolId)])
     }
 
     // MARK: - Configuration watcher

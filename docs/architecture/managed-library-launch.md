@@ -29,7 +29,8 @@ The coordinator reads the flag in three values (`ManagedLibraryFlagReading`):
 has said otherwise yet: no local override, no value Remote Config delivered on
 this install (`RemoteFeatureFlags.isManagedLibraryConfigurationValueSettled`),
 and this launch's fetch has not ended. A fetch that ends, by success, error or
-timeout, posts `remoteConfigFetchDidFinish`; after it a default reads as `off`.
+timeout, posts `remoteConfigFetchDidFinish` (`FirebaseManager.runExclusiveFetch`;
+a call skipped because a fetch is in flight posts nothing); after it a default reads as `off`.
 
 The wait applies only while the flag is `unknown` **and** a configuration is
 present (`com.apple.configuration.managed` exists). An unmanaged install never
@@ -59,8 +60,17 @@ the flag at the moment it fires:
   only while the flag is on, and it reads the flag again before each apply, so
   a flag turned off mid-session applies nothing.
 - **Registry changes** (the retry armed when the wait expired with the library
-  not yet in the registry): armed only with the flag on, re-checks the flag on
-  each change, and is disarmed when the patron picks a library.
+  not yet in the registry): armed only from paths that run with the flag on,
+  re-checks the flag on each change, and is disarmed when the patron picks a
+  library.
+- **The flag turns on mid-session** (a later fetch, for example on returning to
+  the foreground): a device with a configuration not yet applied switches to
+  the configured library at once, not at the next launch.
+
+A fetch that times out may still activate later without a second post; the
+next fetch (scene activation) or the next launch then picks the value up. The
+Remote Config hold and the registry wait share one clock per configuration, so
+a slow fetch leaves the registry wait only the time that is left.
 - **Developer Apply** on the Testing screen
   (`ManagedLibraryDebugOverride.applyReport`): stores the value and applies
   nothing while the flag is off, and says so.
@@ -83,7 +93,7 @@ library to fall back on.
 
 <!-- anchors
 type: ManagedLibraryLaunchCoordinator ManagedLibraryFeatureFlag ManagedLibraryConfigurationWatcher ManagedLibraryPreconfigurator ManagedLibraryAllowlist ManagedLibraryDiagnostics ManagedLibraryDebugOverride RemoteFeatureFlags
-member: ManagedLibraryAllowlist.applied ManagedLibraryDebugOverride.applyReport ManagedLibraryPreconfigurator.registryWaitLimit RemoteFeatureFlags.isManagedLibraryConfigurationValueSettled ManagedLibraryLaunchCoordinator.launchStep ManagedLibraryLaunchCoordinator.remoteConfigFetchDidFinish
+member: FirebaseManager.runExclusiveFetch ManagedLibraryAllowlist.applied ManagedLibraryDebugOverride.applyReport ManagedLibraryPreconfigurator.registryWaitLimit RemoteFeatureFlags.isManagedLibraryConfigurationValueSettled ManagedLibraryLaunchCoordinator.launchStep ManagedLibraryLaunchCoordinator.remoteConfigFetchDidFinish
 cases: ManagedLibraryFlagReading = on off unknown
 test: ManagedLibraryLaunchCoordinatorTests ManagedLibraryFeatureFlagTests TPPAccountListDataSourceTests.testAddLibraryList_WhenRestrictionMatchesNoLibrary_ShowsTheFullList
 -->

@@ -195,6 +195,7 @@ final class ManagedLibraryLaunchCoordinator {
     /// learns the feature is on.
     func remoteConfigFetchDidFinish() {
         fetchCompleted = true
+        Log.info(#file, "Remote Config fetch finished; managed library flag reads \(flagReading).")
         guard flagReading == .on else {
             // Off for good: stop holding the picker.
             if phase == .waitingForFlag { host?.rerunFirstRunFlow() }
@@ -251,9 +252,9 @@ final class ManagedLibraryLaunchCoordinator {
     }
 
     /// Re-applies on each registry change until the configured library is
-    /// found. Armed only for a pending configuration with the flag on.
+    /// found. Both callers run only with the flag on; the retry re-checks it.
     private func armRegistryRetry() {
-        guard registryRetry == nil, flagReading == .on else { return }
+        guard registryRetry == nil else { return }
         registryRetry = catalogLoaded.sink { [weak self] in
             MainActor.assumeIsolated { self?.registryDidChange() }
         }

@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import os
 @testable import Palace
 
 @MainActor
@@ -175,6 +176,49 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     /// caller (dead network in production / unconfigured Firebase in tests).
     /// A regression that removed the timeout race would let this run for the
     /// full inner 10s "hang" (or forever), so the elapsed-time assertion fails.
+    // MARK: - End of a fetch
+
+    /// The launch path learns the flag from this post, so a real attempt must post exactly once.
+    func testRunExclusiveFetch_AfterARealAttempt_PostsFetchDidFinishOnce() async {
+        let center = NotificationCenter()
+        let posts = PostCounter(center: center)
+        let lock = OSAllocatedUnfairLock(initialState: false)
+
+        let result = await FirebaseManager.runExclusiveFetch(isFetching: lock, notificationCenter: center) { true }
+
+        XCTAssertTrue(result)
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertFalse(lock.withLock { $0 }, "the in-flight mark is cleared for the next fetch")
+    }
+
+    /// A call skipped while another fetch runs must not announce an end that has not happened.
+    func testRunExclusiveFetch_WhileAFetchIsInFlight_SkipsAndPostsNothing() async {
+        let center = NotificationCenter()
+        let posts = PostCounter(center: center)
+        let lock = OSAllocatedUnfairLock(initialState: true)
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+
+        let result = await FirebaseManager.runExclusiveFetch(isFetching: lock, notificationCenter: center) {
+            attempts.withLock { $0 += 1 }
+            return true
+        }
+
+        XCTAssertFalse(result)
+        XCTAssertEqual(attempts.withLock { $0 }, 0)
+        XCTAssertEqual(posts.count, 0)
+    }
+
+    /// Posts arrive synchronously on the posting thread, so no lock is needed.
+    private final class PostCounter: @unchecked Sendable {
+        private(set) var count = 0
+        private var token: NSObjectProtocol?
+        init(center: NotificationCenter) {
+            token = center.addObserver(forName: .remoteConfigFetchDidFinish, object: nil, queue: nil) { [weak self] _ in
+                self?.count += 1
+            }
+        }
+    }
+
     func testWithTimeout_boundsAHangingOperation() async {
         let start = Date()
         do {
