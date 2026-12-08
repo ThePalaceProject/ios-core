@@ -209,6 +209,43 @@ def test_checked_in_baseline_is_well_formed():
         assert rule.get("reason"), f"rule without a reason: {rule}"
 
 
+def _checked_in_baseline_for(screen: str, size: str) -> dict:
+    data = json.loads(_BASELINE.read_text())
+    data["expected"] = [{"screen": screen, "textSize": size}]
+    data["findings"] = [f for f in data["findings"] if (f["screen"], f["textSize"]) == (screen, size)]
+    return data
+
+
+def _book_detail_contrast(label: str) -> dict:
+    return {"type": "contrast", "description": "Contrast failed", "identifier": "", "label": label,
+            "elementType": "staticText"}
+
+
+def test_information_rows_behind_the_tab_bar_are_volatile_on_book_detail(tmp_path):
+    # Every INFORMATION row the default book detail audit reads behind the tab bar, FORMAT included.
+    back = {"type": "dynamicType", "description": "Dynamic Type font sizes are partially unsupported",
+            "identifier": "", "label": "Back", "elementType": "staticText"}
+    rows = [_book_detail_contrast(label) for label in
+            ("FORMAT", "ePub", "LANGUAGE", "English", "PUBLISHED", "January 1, 2026")]
+    rec = record(screen="book_detail", passes=[[back, *rows]] * 3, iosVersion="26.5", device="iPhone18,1")
+
+    r = run(tmp_path, [rec], _checked_in_baseline_for("book_detail", "default"))
+
+    assert r.returncode == 0, r.stdout
+    assert "new finding:" not in r.stdout
+    assert "contrast on staticText 'FORMAT'" in r.stdout
+
+
+def test_contrast_on_a_book_detail_label_outside_the_information_rows_is_new(tmp_path):
+    rec = record(screen="book_detail", passes=[[_book_detail_contrast("Borrow")]] * 3,
+                 iosVersion="26.5", device="iPhone18,1")
+
+    r = run(tmp_path, [rec], _checked_in_baseline_for("book_detail", "default"))
+
+    assert r.returncode == 1, r.stdout
+    assert "new finding: book_detail (default text): contrast on staticText 'Borrow'" in r.stdout
+
+
 BOTH_SETTINGS = [{"screen": "settings", "textSize": "default"}, {"screen": "settings", "textSize": "largest"}]
 
 
