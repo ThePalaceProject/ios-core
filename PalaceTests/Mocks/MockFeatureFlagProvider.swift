@@ -21,7 +21,6 @@ final class MockFeatureFlagProvider: FeatureFlagProviding, @unchecked Sendable {
     @MockFlagLocked var isTriageBotTicketSubmissionEnabled = false
     @MockFlagLocked var isTriageBotAIFallbackEnabled = false
     @MockFlagLocked var isInAppPlaybackNavEnabled = false
-    @MockFlagLocked var isContinuationCardsEnabled = false
     @MockFlagLocked var isSideLoadingEnabled = false
     @MockFlagLocked var isAppRatingPromptEnabled = false
     @MockFlagLocked var isAppRatingForceEligible = false

@@ -16,7 +16,6 @@ import PalaceBookModel
 /// Protocol seam for tests. Production call sites continue to use
 /// `DeviceSpecificErrorMonitor.shared`.
 protocol DeviceSpecificErrorMonitoring {
-    func initialize() async
     func getDeviceID() -> String
     func isEnhancedLoggingEnabled() -> Bool
     func logError(_ error: Error, context: String, metadata: [String: Any])
@@ -30,16 +29,12 @@ protocol DeviceSpecificErrorMonitoring {
 ///
 /// NOTE: This class delegates all Firebase RemoteConfig access to FirebaseManager
 /// to prevent race conditions that cause the "recursive_mutex lock failed" crash.
-// `@unchecked Sendable`: the only mutable stored state (`isInitialized`) is
-// guarded by `lock` (NSLock); `firebaseManagerProvider` is an immutable `let`
-// resolved once and Firebase access is delegated to the thread-safe
+// `@unchecked Sendable`: the only stored property, `firebaseManagerProvider`,
+// is an immutable `let`, and Firebase access is delegated to the thread-safe
 // FirebaseManager facade. Safe to share the `.shared` singleton across
 // isolation domains.
 final class DeviceSpecificErrorMonitor: DeviceSpecificErrorMonitoring, @unchecked Sendable {
     static let shared = DeviceSpecificErrorMonitor()
-
-    private var isInitialized = false
-    private let lock = NSLock()
 
     /// Lazy provider for the Firebase facade. We MUST NOT touch
     /// `FirebaseManager.shared` at construction time — that would force
@@ -59,34 +54,9 @@ final class DeviceSpecificErrorMonitor: DeviceSpecificErrorMonitoring, @unchecke
     /// accessor) work unchanged AND singleton-eager-init paths
     /// (AppContainer.production() → MyBooksDownloadCenter) do not force
     /// Firebase initialization before AppDelegate has had a chance to
-    /// call `FirebaseApp.configure()`. Tests construct fresh instances
-    /// to escape cross-test state pollution (`isInitialized` flag).
+    /// call `FirebaseApp.configure()`.
     internal init(firebaseManagerProvider: @escaping () -> FirebaseManager = { FirebaseManager.shared }) {
         self.firebaseManagerProvider = firebaseManagerProvider
-    }
-
-    // MARK: - Initialization
-
-    /// Initializes the error monitor by fetching remote config.
-    /// This should only be called once during app startup.
-    func initialize() async {
-        // Swift 6: NSLock.lock()/unlock() are unavailable from async contexts.
-        // Use the async-safe scoped `withLock` — the guarded region is the
-        // check-and-set of `isInitialized`; the returned Bool carries the prior
-        // value out so the once-only guard below runs outside the lock.
-        let alreadyInitialized = lock.withLock { () -> Bool in
-            let wasInitialized = isInitialized
-            if !wasInitialized {
-                isInitialized = true
-            }
-            return wasInitialized
-        }
-
-        guard !alreadyInitialized else { return }
-
-        // Delegate to FirebaseManager for thread-safe remote config access
-        await firebaseManager.fetchAndActivateRemoteConfig()
-        Log.info(#file, "✅ Device-specific error monitor initialized")
     }
 
     // MARK: - Device ID

@@ -794,8 +794,8 @@ struct AppContainer: @unchecked Sendable {
         // `AppContainer.production()` lazily, on first use, so construction here
         // does not re-enter the lock and a test rebuild can't capture a stale graph.
         // Composition root — the one legitimate binding site for the seam.
-        // `.shared` keeps the process-singleton identity (one lastFetchTime,
-        // one `.standard`-backed override store, the same instance CarPlay's
+        // `.shared` keeps the process-singleton identity (one
+        // `.standard`-backed override store, the same instance CarPlay's
         // cached-read path warms). Constructing a second instance here would
         // fork the CarPlay UserDefaults cache writer.
         let featureFlags: FeatureFlagProviding = RemoteFeatureFlags.shared

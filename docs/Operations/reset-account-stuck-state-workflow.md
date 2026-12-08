@@ -1,10 +1,14 @@
+---
+purpose: Support steps for a patron whose app stays stuck after sign-out and reinstall, using the reset actions in Settings → Advanced.
+read_when: A HelpSpot ticket shows a device-bound loading failure, or you change the reset actions or their log lines.
+related: [firebase-enhanced-error-logging.md]
+---
+
 # Reset Library Account — Support Workflow
 
 **Purpose:** Help patrons whose Palace app has gotten into a stuck state that sign-out + uninstall + reinstall does NOT fix.
 
-**Ships in:** Palace iOS **3.1.0** and later. **Not** available in 3.0.3 or earlier — patron must update first.
-
-**Gated by:** Firebase Remote Config (off by default). Support enables it per-device on demand.
+**Where:** **Settings → Advanced → Data & Reset**, visible to every patron. No Firebase or Remote Config step is needed: the earlier per-device `reset_account_enabled_device_<id>` parameter is retired and the app no longer reads it.
 
 ---
 
@@ -20,62 +24,48 @@ Look for any of these patterns in a ticket:
 
 Reference reports: HelpSpot 17716 (the original case this feature was built for), 17929, 17964, 17981.
 
-If the symptom is **"can borrow but can't READ an EPUB"** (audio works, ebook spins forever) that's a different bug (PP-3649, Adobe DRM device activation). Reset Account does deauthorize Adobe DRM as part of the cleanup, which can incidentally help — but the underlying fix lives elsewhere.
+If the symptom is **"can borrow but can't READ an EPUB"** (audio works, ebook spins forever) that's a different bug (PP-3649, Adobe DRM device activation). Full Reset deauthorizes Adobe DRM as part of the cleanup, which can incidentally help — but the underlying fix lives elsewhere.
 
 ---
 
 ## Workflow
 
-### Step 1 — Confirm the patron is on Palace 3.1.0 or later
+### Step 1 — Check the patron can see the reset
 
-Ask the patron to check **Settings → bottom of the screen → "Palace x.y.z (build n)"**.
+Ask the patron to open **Settings → Advanced**. They should see a **Data & Reset** section with **Reset This Library** and **Full Reset (All Libraries)**. If Settings has no **Advanced** row, ask them to update Palace from the App Store first.
 
-- 3.1.0+ → continue to Step 2.
-- 3.0.3 or earlier → ask them to update from the App Store first. Reset Account does not exist on those versions.
-
-### Step 2 — Get the patron's Device ID
-
-Send the patron this:
-
-> Open the Palace app, then go to **Settings → Developer Settings → Send Error Logs**. You'll see a Device ID at the top of the screen — it looks like `12345678-90AB-CDEF-1234-567890ABCDEF`. Tap **Copy Device ID** and paste it into a reply to this email.
-
-If the patron doesn't see "Developer Settings": ask them to go to **Settings**, scroll to the bottom, and **long-press on the Palace version label** (e.g. *"Palace 3.1.0 (479)"*) until Developer Settings appears.
-
-### Step 3 — Enable the Reset button for that device in Firebase Remote Config
-
-1. Sign in to **Firebase Console → palace-iOS project → Remote Config**.
-2. Click **Add parameter** (or **Add condition** if reusing).
-3. Fill in:
-
-| Field | Value |
-|---|---|
-| **Parameter name** | `reset_account_enabled_device_<sanitizedDeviceID>` |
-| **Data type** | Boolean |
-| **Default value** | `true` |
-| **Description** | `Reset Account enabled for HelpSpot ticket #<NNNNN>` |
-
-**Sanitized Device ID =** the Device ID with **all dashes removed**.
-
-Example: device ID `12345678-90AB-CDEF-1234-567890ABCDEF` →
-parameter name `reset_account_enabled_device_1234567890ABCDEF1234567890ABCDEF`.
-
-4. Click **Publish changes**. Propagation takes **up to 1 hour**, often <5 minutes.
-
-### Step 4 — Walk the patron through the Reset
+### Step 2 — Start with Reset This Library
 
 Send the patron this:
 
 > 1. **Make sure you're connected to Wi-Fi** (cellular works too, but Wi-Fi is more reliable).
 > 2. Open the Palace app and **force-quit it** (swipe up from the bottom and flick the Palace card away), then re-open it.
-> 3. Go to **Settings → Accounts → tap your library name**.
-> 4. Scroll to the bottom. You should see a red **Reset This Library Account** button. *If you don't see the button, please let us know — we'll double-check our setup.*
-> 5. Tap it and confirm. The app will sign you out and return to the library selection screen. This takes about 5–10 seconds.
-> 6. Sign back in with your library card and PIN.
-> 7. **Try the audiobook again** that was failing.
+> 3. Make sure the library with the problem is the one selected.
+> 4. Go to **Settings → Advanced** and tap **Reset This Library**, then **Reset Library** to confirm.
+> 5. Sign back in with your library card and PIN.
+> 6. **Try the book again** that was failing.
 
-### Step 5 — Verify the Reset ran end-to-end
+Reset This Library signs out of the selected library and deletes its downloads, its local bookmarks and its saved sign-in on this device. Other libraries are not touched, and it does not deauthorize Adobe DRM.
 
-If the patron is comfortable sending a sysdiagnose (or you have other diagnostic access), look for these log lines:
+### Step 3 — If that did not help, Full Reset
+
+Ask the patron to go to **Settings → Advanced**, tap **Full Reset (All Libraries)** and confirm with **Full Reset**. This signs out of every library on the device, deauthorizes Adobe DRM (it re-activates on the next protected ebook) and clears the app's web data. Then they sign in again and retry the book.
+
+### Step 4 — Verify the reset ran end-to-end
+
+If the patron can send a sysdiagnose (or you have other diagnostic access), look for these log lines.
+
+Reset This Library:
+
+```
+[RESET_ACCOUNT scoped] start — libraryAccountID=<uuid>
+[RESET_ACCOUNT scoped] step 1 ok — FCM token DELETE dispatched; hasUpdatedToken cleared
+[RESET_ACCOUNT scoped] step 2 ok — downloads + registry reset for <uuid>
+[RESET_ACCOUNT scoped] step 3 ok — userAccount.removeAll, selectedIDP=nil, samlHelper.clearState (DRM deauth intentionally skipped)
+[RESET_ACCOUNT scoped] complete — <n> host(s) cleared; other libraries untouched
+```
+
+Full Reset:
 
 ```
 [RESET_ACCOUNT] start — libraryAccountID=<uuid>
@@ -83,34 +73,30 @@ If the patron is comfortable sending a sysdiagnose (or you have other diagnostic
 [RESET_ACCOUNT] step 2 ok — bookDownloadsCenter + bookRegistry reset for <uuid>
 [RESET_ACCOUNT] step 2.5 — dispatching DRM deauthorize (fire-and-forget)
 [RESET_ACCOUNT] step 3 ok — userAccount.removeAll, selectedIDP=nil, samlHelper.clearState
-[RESET_ACCOUNT] step 4 ok — networkExecutor cache + URLCache cleared
+[RESET_ACCOUNT] step 4 ok — networkExecutor cache cleared
 [RESET_ACCOUNT] step 5 ok — nextOIDCSessionEphemeral flag set
 [RESET_ACCOUNT] step 6 ok — WKWebsiteDataStore wiped (all types, since epoch)
 [RESET_ACCOUNT] complete — patron should be returned to sign-in flow
 ```
 
-All seven steps should appear. A "step X skipped" line for step 1 or 2.5 is OK — it just means there's no Account row or no Adobe DRM activation to clear.
+A "step 1 skipped" or "step 2.5 skipped" line is fine: there was no account row or no Adobe activation to clear.
 
-### Step 6 — If the Reset DID fix the patron
+### Step 5 — If the reset fixed it
 
-1. Reply to the patron confirming the issue is resolved.
-2. **Disable the per-device flag in Firebase Remote Config** (delete the parameter or set value to `false`, then Publish). Leaves the Reset button hidden again on that device.
-3. Tag the HelpSpot ticket with `reset-account-fixed` and note the Device ID + ticket number in the Firebase parameter description before disabling, so we can track effectiveness.
+Reply to the patron confirming the issue is resolved, and tag the HelpSpot ticket with `reset-account-fixed`. There is nothing to turn off afterwards.
 
-### Step 7 — If the Reset did NOT fix the patron
+### Step 6 — If the reset did NOT fix it
 
 This is still valuable signal. It means the failure is **below the local-state layer** — it's not URLCache, not Keychain, not bookRegistry. Likely culprits:
 
 - **CM-side state corruption** (device-token rows, license fulfillment cache). Ask the CM team to inspect the patron's account.
-- **iCloud-restored bad state.** If the patron has iCloud Backup enabled and the bad state is in the backup, every reset gets clobbered by the next iCloud restore. Workaround: ask the patron to temporarily disable iCloud Backup for Palace (**Settings → [name] → iCloud → Manage Account Storage → Backups → [device] → Palace** → toggle off), do another Reset, then re-enable iCloud after the next successful checkout.
+- **iCloud-restored bad state.** If the patron has iCloud Backup enabled and the bad state is in the backup, every reset gets clobbered by the next iCloud restore. Workaround: ask the patron to temporarily disable iCloud Backup for Palace (**Settings → [name] → iCloud → Manage Account Storage → Backups → [device] → Palace** → toggle off), do another reset, then re-enable iCloud after the next successful checkout.
 - **IdP-side session** (SAML/OIDC libraries only). The library's identity provider still has the patron's session active. For Open Athens / SAML libraries, the patron may need to clear cookies in Safari too: **Settings → Safari → Clear History and Website Data**.
-- **A real client bug we haven't yet identified.** Escalate to iOS engineering with the patron's Device ID, the failing book IDs, and a sysdiagnose if available.
-
-Leave the `reset_account_enabled_device_<id>` flag ON for now if you escalate to engineering — they may ask the patron to retry after they ship a diagnostic build.
+- **A real client bug we haven't yet identified.** Escalate to iOS engineering with the patron's Device ID (**Settings → Advanced → Send Error Logs → Copy Device ID**), the failing book IDs, and a sysdiagnose if available.
 
 ---
 
-## What the patron loses when they Reset
+## What the patron loses when they reset
 
 Be transparent about this when you describe the step:
 
@@ -118,12 +104,12 @@ Be transparent about this when you describe the step:
 - Sign-in (will need to re-enter library card + PIN)
 - Downloaded book files (re-download from My Books after sign-in)
 - Local reading positions / bookmarks **for any book that hasn't synced to the server yet** (server-synced positions come back on sign-in)
-- Adobe DRM device activation (re-activates automatically on next protected ebook open)
+- Full Reset only: the Adobe DRM device activation (re-activates automatically on next protected ebook open) and the web sign-in data of every library
 
 **Not affected:**
 - The patron's library checkouts / holds (those live on the server)
 - Server-synced bookmarks and reading positions
-- Other libraries the patron has added (Reset only touches the one selected library)
+- With Reset This Library: other libraries the patron has added
 - The patron's account at the library itself
 
 ---
@@ -136,24 +122,22 @@ Adapt as needed:
 >
 > Thank you for the detailed report and screenshots — they were very helpful.
 >
-> We have a recovery tool for situations like this that we can enable specifically for your device. To set it up I need one piece of information from you:
+> Palace has a recovery step for situations like this. It clears the local data for your library on this device without affecting your checkouts or holds on the library's side.
 >
-> Open the Palace app, then go to **Settings → Developer Settings → Send Error Logs**. You'll see a Device ID near the top — it looks like `12345678-90AB-CDEF-1234-567890ABCDEF`. Tap **Copy Device ID** and paste it into a reply to this email.
+> 1. Open Palace and go to **Settings → Advanced**.
+> 2. Make sure the library with the problem is selected, then tap **Reset This Library** and confirm.
+> 3. Sign back in with your library card and PIN, and try the book again.
 >
-> If you don't see "Developer Settings" at first, go to Settings, scroll to the bottom, and long-press the Palace version label (e.g. *"Palace 3.1.0 (479)"*) until the option appears.
->
-> Once I have that Device ID I'll send you the next step — a one-time "Reset This Library Account" button that will appear in your app within an hour. It clears the local cache that we believe is causing the loading failures, without affecting your checkouts on the server side.
->
-> If you're still on Palace 3.0.3, please update from the App Store first — this tool ships in version 3.1.0.
+> If you don't see **Advanced** in Settings, please update Palace from the App Store first. Let me know how it goes.
 >
 > Best,
-> <Courtney>
+> <your name>
 
 ---
 
-## What Reset Account actually clears (technical detail for escalation)
+## What Full Reset actually clears (technical detail for escalation)
 
-For reference when escalating to engineering — full implementation in `Palace/SignInLogic/TPPSignInBusinessLogic+ForceReset.swift`:
+For reference when escalating to engineering — implementation in `TPPSignInBusinessLogic.performForceReset` (Reset This Library is `performScopedReset`):
 
 1. FCM device token DELETE on the Circulation Manager (best-effort, never gates)
 2. `bookDownloadsCenter` + `bookRegistry` state for the selected library
@@ -173,24 +157,16 @@ What it does **not** touch:
 
 ## Quick reference
 
-**Enable Reset for a device:**
-
-```
-Firebase Console → Remote Config → Add parameter
-Name:  reset_account_enabled_device_<sanitizedDeviceID>
-Value: true
-Publish
-```
-
-**Disable when done:**
-
-```
-Firebase Console → Remote Config → find parameter → delete (or set false)
-Publish
-```
+**Where:** Settings → Advanced → Data & Reset → **Reset This Library** (first) or **Full Reset (All Libraries)**.
 
 **Confirm in logs (sysdiagnose):**
 
 ```
 grep "RESET_ACCOUNT" <sysdiagnose path>
 ```
+
+<!-- anchors
+type: AppAdvancedSettingsView DeveloperSettingsViewModel TPPSignInBusinessLogic
+member: TPPSignInBusinessLogic.performForceReset TPPSignInBusinessLogic.performScopedReset
+member: DeveloperSettingsViewModel.confirmResetThisLibrary DeveloperSettingsViewModel.confirmFullReset
+-->
