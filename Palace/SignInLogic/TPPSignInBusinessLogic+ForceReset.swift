@@ -193,15 +193,16 @@ extension TPPSignInBusinessLogic {
     }
 
     /// Best-effort Adobe DRM device deauthorize. Mirrors the licensor-parsing
-    /// + deauthorize call from `TPPSignInBusinessLogic+SignOut.swift:337-396`,
+    /// + deauthorize call from sign-out's `deauthorizeDevice()`,
     /// but fire-and-forget — Reset Account explicitly does NOT gate downstream
     /// cleanup on the deauth callback (the callback may never fire if Adobe's
     /// deauth endpoint is the thing that's broken). A successful release also
     /// removes the activation from the device; that's what enables a
     /// clean re-activation on the next sign-in.
     ///
-    /// Skipped (with log) when there's no DRM authorizer (e.g. -noDRM build)
-    /// or no licensor (e.g. patron never activated). In those cases there's
+    /// Skipped (with log) when there's no DRM authorizer (e.g. -noDRM build),
+    /// no recorded activation identifiers, or no licensor (e.g. patron never
+    /// activated). In those cases there's
     /// no Adobe state to clear and the rest of Reset proceeds unchanged.
     private func deauthorizeDeviceForReset() {
         guard let drmAuthorizer = drmAuthorizer else {
@@ -209,9 +210,13 @@ extension TPPSignInBusinessLogic {
             return
         }
         let licensor = userAccount.licensor
+        guard let userID = userAccount.userID, let deviceID = userAccount.deviceID else {
+            Log.info(#file, "[RESET_ACCOUNT] step 2.5 skipped — no Adobe activation is recorded for this account")
+            return
+        }
         guard let attempt = AdobeDeauthorization.attempt(licensor: licensor,
-                                                         userID: userAccount.userID,
-                                                         deviceID: userAccount.deviceID) else {
+                                                         userID: userID,
+                                                         deviceID: deviceID) else {
             Log.info(#file, "[RESET_ACCOUNT] step 2.5 skipped — no licensor on userAccount (patron never activated)")
             return
         }

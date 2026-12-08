@@ -236,6 +236,50 @@ final class ScopedResetTests: XCTestCase {
 
         XCTAssertTrue(completed)
     }
+
+    // MARK: - Full reset releases only a recorded activation
+
+    private func forceReset(userID: String?, deviceID: String?) async -> TPPDRMAuthorizingMock {
+        let provider = TPPLibraryAccountMock()
+        let account = TPPUserAccountMock()
+        account.setLicensor(["vendor": "V", "clientToken": "PALACE|123|patron-1|sig"])
+        if let userID { account.setUserID(userID) }
+        if let deviceID { account.setDeviceID(deviceID) }
+        provider.userAccountResolver = { (_: String) in account }
+        let drm = TPPDRMAuthorizingMock()
+
+        let sut = TPPSignInBusinessLogic(
+            libraryAccountID: "",
+            libraryAccountsProvider: provider,
+            urlSettingsProvider: TPPURLSettingsProviderMock(),
+            bookRegistry: TPPBookRegistryMock(),
+            bookDownloadsCenter: TPPMyBooksDownloadsCenterMock(),
+            userAccountProvider: TPPUserAccountProviderMock.self,
+            networkExecutor: TPPRequestExecutorMock(),
+            uiDelegate: nil,
+            drmAuthorizer: drm,
+            appNetwork: SignInAppNetworkSpy(),
+            websiteDataClearing: WebsiteDataClearingSpy(completesImmediately: true)
+        )
+
+        await withCheckedContinuation { done in sut.performForceReset { done.resume() } }
+        return drm
+    }
+
+    func testPerformForceReset_WithRecordedActivation_ReleasesThatActivation() async {
+        let drm = await forceReset(userID: "adobe-user", deviceID: "adobe-device")
+
+        XCTAssertEqual(drm.deauthorizeArgs.map(\.userID), ["adobe-user"])
+        XCTAssertEqual(drm.deauthorizeArgs.map(\.deviceID), ["adobe-device"])
+    }
+
+    /// The connector releases nothing without both identifiers and reports
+    /// failure, so the reset does not make the call.
+    func testPerformForceReset_WithoutADeviceID_DoesNotAskAdobeToRelease() async {
+        let drm = await forceReset(userID: "adobe-user", deviceID: nil)
+
+        XCTAssertEqual(drm.deauthorizeCallCount, 0)
+    }
 }
 
 /// Records web-data wipes. When `completesImmediately` is false it holds each

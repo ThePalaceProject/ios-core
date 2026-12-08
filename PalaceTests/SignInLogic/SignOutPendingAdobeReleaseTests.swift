@@ -144,14 +144,29 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, expectedRecord)
     }
 
-    func testSignOut_NeverActivated_RecordsNothingEvenWhenTheReleaseFails() async {
+    /// The connector releases only an activation it can match by both
+    /// identifiers, so without them a call could only report a release that
+    /// did not happen.
+    func testSignOut_NeverActivated_DoesNotAskAdobeToRelease() async {
         seedSignedInWithActivation(activated: false)
-        drmAuthorizer.deauthorizeResult = (false, nil)
 
         await businessLogic.performLogOut()
         await awaitSignOutFinished()
 
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
         XCTAssertEqual(ledger.records, [])
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials(), "sign-out still completes")
+    }
+
+    func testSignOut_OnlyTheUserIDIsStored_DoesNotAskAdobeToRelease() async {
+        seedSignedInWithActivation(activated: false)
+        (businessLogic.userAccount as! TPPUserAccountMock).setUserID(adobeUserID)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+        XCTAssertEqual(ledger.records, [], "an activation without its device ID cannot be retried")
     }
 
     func testSignOut_NoAnswerBeforeTheTimeout_RecordsTheActivation() async {
