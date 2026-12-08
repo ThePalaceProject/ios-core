@@ -339,13 +339,14 @@ extension ManagedLibraryPreconfigurator {
     /// up in the registry before falling back to the picker.
     ///
     /// The wait exists because the registry the app hydrates on cold first
-    /// launch is `bundled_registry.json`, a BUILD-TIME cut — the 2026-07-13
-    /// snapshot shipping today holds 1,142 libraries and contains none of the
-    /// partner's three, whose registry entries postdate it. So on the one launch
-    /// that matters, resolving the configured identifier against the loaded set
-    /// fails, and the network crawl that would resolve it lands seconds later.
-    /// Showing the picker in that window would defeat the whole feature while
-    /// looking, from a log, like the configuration was wrong.
+    /// launch is `bundled_registry.json`, a build-time cut (1,142 libraries,
+    /// last regenerated in May 2026, #992). A library added to the registry
+    /// after the cut is not in it, so on a cold first launch resolving its
+    /// identifier against the loaded set fails until the network crawl lands,
+    /// seconds later. Showing the picker in that window would defeat the
+    /// feature while looking, from a log, like the configuration was wrong.
+    /// The same limit bounds the hold for the first Remote Config fetch
+    /// (`ManagedLibraryLaunchCoordinator`).
     ///
     /// The wait is bounded because a genuinely bad identifier must still end in
     /// an app the student can use. Fifteen seconds is long enough for the

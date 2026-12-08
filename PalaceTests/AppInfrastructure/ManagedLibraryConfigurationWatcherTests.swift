@@ -41,6 +41,7 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
     private var defaults: UserDefaults!
     private var registry: WatcherRegistryStub!
     private var selected: [String] = []
+    private var featureEnabled = true
 
     override func setUp() {
         super.setUp()
@@ -48,6 +49,7 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
         defaults = UserDefaults(suiteName: suiteName)
         registry = WatcherRegistryStub()
         selected = []
+        featureEnabled = true
     }
 
     override func tearDown() {
@@ -86,6 +88,7 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
         return ManagedLibraryConfigurationWatcher(
             defaults: defaults,
             preconfigurator: preconfigurator,
+            isFeatureEnabled: { [unowned self] in featureEnabled },
             notificationCenter: center
         )
     }
@@ -108,6 +111,37 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
         XCTAssertNil(ManagedAppConfiguration.libraryPreconfiguration(defaults: defaults))
 
         setConfiguration(lower)
+        var decisions: [ManagedLibraryDecision] = []
+        watcher.reevaluate { decisions.append($0) }
+
+        XCTAssertEqual(decisions, [.apply(uuid: lower)])
+        XCTAssertEqual(selected, [lower])
+    }
+
+    /// The apply runs inside the watcher, so the flag must be checked there:
+    /// with it off, a new configuration selects nothing and reports nothing.
+    func testConfigurationChange_WhileTheFeatureIsOff_SelectsNothing() {
+        registry.accounts = [account(lower)]
+        let watcher = makeWatcher()
+        featureEnabled = false
+
+        setConfiguration(lower)
+        var decisions: [ManagedLibraryDecision] = []
+        watcher.reevaluate { decisions.append($0) }
+
+        XCTAssertEqual(decisions, [])
+        XCTAssertEqual(selected, [])
+    }
+
+    /// A change seen while off is still a change once the feature is back on.
+    func testConfigurationChangedWhileOff_IsAppliedOnceTheFeatureIsOn() {
+        registry.accounts = [account(lower)]
+        let watcher = makeWatcher()
+        featureEnabled = false
+        setConfiguration(lower)
+        watcher.reevaluate { _ in }
+
+        featureEnabled = true
         var decisions: [ManagedLibraryDecision] = []
         watcher.reevaluate { decisions.append($0) }
 
@@ -301,7 +335,8 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
             )
         )
         let watcher = ManagedLibraryConfigurationWatcher(
-            defaults: defaults, preconfigurator: preconfigurator, notificationCenter: center
+            defaults: defaults, preconfigurator: preconfigurator, isFeatureEnabled: { true },
+            notificationCenter: center
         )
         var decisionCount = 0
         watcher.start { _ in decisionCount += 1 }
@@ -331,7 +366,8 @@ final class ManagedLibraryConfigurationWatcherTests: XCTestCase {
             )
         )
         let watcher = ManagedLibraryConfigurationWatcher(
-            defaults: defaults, preconfigurator: preconfigurator, notificationCenter: center
+            defaults: defaults, preconfigurator: preconfigurator, isFeatureEnabled: { true },
+            notificationCenter: center
         )
         watcher.start { _ in XCTFail("watch was stopped") }
         watcher.stop()

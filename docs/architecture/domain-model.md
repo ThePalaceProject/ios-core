@@ -21,6 +21,7 @@ breaks one.
 | Library details | What the library's authentication document says: sign-in methods, loans URL, features. | `AccountDetails`, loaded through `Account.LoadState`. | "auth document". |
 | Patron | The person using the app. | Their sign-in at one library is a `TPPUserAccount`, from `AccountsManager.userAccount(for:)`. | "user" in code (`TPPUserAccount`). |
 | Credentials | Barcode and PIN, a bearer token, or SAML cookies. | Stored per library by `TPPUserAccount`, in the keychain. A typed barcode and PIN reach sign-in through `AccountDetailViewModel`'s credentials provider, which drops leading and trailing whitespace; inner spaces are kept. | The sign-in fields use the library's own labels (`patronIDLabel`, `pinLabel`), or "Barcode or Username" and "PIN" when it sends none. |
+| Managed configuration | Settings a school's MDM pushes to the app, which can name the library to start with and restrict the list to configured libraries. | `ManagedAppConfiguration`, read from the `com.apple.configuration.managed` defaults key; applied by `ManagedLibraryPreconfigurator`. | "MDM configuration", "AppConfig". |
 | Sign-in method | How a library authenticates. | `AuthMethodType`. | "auth type", "IdP" for SAML. |
 | Book | One title from a catalog feed. | `TPPBook`. | "entry", "publication". |
 | Shelf | The books a patron has on loan or on hold at one library. | `TPPBookRegistry`; one `TPPBookRegistryRecord` per book. | "registry", "My Books". |
@@ -130,6 +131,17 @@ stateDiagram-v2
     detailsLoaded --> detailsEvicted : patron switched library (from any state)
     detailsEvicted --> detailsLoading : library current again
 ```
+
+### Managed library pre-selection
+
+A school's MDM can name the library a device starts with. With the
+`managed_library_configuration_enabled` flag on, `ManagedLibraryLaunchCoordinator`
+selects it instead of showing the first-run picker, once per configuration
+fingerprint. The flag reads `ManagedLibraryFlagReading` `on`, `off` or
+`unknown`; a configured fresh install holds the picker while the flag is
+`unknown`, up to `ManagedLibraryPreconfigurator.registryWaitLimit`. States and
+events: [managed-library-launch.md](./managed-library-launch.md). Pinned by
+`ManagedLibraryLaunchCoordinatorTests`.
 
 ### Patron sign-in state
 
@@ -383,4 +395,7 @@ test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTabl
 test: BorrowSheetFocusSequencerTests
 type: BorrowSheetFocusSequencer.Phase
 cases: BorrowSheetFocusSequencer.Phase = notShown waitingForBook waitingForAnnouncements finished
+type: ManagedLibraryLaunchCoordinator ManagedLibraryPreconfigurator
+cases: ManagedLibraryFlagReading = on off unknown
+test: ManagedLibraryLaunchCoordinatorTests
 -->

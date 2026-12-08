@@ -344,15 +344,34 @@ class TPPAccountListDataSourceTests: XCTestCase {
     XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School", "Other Public Library"])
   }
 
-  func testLoadData_WhenRestrictionOnAndNoConfiguredLibraryInRegistry_ShowsNoLibraries() {
+  /// An empty first-run picker cannot be closed, so a restriction with no
+  /// match in the registry is lifted rather than leaving the list empty.
+  func testLoadData_WhenRestrictionOnAndNoConfiguredLibraryInRegistry_ShowsEveryLibrary() {
     let source = ManagedSource()
     source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
     let accounts = [makeAccount(name: "Other Public Library", uuid: otherId)]
 
     let dataSource = makeRestrictableDataSource(source: source, accounts: accounts)
 
-    XCTAssertEqual(dataSource.accounts(in: 0), 0)
-    XCTAssertEqual(dataSource.accounts(in: 1), 0)
+    XCTAssertEqual(allNames(from: dataSource), ["Other Public Library"])
+  }
+
+  /// Once the configured library reaches the registry, the restriction applies again.
+  func testLoadData_WhenTheConfiguredLibraryArrivesLater_RestrictsAgain() {
+    let source = ManagedSource()
+    source.managed = ["defaultLibraryId": lowerId, "restrictToConfiguredLibraries": true]
+    var accounts = [makeAccount(name: "Other Public Library", uuid: otherId)]
+    let dataSource = TPPAccountListDataSource(
+      accountsProvider: { accounts },
+      nationalAccountUUIDs: [],
+      allowlistProvider: { source.allowlist() }
+    )
+    XCTAssertEqual(allNames(from: dataSource), ["Other Public Library"])
+
+    accounts = schoolAccounts()
+    dataSource.loadData()
+
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School"])
   }
 
   /// The restriction filters the national section too, so a national library
@@ -625,6 +644,44 @@ class TPPAccountListDataSourceTests: XCTestCase {
     )
 
     XCTAssertEqual(allNames(from: dataSource), ["Middle School"])
+  }
+
+  /// A restriction naming a library the registry does not hold would leave
+  /// the first-run picker, which cannot be closed without a choice, empty.
+  /// The list is shown unrestricted instead.
+  func testAddLibraryList_WhenRestrictionMatchesNoLibrary_ShowsTheFullList() {
+    let flags = MockFeatureFlagProvider()
+    flags.isManagedLibraryConfigurationEnabled = true
+    let accounts = schoolAccounts()
+    let dataSource = TPPAccountListDataSource(
+      addLibraryListWith: { accounts },
+      addedAccountUUIDs: { [] },
+      featureFlags: flags,
+      managedConfiguration: {
+        ["defaultLibraryId": "urn:uuid:00000000-0000-4000-8000-000000000000",
+         "restrictToConfiguredLibraries": true]
+      }
+    )
+
+    XCTAssertEqual(allNames(from: dataSource), ["Lower School", "Middle School", "Other Public Library"])
+  }
+
+  /// The restriction stays when its library exists but is already added: the
+  /// Add Library sheet is then correctly empty, and it can be closed.
+  func testAddLibraryList_WhenTheOnlyPermittedLibraryIsAdded_StaysRestricted() {
+    let flags = MockFeatureFlagProvider()
+    flags.isManagedLibraryConfigurationEnabled = true
+    let accounts = schoolAccounts()
+    let dataSource = TPPAccountListDataSource(
+      addLibraryListWith: { accounts },
+      addedAccountUUIDs: { [self.lowerId] },
+      featureFlags: flags,
+      managedConfiguration: {
+        ["defaultLibraryId": self.lowerId, "restrictToConfiguredLibraries": true]
+      }
+    )
+
+    XCTAssertEqual(allNames(from: dataSource), [])
   }
 
   func testAddLibraryList_WhenFeatureFlagOff_IgnoresTheRestriction() {

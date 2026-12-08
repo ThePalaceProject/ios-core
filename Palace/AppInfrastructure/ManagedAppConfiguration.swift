@@ -88,8 +88,8 @@ enum ManagedAppConfiguration {
         /// Registry identifier of the library to pre-select. Accepted with or
         /// without the `urn:uuid:` prefix, in any case.
         static let libraryId = "defaultLibraryId"
-        /// Catalog root URL of the library to pre-select. Used when no
-        /// identifier is supplied, and as a cross-check when one is.
+        /// Catalog root URL of the library to pre-select. Used only when no
+        /// identifier is supplied; with both, the identifier alone decides.
         static let libraryCatalogURL = "defaultLibraryCatalogUrl"
         /// Further registry identifiers to ADD without selecting. An array of
         /// strings; a single string is accepted too, since an administrator
@@ -385,6 +385,18 @@ enum ManagedLibraryAllowlist: Equatable {
     func permits(_ account: Account) -> Bool {
         permits(uuid: account.uuid, catalogUrl: account.catalogUrl)
     }
+
+    /// The restriction as a library list applies it to `registry`. A
+    /// restriction that matches no library in a non-empty registry is lifted:
+    /// the first-run picker cannot be closed without a choice, so an empty
+    /// list there would leave the patron with no way into the app. A wrong
+    /// identifier is still reported by the pre-selection's diagnostics.
+    func applied(to registry: [Account]) -> ManagedLibraryAllowlist {
+        guard case .restricted = self, !registry.isEmpty, !registry.contains(where: permits) else {
+            return self
+        }
+        return .unrestricted
+    }
 }
 
 extension ManagedAppConfiguration {
@@ -394,8 +406,9 @@ extension ManagedAppConfiguration {
     /// Unrestricted unless the feature is on AND the restriction key reads as
     /// true. Built from the same keys as the pre-selection but without its
     /// "there must be a library to select" rule: a restriction whose libraries
-    /// are all unusable permits nothing rather than everything, so a typo does
-    /// not quietly lift a limit the school asked for.
+    /// are all unusable permits nothing here. The list then lifts it with
+    /// `applied(to:)` when nothing in the registry matches, so a typo cannot
+    /// leave the first-run picker empty.
     static func libraryAllowlist(managedDictionary: [String: Any]?, featureEnabled: Bool) -> ManagedLibraryAllowlist {
         guard featureEnabled, let managed = managedDictionary else { return .unrestricted }
         // Warnings are reported once, through `parse`; these are discarded.

@@ -179,6 +179,11 @@ final class FirebaseManager: @unchecked Sendable {
             return false
         }
 
+        // Declared first, so it runs after the flag reset below. Listeners
+        // treat values that are still defaults after this as final for the launch.
+        defer {
+            NotificationCenter.default.post(name: .remoteConfigFetchDidFinish, object: nil)
+        }
         defer {
             isFetching.withLock { $0 = false }
         }
