@@ -46,16 +46,28 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// Read when a link is followed; tests replace it because
     /// `UIAccessibility.isVoiceOverRunning` cannot be set.
     var isVoiceOverRunningNow: () -> Bool = { UIAccessibility.isVoiceOverRunning }
-    /// Moves focus to the element with the given id in the current spread;
-    /// tests replace it to observe the call.
-    lazy var focusLinkTarget: (String) -> Void = { [weak self] elementID in
+    private(set) var noteReturn = TPPReaderFootnoteAccessibility.NoteReturn()
+    /// Moves focus to the element a followed link targets in the current
+    /// spread, offers the way back in a note, and announces a return; tests
+    /// replace it to observe the call.
+    lazy var focusLinkTarget: (TPPReaderFootnoteAccessibility.FocusRequest) -> Void = { [weak self] request in
         Task { @MainActor in
             guard let self else { return }
             let result = await self.epubNavigator.evaluateJavaScript(
-                TPPReaderFootnoteAccessibility.focusTargetJavaScript(elementID: elementID)
+                TPPReaderFootnoteAccessibility.focusTargetJavaScript(
+                    elementID: request.elementID,
+                    returnHREF: request.returnHREF
+                )
             )
-            let kind = (try? result.get()) as? String ?? "none"
-            Log.info(#file, "Link target focus: \(kind)")
+            let kind = (try? result.get()) as? String
+            Log.info(#file, "Link target focus: \(kind ?? "none"), way back offered: \(request.returnHREF != nil), return: \(request.announcesReturn)")
+            if request.announcesReturn, kind != nil {
+                // VoiceOver reads the focused reference only once web content
+                // reports the focus change; an announcement posted before that
+                // is cut off by it.
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                self.announceNoteReturn()
+            }
         }
     }
 
@@ -445,7 +457,25 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
 
 
     override func willFollowLink(_ link: ReadiumShared.Link) {
-        footnoteLinkFocus.linkActivated(href: link.href, voiceOverRunning: isVoiceOverRunningNow())
+        let voiceOverRunning = isVoiceOverRunningNow()
+        footnoteLinkFocus.linkActivated(href: link.href, voiceOverRunning: voiceOverRunning)
+        noteReturn.linkActivated(voiceOverRunning: voiceOverRunning)
+    }
+
+    /// Called by the page script when the patron activates a link, before
+    /// Readium asks whether to follow it.
+    func noteLinkClicked(messageBody: Any) {
+        guard let link = TPPReaderFootnoteAccessibility.NoteReturn.followedLink(fromMessageBody: messageBody) else { return }
+        noteReturn.linkClicked(link)
+    }
+
+    /// Queued, so it follows the reference VoiceOver is reading.
+    private func announceNoteReturn() {
+        let announcement = NSAttributedString(
+            string: TPPReaderFootnoteAccessibility.returnToText,
+            attributes: [.accessibilitySpeechQueueAnnouncement: true]
+        )
+        UIAccessibility.post(notification: .announcement, argument: announcement)
     }
 
     /// After a followed in-page link lands, move VoiceOver focus to its target
@@ -454,9 +484,14 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// frame and returns no value, so the log reads "none" there; fixed layout
     /// has not been checked with VoiceOver.
     override func didJump(to locator: Locator) {
+        let landing = noteReturn.jumpLanded()
         guard let elementID = footnoteLinkFocus.fragmentToFocus(afterJumpTo: locator.locations.fragments) else { return }
         footnoteLinkFocus.recordFocusedJump(toHREF: locator.href.string)
-        focusLinkTarget(elementID)
+        focusLinkTarget(TPPReaderFootnoteAccessibility.FocusRequest(
+            elementID: elementID,
+            returnHREF: landing.returnHREF,
+            announcesReturn: landing.announcesReturn
+        ))
     }
 
     /// Mark the logical block elements (paragraphs, headings, list items, quotes …)
@@ -1009,6 +1044,26 @@ extension TPPEPUBViewController: EPUBNavigatorDelegate {
     /// change, a VoiceOver toggle or a WebContent restart.
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {
         userContentController.addUserScript(TPPReaderFootnoteAccessibility.userScript())
+        userContentController.addUserScript(TPPReaderFootnoteAccessibility.linkTrackingUserScript())
+        // Adding a second handler under one name raises an exception.
+        let name = TPPReaderFootnoteAccessibility.NoteReturn.messageName
+        userContentController.removeScriptMessageHandler(forName: name)
+        userContentController.add(TPPNoteLinkMessageHandler(reader: self), name: name)
+    }
+}
+
+/// Forwards the page script's link messages to the reader. The user content
+/// controller keeps its handlers alive, so the reader is held weakly.
+@MainActor
+final class TPPNoteLinkMessageHandler: NSObject, WKScriptMessageHandler {
+    private weak var reader: TPPEPUBViewController?
+
+    init(reader: TPPEPUBViewController) {
+        self.reader = reader
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        reader?.noteLinkClicked(messageBody: message.body)
     }
 }
 

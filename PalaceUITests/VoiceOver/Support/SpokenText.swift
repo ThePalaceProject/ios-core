@@ -89,4 +89,16 @@ enum SpokenText {
         static let noteTextStart = "The lens was ground by hand"
         static let backlinkLabel = "Back to reference"
     }
+
+    /// The endnote in Chapter One of the fixture EPUB: the reference has no id
+    /// and the note has no backlink, so the reader adds its own way back.
+    enum EndnoteWithoutBacklink {
+        static let referenceLabel = "Footnote 2"
+        static let noteArrival = Endnote.noteArrival
+        static let noteTextStart = "The stones were laid without mortar"
+        /// The reader's link at the end of a note that has no backlink.
+        static let returnLinkLabel = "Back to text"
+        /// What the reader announces once the link has returned focus.
+        static let returnAnnouncement = "Back to text"
+    }
 }

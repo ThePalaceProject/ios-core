@@ -12,18 +12,18 @@ python3 scripts/palace_strings.py report
 
 | Language | Translated | Of translatable | Missing |
 |---|---:|---:|---:|
-| en | 0 | 0.0% | 611 |
-| de | 610 | 99.8% | 1 |
-| es | 610 | 99.8% | 1 |
-| fr | 610 | 99.8% | 1 |
-| it | 610 | 99.8% | 1 |
+| en | 0 | 0.0% | 612 |
+| de | 611 | 99.8% | 1 |
+| es | 611 | 99.8% | 1 |
+| fr | 611 | 99.8% | 1 |
+| it | 611 | 99.8% | 1 |
 
 ## Scope
 
-- **624** localizable keys in the source (app + audiobook toolkit).
+- **625** localizable keys in the source (app + audiobook toolkit).
 - **12** are format-only (`%@ %@`, `%02d:%02d`) with nothing to translate.
 - **1** is deliberately untranslated; see `scripts/l10n-untranslated-allowlist.json`, which records a reason for each.
-- **611** are therefore in scope.
+- **612** are therefore in scope.
 
 ## Needs confirmation
 
@@ -39,4 +39,4 @@ python3 scripts/palace_strings.py packet --file /tmp/review-packet
 
 See `docs/Operations/localization-workflow.md` for how strings are added and translated.
 
-<!-- l10n-state: 5dbd2ce30f5dbcd6 -->
+<!-- l10n-state: a41e26765977e76f -->

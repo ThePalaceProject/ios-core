@@ -16,6 +16,8 @@ footnote: a `doc-noteref` reference whose number is in a `<sup>` element, an
 the DAISY reading-420 test, which the VoiceOver speech tests reproduce. Chapter
 Two has one endnote: its `noteref` links to an `endnote` list item in
 `notes.xhtml`, the last spine item, which links back with a `doc-backlink`.
+Chapter Two also has a second endnote with no way back: its `noteref` has
+no `id`, and its note in `notes.xhtml` has no `doc-backlink`.
 
 *Still Water* is a bearer-token audiobook manifest with one track, also
 written for these tests. Its track URL is never fetched: AVFoundation loads
