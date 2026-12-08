@@ -80,6 +80,9 @@ final class TPPSignOutCompletesLocallyTests: XCTestCase {
             patron: ["name": "Test Patron"],
             cookies: nil
         )
+        // An activated device: sign-out releases only an activation it can identify.
+        logic.userAccount.setUserID("test-adobe-user")
+        logic.userAccount.setDeviceID("test-adobe-device")
         logic.userAccount.setLicensor([
             "vendor": "test-vendor",
             "clientToken": "test-user|test-password"
@@ -369,6 +372,8 @@ final class TPPSignOutCompletesLocallyTests: XCTestCase {
             logic.updateUserAccount(forDRMAuthorization: true, withBarcode: nil, pin: nil,
                                     authToken: "idp-token", expirationDate: Date().addingTimeInterval(3600),
                                     patron: nil, cookies: nil)
+            logic.userAccount.setUserID("test-adobe-user")
+            logic.userAccount.setDeviceID("test-adobe-device")
             logic.userAccount.setLicensor(["vendor": "test-vendor", "clientToken": "test-user|test-password"])
             await logic.performLogOut()
             released = logic
