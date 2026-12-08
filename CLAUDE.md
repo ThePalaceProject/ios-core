@@ -15,7 +15,7 @@ Library reading app supporting EPUB, PDF, and audiobooks with multiple DRM syste
 
 - Merges into `main` use merge commits (`gh pr merge <num> --merge`), never squash. This covers `release/X.Y.Z` → `main`, `hotfix/X.Y.Z-*` → `main`, and forward-ports of those hotfixes into `develop`.
 - Squash-merge is fine for single PRs into `develop` and for sub-task PRs into a `feature/**` branch.
-- A `feature/**` branch merges into `develop` with a merge commit (`gh pr merge <num> --merge`). `scripts/check-release-fix-reconciliation.py` reconciles develop commits one by one, by patch and by their `(#N)` suffix; a squash would fold every sub-task PR into one commit.
+- A `feature/**` branch PR into `develop` goes through the develop merge queue, which squashes it (`gh pr merge <num> --squash --auto`). The squash commit keeps the feature PR's `(#N)` suffix, which `scripts/check-release-fix-reconciliation.py` reads, and the feature PR body lists the sub-task PR numbers.
 - `main` branch protection should allow only "Create a merge commit".
 - Why, and the recovery recipe: [`docs/architecture/release-merge-policy.md`](./docs/architecture/release-merge-policy.md).
 
