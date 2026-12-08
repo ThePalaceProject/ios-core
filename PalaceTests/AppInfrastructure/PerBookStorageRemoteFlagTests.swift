@@ -46,8 +46,8 @@ final class PerBookStorageRemoteFlagTests: XCTestCase {
         XCTAssertFalse(registryStorageEnabled(remoteValues: [.perBookRegistryStorageEnabled: false]))
     }
 
-    /// No parameter on the server (production today): the registered default, off.
-    /// Other flags being on must not turn it on.
+    /// Another flag's value being on must not turn this one on. The stub reads an
+    /// unset key as false; the registered default itself is set in FirebaseManager.
     func testRemoteValueAbsent_KeepsPerBookStorageOff() {
         XCTAssertFalse(registryStorageEnabled(remoteValues: [.managedLibraryConfigurationEnabled: true]))
     }
