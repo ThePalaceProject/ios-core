@@ -257,8 +257,9 @@ and before the next device activation, with the newly fetched client token.
 (`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
 record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.
 The connector's deauthorize releases only the activation whose user ID and
-device ID both match (`NYPLADEPT.indexOfActivation`); when none matches it
-releases nothing and reports a failure. A retry is still sent only while the
+device ID both match (`NYPLADEPT.indexOfActivation`). When none matches it
+releases nothing and its completion reports success, because the device no
+longer holds that activation. A retry is still sent only while the
 recorded activation is the only one on the device
 (`TPPDRMAuthorizing.isSoleActivation`); otherwise the attempt counts as a
 failed retry. Pinned by `AdobeDeauthorizeSelectionTests`,
