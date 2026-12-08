@@ -615,4 +615,17 @@ final class RemoteFeatureFlagsTests: XCTestCase {
 
         XCTAssertTrue(flags.isFeatureEnabled(.enhancedErrorLogging))
     }
+
+    /// With the per-device reader off, the flag reads off even when the
+    /// global key would answer on: the device reader decides.
+    func testEnhancedErrorLogging_deviceReaderOff_flagReadIsOff() {
+        let name = "test.enhancedLoggingOff.\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: name)!
+        defer { suite.removePersistentDomain(forName: name) }
+        var remote = StubRemoteConfig(bools: [.enhancedErrorLoggingEnabled: true])
+        remote.enhancedLogging = false
+        let flags = RemoteFeatureFlags(defaults: suite, remoteConfig: remote)
+
+        XCTAssertFalse(flags.isFeatureEnabled(.enhancedErrorLogging))
+    }
 }

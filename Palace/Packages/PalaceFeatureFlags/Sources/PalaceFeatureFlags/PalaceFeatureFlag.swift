@@ -67,7 +67,7 @@ public enum PalaceFeatureFlag: String, Sendable, CaseIterable {
     /// In-app fallback when Remote Config has no value. Kept in the package:
     /// it is part of the flag CONTRACT (tests pin it), not Firebase wiring.
     /// `FirebaseManager.remoteConfigDefaults` registers the same values on the
-    /// Remote Config side; `RemoteFeatureFlagsTests` fails when the two differ.
+    /// Remote Config side; `RemoteFeatureFlagsGapTests` fails when the two differ.
     public var defaultValue: Bool {
         switch self {
         case .carPlayEnabled:
