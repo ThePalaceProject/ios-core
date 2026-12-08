@@ -30,7 +30,6 @@ final class FulfillmentErrorMetadataTests: XCTestCase {
             }
         }
 
-        func initialize() async {}
         func getDeviceID() -> String { "spy-device" }
         func isEnhancedLoggingEnabled() -> Bool { false }
         func logError(_ error: Error, context: String, metadata: [String: Any]) {}

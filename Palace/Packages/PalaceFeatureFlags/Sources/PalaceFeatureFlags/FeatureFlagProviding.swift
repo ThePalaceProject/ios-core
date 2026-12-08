@@ -25,7 +25,6 @@ public protocol FeatureFlagProviding: AnyObject, Sendable {
     var isTriageBotTicketSubmissionEnabled: Bool { get }
     var isTriageBotAIFallbackEnabled: Bool { get }
     var isInAppPlaybackNavEnabled: Bool { get }
-    var isContinuationCardsEnabled: Bool { get }
     var isSideLoadingEnabled: Bool { get }
     var isAppRatingPromptEnabled: Bool { get }
     var isAppRatingForceEligible: Bool { get }

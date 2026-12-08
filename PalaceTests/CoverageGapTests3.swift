@@ -11,6 +11,7 @@
 
 import XCTest
 import OSLog
+import PalaceFeatureFlags
 @testable import Palace
 
 // MARK: - 1. AudioBookmarkGapTests
@@ -282,25 +283,17 @@ final class RemoteFeatureFlagsGapTests: XCTestCase {
                       "isFeatureEnabled should return a valid Bool")
     }
 
-    /// Coverage Gap: RemoteFeatureFlags.shouldFetch — fetchIfNeeded exercises shouldFetch (returns bool path)
-    /// shouldFetch is private; fetchIfNeeded calls it to decide whether to fetch
-    func testRemoteFeatureFlags_fetchIfNeeded_completesWithoutCrashing() async {
-        await RemoteFeatureFlags.shared.fetchIfNeeded()
-        // After fetch, flag access must still work correctly
-        let carPlay = RemoteFeatureFlags.shared.isFeatureEnabled(.carPlayEnabled)
-        XCTAssertTrue(carPlay == true || carPlay == false,
-                      "isFeatureEnabled must return a valid Bool after fetchIfNeeded")
-    }
-
-    /// Coverage Gap: RemoteFeatureFlags — basic flag access methods return booleans
-    func testRemoteFeatureFlags_isFeatureEnabled_returnsBoolean() {
-        let flags = RemoteFeatureFlags.shared
-
-        let carPlayEnabled = flags.isFeatureEnabled(.carPlayEnabled)
-        XCTAssertTrue(carPlayEnabled == true || carPlayEnabled == false)
-
-        let downloadRetry = flags.isFeatureEnabled(.downloadRetryEnabled)
-        XCTAssertTrue(downloadRetry == true || downloadRetry == false)
+    /// Remote Config's registered default and the in-app default agree for
+    /// every flag, so a flag reads the same before and after Firebase answers.
+    func testEveryFlag_RemoteConfigDefaultEqualsInAppDefault() {
+        for flag in PalaceFeatureFlag.allCases {
+            guard let registered = FirebaseManager.remoteConfigDefaults[flag.rawValue] as? NSNumber else {
+                XCTAssertNil(flag.managerKey, "\(flag) reads Remote Config but registers no default")
+                continue
+            }
+            XCTAssertEqual(registered.boolValue, flag.defaultValue,
+                           "\(flag): Remote Config default and in-app default differ")
+        }
     }
 
     /// Coverage Gap: RemoteFeatureFlags — convenience properties are accessible

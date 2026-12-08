@@ -92,10 +92,6 @@ final class DeveloperSettingsViewModel: ObservableObject {
         didSet { overrideDefaults.set(inAppPlaybackNavEnabled, forKey: RemoteFeatureFlags.inAppPlaybackNavLocalOverrideKey) }
     }
 
-    @Published var continuationCardsEnabled: Bool {
-        didSet { overrideDefaults.set(continuationCardsEnabled, forKey: RemoteFeatureFlags.continuationCardsLocalOverrideKey) }
-    }
-
     /// Local override for LCP audiobook streaming-from-license. Lets QA
     /// force streaming on/off without a Firebase round-trip.
     @Published var lcpAudiobookStreamingEnabled: Bool {
@@ -226,7 +222,6 @@ final class DeveloperSettingsViewModel: ObservableObject {
         self.anthropicKeyStatus = triageBotKeyAdmin.hasStoredKey ? "Stored" : "Not set"
 
         self.inAppPlaybackNavEnabled = featureFlags.isInAppPlaybackNavEnabled
-        self.continuationCardsEnabled = featureFlags.isContinuationCardsEnabled
         self.lcpAudiobookStreamingEnabled = featureFlags.isLCPAudiobookStreamingEnabled
         self.appRatingForceEligible = featureFlags.isAppRatingForceEligible
         self.chapterScrubberEnabled = featureFlags.isChapterScrubberEnabled
@@ -540,12 +535,12 @@ final class DeveloperSettingsViewModel: ObservableObject {
     func sendErrorLogs(from presenter: UIViewController) {
         Task { [weak presenter] in
             let deviceID = DeviceSpecificErrorMonitor.shared.getDeviceID()
-            let sanitizedID = deviceID.replacingOccurrences(of: "-", with: "")
+            let firebaseKey = FirebaseManager.enhancedLoggingDeviceKey(forDeviceID: deviceID)
             let isEnhanced = await DeviceSpecificErrorMonitor.shared.isEnhancedLoggingEnabled()
 
             let infoMessage = """
       Device ID: \(deviceID)
-      Firebase Key: enhanced_error_logging_device_\(sanitizedID)
+      Firebase Key: \(firebaseKey)
       Enhanced Logging: \(isEnhanced ? "✅ Enabled" : "❌ Disabled")
 
       Share the Firebase Key with support to enable enhanced error logging remotely.
@@ -562,7 +557,7 @@ final class DeveloperSettingsViewModel: ObservableObject {
                     UIPasteboard.general.string = deviceID
                 })
                 alert.addAction(UIAlertAction(title: "Copy Firebase Key", style: .default) { _ in
-                    UIPasteboard.general.string = "enhanced_error_logging_device_\(sanitizedID)"
+                    UIPasteboard.general.string = firebaseKey
                 })
                 alert.addAction(UIAlertAction(title: "Preview Logs", style: .default) { [weak presenter] _ in
                     guard let presenter else { return }
