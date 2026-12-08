@@ -13,6 +13,7 @@
 
 import Combine
 import Foundation
+import PalaceFeatureFlags
 import PalaceLogging
 
 /// The MDM pre-selection flag as the launch path reads it.
@@ -40,7 +41,7 @@ struct ManagedLibraryFeatureFlag {
 }
 
 extension ManagedLibraryFeatureFlag {
-    static func production(flags: RemoteFeatureFlags) -> ManagedLibraryFeatureFlag {
+    static func production(flags: FeatureFlagProviding) -> ManagedLibraryFeatureFlag {
         ManagedLibraryFeatureFlag(
             isEnabled: { flags.isManagedLibraryConfigurationEnabled },
             isSettled: { flags.isManagedLibraryConfigurationValueSettled }
@@ -295,7 +296,7 @@ private final class ObserverRegistration: @unchecked Sendable {
 extension ManagedLibraryLaunchCoordinator {
     static func production(appContainer: AppContainer) -> ManagedLibraryLaunchCoordinator {
         ManagedLibraryLaunchCoordinator(
-            flag: .production(flags: RemoteFeatureFlags.shared),
+            flag: .production(flags: appContainer.featureFlags),
             defaults: .standard,
             preconfigurator: .production(appContainer: appContainer),
             catalogLoaded: appContainer.accountsManager.catalogLoadedPublisher,
