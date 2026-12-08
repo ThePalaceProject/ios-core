@@ -19,6 +19,10 @@ import WebKit
 
 enum TPPReaderFootnoteAccessibility {
 
+  /// The label of the link the reader adds to a note with no backlink, and the
+  /// announcement after it returns. Kept here because `Strings` is at its size cap.
+  static let returnToText = NSLocalizedString("Back to text", value: "Back to text", comment: "VoiceOver label for the link the reader adds at the end of a footnote that has no return link of its own, and the announcement after it returns the reader to the reference")
+
   /// The footnote role a DOM element plays, derived from its `epub:type`
   /// (preferred) or ARIA `role`.
   enum Role: Equatable {
@@ -251,7 +255,7 @@ enum TPPReaderFootnoteAccessibility {
   /// Returns `"note"`, `"target"`, or null when no element has the id.
   static func focusTargetJavaScript(elementID: String, returnHREF: String? = nil) -> String {
     let note = jsString(Strings.TPPBaseReaderViewController.footnoteContent)
-    let back = jsString(Strings.TPPBaseReaderViewController.footnoteReturnToText)
+    let back = jsString(returnToText)
     let returnTo = returnHREF.map(jsString) ?? "null"
     return """
     (function() {

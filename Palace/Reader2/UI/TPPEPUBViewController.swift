@@ -472,7 +472,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// Queued, so it follows the reference VoiceOver is reading.
     private func announceNoteReturn() {
         let announcement = NSAttributedString(
-            string: Strings.TPPBaseReaderViewController.footnoteReturnToText,
+            string: TPPReaderFootnoteAccessibility.returnToText,
             attributes: [.accessibilitySpeechQueueAnnouncement: true]
         )
         UIAccessibility.post(notification: .announcement, argument: announcement)
