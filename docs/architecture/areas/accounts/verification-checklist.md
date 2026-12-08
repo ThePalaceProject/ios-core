@@ -57,7 +57,7 @@ authentication document fetch. The anchors block at the end lists the symbols th
 
 **`currentAccount` setter call sites** (production code that picks a new library; each runs the switch pipeline in the `AccountsManager.currentAccount` setter). Found with `grep -rnE "currentAccount\s*=[^=]" Palace/ --include='*.swift'`:
 - `ProductionLibrariesSectionEnvironment.switchToAccount` (`Palace/Settings/NewSettings/LibrariesSectionViewModel.swift`) — Settings → Libraries, reached from `LibrariesSectionViewModel.switchToAccount` through `environment.switchToAccount`. It replaced the removed `TPPSettingsAccountsList` screen (PR #1033).
-- `ManagedLibraryApplyDependencies.production` (`Palace/AppInfrastructure/ManagedLibraryPreconfigurator.swift`) — the `selectLibrary` closure.
+- `ManagedLibraryApplyDependencies.production` (`Palace/AppInfrastructure/ManagedLibraryPreconfigurator.swift`) — the `selectLibrary` closure. Reached only through `ManagedLibraryLaunchCoordinator` (launch step, fetch re-check, watcher, registry retry) and the Testing screen's Apply, each behind the managed-library flag ([managed-library-launch.md](../../managed-library-launch.md)).
 - `TPPAppDelegate.presentLibraryPicker` (`Palace/AppInfrastructure/TPPAppDelegate.swift`)
 - `HoldsViewModel.updateFeed` (`Palace/Holds/HoldsViewModel.swift`)
 - `MyBooksViewModel.updateFeed` (`Palace/MyBooks/MyBooks/MyBooksViewModel.swift`)

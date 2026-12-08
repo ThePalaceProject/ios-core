@@ -27,6 +27,7 @@ final class MockFeatureFlagProvider: FeatureFlagProviding, @unchecked Sendable {
     @MockFlagLocked var isAppRatingForceEligible = false
     @MockFlagLocked var isChapterScrubberEnabled = false
     @MockFlagLocked var isManagedLibraryConfigurationEnabled = false
+    @MockFlagLocked var isManagedLibraryConfigurationValueSettled = false
 
     /// Per-flag overrides for the raw read; absent flags fall back to the
     /// flag's declared default (mirrors the no-Firebase production fallback).

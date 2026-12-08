@@ -364,37 +364,21 @@ final class DeveloperSettingsViewModel: ObservableObject {
     // MARK: - MDM Managed App Configuration actions
 
     /// Writes the entered value into the real `com.apple.configuration.managed`
-    /// key, then runs the production apply path and reports what it did.
+    /// key, then runs the production apply behind the same feature flag as the
+    /// launch path, and reports what it did.
     ///
-    /// Applying immediately rather than asking the tester to relaunch is
-    /// deliberate: the launch-path call site and this one share the same
-    /// `applyIfNeeded()`, so a result here is a result about production
-    /// behaviour, and a relaunch is still available to exercise the ORDERING
-    /// (bundled snapshot first, network crawl second) that only a cold start
-    /// produces.
+    /// Applying now rather than asking for a relaunch is deliberate: with the
+    /// flag on, this runs the launch path's `applyIfNeeded()`. A relaunch still
+    /// exercises the cold-start ordering (bundled registry first, network crawl
+    /// second) and the wait for the first Remote Config fetch.
     func applyManagedLibraryConfiguration(from presenter: UIViewController) {
-        let outcome = ManagedLibraryDebugOverride.write(raw: managedLibraryInput, defaults: .standard)
-        switch outcome {
-        case .rejected(let reason):
-            refreshManagedLibraryStatus()
-            presentAlert(title: "Not a valid configuration value", message: reason, from: presenter)
-        case .refusedExternal:
-            refreshManagedLibraryStatus()
-            presentAlert(
-                title: "This device is really managed",
-                message: "A configuration is already present from an MDM. Refusing to overwrite it.",
-                from: presenter)
-        case .written(_, let warnings):
-            let decision = ManagedLibraryPreconfigurator.production().applyIfNeeded()
-            refreshManagedLibraryStatus()
-            let detail = ManagedLibraryDebugOverride.describe(decision)
-            presentAlert(
-                title: "Configuration applied",
-                message: warnings.isEmpty
-                    ? detail
-                    : detail + "\n\nDropped:\n" + warnings.joined(separator: "\n"),
-                from: presenter)
-        }
+        let report = ManagedLibraryDebugOverride.applyReport(
+            outcome: ManagedLibraryDebugOverride.write(raw: managedLibraryInput, defaults: .standard),
+            featureEnabled: featureFlags.isManagedLibraryConfigurationEnabled,
+            apply: { ManagedLibraryPreconfigurator.production().applyIfNeeded() }
+        )
+        refreshManagedLibraryStatus()
+        presentAlert(title: report.title, message: report.message, from: presenter)
     }
 
     /// Removes a configuration this screen wrote. Leaves a real one alone.

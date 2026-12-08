@@ -68,7 +68,7 @@ struct DeveloperSettingsView: View {
     @ViewBuilder private var managedAppConfigurationSection: some View {
         Section(
             header: Text("MDM Managed App Configuration"),
-            footer: Text("Writes the same UserDefaults key an MDM writes, so this exercises the real pre-selection path. Apply runs it now; relaunch to exercise cold-start ordering.")
+            footer: Text("Writes the same UserDefaults key an MDM writes, so this exercises the real pre-selection path. Apply runs it now when MDM Library Pre-selection is on; relaunch to exercise cold-start ordering.")
         ) {
             DevManagedLibraryRow(
                 input: $viewModel.managedLibraryInput,

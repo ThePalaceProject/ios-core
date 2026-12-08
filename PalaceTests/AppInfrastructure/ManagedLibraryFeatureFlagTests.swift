@@ -26,7 +26,8 @@ final class ManagedLibraryFeatureFlagTests: XCTestCase {
         super.setUp()
         suiteName = "ManagedLibraryFeatureFlagTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
-        flags = RemoteFeatureFlags(defaults: defaults)
+        // Pinned, so no test reads the machine's fetched Remote Config.
+        flags = RemoteFeatureFlags(defaults: defaults, remoteConfig: ManagedFlagRemoteConfigStub())
     }
 
     override func tearDown() {
@@ -84,6 +85,54 @@ final class ManagedLibraryFeatureFlagTests: XCTestCase {
         XCTAssertFalse(flags.isSideLoadingEnabled, "flags must be independent")
     }
 
+    // MARK: - Remote Config
+
+    /// Administrators turn the feature on from Remote Config; the app must read it.
+    func testRemoteValueTrue_TurnsTheFeatureOn() {
+        let flags = RemoteFeatureFlags(
+            defaults: defaults,
+            remoteConfig: ManagedFlagRemoteConfigStub(value: true, fromServer: true)
+        )
+        XCTAssertTrue(flags.isManagedLibraryConfigurationEnabled)
+    }
+
+    func testRemoteValueFalse_KeepsTheFeatureOff() {
+        let flags = RemoteFeatureFlags(
+            defaults: defaults,
+            remoteConfig: ManagedFlagRemoteConfigStub(value: false, fromServer: true)
+        )
+        XCTAssertFalse(flags.isManagedLibraryConfigurationEnabled)
+    }
+
+    func testLocalOverrideFalse_WinsOverARemoteTrue() {
+        let flags = RemoteFeatureFlags(
+            defaults: defaults,
+            remoteConfig: ManagedFlagRemoteConfigStub(value: true, fromServer: true)
+        )
+        defaults.set(false, forKey: RemoteFeatureFlags.managedLibraryConfigurationLocalOverrideKey)
+        XCTAssertFalse(flags.isManagedLibraryConfigurationEnabled)
+    }
+
+    // MARK: - Settled: is the value known, or only the built-in default?
+
+    /// A fresh install before its first fetch: the off it reads is not yet an answer.
+    func testSettled_WithNoOverrideAndNoServerValue_IsFalse() {
+        XCTAssertFalse(flags.isManagedLibraryConfigurationValueSettled)
+    }
+
+    func testSettled_WithAServerValue_IsTrue() {
+        let flags = RemoteFeatureFlags(
+            defaults: defaults,
+            remoteConfig: ManagedFlagRemoteConfigStub(value: false, fromServer: true)
+        )
+        XCTAssertTrue(flags.isManagedLibraryConfigurationValueSettled)
+    }
+
+    func testSettled_WithALocalOverride_IsTrue() {
+        defaults.set(false, forKey: RemoteFeatureFlags.managedLibraryConfigurationLocalOverrideKey)
+        XCTAssertTrue(flags.isManagedLibraryConfigurationValueSettled)
+    }
+
     // MARK: - The status line tells a tester the feature is off
 
     func testStatusLine_SaysSoWhenTheFeatureIsDisabled() {
@@ -119,4 +168,23 @@ private final class FlagRegistryStub: ManagedLibraryRegistryReading {
     var registryHasLoaded = true
     func managedLibraryAccount(uuid: String) -> Account? { nil }
     func managedLibraryAccounts() -> [Account] { [] }
+}
+
+/// Remote Config with one value for the managed-library key, from the server
+/// or from the registered default.
+private struct ManagedFlagRemoteConfigStub: RemoteConfigProviding {
+    var value = false
+    var fromServer = false
+
+    func fetchAndActivateRemoteConfig() async -> Bool { true }
+    func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey, checkingDeviceSpecific: Bool) -> Bool {
+        key == .managedLibraryConfigurationEnabled ? value : false
+    }
+    func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double { 0 }
+    func remoteStringValue(forKey key: FirebaseManager.RemoteConfigKey) -> String? {
+        key == .managedLibraryConfigurationEnabled && fromServer ? String(value) : nil
+    }
+    func isEnhancedLoggingEnabled() -> Bool { false }
+    func getDeviceInfo() -> [String: String] { [:] }
+    func setUserPropertiesForTargeting() {}
 }

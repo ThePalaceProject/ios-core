@@ -26,42 +26,17 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     private var firstRunFlowSubscription: AnyCancellable?
     private var hasPresentedFirstRunFlow = false
 
-    /// PP-5070 — when the first pre-configuration attempt of a launch began.
-    /// Bounds the wait for a managed install's configured library to appear in
-    /// the registry (see `ManagedLibraryPreconfigurator.registryWaitLimit`).
-    /// Keyed to the configuration, not to the launch: an MDM can change the
-    /// value while the app is starting, and the new one must get its own grace
-    /// period rather than inheriting the old one's elapsed time.
-    private var managedWaitClock = ManagedLibraryWaitClock()
-
-    /// Whether MDM library pre-selection is on.
-    ///
-    /// Computed, not stored: the flag is remote and can go off mid-session, and
-    /// the watcher's callback depends on seeing that. One locator read behind a
-    /// name, rather than four `AppContainer.production()` calls scattered
-    /// through the launch path — the composition root is the right place for a
-    /// service lookup, and one of them is enough.
-    private var managedLibraryConfigurationEnabled: Bool {
-        AppContainer.production().featureFlags.isManagedLibraryConfigurationEnabled
-    }
-
     /// One deadline check per launch, not one per deferred attempt.
     private var hasScheduledManagedPreconfigurationDeadline = false
 
-    /// PP-5070 — the library picker while it is on screen, so a managed
-    /// configuration that arrives AFTER we gave up waiting can take it away
-    /// again rather than leaving a student staring at a list of hundreds.
+    /// The library picker while it is on screen, so a managed configuration
+    /// that arrives after the wait can take it away again.
     private weak var presentedFirstRunPicker: UIViewController?
 
-    /// PP-5070 — notices a configuration that lands, or changes, after launch.
-    /// Held for the app's lifetime; it filters cheaply and does nothing at all
-    /// on an unmanaged install.
-    private var managedLibraryWatcher: ManagedLibraryConfigurationWatcher?
-
-    /// PP-5070 — armed ONLY when the picker was shown while a managed
-    /// configuration was still pending, so a registry that arrives after the
-    /// wait expired can still be honoured. Unmanaged installs never arm it.
-    private var managedRegistryRetrySubscription: AnyCancellable?
+    /// Applies an MDM library pre-selection behind the feature flag: at
+    /// launch, after a Remote Config fetch, on a configuration change and on a
+    /// registry change. Built at launch, before the first Remote Config fetch.
+    private var managedLibraryCoordinator: ManagedLibraryLaunchCoordinator?
 
     // MARK: - Application Lifecycle
 
@@ -142,6 +117,10 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         //     other subsystems firing.
         FirebaseApp.configure()
 
+        // After Firebase (the flag reads Remote Config) and before the fetch
+        // below, so the end of that fetch is never missed.
+        startManagedLibraryCoordinator()
+
         if TPPProcessInfo.isRunningTests {
             Analytics.setAnalyticsCollectionEnabled(false)
             Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(false)
@@ -183,7 +162,6 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.startWatchingForManagedLibraryConfiguration()
             self.presentFirstRunFlowIfNeeded()
         }
     }
@@ -562,42 +540,30 @@ extension TPPAppDelegate {
         }
     }
 
-    /// Evaluates the managed-configuration arm, including its bounded wait.
-    /// Returns `.presentPicker` (meaning "nothing to say") when the catalog has
-    /// not loaded yet, so the pure decision sees a single consistent shape.
+    /// The managed part of the first-run decision. `.presentPicker` means
+    /// "nothing to say", including while the catalog has not loaded.
     private func managedLibraryLaunchStep(accountsHaveLoaded: Bool) -> ManagedLibraryLaunchStep {
-        guard accountsHaveLoaded else { return .presentPicker }
-        guard managedLibraryConfigurationEnabled else {
-            return .presentPicker
-        }
+        managedLibraryCoordinator?.launchStep(accountsHaveLoaded: accountsHaveLoaded) ?? .presentPicker
+    }
 
-        let decision = ManagedLibraryPreconfigurator.production().applyIfNeeded()
-        let elapsed = managedWaitClock.elapsed(
-            for: ManagedAppConfiguration.configurationIdentity(defaults: .standard)
+    private func startManagedLibraryCoordinator() {
+        guard managedLibraryCoordinator == nil else { return }
+        let coordinator = ManagedLibraryLaunchCoordinator.production(appContainer: AppContainer.production())
+        coordinator.host = ManagedLibraryLaunchCoordinator.Host(
+            rerunFirstRunFlow: { [weak self] in self?.presentFirstRunFlowIfNeeded() },
+            libraryApplied: { [weak self] in self?.dismissFirstRunPickerAfterManagedApply() }
         )
-        let step = ManagedLibraryPreconfigurator.launchStep(for: decision, elapsed: elapsed)
+        managedLibraryCoordinator = coordinator
+        coordinator.start()
+    }
 
-        // PP-5221 — tell ourselves when a school's configuration is wrong,
-        // because otherwise the only signal is a ticket saying "we set it up
-        // and nothing happened". Bounded twice over: silent until the registry
-        // wait has expired, since before that an unresolved library is the
-        // ordinary cold-launch state, and at most once per configuration value,
-        // so one misconfigured device does not file a report a day forever.
-        // Inside the feature-flag guard above, so an unmanaged install reports
-        // nothing and pays nothing.
-        ManagedLibraryDiagnostics.reportIfNeeded(
-            decision: decision,
-            waitHasExpired: elapsed >= ManagedLibraryPreconfigurator.registryWaitLimit,
-            defaults: .standard,
-            reporter: ManagedLibraryCrashlyticsReporter()
-        )
-        // The wait expired with a configuration still pending: show the picker
-        // but keep trying, because a school network in the morning outlasts any
-        // timeout worth setting.
-        if step == .presentPicker, decision == .unresolved || decision == .registryNotLoaded {
-            retryManagedPreconfigurationWhenRegistryChanges()
-        }
-        return step
+    /// A managed configuration selected a library after the first-run
+    /// decision. The picker, if it is up, is no longer needed.
+    private func dismissFirstRunPickerAfterManagedApply() {
+        hasPresentedFirstRunFlow = true
+        guard let picker = presentedFirstRunPicker else { return }
+        presentedFirstRunPicker = nil
+        picker.dismiss(animated: true)
     }
 
     private func clearFirstRunFlowSubscription() {
@@ -646,7 +612,7 @@ extension TPPAppDelegate {
             nav?.dismiss(animated: true)
             // The patron has chosen. Stop trying to apply a pending managed
             // configuration over the top of their choice.
-            self?.disarmManagedRegistryRetry()
+            self?.managedLibraryCoordinator?.disarmRegistryRetry()
             self?.presentedFirstRunPicker = nil
             // Allow a future cold launch with no account to present again,
             // but on the current launch we're done.
@@ -660,97 +626,6 @@ extension TPPAppDelegate {
         hasPresentedFirstRunFlow = true
         presentedFirstRunPicker = nav
         top.present(nav, animated: true)
-    }
-
-    /// PP-5070 — keeps trying to honour a pending configuration after the
-    /// picker has already been presented.
-    ///
-    /// Armed only when a configuration was pending as the picker went up, so an
-    /// unmanaged install never registers this observer at all. Disarms itself
-    /// the moment it succeeds.
-    private func retryManagedPreconfigurationWhenRegistryChanges() {
-        guard managedRegistryRetrySubscription == nil else { return }
-        guard managedLibraryConfigurationEnabled else {
-            return
-        }
-        managedRegistryRetrySubscription = AppContainer.production().accountsManager.catalogLoadedPublisher
-            .sink { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    let decision = ManagedLibraryPreconfigurator.production().applyIfNeeded()
-                    guard case .apply = decision else { return }
-                    self.disarmManagedRegistryRetry()
-                    guard let picker = self.presentedFirstRunPicker else { return }
-                    self.presentedFirstRunPicker = nil
-                    picker.dismiss(animated: true)
-                }
-            }
-    }
-
-    private func disarmManagedRegistryRetry() {
-        managedRegistryRetrySubscription = nil
-    }
-
-    /// PP-5070 — starts watching for a managed configuration that arrives after
-    /// the launch decision was already made.
-    ///
-    /// Apple does not promise the configuration is present before first launch,
-    /// and if it is not, the picker goes up and the first-run flow marks itself
-    /// done. Rather than delay the picker for every unmanaged install on the
-    /// chance a configuration might be coming — which would penalise almost
-    /// every Palace user for one partner's benefit — the app shows it on time
-    /// and takes it away again if a configuration turns up.
-    private func startWatchingForManagedLibraryConfiguration() {
-        guard managedLibraryWatcher == nil else { return }
-        // Flag OFF means no observer is registered at all, rather than one that
-        // wakes and decides to do nothing.
-        guard managedLibraryConfigurationEnabled else {
-            return
-        }
-        let watcher = ManagedLibraryConfigurationWatcher(
-            defaults: .standard,
-            preconfigurator: ManagedLibraryPreconfigurator.production()
-        )
-        managedLibraryWatcher = watcher
-        watcher.start { [weak self] decision in
-            guard let self else { return }
-            // Re-checked here, not only when the observer was installed. The
-            // flag is remote, so it can go off mid-session — and an observer
-            // that keeps acting after the feature was turned off is the kind
-            // of switch that does not switch anything.
-            guard managedLibraryConfigurationEnabled else {
-                return
-            }
-            // A configuration arriving late can be just as wrong as one present
-            // at launch. Without this the launch path is the only place that
-            // reports, so a school that pushed a typo after the app was already
-            // open would hear nothing back.
-            ManagedLibraryDiagnostics.reportIfNeeded(
-                decision: decision,
-                waitHasExpired: self.managedWaitClock.elapsed(
-                    for: ManagedAppConfiguration.configurationIdentity(defaults: .standard)
-                ) >= ManagedLibraryPreconfigurator.registryWaitLimit,
-                defaults: .standard,
-                reporter: ManagedLibraryCrashlyticsReporter()
-            )
-            switch ManagedLibraryPreconfigurator.watchAction(for: decision) {
-            case .dismissPicker:
-                self.hasPresentedFirstRunFlow = true
-                self.disarmManagedRegistryRetry()
-                guard let picker = self.presentedFirstRunPicker else { return }
-                self.presentedFirstRunPicker = nil
-                picker.dismiss(animated: true)
-            case .keepTrying:
-                // A configuration arrived but the registry cannot resolve it
-                // yet. Without this the app would drop it on the floor: the
-                // launch-time retry is armed only when a configuration was
-                // pending as the picker went up, and in this case there was
-                // none to be pending.
-                self.retryManagedPreconfigurationWhenRegistryChanges()
-            case .doNothing:
-                break
-            }
-        }
     }
 
     /// Re-arms the catalog-loaded listener so `presentFirstRunFlowIfNeeded`

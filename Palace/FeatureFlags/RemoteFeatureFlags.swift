@@ -442,6 +442,15 @@ final class RemoteFeatureFlags: @unchecked Sendable {
         return isFeatureEnabled(.managedLibraryConfigurationEnabled)
     }
 
+    /// Whether `isManagedLibraryConfigurationEnabled` comes from a local
+    /// override or from Remote Config rather than the built-in default. False
+    /// on a fresh install until its first fetch activates, so the launch path
+    /// can tell "off" from "not known yet".
+    var isManagedLibraryConfigurationValueSettled: Bool {
+        defaults.object(forKey: Self.managedLibraryConfigurationLocalOverrideKey) is Bool
+            || remoteConfig.remoteStringValue(forKey: .managedLibraryConfigurationEnabled) != nil
+    }
+
     /// UserDefaults override that lets QA / a developer force LCP audiobook
     /// streaming on or off without a Firebase round-trip. Settable from
     /// `TPPDeveloperSettingsTableViewController`. Falls through to the Remote
@@ -723,6 +732,8 @@ extension PalaceFeatureFlag {
             return .continuationCardsEnabled
         case .sideLoadingEnabled:
             return .sideLoadingEnabled
+        case .managedLibraryConfigurationEnabled:
+            return .managedLibraryConfigurationEnabled
         case .lcpAudiobookStreamingEnabled:
             return .lcpAudiobookStreamingEnabled
         case .appRatingPromptEnabled:
