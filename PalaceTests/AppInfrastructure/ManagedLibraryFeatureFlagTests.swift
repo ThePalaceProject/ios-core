@@ -176,8 +176,7 @@ private struct ManagedFlagRemoteConfigStub: RemoteConfigProviding {
     var value = false
     var fromServer = false
 
-    func fetchAndActivateRemoteConfig() async -> Bool { true }
-    func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey, checkingDeviceSpecific: Bool) -> Bool {
+    func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey) -> Bool {
         key == .managedLibraryConfigurationEnabled ? value : false
     }
     func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double { 0 }

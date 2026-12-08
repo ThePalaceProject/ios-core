@@ -11,27 +11,17 @@ import Foundation
 
 public enum PalaceFeatureFlag: String, Sendable, CaseIterable {
     case enhancedErrorLogging = "enhanced_error_logging_enabled"
-    case enhancedErrorLoggingDeviceSpecific = "enhanced_error_logging_device_"
-    case downloadRetryEnabled = "download_retry_enabled"
-    case circuitBreakerEnabled = "circuit_breaker_enabled"
     case carPlayEnabled = "carplay_enabled"
     case opds2Enabled = "opds2_enabled"
     case advancedTypographyEnabled = "advanced_typography_enabled"
     case triageBotEnabled = "triage_bot_enabled"
     case triageBotTicketSubmissionEnabled = "triage_bot_ticket_submission_enabled"
     case triageBotAIFallbackEnabled = "triage_bot_ai_fallback_enabled"
-    /// Gates in-app playback navigation: the Continue Reading/Listening
-    /// rows, the mini-player above the tab bar, and tap-to-resume through
-    /// `AudiobookSessionPresenter`. Default off; without it users get the
-    /// toolkit player. Precedence: UserDefaults local override (dev menu) >
+    /// Gates in-app playback navigation: the mini-player above the tab bar
+    /// and tap-to-resume through `AudiobookSessionPresenter`. Default off;
+    /// without it users get the toolkit player. Precedence: UserDefaults local override (dev menu) >
     /// Firebase remote (default false). See `isInAppPlaybackNavEnabled`.
     case inAppPlaybackNavEnabled = "in_app_playback_nav_enabled"
-    /// Gates ONLY the Continue Reading / Continue Listening hero rows at the
-    /// top of the Catalog (the "continuation" cards). Split out from
-    /// `inAppPlaybackNavEnabled` so the cards and the in-app player can be
-    /// rolled out independently. Default off, Firebase-gated; see
-    /// `isContinuationCardsEnabled`.
-    case continuationCardsEnabled = "continuation_cards_enabled"
     /// Gates every side-loading surface: the
     /// Settings "Side Loading" import screen and
     /// the catalog side-loaded lane. Test-only capability for exercising
@@ -76,13 +66,10 @@ public enum PalaceFeatureFlag: String, Sendable, CaseIterable {
 
     /// In-app fallback when Remote Config has no value. Kept in the package:
     /// it is part of the flag CONTRACT (tests pin it), not Firebase wiring.
-    /// NOTE: FirebaseManager.setDefaults registers the same values on the
-    /// Remote Config side — a deliberate pre-existing duplication; keep the
-    /// two tables in sync when adding a flag.
+    /// `FirebaseManager.remoteConfigDefaults` registers the same values on the
+    /// Remote Config side; `RemoteFeatureFlagsGapTests` fails when the two differ.
     public var defaultValue: Bool {
         switch self {
-        case .downloadRetryEnabled, .circuitBreakerEnabled:
-            return true
         case .carPlayEnabled:
             return true
         case .opds2Enabled:

@@ -340,6 +340,27 @@ no focus. Every phase and event pair is pinned by
 `BorrowSheetFocusSequencerTests`; the spoken result by
 `BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`.
 
+### Reader footnote focus and way back
+
+With VoiceOver on, a followed link in an EPUB moves VoiceOver focus to its
+target (`TPPReaderFootnoteAccessibility.LinkFocus`), and a note gets a way
+back (`TPPReaderFootnoteAccessibility.NoteReturn`). A page script reports
+each activated link (document address, id, and whether it is the reader's own
+way back) before Readium asks whether to follow it. Links to a fragment with
+no id get a stable id when the chapter loads (`pp-noteref-<n>` for note
+references, `pp-link-<n>` for other links). `NoteReturn` records the followed
+link's address, and the next jump hands it to the note: a note with no
+`doc-backlink` gets a "Back to text" link at its end (shown, so explore by
+touch can reach it).
+Following that link is a normal internal link, so focus returns to the
+reference, and the reader then announces "Back to text". A link with no page
+message offers nothing. Notes with a backlink are unchanged.
+The VoiceOver rotor is not used: a container's custom rotors cannot be
+reached while VoiceOver is in web content. Each state and event pair is
+pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by
+`TPPReaderFootnoteAccessibilityDOMTests`, and the spoken result by
+`ReaderFootnoteSpeechTests.testEndnoteWithoutBacklink_FollowedWithVoiceOver_OffersBackToTextAndReturns`.
+
 ### Triage conversation
 
 `ConversationReducer` drives the in-app help conversation. Its design is in
@@ -404,6 +425,9 @@ test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTabl
 test: BorrowSheetFocusSequencerTests
 type: BorrowSheetFocusSequencer.Phase
 cases: BorrowSheetFocusSequencer.Phase = notShown waitingForBook waitingForAnnouncements finished
+type: TPPReaderFootnoteAccessibility.LinkFocus TPPReaderFootnoteAccessibility.NoteReturn
+member: TPPReaderFootnoteAccessibility.NoteReturn.linkActivated TPPReaderFootnoteAccessibility.NoteReturn.jumpLanded TPPReaderFootnoteAccessibility.focusTargetJavaScript
+test: TPPReaderFootnoteAccessibilityTests TPPReaderFootnoteAccessibilityDOMTests
 type: ManagedLibraryLaunchCoordinator ManagedLibraryPreconfigurator
 cases: ManagedLibraryFlagReading = on off unknown
 test: ManagedLibraryLaunchCoordinatorTests

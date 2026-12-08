@@ -7,6 +7,7 @@
 
 import XCTest
 import os
+import PalaceFeatureFlags
 @testable import Palace
 
 @MainActor
@@ -37,36 +38,28 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     // MARK: - Feature Flag Enum
 
     func testFeatureFlag_allCases_haveNonEmptyRawValues() {
-        let flags: [RemoteFeatureFlags.FeatureFlag] = [
-            .enhancedErrorLogging,
-            .enhancedErrorLoggingDeviceSpecific,
-            .downloadRetryEnabled,
-            .circuitBreakerEnabled,
-            .carPlayEnabled
-        ]
-
-        for flag in flags {
+        for flag in PalaceFeatureFlag.allCases {
             XCTAssertFalse(flag.rawValue.isEmpty, "\(flag) should have a non-empty raw value")
         }
     }
 
-    func testFeatureFlag_defaultValues_areDefined() {
-        let flags: [RemoteFeatureFlags.FeatureFlag] = [
-            .enhancedErrorLogging,
-            .enhancedErrorLoggingDeviceSpecific,
-            .downloadRetryEnabled,
-            .circuitBreakerEnabled,
-            .carPlayEnabled
-        ]
+    // MARK: - Per-device enhanced logging key
 
-        // All flags should have a default value and their raw values must be non-empty
-        for flag in flags {
-            let defaultValue = flag.defaultValue
-            // Default values are Booleans — verify they're deterministic (calling twice same result)
-            XCTAssertEqual(defaultValue, flag.defaultValue,
-                           "\(flag).defaultValue must be deterministic across calls")
-            XCTAssertFalse(flag.rawValue.isEmpty, "\(flag) must have a non-empty raw value")
-        }
+    /// Support pastes this key into Remote Config. The production device
+    /// parameters are the prefix plus the device ID without hyphens.
+    func testEnhancedLoggingDeviceKey_StripsHyphensFromTheDeviceID() {
+        let key = FirebaseManager.enhancedLoggingDeviceKey(forDeviceID: "12345678-90AB-CDEF-1234-567890ABCDEF")
+
+        XCTAssertEqual(key, "enhanced_error_logging_device_1234567890ABCDEF1234567890ABCDEF")
+    }
+
+    /// A device ID is a `UUID().uuidString`, so every key has 32 upper-case
+    /// hex characters after the prefix, the same shape as the console keys.
+    func testEnhancedLoggingDeviceKey_ForAGeneratedDeviceID_HasThe32HexShape() {
+        let key = FirebaseManager.enhancedLoggingDeviceKey(forDeviceID: UUID().uuidString)
+
+        XCTAssertNotNil(key.range(of: "^enhanced_error_logging_device_[0-9A-F]{32}$", options: .regularExpression),
+                        "unexpected key shape: \(key)")
     }
 
     // MARK: - Feature Checks (Without Firebase)
@@ -77,12 +70,9 @@ final class RemoteFeatureFlagsTests: XCTestCase {
 
         // In unit tests (no Firebase), isFeatureEnabled must equal the flag's defaultValue
         let enhancedLogging = featureFlags.isFeatureEnabled(.enhancedErrorLogging)
-        let downloadRetry = featureFlags.isFeatureEnabled(.downloadRetryEnabled)
 
         XCTAssertEqual(enhancedLogging, RemoteFeatureFlags.FeatureFlag.enhancedErrorLogging.defaultValue,
                        "Without Firebase, isFeatureEnabled must equal the flag's defaultValue")
-        XCTAssertEqual(downloadRetry, RemoteFeatureFlags.FeatureFlag.downloadRetryEnabled.defaultValue,
-                       "Without Firebase, downloadRetry must equal the flag's defaultValue")
     }
 
     // MARK: - LCP audiobook streaming
@@ -156,19 +146,6 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     // (init_401f1be1) — the flag, its accessor, and override key were removed,
     // so the tests that pinned them were removed with it.
 
-    // MARK: - Fetch
-
-    func testFetchIfNeeded_doesNotCrash() async {
-        // Without Firebase, should gracefully handle and leave flags in a consistent state
-        let flagsBefore = RemoteFeatureFlags.shared.isFeatureEnabled(.enhancedErrorLogging)
-        await RemoteFeatureFlags.shared.fetchIfNeeded()
-        // Flags must remain accessible and return consistent values after fetch
-        let flagsAfter = RemoteFeatureFlags.shared.isFeatureEnabled(.enhancedErrorLogging)
-        // In unit tests (no Firebase), values must be identical before and after the no-op fetch
-        XCTAssertEqual(flagsBefore, flagsAfter,
-                       "fetchIfNeeded() must not change flag values in a test environment without Firebase")
-    }
-
     // MARK: - End of a fetch
 
     /// The launch path learns the flag from this post, so a real attempt must post exactly once.
@@ -215,7 +192,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     // MARK: - FirebaseManager.withTimeout (bounds the remote-config fetch hang)
 
     /// `withTimeout` must bound an operation that would otherwise hang
-    /// indefinitely — this is what stops `fetchIfNeeded()` from hanging the
+    /// indefinitely — this is what stops `fetchAndActivateRemoteConfig()` from hanging the
     /// caller (dead network in production / unconfigured Firebase in tests).
     /// A regression that removed the timeout race would let this run for the
     /// full inner 10s "hang" (or forever), so the elapsed-time assertion fails.
@@ -312,9 +289,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
         var remoteStrings: [FirebaseManager.RemoteConfigKey: String] = [:]
         var enhancedLogging = false
 
-        func fetchAndActivateRemoteConfig() async -> Bool { true }
-        func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey,
-                          checkingDeviceSpecific: Bool) -> Bool {
+        func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey) -> Bool {
             bools[key] ?? false
         }
         func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double {
@@ -390,10 +365,8 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     }
 
     /// Remote OFF + local `false` → OFF. The other half of the enable-only
-    /// contract for the playback nav, kept as a getter test so the pair matches
-    /// the continuation-cards pair below. main carried this row as
-    /// `testInAppPlaybackNav_localOverrideFalse_withRemoteOff_staysOff`; it is
-    /// preserved here rather than left to the pure table alone.
+    /// contract for the playback nav, kept as a getter test rather than left
+    /// to the pure table alone.
     func testInAppPlaybackNav_remoteOff_localFalse_staysOff() {
         let (flags, suite, name) = makeInAppNavFlags(
             remote: StubRemoteConfig(bools: [.inAppPlaybackNavEnabled: false])
@@ -467,129 +440,11 @@ final class RemoteFeatureFlagsTests: XCTestCase {
                        "remote OFF + override false → OFF")
     }
 
-
-
     /// The registered production default is OFF — pins the Firebase-gated
     /// posture so a regression to on-by-default is caught.
     func testInAppPlaybackNav_featureFlagDefault_isOff() {
         XCTAssertFalse(RemoteFeatureFlags.FeatureFlag.inAppPlaybackNavEnabled.defaultValue,
                        "in-app playback nav default must be OFF — Firebase Remote Config turns it on")
-    }
-
-    // MARK: - Continuation Cards (Firebase-gated, default OFF, independent flag)
-    //
-    // The Continue Reading/Listening hero rows are gated by their OWN flag,
-    // split from in-app playback nav so the cards and the mini-player roll out
-    // independently. Same posture: default OFF, Firebase enables, local override
-    // wins.
-
-    /// This test carried the SAME defect as the in-app-nav one and was
-    /// passing only because `continuation_cards_enabled` has not been switched
-    /// on yet — the identical failure waiting for its own rollout, not a
-    /// different one. Remote Config is pinned now.
-    func testContinuationCards_noOverride_remoteOff_isOff() {
-        let (flags, suite, name) = makeInAppNavFlags(
-            remote: StubRemoteConfig(bools: [.continuationCardsEnabled: false])
-        )
-        defer { suite.removePersistentDomain(forName: name) }
-
-        XCTAssertFalse(flags.isContinuationCardsEnabled,
-                       "Absent a local override, an OFF Remote Config value must read OFF")
-        XCTAssertEqual(flags.isContinuationCardsEnabled,
-                       flags.isFeatureEnabled(.continuationCardsEnabled),
-                       "Without a local override, the getter must reflect the Remote Config flag, not a constant")
-    }
-
-    /// The rolled-out posture for the cards — previously inexpressible.
-    func testContinuationCards_noOverride_remoteOn_isOn() {
-        let (flags, suite, name) = makeInAppNavFlags(
-            remote: StubRemoteConfig(bools: [.continuationCardsEnabled: true])
-        )
-        defer { suite.removePersistentDomain(forName: name) }
-
-        XCTAssertTrue(flags.isContinuationCardsEnabled,
-                      "Absent a local override, an ON Remote Config value must read ON")
-    }
-
-    /// The two flags were split so they roll out independently. Turning one on
-    /// in Remote Config must not drag the other with it — a real risk, since
-    /// both read the same provider through the same code path.
-    func testContinuationCardsAndInAppNav_rollOutIndependently() {
-        let (flags, suite, name) = makeInAppNavFlags(
-            remote: StubRemoteConfig(bools: [.inAppPlaybackNavEnabled: true,
-                                             .continuationCardsEnabled: false])
-        )
-        defer { suite.removePersistentDomain(forName: name) }
-
-        XCTAssertTrue(flags.isInAppPlaybackNavEnabled,
-                      "in-app nav ON must not be affected by the cards flag")
-        XCTAssertFalse(flags.isContinuationCardsEnabled,
-                       "cards OFF must survive in-app nav being ON — the flags were split to roll out independently")
-    }
-
-    func testContinuationCards_localOverrideTrue_forcesOn() {
-        let (flags, suite, name) = makeInAppNavFlags()
-        defer { suite.removePersistentDomain(forName: name) }
-
-        suite.set(true, forKey: RemoteFeatureFlags.continuationCardsLocalOverrideKey)
-        XCTAssertTrue(flags.isContinuationCardsEnabled,
-                      "A local override of true must force the continuation cards ON")
-    }
-
-    /// Remote OFF + local `false` → OFF. This is the half the old name claimed
-    /// in general ("forces OFF"), which held only because the default stub is
-    /// all-false. Under the enable-only contract the override is not what
-    /// decides this row; the remote value is. Named for the row it pins.
-    func testContinuationCards_remoteOff_localFalse_staysOff() {
-        let (flags, suite, name) = makeInAppNavFlags()
-        defer { suite.removePersistentDomain(forName: name) }
-
-        suite.set(false, forKey: RemoteFeatureFlags.continuationCardsLocalOverrideKey)
-        XCTAssertFalse(flags.isContinuationCardsEnabled,
-                       "Remote OFF + local false → OFF")
-    }
-
-    /// The continuation cards share `resolveRemoteWinsOptIn` with the playback
-    /// nav, so they inherit enable-only too. Asserted separately because "both
-    /// call the same helper" is a fact about today's code, not a contract — and
-    /// this is the row a reader is most likely to assume still works the old way.
-    func testContinuationCards_remoteOn_staleLocalFalse_staysOn() {
-        let (flags, suite, name) = makeInAppNavFlags(
-            remote: StubRemoteConfig(bools: [.continuationCardsEnabled: true])
-        )
-        defer { suite.removePersistentDomain(forName: name) }
-
-        suite.set(false, forKey: RemoteFeatureFlags.continuationCardsLocalOverrideKey)
-        XCTAssertTrue(flags.isContinuationCardsEnabled,
-                      "Remote ON + a stale local false must stay ON, same as the playback nav")
-    }
-
-    func testContinuationCards_featureFlagDefault_isOff() {
-        XCTAssertFalse(RemoteFeatureFlags.FeatureFlag.continuationCardsEnabled.defaultValue,
-                       "continuation cards default must be OFF — Firebase Remote Config turns it on")
-    }
-
-    /// The split's core guarantee: the two flags are independent. Forcing the
-    /// continuation cards ON while forcing in-app playback nav OFF (and vice
-    /// versa) must be honored — one does not leak into the other, so a getter
-    /// reading the wrong override key fails here.
-    func testFlags_continuationAndInAppNav_areIndependent() {
-        let (flags, suite, name) = makeInAppNavFlags()
-        defer { suite.removePersistentDomain(forName: name) }
-
-        suite.set(true, forKey: RemoteFeatureFlags.continuationCardsLocalOverrideKey)
-        suite.set(false, forKey: RemoteFeatureFlags.inAppPlaybackNavLocalOverrideKey)
-        XCTAssertTrue(flags.isContinuationCardsEnabled,
-                      "continuation ON must not be suppressed by in-app-nav OFF")
-        XCTAssertFalse(flags.isInAppPlaybackNavEnabled,
-                       "in-app-nav OFF must be honored independently of continuation ON")
-
-        suite.set(false, forKey: RemoteFeatureFlags.continuationCardsLocalOverrideKey)
-        suite.set(true, forKey: RemoteFeatureFlags.inAppPlaybackNavLocalOverrideKey)
-        XCTAssertFalse(flags.isContinuationCardsEnabled,
-                       "continuation OFF must be honored independently of in-app-nav ON")
-        XCTAssertTrue(flags.isInAppPlaybackNavEnabled,
-                      "in-app-nav ON must not be suppressed by continuation OFF")
     }
 
     /// The tight timing bound, kept as an opt-in rather than deleted.
@@ -628,9 +483,7 @@ final class RemoteFeatureFlagsTests: XCTestCase {
     /// Answers `true` for every Remote Config key, so a flag that reads OFF
     /// against it reads OFF because the lookup never happened.
     private struct AllOnRemoteConfig: RemoteConfigProviding {
-        func fetchAndActivateRemoteConfig() async -> Bool { true }
-        func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey,
-                          checkingDeviceSpecific: Bool) -> Bool { true }
+        func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey) -> Bool { true }
         func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double { 1 }
         func remoteStringValue(forKey key: FirebaseManager.RemoteConfigKey) -> String? { "1" }
         func isEnhancedLoggingEnabled() -> Bool { true }
@@ -746,5 +599,33 @@ final class RemoteFeatureFlagsTests: XCTestCase {
         XCTAssertEqual(config.minSessions, 2)
         XCTAssertEqual(config.cooldownDays, 30)
         XCTAssertEqual(config.lifetimePromptCap, 2)
+    }
+
+    // MARK: - Enhanced error logging per-device override
+
+    /// The flag read must agree with `isEnhancedLoggingEnabled()`, the path that
+    /// builds the per-device key Remote Config holds (`enhanced_error_logging_device_<id>`).
+    func testEnhancedErrorLogging_deviceOverrideOn_flagReadIsOn() {
+        let name = "test.enhancedLogging.\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: name)!
+        defer { suite.removePersistentDomain(forName: name) }
+        var remote = StubRemoteConfig()
+        remote.enhancedLogging = true
+        let flags = RemoteFeatureFlags(defaults: suite, remoteConfig: remote)
+
+        XCTAssertTrue(flags.isFeatureEnabled(.enhancedErrorLogging))
+    }
+
+    /// With the per-device reader off, the flag reads off even when the
+    /// global key would answer on: the device reader decides.
+    func testEnhancedErrorLogging_deviceReaderOff_flagReadIsOff() {
+        let name = "test.enhancedLoggingOff.\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: name)!
+        defer { suite.removePersistentDomain(forName: name) }
+        var remote = StubRemoteConfig(bools: [.enhancedErrorLoggingEnabled: true])
+        remote.enhancedLogging = false
+        let flags = RemoteFeatureFlags(defaults: suite, remoteConfig: remote)
+
+        XCTAssertFalse(flags.isFeatureEnabled(.enhancedErrorLogging))
     }
 }

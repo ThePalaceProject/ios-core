@@ -19,8 +19,7 @@ final class DeviceSpecificErrorMonitorTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        // Each test gets a fresh instance to escape the singleton's
-        // init-once `isInitialized` flag and any cross-test state.
+        // Each test gets a fresh instance rather than the shared singleton.
         sut = DeviceSpecificErrorMonitor()
     }
 

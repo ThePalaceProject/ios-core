@@ -8,6 +8,8 @@
 //  script in a real `WKWebView` in both parse modes and assert the `aria-label`s
 //  VoiceOver reads.
 
+import ReadiumNavigator
+import ReadiumShared
 import WebKit
 import XCTest
 @testable import Palace
@@ -323,6 +325,196 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(second, first, "re-running must re-label the same set")
     let ref = try await label(webView, "a[href='#n1']")
     XCTAssertEqual(ref, "Footnote 1")
+  }
+
+  // MARK: - Ids for references
+
+  private func id(_ webView: WKWebView, _ selector: String) async throws -> String {
+    let js = "(function(){ var el = document.querySelector(\(Self.jsQuoted(selector))); return el ? (el.getAttribute('id') || '') : '<<no such element>>'; })()"
+    return (try await webView.evaluateJavaScript(js) as? String) ?? "<<not a string>>"
+  }
+
+  /// A reference link with no id gets one, so a way back can address it; one
+  /// with an id keeps it, and a non-link reference gets none.
+  func testAnnotate_referenceLinkWithoutID_getsANumberedID() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    let generated = try await id(webView, "a[href='#n2']")
+    let kept = try await id(webView, "a[href='#n1']")
+    let span = try await id(webView, "span")
+
+    XCTAssertEqual(generated, "pp-noteref-1")
+    XCTAssertEqual(kept, "ref1")
+    XCTAssertEqual(span, "")
+  }
+
+  /// Any other link to a fragment with no id gets one too, so a way back can
+  /// return to a plain link that leads into a note; an id the link has and a
+  /// link with no fragment are left alone.
+  func testAnnotate_otherFragmentLinkWithoutID_getsALinkID() async throws {
+    let fixture = Self.fixture.replacingOccurrences(
+      of: "<p><a id=\"anchor-only\">",
+      with: "<p><a href=\"other.xhtml\">Elsewhere</a><a href=\"#e1\">see e1</a><a id=\"anchor-only\">")
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml", fixture: fixture)
+
+    let backlink = try await id(webView, "a[href='#r1']")
+    let plain = try await id(webView, "a[href='#e1']")
+    let noFragment = try await id(webView, "a[href='other.xhtml']")
+    let reference = try await id(webView, "a[href='#n2']")
+
+    XCTAssertEqual(backlink, "pp-link-1")
+    XCTAssertEqual(plain, "pp-link-2")
+    XCTAssertEqual(noFragment, "")
+    XCTAssertEqual(reference, "pp-noteref-1")
+  }
+
+  /// A chapter loaded again must give the reference the same id, and an id
+  /// the book already uses is skipped.
+  func testAnnotate_generatedIDs_areStableAcrossLoadsAndSkipTakenIDs() async throws {
+    let taken = Self.fixture.replacingOccurrences(
+      of: "<p><a id=\"anchor-only\">", with: "<p><a id=\"pp-noteref-1\">")
+    let (first, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml", fixture: taken)
+    let firstID = try await id(first, "a[href='#n2']")
+    let (second, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml", fixture: taken)
+    let secondID = try await id(second, "a[href='#n2']")
+
+    XCTAssertEqual(firstID, "pp-noteref-2")
+    XCTAssertEqual(secondID, firstID)
+  }
+
+  // MARK: - Link tracking
+
+  /// Collects the page script's link messages.
+  final class LinkMessages: NSObject, WKScriptMessageHandler {
+    var bodies: [[String: AnyHashable]] = []
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+      bodies.append((message.body as? [String: AnyHashable]) ?? [:])
+    }
+  }
+
+  /// Installs the production tracking script and a collector on the loaded
+  /// page, clicks `selector` with the navigation itself prevented, and returns
+  /// what was posted. Messages from the page arrive in order before the reply
+  /// to a later script call, so one more call is the join.
+  private func click(_ webView: WKWebView, _ selector: String) async throws -> [[String: AnyHashable]] {
+    let messages = LinkMessages()
+    let controller = webView.configuration.userContentController
+    controller.removeScriptMessageHandler(forName: FA.NoteReturn.messageName)
+    controller.add(messages, name: FA.NoteReturn.messageName)
+    defer { controller.removeScriptMessageHandler(forName: FA.NoteReturn.messageName) }
+    _ = try await webView.evaluateJavaScript(FA.linkTrackingJavaScript() + "; true")
+    _ = try await webView.evaluateJavaScript("""
+      document.addEventListener('click', function(e) { e.preventDefault(); });
+      document.querySelector(\(Self.jsQuoted(selector))).click(); true
+      """)
+    _ = try await webView.evaluateJavaScript("true")
+    return messages.bodies
+  }
+
+  /// A followed reference reports its document and id.
+  func testLinkTracking_clickOnAReference_postsItsDocumentAndID() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    let bodies = try await click(webView, "a[href='#n2'] ")
+
+    let document = URL(fileURLWithPath: NSTemporaryDirectory()).absoluteString
+    XCTAssertEqual(bodies.count, 1)
+    XCTAssertEqual(bodies.first?["document"] as? String, document)
+    XCTAssertEqual(bodies.first?["id"] as? String, "pp-noteref-1")
+    XCTAssertEqual(bodies.first?["returnLink"] as? Bool, false)
+  }
+
+  /// A click inside the link (on its number) reports the link.
+  func testLinkTracking_clickInsideALink_reportsTheLink() async throws {
+    let fixture = Self.fixture.replacingOccurrences(
+      of: "<a id=\"ref1\" epub:type=\"noteref\" href=\"#n1\">1</a>",
+      with: "<a id=\"ref1\" epub:type=\"noteref\" href=\"#n1\"><sup>1</sup></a>")
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml", fixture: fixture)
+
+    let bodies = try await click(webView, "a#ref1 sup")
+
+    XCTAssertEqual(bodies.map { $0["id"] as? String }, ["ref1"])
+  }
+
+  /// The reader's own way back is reported as one, so its jump is announced.
+  func testLinkTracking_clickOnTheWayBack_isReportedAsAReturn() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+    _ = try await webView.evaluateJavaScript(FA.focusTargetJavaScript(elementID: "e1", returnHREF: "#ref1"))
+
+    let bodies = try await click(webView, "[data-pp-note-return]")
+
+    XCTAssertEqual(bodies.map { $0["returnLink"] as? Bool }, [true])
+  }
+
+  /// A click on text that is not a link posts nothing.
+  func testLinkTracking_clickOutsideALink_postsNothing() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    let bodies = try await click(webView, "p#r1")
+
+    XCTAssertTrue(bodies.isEmpty, "posted \(bodies)")
+  }
+
+  /// Run twice (a second user script, or a re-evaluation), it still posts once.
+  func testLinkTracking_installedTwice_postsOnce() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+    _ = try await webView.evaluateJavaScript(FA.linkTrackingJavaScript() + "; true")
+
+    let bodies = try await click(webView, "a#ref1")
+
+    XCTAssertEqual(bodies.count, 1)
+  }
+
+  // MARK: - The reader receives the page's link messages
+
+  /// The reader's own user content setup registers the message handler: a
+  /// link clicked in the page reaches the reader, and the next followed link
+  /// and jump offer that link's address to the note.
+  func testReader_linkClickedInThePage_isOfferedToTheNoteAfterTheJump() async throws {
+    let publication = Publication(manifest: Manifest(
+      metadata: Metadata(title: "Footnote Fixture", languages: ["en"]),
+      readingOrder: [Link(href: "chapter1.xhtml", mediaType: .xhtml)]
+    ))
+    let reader = try TPPEPUBViewController(
+      publication: publication,
+      book: TPPBookMocker.snapshotEPUB(),
+      initialLocation: nil,
+      preferences: EPUBPreferences(),
+      navigationHub: NavigationCoordinatorHub(tabRouterHub: nil)
+    )
+    reader.isVoiceOverRunningNow = { true }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+    let configuration = WKWebViewConfiguration()
+    (reader as EPUBNavigatorDelegate).navigator(reader.epubNavigator,
+                                                setupUserScripts: configuration.userContentController)
+    let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: configuration)
+    let waiter = LoadWaiter()
+    webView.navigationDelegate = waiter
+    defer {
+      webView.navigationDelegate = nil
+      configuration.userContentController.removeScriptMessageHandler(forName: FA.NoteReturn.messageName)
+    }
+    webView.load(Data(Self.fixture.utf8), mimeType: "application/xhtml+xml", characterEncodingName: "utf-8",
+                 baseURL: URL(fileURLWithPath: NSTemporaryDirectory()))
+    let outcome = await waiter.awaitLoad(within: Self.loadBound)
+    guard outcome == .finished else {
+      throw XCTSkip("the fixture did not load (\(outcome)); runner, not a message result")
+    }
+
+    _ = try await webView.evaluateJavaScript("""
+      document.addEventListener('click', function(e) { e.preventDefault(); });
+      document.getElementById('ref1').click(); true
+      """)
+    _ = try await webView.evaluateJavaScript("true")
+    _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
+                                                      shouldNavigateToLink: Link(href: "chapter1.xhtml#n1"))
+    (reader as NavigatorDelegate).navigator(reader.epubNavigator, didJumpTo: Locator(
+      href: AnyURL(string: "chapter1.xhtml")!, mediaType: .xhtml,
+      locations: Locator.Locations(fragments: ["n1"])))
+
+    let document = URL(fileURLWithPath: NSTemporaryDirectory()).absoluteString
+    XCTAssertEqual(requests, [FA.FocusRequest(elementID: "n1", returnHREF: document + "#ref1", announcesReturn: false)])
   }
 
   // MARK: - Labels in every new web view
@@ -681,6 +873,88 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertNil(kind)
     let active = try await activeElement(webView)
     XCTAssertEqual(active, "none")
+  }
+
+  // MARK: - The way back from a note
+
+  /// The reader's way back in a note, as `href|text|isLastChild|touchable`, or
+  /// "none" when the note has none.
+  private func wayBack(_ webView: WKWebView, note: String) async throws -> String {
+    let js = """
+    (function() {
+      var note = document.getElementById(\(Self.jsQuoted(note)));
+      var ways = note.querySelectorAll('[data-pp-note-return]');
+      if (ways.length === 0) return 'none';
+      if (ways.length > 1) return 'several: ' + ways.length;
+      var a = ways[0];
+      var box = a.getBoundingClientRect();
+      var touchable = box.width > 1 && box.height > 1;
+      return [a.getAttribute('href'), a.textContent, String(note.lastElementChild === a), String(touchable)].join('|');
+    })()
+    """
+    return (try await webView.evaluateJavaScript(js) as? String) ?? "<<not a string>>"
+  }
+
+  private func focus(_ webView: WKWebView, _ id: String, returnHREF: String?) async throws -> String? {
+    let value = try await webView.evaluateJavaScript(FA.focusTargetJavaScript(elementID: id, returnHREF: returnHREF))
+    return value as? String
+  }
+
+  /// A note with no backlink gets a "Back to text" link at its end, with an
+  /// area VoiceOver's explore by touch can reach,
+  /// addressed to the reference, and focus still goes to the note's label.
+  func testFocusTarget_noteWithoutBacklink_endsWithABackToTextLink() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    let kind = try await focus(webView, "e1", returnHREF: "https://readium/ch1.xhtml#ref1")
+
+    XCTAssertEqual(kind, "note")
+    let way = try await wayBack(webView, note: "e1")
+    XCTAssertEqual(way, "https://readium/ch1.xhtml#ref1|Back to text|true|true")
+    let active = try await activeElement(webView)
+    XCTAssertEqual(active, "span||Footnote|e1|true")
+  }
+
+  /// A note with its own backlink is left as the book wrote it.
+  func testFocusTarget_noteWithBacklink_getsNoBackToTextLink() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    _ = try await focus(webView, "n1", returnHREF: "https://readium/ch1.xhtml#ref1")
+
+    let way = try await wayBack(webView, note: "n1")
+    XCTAssertEqual(way, "none")
+  }
+
+  /// Without an address there is nothing to offer.
+  func testFocusTarget_noteWithoutAReturnAddress_getsNoBackToTextLink() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    _ = try await focus(webView, "e1", returnHREF: nil)
+
+    let way = try await wayBack(webView, note: "e1")
+    XCTAssertEqual(way, "none")
+  }
+
+  /// Arriving again from another reference keeps one link, now addressed to
+  /// the newer reference.
+  func testFocusTarget_noteReachedTwice_keepsOneLinkAddressedToTheLatestReference() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+    _ = try await focus(webView, "e1", returnHREF: "#ref1")
+
+    _ = try await focus(webView, "e1", returnHREF: "#pp-noteref-1")
+
+    let way = try await wayBack(webView, note: "e1")
+    XCTAssertEqual(way, "#pp-noteref-1|Back to text|true|true")
+  }
+
+  /// A target that is not a note gets no link, even with an address.
+  func testFocusTarget_ordinaryElementWithAReturnAddress_getsNoLink() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+
+    _ = try await focus(webView, "r1", returnHREF: "#ref1")
+
+    let count = try await evalInt(webView, "document.querySelectorAll('[data-pp-note-return]').length")
+    XCTAssertEqual(count, 0)
   }
 
   // MARK: - The load harness fails instead of hanging

@@ -24,8 +24,7 @@ import PalaceFeatureFlags
 ///
 /// `FirebaseManager` is `final`, so a protocol is the only available seam.
 protocol RemoteConfigProviding: Sendable {
-    func fetchAndActivateRemoteConfig() async -> Bool
-    func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey, checkingDeviceSpecific: Bool) -> Bool
+    func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey) -> Bool
     func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double
     /// The server's raw string for `key`, or nil when the value did not come
     /// from the server (a registered default or an unset key).
@@ -44,17 +43,13 @@ extension FirebaseManager: RemoteConfigProviding {}
 /// NOTE: This class delegates all Firebase RemoteConfig access to FirebaseManager
 /// to prevent race conditions that cause the "recursive_mutex lock failed" crash.
 /// Do NOT access RemoteConfig directly from this class.
-/// `@unchecked Sendable` (required by `FeatureFlagProviding`): the only mutable
-/// stored property, `lastFetchTime`, is guarded by `lock`; the rest are `let`.
+/// `@unchecked Sendable` (required by `FeatureFlagProviding`): every stored
+/// property is a `let`.
 final class RemoteFeatureFlags: @unchecked Sendable {
     static let shared = RemoteFeatureFlags()
 
-    private var lastFetchTime: Date?
-    private let fetchInterval: TimeInterval = 3600 // 1 hour
-    private let lock = NSLock()
-
     /// `UserDefaults` backing store for local-override reads (CarPlay
-    /// cache, reset-account override, triage-bot override, etc.).
+    /// cache, triage-bot override, etc.).
     /// `.shared` binds `.standard`; tests construct a fresh instance
     /// via the explicit initializer with a per-suite
     /// `UserDefaults(suiteName:)` so override checks don't leak
@@ -108,57 +103,22 @@ final class RemoteFeatureFlags: @unchecked Sendable {
         self.injectedRemoteConfig = remoteConfig
     }
 
-    // MARK: - Setup
-
-    /// Call this on app launch to fetch remote config.
-    func initialize() async {
-        await fetchAndActivate()
-    }
-
-    // MARK: - Fetching
-
-    /// Fetch and activate remote config.
-    @discardableResult
-    func fetchAndActivate() async -> Bool {
-        let success = await remoteConfig.fetchAndActivateRemoteConfig()
-
-        lock.withLock { lastFetchTime = Date() }
-
-        return success
-    }
-
-    /// Fetch if needed (respects fetch interval).
-    func fetchIfNeeded() async {
-        guard shouldFetch() else { return }
-        await fetchAndActivate()
-    }
-
-    private func shouldFetch() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-
-        guard let lastFetch = lastFetchTime else { return true }
-        return Date().timeIntervalSince(lastFetch) > fetchInterval
-    }
-
     // MARK: - Feature Flag Access
 
-    /// Check if feature is enabled (with device-specific override).
+    /// Whether `feature` is on: its Remote Config value when it has a
+    /// `managerKey`, else its in-app default.
     func isFeatureEnabled(_ feature: FeatureFlag) -> Bool {
-        // Delegate to FirebaseManager for thread-safe access
-        if let managerKey = feature.managerKey {
-            return remoteConfig.getBoolValue(
-                forKey: managerKey,
-                checkingDeviceSpecific: feature.supportsDeviceSpecificOverride
-            )
-        }
-
-        // For device-specific flags, check via FirebaseManager
+        // Enhanced logging also has a per-device key
+        // (`enhanced_error_logging_device_<id>`). `isEnhancedLoggingEnabled()`
+        // is the one reader that builds it, so this flag goes there first.
         if feature == .enhancedErrorLogging {
             return remoteConfig.isEnhancedLoggingEnabled()
         }
 
-        // Fallback to default
+        if let managerKey = feature.managerKey {
+            return remoteConfig.getBoolValue(forKey: managerKey)
+        }
+
         return feature.defaultValue
     }
 
@@ -319,15 +279,13 @@ final class RemoteFeatureFlags: @unchecked Sendable {
 
     /// UserDefaults override that lets QA / a developer toggle the
     /// in-app playback nav feature without a Firebase round-trip.
-    /// Settable from `TPPDeveloperSettingsTableViewController`. Falls
-    /// through to the Remote Config flag when nil. Mirrors the
-    /// `resetAccountLocalOverrideKey` pattern.
+    /// Settable from `DeveloperSettingsView`. Falls through to the Remote
+    /// Config flag when nil.
     static let inAppPlaybackNavLocalOverrideKey = "RemoteFeatureFlags.inAppPlaybackNavLocalOverride"
 
-    /// Whether the in-app playback navigation feature is enabled:
-    /// Continue Reading/Listening hero rows on the Catalog top, the
-    /// persistent mini-player above the tab bar, and the tap-to-resume
-    /// routing that wires both to `AudiobookSessionPresenter`.
+    /// Whether the in-app playback navigation feature is enabled: the
+    /// persistent mini-player above the tab bar and the tap-to-resume
+    /// routing that wires it to `AudiobookSessionPresenter`.
     ///
     /// Default off; Firebase Remote Config enables it, so it can be rolled out
     /// and back without a build.
@@ -356,29 +314,6 @@ final class RemoteFeatureFlags: @unchecked Sendable {
     static func resolveRemoteWinsOptIn(remote: Bool, localOverride: Bool?) -> Bool {
         if remote { return true }
         return localOverride ?? false
-    }
-
-    /// UserDefaults override for the continuation cards, independent of the
-    /// in-app playback-nav override. Settable from the developer settings.
-    static let continuationCardsLocalOverrideKey = "RemoteFeatureFlags.continuationCardsLocalOverride"
-
-    /// Whether the Continue Reading / Continue Listening hero rows are shown at
-    /// the top of the Catalog. Split from `isInAppPlaybackNavEnabled` so the
-    /// continuation cards and the in-app mini-player roll out independently.
-    ///
-    /// **Default OFF — Firebase-gated.** The cards are hidden until Firebase
-    /// Remote Config sets `continuation_cards_enabled = true` (global or staged).
-    ///
-    /// Override precedence (mirrors `isInAppPlaybackNavEnabled`): **Firebase
-    /// wins; the local override can only ENABLE.** Same rollout family, so it
-    /// takes the same rule — pinning one half of the feature off while the
-    /// other half follows the rollout is how a device ends up reporting a
-    /// half-broken rollout that is actually fine.
-    var isContinuationCardsEnabled: Bool {
-        Self.resolveRemoteWinsOptIn(
-            remote: isFeatureEnabled(.continuationCardsEnabled),
-            localOverride: defaults.object(forKey: Self.continuationCardsLocalOverrideKey) as? Bool
-        )
     }
 
     /// UserDefaults override that lets QA / a developer force side loading on
@@ -712,10 +647,6 @@ extension PalaceFeatureFlag {
         switch self {
         case .enhancedErrorLogging:
             return .enhancedErrorLoggingEnabled
-        case .downloadRetryEnabled:
-            return .downloadRetryEnabled
-        case .circuitBreakerEnabled:
-            return .circuitBreakerEnabled
         case .carPlayEnabled:
             return .carPlayEnabled
         case .opds2Enabled:
@@ -728,8 +659,6 @@ extension PalaceFeatureFlag {
             return .triageBotAIFallbackEnabled
         case .inAppPlaybackNavEnabled:
             return .inAppPlaybackNavEnabled
-        case .continuationCardsEnabled:
-            return .continuationCardsEnabled
         case .sideLoadingEnabled:
             return .sideLoadingEnabled
         case .managedLibraryConfigurationEnabled:
@@ -742,19 +671,6 @@ extension PalaceFeatureFlag {
             return .perBookRegistryStorageEnabled
         default:
             return nil
-        }
-    }
-
-    /// Whether this flag also looks up a per-device override key
-    /// (`<rawValue>_device_<sanitizedDeviceID>`). Used for staged rollouts
-    /// where support enables a feature for one patron at a time via
-    /// Firebase Remote Config conditions.
-    var supportsDeviceSpecificOverride: Bool {
-        switch self {
-        case .enhancedErrorLogging:
-            return true
-        default:
-            return false
         }
     }
 }

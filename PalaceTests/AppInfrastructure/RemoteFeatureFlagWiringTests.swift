@@ -16,7 +16,6 @@ final class RemoteFeatureFlagWiringTests: XCTestCase {
 
     /// Flags with no Remote Config value of their own.
     private let localOnly: [PalaceFeatureFlag: String] = [
-        .enhancedErrorLoggingDeviceSpecific: "a key prefix, read per device by isEnhancedLoggingEnabled",
         .advancedTypographyEnabled: "no Remote Config parameter; resolves from its in-app default",
     ]
 

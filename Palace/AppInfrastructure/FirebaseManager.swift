@@ -41,7 +41,6 @@ private final class ResumeOnceBox<T: Sendable>: @unchecked Sendable {
 /// Thread Safety:
 /// - Device IDs are immutable `let` properties computed once at init
 /// - RemoteConfig is thread-safe internally (no external locking needed)
-/// - lastFetchTime is advisory only; RemoteConfig handles its own rate limiting
 /// `@unchecked Sendable` invariant (mirrors `TPPAgeCheck`): all stored
 /// properties are `let`; the only mutable state (`isFetching`) is guarded by
 /// `OSAllocatedUnfairLock`; `remoteConfig` is Firebase's internally-thread-safe
@@ -67,9 +66,6 @@ final class FirebaseManager: @unchecked Sendable {
     /// Unique device identifier, persisted across app launches
     let deviceID: String
 
-    /// Device ID without hyphens for Firebase parameter compatibility
-    let sanitizedDeviceID: String
-
     // MARK: - Firebase Services
 
     private let remoteConfig: RemoteConfig
@@ -82,15 +78,12 @@ final class FirebaseManager: @unchecked Sendable {
     enum RemoteConfigKey: String {
         case enhancedErrorLoggingEnabled = "enhanced_error_logging_enabled"
         case enhancedErrorLoggingDevicePrefix = "enhanced_error_logging_device_"
-        case downloadRetryEnabled = "download_retry_enabled"
-        case circuitBreakerEnabled = "circuit_breaker_enabled"
         case carPlayEnabled = "carplay_enabled"
         case opds2Enabled = "opds2_enabled"
         case triageBotEnabled = "triage_bot_enabled"
         case triageBotTicketSubmissionEnabled = "triage_bot_ticket_submission_enabled"
         case triageBotAIFallbackEnabled = "triage_bot_ai_fallback_enabled"
         case inAppPlaybackNavEnabled = "in_app_playback_nav_enabled"
-        case continuationCardsEnabled = "continuation_cards_enabled"
         case sideLoadingEnabled = "side_loading_enabled"
         case managedLibraryConfigurationEnabled = "managed_library_configuration_enabled"
         case lcpAudiobookStreamingEnabled = "lcp_audiobook_streaming_enabled"
@@ -115,7 +108,6 @@ final class FirebaseManager: @unchecked Sendable {
             self.deviceID = newID
             Log.info(#file, "Generated new device ID: \(newID)")
         }
-        self.sanitizedDeviceID = deviceID.replacingOccurrences(of: "-", with: "")
 
         // Get the shared RemoteConfig instance
         self.remoteConfig = RemoteConfig.remoteConfig()
@@ -138,17 +130,20 @@ final class FirebaseManager: @unchecked Sendable {
     }
 
     private func setDefaultValues() {
-        remoteConfig.setDefaults([
+        remoteConfig.setDefaults(Self.remoteConfigDefaults)
+    }
+
+    /// The values Remote Config returns for a key the server has not set.
+    /// Each flag's entry must equal its `PalaceFeatureFlag.defaultValue`.
+    static var remoteConfigDefaults: [String: NSObject] {
+        [
             RemoteConfigKey.enhancedErrorLoggingEnabled.rawValue: NSNumber(value: false),
-            RemoteConfigKey.downloadRetryEnabled.rawValue: NSNumber(value: true),
-            RemoteConfigKey.circuitBreakerEnabled.rawValue: NSNumber(value: true),
             RemoteConfigKey.carPlayEnabled.rawValue: NSNumber(value: true),
             RemoteConfigKey.opds2Enabled.rawValue: NSNumber(value: true),
             RemoteConfigKey.triageBotEnabled.rawValue: NSNumber(value: false),
             RemoteConfigKey.triageBotTicketSubmissionEnabled.rawValue: NSNumber(value: false),
             RemoteConfigKey.triageBotAIFallbackEnabled.rawValue: NSNumber(value: false),
             RemoteConfigKey.inAppPlaybackNavEnabled.rawValue: NSNumber(value: false),
-            RemoteConfigKey.continuationCardsEnabled.rawValue: NSNumber(value: false),
             RemoteConfigKey.sideLoadingEnabled.rawValue: NSNumber(value: false),
             RemoteConfigKey.managedLibraryConfigurationEnabled.rawValue: NSNumber(value: false),
             RemoteConfigKey.lcpAudiobookStreamingEnabled.rawValue: NSNumber(value: true),
@@ -158,7 +153,7 @@ final class FirebaseManager: @unchecked Sendable {
             RemoteConfigKey.appRatingMinBooksCompleted.rawValue: NSNumber(value: RatingConfig.fallback.minBooksCompleted),
             RemoteConfigKey.appRatingCooldownDays.rawValue: NSNumber(value: RatingConfig.fallback.cooldownDays),
             RemoteConfigKey.appRatingLifetimePromptCap.rawValue: NSNumber(value: RatingConfig.fallback.lifetimePromptCap)
-        ])
+        ]
     }
 
     // MARK: - Remote Config Access
@@ -276,20 +271,6 @@ final class FirebaseManager: @unchecked Sendable {
         remoteConfig.configValue(forKey: key.rawValue).boolValue
     }
 
-    /// Gets a boolean value with device-specific override check.
-    func getBoolValue(forKey key: RemoteConfigKey, checkingDeviceSpecific: Bool) -> Bool {
-        if checkingDeviceSpecific {
-            let deviceKey = key.rawValue + "_device_" + sanitizedDeviceID
-            let deviceValue = remoteConfig.configValue(forKey: deviceKey)
-
-            if deviceValue.source == .remote {
-                return deviceValue.boolValue
-            }
-        }
-
-        return remoteConfig.configValue(forKey: key.rawValue).boolValue
-    }
-
     /// Gets a numeric value from remote config (returns 0 when unset and no
     /// default is registered). Used for the app-rating tunable thresholds.
     func getDoubleValue(forKey key: RemoteConfigKey) -> Double {
@@ -322,10 +303,22 @@ final class FirebaseManager: @unchecked Sendable {
 
     // MARK: - Enhanced Logging
 
+    /// The device ID without hyphens: 32 hex characters, the form a Remote
+    /// Config parameter name can hold.
+    static func sanitizedDeviceID(_ deviceID: String) -> String {
+        deviceID.replacingOccurrences(of: "-", with: "")
+    }
+
+    /// The per-device Remote Config parameter that turns enhanced logging on
+    /// for one device. Developer Settings shows and copies this same string.
+    static func enhancedLoggingDeviceKey(forDeviceID deviceID: String) -> String {
+        RemoteConfigKey.enhancedErrorLoggingDevicePrefix.rawValue + sanitizedDeviceID(deviceID)
+    }
+
     /// Checks if enhanced error logging is enabled for this device.
     func isEnhancedLoggingEnabled() -> Bool {
         // Check device-specific flag first
-        let deviceKey = RemoteConfigKey.enhancedErrorLoggingDevicePrefix.rawValue + sanitizedDeviceID
+        let deviceKey = Self.enhancedLoggingDeviceKey(forDeviceID: deviceID)
         let deviceValue = remoteConfig.configValue(forKey: deviceKey)
 
         if deviceValue.source == .remote {

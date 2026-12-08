@@ -20,8 +20,7 @@ struct CatalogContentView: View {
             // The "Continue" section (Continue Reading / Continue Listening hero
             // rows) was removed: with the in-app mini-player it was a
             // redundant re-entry point. If a re-entry point is wanted later it
-            // should be designed on its own. The `continuation_cards_enabled`
-            // flag is intentionally left in place.
+            // should be designed on its own.
             selectorsView
 
             ScrollViewReader { proxy in

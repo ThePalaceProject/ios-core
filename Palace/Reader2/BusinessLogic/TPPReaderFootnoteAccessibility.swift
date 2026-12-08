@@ -19,6 +19,10 @@ import WebKit
 
 enum TPPReaderFootnoteAccessibility {
 
+  /// The label of the link the reader adds to a note with no backlink, and the
+  /// announcement after it returns. Kept here because `Strings` is at its size cap.
+  static let returnToText = NSLocalizedString("Back to text", value: "Back to text", comment: "VoiceOver label for the link the reader adds at the end of a footnote that has no return link of its own, and the announcement after it returns the reader to the reference")
+
   /// The footnote role a DOM element plays, derived from its `epub:type`
   /// (preferred) or ARIA `role`.
   enum Role: Equatable {
@@ -99,6 +103,14 @@ enum TPPReaderFootnoteAccessibility {
   ///    `"chapter"`) alongside `role="doc-noteref"` must still classify as a
   ///    reference.
   ///
+  /// A reference link with no `id` gets `pp-noteref-<n>`, and any other link
+  /// to a fragment with no `id` gets `pp-link-<n>`, numbered in document order
+  /// and skipping ids the book already uses, so a way back from a note can
+  /// address the link that was followed. The same document always gets the
+  /// same ids, so a return into a chapter that Readium has loaded again still
+  /// finds it. A Readium locator can name one of these ids in its CSS
+  /// selector; the ids are the same on every load, so it still resolves.
+  ///
   /// A reference that draws text with `::before` / `::after` (the DAISY test
   /// books put square brackets around the number this way) is read by
   /// VoiceOver piece by piece, and its `aria-label` is not spoken. The script
@@ -150,7 +162,13 @@ enum TPPReaderFootnoteAccessibility {
         }
       }
       var nodes = document.querySelectorAll('*');
-      var n = 0, refs = [];
+      var n = 0, refs = [], counters = {};
+      function freshID(prefix) {
+        var id;
+        do { counters[prefix] = (counters[prefix] || 0) + 1; id = prefix + counters[prefix]; }
+        while (document.getElementById(id));
+        return id;
+      }
       for (var i = 0; i < nodes.length; i++) {
         var el = nodes[i], r = roleOf(el);
         if (!r) continue;
@@ -158,6 +176,7 @@ enum TPPReaderFootnoteAccessibility {
         if (r === 'reference') {
           var marker = (el.textContent || '').trim();
           label = marker ? NUMBERED.replace('%@', marker) : GENERIC;
+          if (el.localName === 'a' && !el.id) el.id = freshID('pp-noteref-');
           refs.push(el);
         } else if (r === 'note') {
           label = NOTE;
@@ -166,6 +185,11 @@ enum TPPReaderFootnoteAccessibility {
         }
         el.setAttribute('aria-label', label);
         n++;
+      }
+      var links = document.getElementsByTagName('a');
+      for (var l = 0; l < links.length; l++) {
+        var href = links[l].getAttribute('href') || '';
+        if (!links[l].id && href.indexOf('#') >= 0) links[l].id = freshID('pp-link-');
       }
       function quietAll() { for (var q = 0; q < refs.length; q++) quietGeneratedContent(refs[q]); }
       quietAll();
@@ -220,12 +244,23 @@ enum TPPReaderFootnoteAccessibility {
   /// target is focused itself. `preventScroll` keeps the position Readium
   /// scrolled to.
   ///
+  /// With a `returnHREF`, a note that has no backlink of its own gets a
+  /// "Back to text" link as its last child, addressed to `returnHREF`, so a
+  /// patron who reads to the end of the note meets a way back. The link is
+  /// shown, not visually hidden: VoiceOver's explore by touch only reaches an
+  /// element that has an area on screen. It is added only with VoiceOver on.
+  /// A note that already carries the link has its address updated. A note
+  /// with a backlink is left as the book wrote it.
+  ///
   /// Returns `"note"`, `"target"`, or null when no element has the id.
-  static func focusTargetJavaScript(elementID: String) -> String {
+  static func focusTargetJavaScript(elementID: String, returnHREF: String? = nil) -> String {
     let note = jsString(Strings.TPPBaseReaderViewController.footnoteContent)
+    let back = jsString(returnToText)
+    let returnTo = returnHREF.map(jsString) ?? "null"
     return """
     (function() {
-      var ID = \(jsString(elementID)), NOTE = \(note);
+      var ID = \(jsString(elementID)), NOTE = \(note), BACK = \(back), RETURN = \(returnTo);
+      var HIDDEN = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;';
       var XHTML = 'http://www.w3.org/1999/xhtml';
       \(roleOfJavaScript)
       var target = document.getElementById(ID);
@@ -240,7 +275,7 @@ enum TPPReaderFootnoteAccessibility {
         if (!label) {
           label = document.createElementNS(XHTML, 'span');
           label.setAttribute('data-pp-footnote-label', '');
-          label.setAttribute('style', 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;');
+          label.setAttribute('style', HIDDEN);
           label.textContent = NOTE;
           label.addEventListener('blur', function() {
             if (label.parentNode) label.parentNode.removeChild(label);
@@ -248,6 +283,23 @@ enum TPPReaderFootnoteAccessibility {
           target.insertBefore(label, target.firstChild);
         }
         el = label;
+        if (RETURN !== null) {
+          var inner = target.getElementsByTagName('*'), hasBacklink = false, way = null;
+          for (var b = 0; b < inner.length; b++) {
+            if (inner[b].hasAttribute('data-pp-note-return')) { way = inner[b]; }
+            else if (roleOf(inner[b]) === 'backlink') { hasBacklink = true; break; }
+          }
+          if (!hasBacklink) {
+            if (!way) {
+              way = document.createElementNS(XHTML, 'a');
+              way.setAttribute('data-pp-note-return', '');
+              way.setAttribute('style', 'display:block;margin-top:0.5em;');
+              way.textContent = BACK;
+              target.appendChild(way);
+            }
+            way.setAttribute('href', RETURN);
+          }
+        }
       }
       var natively = (el.localName === 'a' && el.hasAttribute('href'));
       if (!natively && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
@@ -302,6 +354,114 @@ enum TPPReaderFootnoteAccessibility {
     private static func document(of href: String) -> String {
       href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? href
     }
+  }
+
+  /// What a followed link asks of the page once the jump lands: the element to
+  /// focus, the address of the way back to offer if it lands on a note with no
+  /// backlink, and whether to announce that the patron has returned.
+  struct FocusRequest: Equatable {
+    let elementID: String
+    let returnHREF: String?
+    let announcesReturn: Bool
+  }
+
+  /// The way back from a note that has no backlink.
+  ///
+  /// The page script (`linkTrackingJavaScript()`) reports each link the
+  /// patron activates, with its document address and id, before Readium asks
+  /// whether to follow it. Following a link with VoiceOver on records the
+  /// link's address, and the next jump hands it to the note as its "Back to
+  /// text" link. Following that link marks the next jump as a return, which
+  /// the reader announces. Every link to a fragment has an id
+  /// (`annotationJavaScript()`), so a link without one, or without a page
+  /// message, offers nothing.
+  struct NoteReturn: Equatable {
+    /// The script message the page script posts a followed link under.
+    static let messageName = "palaceNoteLink"
+
+    /// A link the patron activated, as the page script reported it.
+    struct FollowedLink: Equatable {
+      let documentURL: String
+      let elementID: String?
+      let isReturnLink: Bool
+    }
+
+    private var clicked: FollowedLink?
+    private var pendingHREF: String?
+    private var returning = false
+
+    /// Reads a page script message body; nil when it is not one.
+    static func followedLink(fromMessageBody body: Any) -> FollowedLink? {
+      guard let dict = body as? [String: Any],
+            let documentURL = dict["document"] as? String, !documentURL.isEmpty
+      else { return nil }
+      let id = (dict["id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      return FollowedLink(documentURL: documentURL, elementID: id,
+                          isReturnLink: (dict["returnLink"] as? Bool) ?? false)
+    }
+
+    mutating func linkClicked(_ link: FollowedLink) {
+      clicked = link
+    }
+
+    /// Records where the link Readium is about to follow should return to.
+    mutating func linkActivated(voiceOverRunning: Bool) {
+      let link = clicked
+      clicked = nil
+      pendingHREF = nil
+      returning = false
+      guard voiceOverRunning, let link else { return }
+      if link.isReturnLink {
+        returning = true
+      } else if let id = link.elementID,
+                let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) {
+        pendingHREF = Self.document(of: link.documentURL) + "#" + encoded
+      }
+    }
+
+    /// What the jump after a followed link offers and announces, consumed once.
+    mutating func jumpLanded() -> (returnHREF: String?, announcesReturn: Bool) {
+      defer {
+        pendingHREF = nil
+        returning = false
+      }
+      return (pendingHREF, returning)
+    }
+
+    private static func document(of url: String) -> String {
+      url.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? url
+    }
+  }
+
+  /// JavaScript that reports each link the patron activates to the reader,
+  /// through the `NoteReturn.messageName` script message: the document
+  /// address, the link's id, and whether it is the reader's own way back. It
+  /// listens in the capture phase, so the message is posted before WebKit
+  /// asks Readium whether to follow the link. Installs its listener once.
+  static func linkTrackingJavaScript() -> String {
+    """
+    (function() {
+      if (window.__palaceNoteLinkTracking) return;
+      window.__palaceNoteLinkTracking = true;
+      document.addEventListener('click', function(event) {
+        var t = event.target;
+        var a = (t && t.closest) ? t.closest('a[href]') : null;
+        var handlers = window.webkit && window.webkit.messageHandlers;
+        var handler = handlers && handlers[\(jsString(NoteReturn.messageName))];
+        if (!a || !handler) return;
+        handler.postMessage({
+          document: String(location.href).split('#')[0],
+          id: a.getAttribute('id') || '',
+          returnLink: a.hasAttribute('data-pp-note-return')
+        });
+      }, true);
+    })();
+    """
+  }
+
+  /// `linkTrackingJavaScript()` as a user script for every spread web view.
+  static func linkTrackingUserScript() -> WKUserScript {
+    WKUserScript(source: linkTrackingJavaScript(), injectionTime: .atDocumentEnd, forMainFrameOnly: false)
   }
 
   /// JSON-encode a Swift string into a JS string literal (safe interpolation).
