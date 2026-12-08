@@ -256,11 +256,13 @@ and before the next device activation, with the newly fetched client token.
 `AdobePendingReleases.reduce` applies `AdobePendingReleaseEvent`
 (`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
 record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.
-The connector's deauthorize releases the last activation it holds rather than
-the one named, so a release is sent only while the recorded activation is the
-only one on the device (`TPPDRMAuthorizing.isSoleActivation`); otherwise the
-attempt counts as a failed retry. Pinned by `AdobePendingReleaseTests` and
-`AdobePendingReleaseContractTests`.
+The connector's deauthorize releases only the activation whose user ID and
+device ID both match (`NYPLADEPT.indexOfActivation`); when none matches it
+releases nothing and reports a failure. A retry is still sent only while the
+recorded activation is the only one on the device
+(`TPPDRMAuthorizing.isSoleActivation`); otherwise the attempt counts as a
+failed retry. Pinned by `AdobeDeauthorizeSelectionTests`,
+`AdobePendingReleaseTests` and `AdobePendingReleaseContractTests`.
 
 ```mermaid
 stateDiagram-v2
@@ -358,7 +360,7 @@ cases: ReturnReducer.StartRoute = cleanupWithoutNetwork revokeOverNetwork
 cases: AdobePendingReleaseEvent = signOutNotReleased released retryFailed activationIsCurrent
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
-test: AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt
+test: AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests
 member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
