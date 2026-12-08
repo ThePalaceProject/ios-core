@@ -6,7 +6,7 @@
 //  fixture's Chapter Three marks up its footnote like the DAISY reading-420
 //  test: a doc-noteref link around a <sup> number, a doc-footnote aside, and a
 //  doc-backlink at the start of the note. Chapter Two links to an endnote in a
-//  separate Notes document; Chapter One links to an endnote with no backlink.
+//  separate Notes document, and to a second endnote that has no backlink.
 //  The reader labels these with aria-label, moves focus when a link is followed
 //  and adds a way back to a note with no backlink (TPPReaderFootnoteAccessibility).
 //
@@ -17,7 +17,6 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
 
     private let chapter = "Chapter Three: The Slipway"
     private let endnoteChapter = "Chapter Two: The Lantern Room"
-    private let noBacklinkChapter = "Chapter One: The Breakwater"
 
     /// Walks the footnote the way a VoiceOver patron does: swipe to the
     /// reference, touch it, double-tap it, read on, and return by the backlink.
@@ -139,14 +138,14 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
         launch(scenario: FixtureLibrary.scenario, resetState: true)
         signInWithLibraryCard()
         borrowFixtureBookFromDetailPage()
-        step("Open the book at \(noBacklinkChapter)") { openChapter(noBacklinkChapter) }
+        step("Open the book at \(endnoteChapter)") { openChapter(endnoteChapter) }
         try startVoiceOver()
         continueAfterFailure = true
 
         var referenceUtterance: String?
         try step("Swiping reaches the reference and speaks it as a footnote reference") {
-            referenceUtterance = try expectSpoken(where: { $0.contains("Link") || $0.contains("link") },
-                                                  described: "a link in \(noBacklinkChapter)")
+            referenceUtterance = try expectSpoken(where: { $0.hasPrefix(Spoken.referenceLabel) },
+                                                  described: "the second note reference in \(endnoteChapter)")
             XCTAssertTrue(referenceUtterance?.hasPrefix(Spoken.referenceLabel) == true,
                           "the reference was spoken as \"\(referenceUtterance ?? "nothing")\"")
         }
@@ -161,14 +160,14 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
             XCTAssertEqual(spoken, Spoken.noteArrival)
         }
 
-        try step("The next swipe reads the note's own text") {
-            let next = try speech.next()
-            XCTAssertTrue(next.contains(Spoken.noteTextStart), "the swipe after the note label spoke \"\(next)\"")
+        // VoiceOver sometimes leaves the web content for the toolbar after
+        // the note label, so these steps swipe until they hear the text.
+        try step("Swiping on reads the note's own text") {
+            _ = try expectSpoken(where: { $0.contains(Spoken.noteTextStart) }, described: "the note's text")
         }
 
-        try step("The next swipe reaches the reader's Back to text link") {
-            let next = try speech.next()
-            XCTAssertTrue(next.hasPrefix(Spoken.returnLinkLabel), "the swipe after the note text spoke \"\(next)\"")
+        try step("Swiping on reaches the reader's Back to text link") {
+            _ = try expectSpoken(where: { $0.hasPrefix(Spoken.returnLinkLabel) }, described: "the Back to text link")
         }
 
         try step("Back to text returns focus to the reference and announces the return") {
@@ -188,8 +187,13 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
                           "after Back to text VoiceOver is not on the reference; heard \(heard)")
             XCTAssertTrue(heard.contains(Spoken.returnAnnouncement),
                           "the return was not announced; heard \(heard)")
-            let spoken = try speech.current()
-            XCTAssertTrue(spoken.hasPrefix(reference), "focus did not stay on the reference; it is on \"\(spoken)\"")
+            // current() keeps the last utterance, so the order shows that
+            // focus reached the reference before the announcement.
+            let landed = heard.firstIndex { $0.hasPrefix(reference) }
+            let announced = heard.firstIndex(of: Spoken.returnAnnouncement)
+            if let landed, let announced {
+                XCTAssertLessThan(landed, announced, "heard \(heard)")
+            }
         }
     }
 

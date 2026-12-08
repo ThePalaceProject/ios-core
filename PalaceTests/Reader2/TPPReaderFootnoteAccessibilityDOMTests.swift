@@ -877,7 +877,7 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
 
   // MARK: - The way back from a note
 
-  /// The reader's way back in a note, as `href|text|isLastChild|hidden`, or
+  /// The reader's way back in a note, as `href|text|isLastChild|touchable`, or
   /// "none" when the note has none.
   private func wayBack(_ webView: WKWebView, note: String) async throws -> String {
     let js = """
@@ -887,8 +887,9 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
       if (ways.length === 0) return 'none';
       if (ways.length > 1) return 'several: ' + ways.length;
       var a = ways[0];
-      var hidden = getComputedStyle(a).position === 'absolute' && a.getBoundingClientRect().width <= 1;
-      return [a.getAttribute('href'), a.textContent, String(note.lastElementChild === a), String(hidden)].join('|');
+      var box = a.getBoundingClientRect();
+      var touchable = box.width > 1 && box.height > 1;
+      return [a.getAttribute('href'), a.textContent, String(note.lastElementChild === a), String(touchable)].join('|');
     })()
     """
     return (try await webView.evaluateJavaScript(js) as? String) ?? "<<not a string>>"
@@ -899,9 +900,10 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     return value as? String
   }
 
-  /// A note with no backlink gets a hidden "Back to text" link at its end,
+  /// A note with no backlink gets a "Back to text" link at its end, with an
+  /// area VoiceOver's explore by touch can reach,
   /// addressed to the reference, and focus still goes to the note's label.
-  func testFocusTarget_noteWithoutBacklink_endsWithAHiddenBackToTextLink() async throws {
+  func testFocusTarget_noteWithoutBacklink_endsWithABackToTextLink() async throws {
     let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
 
     let kind = try await focus(webView, "e1", returnHREF: "https://readium/ch1.xhtml#ref1")

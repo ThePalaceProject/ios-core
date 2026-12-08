@@ -96,7 +96,7 @@ enum SpokenText {
         static let referenceLabel = "Footnote 2"
         static let noteArrival = Endnote.noteArrival
         static let noteTextStart = "The stones were laid without mortar"
-        /// The reader's hidden link at the end of a note that has no backlink.
+        /// The reader's link at the end of a note that has no backlink.
         static let returnLinkLabel = "Back to text"
         /// What the reader announces once the link has returned focus.
         static let returnAnnouncement = "Back to text"

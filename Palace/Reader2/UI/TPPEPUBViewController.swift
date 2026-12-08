@@ -62,6 +62,10 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
             let kind = (try? result.get()) as? String
             Log.info(#file, "Link target focus: \(kind ?? "none"), way back offered: \(request.returnHREF != nil), return: \(request.announcesReturn)")
             if request.announcesReturn, kind != nil {
+                // VoiceOver reads the focused reference only once web content
+                // reports the focus change; an announcement posted before that
+                // is cut off by it.
+                try? await Task.sleep(nanoseconds: 800_000_000)
                 self.announceNoteReturn()
             }
         }
@@ -465,8 +469,7 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         noteReturn.linkClicked(link)
     }
 
-    /// Queued behind the reference VoiceOver is reading after focus moved
-    /// back to it, so the reference is heard first.
+    /// Queued, so it follows the reference VoiceOver is reading.
     private func announceNoteReturn() {
         let announcement = NSAttributedString(
             string: Strings.TPPBaseReaderViewController.footnoteReturnToText,

@@ -329,7 +329,8 @@ way back) before Readium asks whether to follow it. Links to a fragment with
 no id get a stable id when the chapter loads (`pp-noteref-<n>` for note
 references, `pp-link-<n>` for other links). `NoteReturn` records the followed
 link's address, and the next jump hands it to the note: a note with no
-`doc-backlink` gets a visually hidden "Back to text" link at its end.
+`doc-backlink` gets a "Back to text" link at its end (shown, so explore by
+touch can reach it).
 Following that link is a normal internal link, so focus returns to the
 reference, and the reader then announces "Back to text". A link with no page
 message offers nothing. Notes with a backlink are unchanged.

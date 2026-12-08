@@ -241,10 +241,12 @@ enum TPPReaderFootnoteAccessibility {
   /// scrolled to.
   ///
   /// With a `returnHREF`, a note that has no backlink of its own gets a
-  /// visually hidden "Back to text" link as its last child, addressed to
-  /// `returnHREF`, so a patron who reads to the end of the note meets a way
-  /// back. A note that already carries the link has its address updated. A
-  /// note with a backlink is left as the book wrote it.
+  /// "Back to text" link as its last child, addressed to `returnHREF`, so a
+  /// patron who reads to the end of the note meets a way back. The link is
+  /// shown, not visually hidden: VoiceOver's explore by touch only reaches an
+  /// element that has an area on screen. It is added only with VoiceOver on.
+  /// A note that already carries the link has its address updated. A note
+  /// with a backlink is left as the book wrote it.
   ///
   /// Returns `"note"`, `"target"`, or null when no element has the id.
   static func focusTargetJavaScript(elementID: String, returnHREF: String? = nil) -> String {
@@ -287,7 +289,7 @@ enum TPPReaderFootnoteAccessibility {
             if (!way) {
               way = document.createElementNS(XHTML, 'a');
               way.setAttribute('data-pp-note-return', '');
-              way.setAttribute('style', HIDDEN);
+              way.setAttribute('style', 'display:block;margin-top:0.5em;');
               way.textContent = BACK;
               target.appendChild(way);
             }
