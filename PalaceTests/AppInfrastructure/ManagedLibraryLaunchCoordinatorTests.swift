@@ -120,13 +120,6 @@ final class ManagedLibraryLaunchCoordinatorTests: XCTestCase {
         defaults.set(["defaultLibraryId": schoolId], forKey: ManagedAppConfiguration.userDefaultsKey)
     }
 
-    /// Lets queued main-queue work (watcher and fetch deliveries) run.
-    private func drainMainQueue() {
-        let drained = expectation(description: "main queue drained")
-        DispatchQueue.main.async { drained.fulfill() }
-        wait(for: [drained], timeout: 2)
-    }
-
     private func postConfigurationChange() {
         center.post(name: UserDefaults.didChangeNotification, object: defaults)
         drainMainQueue()
