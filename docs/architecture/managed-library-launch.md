@@ -67,14 +67,14 @@ the flag at the moment it fires:
   the foreground): a device with a configuration not yet applied switches to
   the configured library at once, not at the next launch.
 
-A fetch that times out may still activate later without a second post; the
-next fetch (scene activation) or the next launch then picks the value up. The
-Remote Config hold and the registry wait share one clock per configuration, so
-a slow fetch leaves the registry wait only the time that is left.
 - **Developer Apply** on the Testing screen
   (`ManagedLibraryDebugOverride.applyReport`): stores the value and applies
   nothing while the flag is off, and says so.
 
+A fetch that times out may still activate later without a second post; the
+next fetch (scene activation) or the next launch then picks the value up. The
+Remote Config hold and the registry wait share one clock per configuration, so
+a slow fetch leaves the registry wait only the time that is left.
 ## The restriction to configured libraries
 
 With `restrictToConfiguredLibraries` true, the picker and the Add Library list

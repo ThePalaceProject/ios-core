@@ -486,6 +486,21 @@ final class ManagedLibraryLaunchCoordinatorTests: XCTestCase {
         XCTAssertEqual(reported, [.apply(uuid: schoolId)])
     }
 
+    /// Starting twice must not register a second listener and re-run the flow twice.
+    func testStart_Twice_HandlesEachFetchEndOnce() {
+        configure()
+        let coordinator = makeCoordinator()
+        coordinator.start()
+        coordinator.start()
+        XCTAssertEqual(coordinator.launchStep(accountsHaveLoaded: true), .waitForRegistry)
+
+        enabled = true
+        center.post(name: .remoteConfigFetchDidFinish, object: nil)
+        drainMainQueue()
+
+        XCTAssertEqual(reruns, 1)
+    }
+
     // MARK: - Configuration watcher
 
     func testWatcher_FlagOffAtStart_IsNotInstalled() {

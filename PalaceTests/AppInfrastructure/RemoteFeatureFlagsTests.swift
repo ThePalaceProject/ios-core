@@ -169,13 +169,6 @@ final class RemoteFeatureFlagsTests: XCTestCase {
                        "fetchIfNeeded() must not change flag values in a test environment without Firebase")
     }
 
-    // MARK: - FirebaseManager.withTimeout (bounds the remote-config fetch hang)
-
-    /// `withTimeout` must bound an operation that would otherwise hang
-    /// indefinitely — this is what stops `fetchIfNeeded()` from hanging the
-    /// caller (dead network in production / unconfigured Firebase in tests).
-    /// A regression that removed the timeout race would let this run for the
-    /// full inner 10s "hang" (or forever), so the elapsed-time assertion fails.
     // MARK: - End of a fetch
 
     /// The launch path learns the flag from this post, so a real attempt must post exactly once.
@@ -219,6 +212,13 @@ final class RemoteFeatureFlagsTests: XCTestCase {
         }
     }
 
+    // MARK: - FirebaseManager.withTimeout (bounds the remote-config fetch hang)
+
+    /// `withTimeout` must bound an operation that would otherwise hang
+    /// indefinitely — this is what stops `fetchIfNeeded()` from hanging the
+    /// caller (dead network in production / unconfigured Firebase in tests).
+    /// A regression that removed the timeout race would let this run for the
+    /// full inner 10s "hang" (or forever), so the elapsed-time assertion fails.
     func testWithTimeout_boundsAHangingOperation() async {
         let start = Date()
         do {
