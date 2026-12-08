@@ -81,7 +81,10 @@ response header. Breadcrumbs say whether an Adobe ID is present, not which one.
 A login-error report keeps only the headers in
 `TPPErrorLogger.loginErrorReportableHeaders` (never `Set-Cookie` or
 `Authorization`). `scripts/check-opaque-blob-egress.py` fails a change that
-sends one of these identifiers to Crashlytics, Analytics or `Log`.
+interpolates one of these identifiers into a `Log`, Crashlytics or Analytics
+call, sets one as a Crashlytics key or Analytics user property, or hands raw
+response headers to a report. It does not see an identifier passed as a
+dictionary value; review those by hand.
 
 The device ID is a random UUID that Palace creates on first launch and keeps
 in the app's UserDefaults. It is not the patron's name, card number or library

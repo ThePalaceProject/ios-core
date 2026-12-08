@@ -96,6 +96,15 @@ final class AdobeIdentifierLoggingTests: XCTestCase {
         XCTAssertTrue(message.contains("Adobe user ID: missing"), message)
     }
 
+    /// Each presence flag follows its own ID, so a device ID without a user ID reads that way.
+    func testDRMActivationCompletionLogMessage_WithOnlyDeviceID_ReportsEachIDSeparately() {
+        let message = TPPSignInBusinessLogic.drmActivationCompletionLogMessage(
+            success: false, errorDescription: nil, deviceID: adobeDeviceID, userID: nil)
+
+        XCTAssertTrue(message.contains("Adobe device ID: present"), message)
+        XCTAssertTrue(message.contains("Adobe user ID: missing"), message)
+    }
+
     /// The sign-out licensor breadcrumb drops the Adobe user ID; the client token stays redacted.
     func testSignOutLicensorRefreshLogMessage_WithUserID_ReportsPresenceNotTheID() {
         let token = "NYNYPL|1700000000|patron-23333012345678|c2lnbmF0dXJl"
