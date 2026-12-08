@@ -46,6 +46,7 @@ enum SpokenText {
         static let author = "June Calloway"
         static let borrow = "Borrow Button"
         static let descriptionHeading = "DESCRIPTION Heading"
+        static let informationHeading = "INFORMATION Heading"
         static let format = "FORMAT , ePub"
         /// Start of the description's expand button, offered only when the text
         /// runs past its collapsed height. The fixture's description is short.

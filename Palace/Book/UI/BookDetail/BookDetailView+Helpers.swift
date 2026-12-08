@@ -17,6 +17,13 @@ extension BookDetailView {
         isExpanded || !overflows ? 0 : 70
     }
 
+    /// Height of the colored header background behind the top of the screen.
+    /// While the collapsed header shows, the background is at least as tall as
+    /// that header, which grows past the collapsed height at large text sizes.
+    static func headerBackgroundHeight(headerHeight: CGFloat, collapsedHeaderHeight: CGFloat, showsCollapsedHeader: Bool) -> CGFloat {
+        showsCollapsedHeader ? max(headerHeight, collapsedHeaderHeight) : headerHeight
+    }
+
     /// The web URL an INFORMATION value should link to, or `nil` when the value
     /// is ordinary metadata and must render as text.
     ///

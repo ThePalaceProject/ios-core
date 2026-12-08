@@ -25,6 +25,8 @@ struct BookDetailView: View {
     private let collapsedDescriptionHeight: CGFloat = 150
     @State private var headerHeight: CGFloat = UIDevice.current.isIpad ? 300 : 225
     @State private var showCompactHeader: Bool = false
+    /// Measured height of the collapsed header, which grows with the text size.
+    @State private var collapsedHeaderHeight: CGFloat = 0
     @State private var lastOffset: CGFloat = 0
     @State private var imageScale: CGFloat = 1.0
     @State private var imageOpacity: CGFloat = 1.0
@@ -187,8 +189,13 @@ struct BookDetailView: View {
 
             if !viewModel.isFullSize {
                 backgroundView
-                    .frame(height: headerHeight)
+                    .frame(height: Self.headerBackgroundHeight(
+                        headerHeight: headerHeight,
+                        collapsedHeaderHeight: collapsedHeaderHeight,
+                        showsCollapsedHeader: showCompactHeader
+                    ))
                     .accessibleAnimation(scaleAnimation, value: headerHeight)
+                    .accessibleAnimation(scaleAnimation, value: showCompactHeader)
 
                 imageView
                     .padding(.top, 50)
@@ -201,6 +208,7 @@ struct BookDetailView: View {
             ZStack(alignment: .top) {
                 if showCompactHeader {
                     compactHeaderContent
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { collapsedHeaderHeight = $0 }
                         .transition(.opacity)
                 }
             }
@@ -390,30 +398,15 @@ struct BookDetailView: View {
     }
 
     private var compactHeaderContent: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading) {
-                Spacer()
-                Text(viewModel.book.title)
-                    .lineLimit(nil)
-                    .multilineTextAlignment(.center)
-                    .font(.subheadline)
-                    .foregroundStyle(collapsedHeaderForeground)
-
-                if let authors = viewModel.book.authors, !authors.isEmpty {
-                    Text(authors)
-                        .font(.caption)
-                        .foregroundStyle(collapsedHeaderForeground)
-                }
-            }
-            Spacer()
+        CollapsedBookHeaderLayout(
+            title: viewModel.book.title,
+            authors: viewModel.book.authors,
+            foreground: collapsedHeaderForeground
+        ) {
             BookButtonsView(provider: viewModel, backgroundColor: headerColor, size: .small) { type in
                 handleButtonAction(type)
             }
         }
-        .frame(height: 50)
-        .padding(.horizontal, 20)
-        .padding(.top, 20)
-        .padding(.bottom, 10)
     }
 
     private var descriptionOverflows: Bool {
@@ -423,9 +416,7 @@ struct BookDetailView: View {
     @ViewBuilder private var descriptionView: some View {
         if !self.descriptionText.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text(DisplayStrings.description.uppercased())
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
+                BookDetailSectionHeading(title: DisplayStrings.description)
 
                 Divider()
                     .padding(.vertical)
@@ -574,9 +565,7 @@ struct BookDetailView: View {
         // (AC #5) so we don't ship rows like "PUBLISHED  —" anymore.
         let book = self.viewModel.book
         VStack(alignment: .leading, spacing: 5) {
-            Text(DisplayStrings.information.uppercased())
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            BookDetailSectionHeading(title: DisplayStrings.information)
             Divider()
                 .padding(.vertical)
 
