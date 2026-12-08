@@ -644,18 +644,27 @@ extension TPPSignInBusinessLogic {
     private func deauthorizeDevice() {
         let licensor = userAccount.licensor
 
+        // The connector releases only the activation that matches both
+        // identifiers. Without them there is no activation to release, and a
+        // call would only report failure.
+        guard let userID = userAccount.userID, let deviceID = userAccount.deviceID else {
+            Log.info(#file, "No Adobe activation is recorded for this account — nothing to release")
+            completeLogOutProcess()
+            return
+        }
+
         // Signing out is the only thing that returns an Adobe activation slot,
         // so every way of not doing it is worth naming. `attempt` is nil only
         // when there is no licensor at all — nothing to authenticate with and
         // nothing for RMSDK to clear.
         guard let attempt = AdobeDeauthorization.attempt(licensor: licensor,
-                                                         userID: userAccount.userID,
-                                                         deviceID: userAccount.deviceID) else {
+                                                         userID: userID,
+                                                         deviceID: deviceID) else {
             Log.error(#file, "Cannot deauthorize this device — the activation stays consumed. Signing out locally anyway.")
             TPPErrorLogger.logInvalidLicensor(withAccountID: libraryAccountID)
             adobePendingReleases.recordSignOutNotReleased(libraryUUID: libraryAccountID,
-                                                          userID: userAccount.userID,
-                                                          deviceID: userAccount.deviceID)
+                                                          userID: userID,
+                                                          deviceID: deviceID)
             completeLogOutProcess()
             return
         }
@@ -716,10 +725,10 @@ extension TPPSignInBusinessLogic {
                         metadata: ["reason": reason,
                                    "licensorWasExpired": licensorWasExpired])
                     recordNotReleased()
-                } else if let userID = attempt.userID, let deviceID = attempt.deviceID {
+                } else {
                     // Also covers an answer that arrives after the timeout
                     // recorded the activation.
-                    pendingReleases.apply(.released(userID: userID, deviceID: deviceID))
+                    pendingReleases.apply(.released(userID: attempt.userID, deviceID: attempt.deviceID))
                 }
                 latch.fire(timedOut: false)
             }

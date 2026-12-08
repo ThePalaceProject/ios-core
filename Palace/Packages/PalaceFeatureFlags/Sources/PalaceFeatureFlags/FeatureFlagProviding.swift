@@ -36,4 +36,8 @@ public protocol FeatureFlagProviding: AnyObject, Sendable {
     /// Managed App Configuration. Default OFF — it changes the first-run path,
     /// which every new install takes.
     var isManagedLibraryConfigurationEnabled: Bool { get }
+    /// True when that value comes from a local override or from Remote Config
+    /// rather than the built-in default, so launch can tell "off" from "not
+    /// known yet".
+    var isManagedLibraryConfigurationValueSettled: Bool { get }
 }

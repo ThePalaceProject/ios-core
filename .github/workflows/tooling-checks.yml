@@ -3,7 +3,7 @@ name: Tooling Checks
 # and detectors that gate everything else. CI historically only ran
 # `xcodebuild test`, so a broken verify-pr.sh (bash syntax error) or a
 # commit-blocking pre-commit hook could ship green (PR #1045). This job runs
-# on every PR in ~1 minute on an ubuntu runner (no Xcode) and closes that gap:
+# on every PR in a few minutes on an ubuntu runner (no Xcode) and closes that gap:
 #   1. bash -n on every committed shell script  (catches syntax breaks)
 #   2. pytest on the detector suite              (catches detector logic regressions)
 #   3. the pre-commit hook fixture test          (catches hook-wiring regressions)
@@ -41,7 +41,10 @@ jobs:
         # gate. That parser needs the module, and the runner does not have it by
         # default — nine review rounds missed this because every one of them ran
         # on a machine that did.
-        run: pip install --quiet pytest PyYAML
+        # pytest-xdist runs the detector suite on the runner's 4 cores. It is
+        # pinned: the step passes -n, which pytest rejects without the plug-in,
+        # so a missing or broken plug-in fails the step rather than going serial.
+        run: pip install --quiet pytest PyYAML pytest-xdist==3.8.0
 
       # 1. Syntax-check every committed shell script. `scripts/hooks` is a
       #    machine-local symlink into the harness (absent on CI), so it is
@@ -88,7 +91,9 @@ jobs:
             echo "::error::scripts/tests/ is missing — the detector suite cannot run."
             exit 1
           fi
-          python3 -m pytest scripts/tests/ -q
+          # worksteal, not loadfile: the slow timing tests sit in a few files,
+          # and those files must spread over the workers.
+          python3 -m pytest scripts/tests/ -q -n 4 --dist worksteal
 
       # 2b. Localization drift. Deterministic on purpose: detection is a set
       #     difference, so it needs no translation engine and runs on ubuntu in

@@ -21,6 +21,7 @@ breaks one.
 | Library details | What the library's authentication document says: sign-in methods, loans URL, features. | `AccountDetails`, loaded through `Account.LoadState`. | "auth document". |
 | Patron | The person using the app. | Their sign-in at one library is a `TPPUserAccount`, from `AccountsManager.userAccount(for:)`. | "user" in code (`TPPUserAccount`). |
 | Credentials | Barcode and PIN, a bearer token, or SAML cookies. | Stored per library by `TPPUserAccount`, in the keychain. A typed barcode and PIN reach sign-in through `AccountDetailViewModel`'s credentials provider, which drops leading and trailing whitespace; inner spaces are kept. | The sign-in fields use the library's own labels (`patronIDLabel`, `pinLabel`), or "Barcode or Username" and "PIN" when it sends none. |
+| Managed configuration | Settings a school's MDM pushes to the app, which can name the library to start with and restrict the list to configured libraries. | `ManagedAppConfiguration`, read from the `com.apple.configuration.managed` defaults key; applied by `ManagedLibraryPreconfigurator`. | "MDM configuration", "AppConfig". |
 | Sign-in method | How a library authenticates. | `AuthMethodType`. | "auth type", "IdP" for SAML. |
 | Book | One title from a catalog feed. | `TPPBook`. | "entry", "publication". |
 | Shelf | The books a patron has on loan or on hold at one library. | `TPPBookRegistry`; one `TPPBookRegistryRecord` per book. | "registry", "My Books". |
@@ -130,6 +131,17 @@ stateDiagram-v2
     detailsLoaded --> detailsEvicted : patron switched library (from any state)
     detailsEvicted --> detailsLoading : library current again
 ```
+
+### Managed library pre-selection
+
+A school's MDM can name the library a device starts with. With the
+`managed_library_configuration_enabled` flag on, `ManagedLibraryLaunchCoordinator`
+selects it instead of showing the first-run picker, once per configuration
+fingerprint. The flag reads `ManagedLibraryFlagReading` `on`, `off` or
+`unknown`; a configured fresh install holds the picker while the flag is
+`unknown`, up to `ManagedLibraryPreconfigurator.registryWaitLimit`. States and
+events: [managed-library-launch.md](./managed-library-launch.md). Pinned by
+`ManagedLibraryLaunchCoordinatorTests`.
 
 ### Patron sign-in state
 
@@ -256,10 +268,19 @@ and before the next device activation, with the newly fetched client token.
 `AdobePendingReleases.reduce` applies `AdobePendingReleaseEvent`
 (`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
 record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.
-The connector's deauthorize releases the last activation it holds rather than
-the one named, so a release is sent only while the recorded activation is the
-only one on the device (`TPPDRMAuthorizing.isSoleActivation`); otherwise the
-attempt counts as a failed retry. Pinned by `AdobePendingReleaseTests` and
+The connector's deauthorize releases only the activation whose user ID and
+device ID both match (`NYPLADEPT.indexOfActivation`). When none matches, or
+either identifier is nil, it releases nothing and its completion reports
+failure with `NYPLADEPTErrorUserNotActivated`; it calls its completion once.
+Sign-out and Reset Account do not call it when the account has no stored user
+ID and device ID. Authorization stores the activation that the sign-in created
+(`NYPLADEPT.indexOfAuthorizedActivation`): the one pair not on the device
+before it. When none or several are new (RMSDK may reuse an activation), it
+keeps the last in RMSDK's list, so sign-in does not fail. A retry is still sent only while the
+recorded activation is the only one on the device
+(`TPPDRMAuthorizing.isSoleActivation`); otherwise the attempt counts as a
+failed retry. Pinned by `AdobeDeauthorizeSelectionTests`,
+`AdobeAuthorizeSelectionTests`, `AdobePendingReleaseTests` and
 `AdobePendingReleaseContractTests`.
 
 ```mermaid
@@ -393,7 +414,7 @@ cases: ReturnReducer.StartRoute = cleanupWithoutNetwork revokeOverNetwork
 cases: AdobePendingReleaseEvent = signOutNotReleased released retryFailed activationIsCurrent
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
-test: AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt
+test: AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
 member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
@@ -407,4 +428,7 @@ cases: BorrowSheetFocusSequencer.Phase = notShown waitingForBook waitingForAnnou
 type: TPPReaderFootnoteAccessibility.LinkFocus TPPReaderFootnoteAccessibility.NoteReturn
 member: TPPReaderFootnoteAccessibility.NoteReturn.linkActivated TPPReaderFootnoteAccessibility.NoteReturn.jumpLanded TPPReaderFootnoteAccessibility.focusTargetJavaScript
 test: TPPReaderFootnoteAccessibilityTests TPPReaderFootnoteAccessibilityDOMTests
+type: ManagedLibraryLaunchCoordinator ManagedLibraryPreconfigurator
+cases: ManagedLibraryFlagReading = on off unknown
+test: ManagedLibraryLaunchCoordinatorTests
 -->

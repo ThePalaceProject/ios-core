@@ -156,6 +156,35 @@ enum ManagedLibraryDebugOverride {
         return "\(gate)\(source) · \(describe(preconfigurator.inspect()))"
     }
 
+    /// The Testing screen's Apply after the write: the flag-gated apply and
+    /// the alert that reports it. `apply` runs only while the feature is on,
+    /// as on the launch path.
+    static func applyReport(
+        outcome: WriteOutcome,
+        featureEnabled: Bool,
+        apply: () -> ManagedLibraryDecision
+    ) -> (title: String, message: String) {
+        switch outcome {
+        case .rejected(let reason):
+            return ("Not a valid configuration value", reason)
+        case .refusedExternal:
+            return ("This device is really managed",
+                    "A configuration is already present from an MDM. Refusing to overwrite it.")
+        case .written(_, let warnings):
+            let title: String
+            let detail: String
+            if featureEnabled {
+                title = "Configuration applied"
+                detail = describe(apply())
+            } else {
+                title = "Stored, not applied"
+                detail = "Managed library configuration is off, so the value was stored but not applied. "
+                    + "Turn on MDM Library Pre-selection under Feature Flags, then tap Apply again."
+            }
+            return (title, warnings.isEmpty ? detail : detail + "\n\nDropped:\n" + warnings.joined(separator: "\n"))
+        }
+    }
+
     /// Plain-language rendering of a decision. Says what the app will DO, not
     /// which enum case it picked.
     static func describe(_ decision: ManagedLibraryDecision) -> String {

@@ -20,6 +20,10 @@ final class ManagedLibraryConfigurationWatcher {
     private let notificationCenter: NotificationCenter
     private let preconfigurator: ManagedLibraryPreconfigurator
 
+    /// Read on every evaluation, not captured once: the flag is remote and can
+    /// go off while the app runs.
+    private let isFeatureEnabled: () -> Bool
+
     /// Identity of the payload last seen, so an unrelated defaults write costs
     /// one dictionary read and a string compare.
     ///
@@ -37,10 +41,12 @@ final class ManagedLibraryConfigurationWatcher {
     init(
         defaults: UserDefaults,
         preconfigurator: ManagedLibraryPreconfigurator,
+        isFeatureEnabled: @escaping () -> Bool,
         notificationCenter: NotificationCenter = .default
     ) {
         self.defaults = defaults
         self.preconfigurator = preconfigurator
+        self.isFeatureEnabled = isFeatureEnabled
         self.notificationCenter = notificationCenter
         self.lastSeenIdentity = ManagedAppConfiguration.configurationIdentity(defaults: defaults)
     }
@@ -103,6 +109,12 @@ final class ManagedLibraryConfigurationWatcher {
     /// The filter, then the apply. Exposed for tests so the decision can be
     /// driven without posting notifications.
     func reevaluate(onDecision: (ManagedLibraryDecision) -> Void) {
+        // Before the identity bookkeeping, so a payload that changes while the
+        // feature is off still counts as a change once it is back on. The
+        // check belongs here and not in the callback: the apply below runs
+        // before the callback.
+        guard isFeatureEnabled() else { return }
+
         // The identity of the PAYLOAD, not of the parsed configuration.
         //
         // Parsed was wrong in a way that hid the most likely fault: a payload

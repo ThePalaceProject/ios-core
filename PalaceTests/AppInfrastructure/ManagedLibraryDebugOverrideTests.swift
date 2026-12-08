@@ -55,6 +55,50 @@ final class ManagedLibraryDebugOverrideTests: XCTestCase {
         )
     }
 
+    // MARK: - Apply follows the feature flag
+
+    /// With the flag off, Apply stores the value and selects nothing, as the
+    /// launch path does, so a tester never sees the feature work while it is off.
+    func testApplyReport_WhenFeatureOff_DoesNotApplyAndSaysSo() {
+        var applies = 0
+        let preconfiguration = ManagedLibraryPreconfiguration(libraryId: lowerId, catalogURL: nil)
+        let report = ManagedLibraryDebugOverride.applyReport(
+            outcome: .written(preconfiguration, warnings: []),
+            featureEnabled: false,
+            apply: { applies += 1; return .apply(uuid: self.lowerId) }
+        )
+
+        XCTAssertEqual(applies, 0)
+        XCTAssertEqual(report.title, "Stored, not applied")
+    }
+
+    func testApplyReport_WhenFeatureOn_AppliesOnceAndDescribesTheDecision() {
+        var applies = 0
+        let preconfiguration = ManagedLibraryPreconfiguration(libraryId: lowerId, catalogURL: nil)
+        let report = ManagedLibraryDebugOverride.applyReport(
+            outcome: .written(preconfiguration, warnings: ["dropped-entry"]),
+            featureEnabled: true,
+            apply: { applies += 1; return .unresolved }
+        )
+
+        XCTAssertEqual(applies, 1)
+        XCTAssertEqual(report.title, "Configuration applied")
+        XCTAssertTrue(report.message.hasPrefix(ManagedLibraryDebugOverride.describe(.unresolved)), report.message)
+        XCTAssertTrue(report.message.hasSuffix("Dropped:\ndropped-entry"), report.message)
+    }
+
+    func testApplyReport_WhenTheWriteWasRejected_NeverApplies() {
+        var applies = 0
+        let report = ManagedLibraryDebugOverride.applyReport(
+            outcome: .rejected(reason: "bad value"),
+            featureEnabled: true,
+            apply: { applies += 1; return .noConfiguration }
+        )
+
+        XCTAssertEqual(applies, 0)
+        XCTAssertEqual(report.message, "bad value")
+    }
+
     // MARK: - It writes the key production reads
 
     func testWrite_LandsUnderTheAppleManagedConfigurationKey_NotAPrivateDebugKey() {

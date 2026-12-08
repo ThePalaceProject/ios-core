@@ -287,7 +287,8 @@ final class AdobePendingReleaseTests: XCTestCase {
     }
 
     func testRetry_DeviceHoldsAnotherActivation_CountsAFailureWithoutReleasing() async {
-        // The connector would release its last activation, the other one.
+        // Known: PP-5742 the retry still waits until the recorded activation is the only one;
+        // the connector now releases only the named activation, so this guard may be dropped.
         ledger.recordSignOutNotReleased(libraryUUID: library, userID: userID, deviceID: deviceID)
         adept.soleActivation = (userID: "urn:uuid:user-2", deviceID: "urn:uuid:device-2")
 

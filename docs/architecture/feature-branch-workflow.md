@@ -3,7 +3,7 @@ name: feature-branch-workflow
 type: evolving
 status: active
 created: 2026-11-12
-last_refresh: 2026-11-13
+last_refresh: 2026-12-08
 freshness_window: 365d
 owners: [general]
 description: Feature branches for multi-PR work, and why only their PR into develop runs the macOS CI
@@ -13,15 +13,15 @@ description: Feature branches for multi-PR work, and why only their PR into deve
 
 **TL;DR:** Work that takes more than one PR lands on `feature/PP-XXXX-<slug>`
 first. Sub-task PRs into that branch run only the Linux checks. The feature
-branch's PR into `develop` runs the full macOS CI once, and merges with a merge
-commit.
+branch's PR into `develop` runs the full macOS CI once, and merges through the
+develop merge queue, which squashes it.
 
 ## The rule
 
 | PR | macOS CI | Linux checks | Merge method |
 |---|---|---|---|
 | sub-task → `feature/**` | none | PR text, tooling checks | squash; the subject keeps `PP-XXXX: ... (#N)` |
-| `feature/**` → `develop` | full | full | merge commit (`gh pr merge <num> --merge`) |
+| `feature/**` → `develop` | full | full | merge queue squash (`gh pr merge <num> --squash --auto`); the subject keeps the feature PR's `(#N)` |
 | single PR → `develop` | full | full | squash |
 | `release/**`, `hotfix/**`, `main` | unchanged | unchanged | see [`release-merge-policy.md`](./release-merge-policy.md) |
 
@@ -99,15 +99,23 @@ The feature PR's "How verified" section lists each sub-task PR number with its
 one-line test and mutation result, plus the suite result on the feature tip. The review of the feature PR covers the integration: conflict resolutions
 and interactions between the sub-task PRs, not each sub-task again.
 
-## Why the feature PR uses a merge commit
+## Why the feature PR is squashed by the merge queue
+
+The develop merge queue merges every PR with one method, squash (developer
+decision, 2026-12-01, confirmed 2026-12-08). The feature PR lands on `develop`
+as one commit whose subject ends in the feature PR's `(#N)`.
 
 `scripts/check-release-fix-reconciliation.py` decides, commit by commit, whether
 each fix on `develop` is on the release branch. It compares commits by patch
 (`git cherry`) and matches a release commit to its forward-port by the `(#N)`
-suffix in the subject. A merge commit keeps every squashed sub-task commit on
-`develop` with its own patch and `(#N)`. A squash of the feature would replace
-them with one commit: a release could not take one sub-task fix and be seen to
-have it, and the sub-task PR numbers would be gone from `develop`.
+suffix in the subject. After a squash, the sub-task commits are not on
+`develop`, so:
+
+- The feature PR body lists every sub-task PR number; that list is the record
+  of what the feature contains.
+- If a release takes only one sub-task fix by cherry-pick, its patch does not
+  match the squashed feature commit. Reconcile it with a waiver line that names
+  the feature PR (`#<feature PR> <reason>`).
 
 ## Jira
 

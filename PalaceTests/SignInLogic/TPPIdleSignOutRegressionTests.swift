@@ -74,6 +74,10 @@ final class TPPIdleSignOutRegressionTests: XCTestCase {
             patron: ["name": "Test Patron"],
             cookies: nil
         )
+        // Simulate an activated device: the connector releases only an
+        // activation identified by both IDs.
+        businessLogic.userAccount.setUserID("test-adobe-user")
+        businessLogic.userAccount.setDeviceID("test-adobe-device")
         // Simulate DRM licensor saved during sign-in
         businessLogic.userAccount.setLicensor([
             "vendor": "test-vendor",

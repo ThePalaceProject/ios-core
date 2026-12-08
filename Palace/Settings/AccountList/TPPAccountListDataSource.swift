@@ -125,8 +125,9 @@ class TPPAccountListDataSource: NSObject {
     // set, each time its sheet opens.
     let added = addedAccountUUIDs()
     allowlist = allowlistProvider()
-    let allowlist = allowlist
-    accounts = accountsProvider().filter { !added.contains($0.uuid) && allowlist.permits($0) }
+    let registry = accountsProvider()
+    let applied = allowlist.applied(to: registry)
+    accounts = registry.filter { !added.contains($0.uuid) && applied.permits($0) }
     accounts.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     
     let filter = filterString

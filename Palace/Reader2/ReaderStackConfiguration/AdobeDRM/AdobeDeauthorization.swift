@@ -20,17 +20,15 @@ enum AdobeDeauthorization {
     /// Everything Adobe needs to release a (user, device) pair, plus whether
     /// this attempt can actually do that.
     ///
-    /// `userID` and `deviceID` are optional deliberately. `NYPLADEPT` ships as a
-    /// binary, so how `deauthorizeWithUsername:password:userID:deviceID:`
-    /// treats a nil userID cannot be verified here (its header declares both
-    /// nullable). Requiring them would skip deauthorization entirely for a
-    /// patron with no stored deviceID and leak the activation, so they are
-    /// passed through as-is (see `TPPIdleSignOutRegressionTests`).
+    /// Both identifiers are required. The connector releases only the
+    /// activation whose user ID and device ID both match; with either one
+    /// missing it releases nothing and reports failure, so callers skip the
+    /// call when the account has no recorded activation.
     struct Attempt: Equatable {
         let username: String
         let password: String
-        let userID: String?
-        let deviceID: String?
+        let userID: String
+        let deviceID: String
 
         /// Whether the credentials in this attempt can authenticate to Adobe at
         /// all, i.e. whether the server-side slot can come back. False means the
@@ -47,8 +45,8 @@ enum AdobeDeauthorization {
     ///   the activation stays on the device. Reset Account still calls it with
     ///   a malformed token, so the attempt is not skipped here.
     static func attempt(licensor: [String: Any]?,
-                        userID: String?,
-                        deviceID: String?) -> Attempt? {
+                        userID: String,
+                        deviceID: String) -> Attempt? {
         guard let licensor else { return nil }
 
         let parts = (licensor["clientToken"] as? String).flatMap(AdobeClientToken.split)
