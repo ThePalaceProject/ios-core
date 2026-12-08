@@ -6,8 +6,9 @@
 //  fixture's Chapter Three marks up its footnote like the DAISY reading-420
 //  test: a doc-noteref link around a <sup> number, a doc-footnote aside, and a
 //  doc-backlink at the start of the note. Chapter Two links to an endnote in a
-//  separate Notes document. The reader labels these with aria-label and moves
-//  focus when a link is followed (TPPReaderFootnoteAccessibility).
+//  separate Notes document; Chapter One links to an endnote with no backlink.
+//  The reader labels these with aria-label, moves focus when a link is followed
+//  and adds a way back to a note with no backlink (TPPReaderFootnoteAccessibility).
 //
 
 import XCTest
@@ -16,6 +17,7 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
 
     private let chapter = "Chapter Three: The Slipway"
     private let endnoteChapter = "Chapter Two: The Lantern Room"
+    private let noBacklinkChapter = "Chapter One: The Breakwater"
 
     /// Walks the footnote the way a VoiceOver patron does: swipe to the
     /// reference, touch it, double-tap it, read on, and return by the backlink.
@@ -129,7 +131,81 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
         }
     }
 
+    /// An endnote with no backlink: the reader adds a "Back to text" link at
+    /// the end of the note, and following it returns focus to the reference
+    /// and announces the return.
+    func testEndnoteWithoutBacklink_FollowedWithVoiceOver_OffersBackToTextAndReturns() throws {
+        typealias Spoken = SpokenText.EndnoteWithoutBacklink
+        launch(scenario: FixtureLibrary.scenario, resetState: true)
+        signInWithLibraryCard()
+        borrowFixtureBookFromDetailPage()
+        step("Open the book at \(noBacklinkChapter)") { openChapter(noBacklinkChapter) }
+        try startVoiceOver()
+        continueAfterFailure = true
+
+        var referenceUtterance: String?
+        try step("Swiping reaches the reference and speaks it as a footnote reference") {
+            referenceUtterance = try expectSpoken(where: { $0.contains("Link") || $0.contains("link") },
+                                                  described: "a link in \(noBacklinkChapter)")
+            XCTAssertTrue(referenceUtterance?.hasPrefix(Spoken.referenceLabel) == true,
+                          "the reference was spoken as \"\(referenceUtterance ?? "nothing")\"")
+        }
+
+        let reference = app.webViews.links[Spoken.referenceLabel].firstMatch
+        try step("Double-tapping the reference opens the Notes document with focus on the note") {
+            waitFor(reference, "the page has no link labelled \(Spoken.referenceLabel)")
+            reference.tap()
+            _ = try speech.current()
+            reference.doubleTap()
+            let spoken = try current(until: { !$0.contains("Link") })
+            XCTAssertEqual(spoken, Spoken.noteArrival)
+        }
+
+        try step("The next swipe reads the note's own text") {
+            let next = try speech.next()
+            XCTAssertTrue(next.contains(Spoken.noteTextStart), "the swipe after the note label spoke \"\(next)\"")
+        }
+
+        try XCTExpectFailure("The reader offers no way back from a note that has no backlink") {
+            try step("The next swipe reaches the reader's Back to text link") {
+                let next = try speech.next()
+                XCTAssertTrue(next.hasPrefix(Spoken.returnLinkLabel), "the swipe after the note text spoke \"\(next)\"")
+            }
+
+            try step("Back to text returns focus to the reference and announces the return") {
+                let link = app.webViews.links[Spoken.returnLinkLabel].firstMatch
+                guard link.waitForExistence(timeout: Self.defaultTimeout) else {
+                    XCTFail("the note has no link labelled \(Spoken.returnLinkLabel)")
+                    return
+                }
+                link.doubleTap()
+                // The link loads the chapter again, so VoiceOver adds its
+                // first-stop hint to the reference.
+                let landed = referenceUtterance.map { "\($0) \(SpokenText.Endnote.newDocumentHint)" }
+                let heard = try utterances(until: { $0 == landed }, within: 20)
+                XCTAssertEqual(heard.last, landed, "after Back to text VoiceOver is not on the reference; heard \(heard)")
+                XCTAssertTrue(heard.contains(Spoken.returnAnnouncement),
+                              "the return was not announced; heard \(heard)")
+            }
+        }
+    }
+
     // MARK: - Helpers
+
+    /// Reads the current speech four times a second until `done` holds or
+    /// `seconds` pass, and returns each change in order. `current()` reports
+    /// announcements as well as the focused element.
+    private func utterances(until done: (String) -> Bool, within seconds: TimeInterval) throws -> [String] {
+        var heard: [String] = []
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            let spoken = try speech.current()
+            if heard.last != spoken { heard.append(spoken) }
+            if done(spoken) { break }
+            _ = XCTWaiter().wait(for: [XCTestExpectation(description: "speech moves on")], timeout: 0.25)
+        }
+        return heard
+    }
 
     /// With VoiceOver on the reader keeps its navigation bar shown, and a
     /// synthesized double tap activates what is under the element's centre, so
