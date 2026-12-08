@@ -58,8 +58,7 @@ final class PerBookStorageRemoteFlagTests: XCTestCase {
 private struct PerBookFlagRemoteConfigStub: RemoteConfigProviding {
     let values: [FirebaseManager.RemoteConfigKey: Bool]
 
-    func fetchAndActivateRemoteConfig() async -> Bool { true }
-    func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey, checkingDeviceSpecific: Bool) -> Bool {
+    func getBoolValue(forKey key: FirebaseManager.RemoteConfigKey) -> Bool {
         values[key] ?? false
     }
     func getDoubleValue(forKey key: FirebaseManager.RemoteConfigKey) -> Double { 0 }
