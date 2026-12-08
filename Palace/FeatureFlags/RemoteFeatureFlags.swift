@@ -738,6 +738,8 @@ extension PalaceFeatureFlag {
             return .lcpAudiobookStreamingEnabled
         case .appRatingPromptEnabled:
             return .appRatingPromptEnabled
+        case .perBookRegistryStorageEnabled:
+            return .perBookRegistryStorageEnabled
         default:
             return nil
         }
