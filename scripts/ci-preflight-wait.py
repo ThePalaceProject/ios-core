@@ -13,6 +13,9 @@ Exit 0 (start macOS):
 Exit 1 (do not start macOS):
   * at the deadline the newest run of at least one check is red.
 
+Unit Tests' build also runs it once with --deadline-minutes 0, just before it
+compiles: one poll, exit 1 only if a check is already red.
+
 A red check does not end the wait early. PR text is fixed by an edit, which
 starts a new `pr-text` run on the same commit, and a tooling flake is fixed by
 a re-run; the poll then sees the newer run.
@@ -138,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--check", action="append", required=True,
                    help="check run name; repeat for each")
     p.add_argument("--deadline-minutes", type=float, default=20)
-    p.add_argument("--interval-seconds", type=float, default=60)
+    p.add_argument("--interval-seconds", type=float, default=20)
     a = p.parse_args(argv)
     token = os.environ.get("GH_TOKEN", "")
     if not token:
