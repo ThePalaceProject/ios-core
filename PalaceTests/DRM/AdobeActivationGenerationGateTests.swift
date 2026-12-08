@@ -17,6 +17,7 @@ final class AdobeActivationGenerationGateTests: XCTestCase {
     /// assert the generation lands WITH the identifiers rather than separately.
     private final class GenerationAccount: AdobeActivationAccount, @unchecked Sendable {
         private let lock = NSLock()
+        var libraryUUID: String? { nil }
         private var _userID: String?
         private var _deviceID: String?
         private var _generation: Int?

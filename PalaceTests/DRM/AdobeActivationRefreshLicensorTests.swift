@@ -21,6 +21,7 @@ final class AdobeActivationRefreshLicensorTests: XCTestCase {
     /// the branches under test.
     private final class RecordingAccount: AdobeActivationAccount, @unchecked Sendable {
         private let lock = NSLock()
+        var libraryUUID: String? { nil }
         private var _userID: String?
         private var _deviceID: String?
         private var _licensor: [String: Any]?

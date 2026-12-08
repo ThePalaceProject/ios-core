@@ -243,6 +243,34 @@ sequenceDiagram
     TPPSignInBusinessLogic->>AuthReducer: userAccountUpdated
 ```
 
+### Adobe activation release
+
+Sign-out asks Adobe to release the device's activation, then deletes the
+activation identifiers from the keychain whatever Adobe answers. When the
+release does not complete (no licensor, an Adobe error, offline, or no answer
+before the timeout), `AdobePendingReleaseLedger` keeps a record of the
+activation (library, Adobe user ID, device ID, failed retries) in
+`UserDefaults`. RMSDK keeps the activation on the device after a failed
+release, so the release can be retried: at the next sign-in to that library,
+and before the next device activation, with the newly fetched client token.
+`AdobePendingReleases.reduce` applies `AdobePendingReleaseEvent`
+(`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
+record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.
+The connector's deauthorize releases the last activation it holds rather than
+the one named, so a release is sent only while the recorded activation is the
+only one on the device (`TPPDRMAuthorizing.isSoleActivation`); otherwise the
+attempt counts as a failed retry. Pinned by `AdobePendingReleaseTests` and
+`AdobePendingReleaseContractTests`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> none
+    none --> pending : sign-out could not release
+    pending --> none : released, or the activation is in use again
+    pending --> pending : retry failed or skipped (count below the limit)
+    pending --> none : retry failed for the last time
+```
+
 ### Audiobook session
 
 `AudiobookSessionState` is what the audiobook player shows for the open book:
@@ -308,6 +336,9 @@ no focus. Every phase and event pair is pinned by
 - A library switch gives waiting readers of the old library a final answer
   instead of a hang
   (`AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected`).
+- A device activation releases any activation that sign-out could not
+  release for the same library before it activates again
+  (`AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt`).
 - A borrow that the server answers with a hold is reported as an error, while a
   deliberate Place Hold is not
   (`BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError`,
@@ -317,6 +348,7 @@ no focus. Every phase and event pair is pinned by
 type: BookRegistrySync Account AccountsManager AccountDetails AccountStateStore TPPUserAccount TPPBook TPPBookRegistry TPPBookRegistryRecord
 type: BorrowOperation BorrowReducerCore BorrowReducer DownloadStartCoordinator DownloadStartDispatcher DownloadStartReducer MyBooksDownloadCenter
 type: RightsManagementDispatcher LCPFulfillmentHandler BookReturnService ReturnReducer HoldsReducer HoldsState AuthReducer AuthState TPPSignInBusinessLogic
+type: AdobePendingReleaseLedger AdobePendingReleases AdobePendingRelease
 type: BorrowAction AuthAction AudiobookSessionManager AudiobookPlaybackOutcome AudiobookPlaybackRecoveryReducer MediaServicesResetRecoveryReducer PlaybackReadinessGate CatalogState ConversationReducer
 member: AccountsManager.currentAccount AccountsManager.userAccount Account.awaitReady AccountDetails.supportsReservations TPPBookRegistry.setState
 member: BorrowOperation.borrowAsync BorrowReducerCore.responseState BorrowReducerCore.postResponseEffects BorrowReducerCore.failureEffects
@@ -337,8 +369,11 @@ cases: TPPBookRegistry.RegistryState = unloaded loading loaded syncing synced
 cases: AudiobookSessionState = idle loading playing paused error
 cases: CatalogState = loading loaded applyingFacet switchingEntryPoint error offline
 cases: ReturnReducer.StartRoute = cleanupWithoutNetwork revokeOverNetwork
+cases: AdobePendingReleaseEvent = signOutNotReleased released retryFailed activationIsCurrent
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
+test: AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt
+member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
 test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests HoldsReducerTests AuthReducerTests

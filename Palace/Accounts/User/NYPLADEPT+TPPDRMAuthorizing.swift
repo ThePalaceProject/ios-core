@@ -11,5 +11,16 @@
 //
 
 #if FEATURE_DRM_CONNECTOR
-extension NYPLADEPT: TPPDRMAuthorizing {}
+extension NYPLADEPT: TPPDRMAuthorizing {
+    func isSoleActivation(userID: String, deviceID: String) -> Bool {
+        // Reports identifiers only when the device holds exactly one activation.
+        var soleUserID: NSString?
+        var soleDeviceID: NSString?
+        getMigrationUserID(&soleUserID, deviceID: &soleDeviceID)
+        return AdobePendingReleases.isSole(soleUserID: soleUserID as String?,
+                                           soleDeviceID: soleDeviceID as String?,
+                                           userID: userID,
+                                           deviceID: deviceID)
+    }
+}
 #endif

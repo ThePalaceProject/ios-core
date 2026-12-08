@@ -217,8 +217,13 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
     /// concurrency tests can await the "all racers arrived" edge deterministically.
     @nonobjc let activationCoordinator: AdobeActivationCoordinator
 
+    /// Activations that sign-out could not release; each is retried before
+    /// the next activation for its library.
+    @nonobjc let pendingReleases: AdobePendingReleaseLedger
+
     private override init() {
         self.activationCoordinator = AdobeActivationCoordinator()
+        self.pendingReleases = .standard
         super.init()
     }
 
@@ -226,8 +231,10 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
     /// Test-only, and `#if DEBUG` on purpose: a second `AdobeDRMService` means a
     /// second single-flight slot, which would silently defeat this entire fix.
     /// Release builds get exactly one instance, `shared`.
-    @nonobjc init(activationCoordinator: AdobeActivationCoordinator) {
+    @nonobjc init(activationCoordinator: AdobeActivationCoordinator,
+                  pendingReleases: AdobePendingReleaseLedger = .standard) {
         self.activationCoordinator = activationCoordinator
+        self.pendingReleases = pendingReleases
         super.init()
     }
     #endif
@@ -745,6 +752,19 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
         }
         let tokenUsername = token.username
         let tokenPassword = token.password
+
+        // An activation that an earlier sign-out could not release is released
+        // first, with this run's token, so the device does not hold two slots.
+        // Bounded by the ledger's timeout; a failed release does not block the
+        // borrow.
+        if let libraryUUID = userAccount.libraryUUID {
+            await pendingReleases.retryPendingReleases(libraryUUID: libraryUUID,
+                                                       username: tokenUsername,
+                                                       password: tokenPassword,
+                                                       currentUserID: userAccount.userID,
+                                                       currentDeviceID: userAccount.deviceID,
+                                                       authorizer: authorizer)
+        }
 
         // SINGLE-FLIGHT (Crashlytics ed05e903). Everything below this
         // line enters Adobe's non-thread-safe C++ RMSDK. Concurrent borrows

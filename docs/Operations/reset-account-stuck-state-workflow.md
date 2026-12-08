@@ -157,7 +157,7 @@ For reference when escalating to engineering — full implementation in `Palace/
 
 1. FCM device token DELETE on the Circulation Manager (best-effort, never gates)
 2. `bookDownloadsCenter` + `bookRegistry` state for the selected library
-3. Adobe DRM device deauthorize (RMSDK clears local activation files regardless of network result)
+3. Adobe DRM device deauthorize (fire-and-forget; when Adobe cannot be reached the release fails and RMSDK keeps the activation on the device)
 4. Keychain credentials (`userAccount.removeAll`), `selectedIDP`, `samlHelper.clearState`
 5. `NetworkExecutor` cache + `URLCache.shared.removeAllCachedResponses()` — **this is the step that addresses CFNetwork-cached stale fulfillment URLs surviving uninstall**
 6. One-shot flag for next OIDC sign-in to force `prefersEphemeralWebBrowserSession = true` (defeats Safari shared-cookie reuse)

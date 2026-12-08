@@ -12,6 +12,13 @@ import PalaceUtilities
 
 #if FEATURE_DRM_CONNECTOR
 
+/// Carries the DRM authorizer into the `@Sendable` retry. RMSDK runs every
+/// call on its own serial queue, so the call needs no other isolation.
+private final class PendingReleaseAuthorizerBox: @unchecked Sendable {
+    weak var authorizer: TPPDRMAuthorizing?
+    init(_ authorizer: TPPDRMAuthorizing) { self.authorizer = authorizer }
+}
+
 extension TPPSignInBusinessLogic {
 
     /// Saves DRM credentials from the user profile document without performing
@@ -48,11 +55,35 @@ extension TPPSignInBusinessLogic {
            drm.clientToken != nil {
             Log.info(#file, "Saving DRM licensor credentials (activation deferred to borrow time)")
             userAccount.setLicensor(drm.licensor)
+            retryPendingAdobeReleases(clientToken: drm.clientToken)
         } else {
             Log.info(#file, "No Adobe DRM credentials in profile doc — library may not use Adobe DRM")
         }
 
         finalizeSignIn(forDRMAuthorization: true)
+    }
+
+    /// Releases activations that an earlier sign-out to this library could not
+    /// release, with the client token this sign-in just received. Runs in the
+    /// background: sign-in does not wait for Adobe, and the next activation
+    /// waits for this run before it starts.
+    private func retryPendingAdobeReleases(clientToken: String?) {
+        guard let drmAuthorizer,
+              let parts = clientToken.flatMap(AdobeClientToken.split),
+              !adobePendingReleases.records(forLibrary: libraryAccountID).isEmpty else { return }
+        let ledger = adobePendingReleases
+        let libraryUUID = libraryAccountID
+        let currentUserID = userAccount.userID
+        let currentDeviceID = userAccount.deviceID
+        let authorizer = PendingReleaseAuthorizerBox(drmAuthorizer)
+        adobePendingReleaseRetry = Task {
+            await ledger.retryPendingReleases(libraryUUID: libraryUUID,
+                                              username: parts.username,
+                                              password: parts.password,
+                                              currentUserID: currentUserID,
+                                              currentDeviceID: currentDeviceID,
+                                              authorizer: { authorizer.authorizer })
+        }
     }
 
     /// Extract authorization credentials from binary data and perform DRM
