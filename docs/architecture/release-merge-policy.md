@@ -3,7 +3,7 @@ name: release-merge-policy
 type: evolving
 status: active
 created: 2026-05-26
-last_refresh: 2026-05-26
+last_refresh: 2026-12-08
 freshness_window: 365d
 owners: [general]
 description: Release & Hotfix Merge Policy
@@ -21,7 +21,7 @@ description: Release & Hotfix Merge Policy
 | `hotfix/X.Y.Z-*` | `main` | `--merge` (no-ff) |
 | Hotfix forward-port branch | `develop` | `--merge` (no-ff) |
 | Single PR, or sub-task PR into a `feature/**` branch | `develop` or the feature branch | `--squash` is fine |
-| `feature/**` branch ([why](./feature-branch-workflow.md)) | `develop` | `--merge` (no-ff) |
+| `feature/**` branch ([why](./feature-branch-workflow.md)) | `develop` | develop merge queue (squash) |
 
 GitHub UI: use **"Create a merge commit"**. CLI: `gh pr merge <num> --merge`.
 
