@@ -325,14 +325,14 @@ With VoiceOver on, a followed link in an EPUB moves VoiceOver focus to its
 target (`TPPReaderFootnoteAccessibility.LinkFocus`), and a note gets a way
 back (`TPPReaderFootnoteAccessibility.NoteReturn`). A page script reports
 each activated link (document address, id, and whether it is the reader's own
-way back) before Readium asks whether to follow it. Reference links with no
-id get a stable `pp-noteref-<n>` id when the chapter loads. `NoteReturn`
-records the reference's address, or the reading position when the link has no
-id, and the next jump hands it to the note: a note with no `doc-backlink`
-gets a visually hidden "Back to text" link at its end. Following that link is
-a normal internal link, so focus returns to the reference, and the reader
-then announces "Back to text". A position link returns to the recorded
-position instead of being followed. Notes with a backlink are unchanged.
+way back) before Readium asks whether to follow it. Links to a fragment with
+no id get a stable id when the chapter loads (`pp-noteref-<n>` for note
+references, `pp-link-<n>` for other links). `NoteReturn` records the followed
+link's address, and the next jump hands it to the note: a note with no
+`doc-backlink` gets a visually hidden "Back to text" link at its end.
+Following that link is a normal internal link, so focus returns to the
+reference, and the reader then announces "Back to text". A link with no page
+message offers nothing. Notes with a backlink are unchanged.
 The VoiceOver rotor is not used: a container's custom rotors cannot be
 reached while VoiceOver is in web content. Each state and event pair is
 pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by

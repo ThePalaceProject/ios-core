@@ -346,6 +346,26 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(span, "")
   }
 
+  /// Any other link to a fragment with no id gets one too, so a way back can
+  /// return to a plain link that leads into a note; an id the link has and a
+  /// link with no fragment are left alone.
+  func testAnnotate_otherFragmentLinkWithoutID_getsALinkID() async throws {
+    let fixture = Self.fixture.replacingOccurrences(
+      of: "<p><a id=\"anchor-only\">",
+      with: "<p><a href=\"other.xhtml\">Elsewhere</a><a href=\"#e1\">see e1</a><a id=\"anchor-only\">")
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml", fixture: fixture)
+
+    let backlink = try await id(webView, "a[href='#r1']")
+    let plain = try await id(webView, "a[href='#e1']")
+    let noFragment = try await id(webView, "a[href='other.xhtml']")
+    let reference = try await id(webView, "a[href='#n2']")
+
+    XCTAssertEqual(backlink, "pp-link-1")
+    XCTAssertEqual(plain, "pp-link-2")
+    XCTAssertEqual(noFragment, "")
+    XCTAssertEqual(reference, "pp-noteref-1")
+  }
+
   /// A chapter loaded again must give the reference the same id, and an id
   /// the book already uses is skipped.
   func testAnnotate_generatedIDs_areStableAcrossLoadsAndSkipTakenIDs() async throws {

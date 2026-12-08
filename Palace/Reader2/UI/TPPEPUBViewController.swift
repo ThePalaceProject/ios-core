@@ -66,17 +66,6 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
             }
         }
     }
-    /// The reading position a way back from a note returns to when the
-    /// reference had no id; tests replace both closures.
-    lazy var currentReadingPosition: () -> Locator? = { [weak self] in self?.navigator.currentLocation }
-    lazy var returnToReadingPosition: (Locator) -> Void = { [weak self] position in
-        Task { @MainActor in
-            guard let self else { return }
-            let moved = await self.navigator.go(to: position, options: NavigatorGoOptions(animated: false))
-            Log.info(#file, "Way back from a note to a reading position: moved \(moved)")
-            if moved { self.announceNoteReturn() }
-        }
-    }
 
     /// App-rating: guards the end-of-book completion trigger so it
     /// fires at most once per reader session, even as locator changes keep
@@ -463,15 +452,10 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     }
 
 
-    override func shouldFollowLink(_ link: ReadiumShared.Link) -> Bool {
+    override func willFollowLink(_ link: ReadiumShared.Link) {
         let voiceOverRunning = isVoiceOverRunningNow()
         footnoteLinkFocus.linkActivated(href: link.href, voiceOverRunning: voiceOverRunning)
-        let position = voiceOverRunning ? currentReadingPosition() : nil
-        if let recorded = noteReturn.linkActivated(href: link.href, voiceOverRunning: voiceOverRunning, position: position) {
-            returnToReadingPosition(recorded)
-            return false
-        }
-        return true
+        noteReturn.linkActivated(voiceOverRunning: voiceOverRunning)
     }
 
     /// Called by the page script when the patron activates a link, before

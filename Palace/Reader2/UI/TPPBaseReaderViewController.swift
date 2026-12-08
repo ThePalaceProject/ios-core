@@ -958,9 +958,8 @@ class TPPBaseReaderViewController: UIViewController, Loggable {
     func didChangeLocation(_ locator: Locator) {}
 
     /// Called when the patron follows a link in the publication content,
-    /// before the navigator jumps to it. Returning false stops the navigator
-    /// from following it.
-    func shouldFollowLink(_ link: ReadiumShared.Link) -> Bool { true }
+    /// before the navigator jumps to it.
+    func willFollowLink(_ link: ReadiumShared.Link) {}
 
     /// Called after the navigator jumps to a location (a followed link, the
     /// table of contents, or a restore).
@@ -1077,7 +1076,8 @@ extension TPPBaseReaderViewController: NavigatorDelegate {
 extension TPPBaseReaderViewController: VisualNavigatorDelegate {
 
     func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
-        shouldFollowLink(link)
+        willFollowLink(link)
+        return true
     }
 
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {

@@ -15,7 +15,6 @@
 //
 
 import Foundation
-import ReadiumShared
 import WebKit
 
 enum TPPReaderFootnoteAccessibility {
@@ -100,10 +99,13 @@ enum TPPReaderFootnoteAccessibility {
   ///    `"chapter"`) alongside `role="doc-noteref"` must still classify as a
   ///    reference.
   ///
-  /// A reference link with no `id` gets `pp-noteref-<n>`, numbered in document
-  /// order and skipping ids the book already uses, so a way back from its note
-  /// can address it. The same document always gets the same ids, so a return
-  /// into a chapter that Readium has loaded again still finds the reference.
+  /// A reference link with no `id` gets `pp-noteref-<n>`, and any other link
+  /// to a fragment with no `id` gets `pp-link-<n>`, numbered in document order
+  /// and skipping ids the book already uses, so a way back from a note can
+  /// address the link that was followed. The same document always gets the
+  /// same ids, so a return into a chapter that Readium has loaded again still
+  /// finds it. A Readium locator can name one of these ids in its CSS
+  /// selector; the ids are the same on every load, so it still resolves.
   ///
   /// A reference that draws text with `::before` / `::after` (the DAISY test
   /// books put square brackets around the number this way) is read by
@@ -156,10 +158,11 @@ enum TPPReaderFootnoteAccessibility {
         }
       }
       var nodes = document.querySelectorAll('*');
-      var n = 0, refs = [], nextID = 0;
-      function freshReferenceID() {
+      var n = 0, refs = [], counters = {};
+      function freshID(prefix) {
         var id;
-        do { nextID++; id = 'pp-noteref-' + nextID; } while (document.getElementById(id));
+        do { counters[prefix] = (counters[prefix] || 0) + 1; id = prefix + counters[prefix]; }
+        while (document.getElementById(id));
         return id;
       }
       for (var i = 0; i < nodes.length; i++) {
@@ -169,7 +172,7 @@ enum TPPReaderFootnoteAccessibility {
         if (r === 'reference') {
           var marker = (el.textContent || '').trim();
           label = marker ? NUMBERED.replace('%@', marker) : GENERIC;
-          if (el.localName === 'a' && !el.id) el.id = freshReferenceID();
+          if (el.localName === 'a' && !el.id) el.id = freshID('pp-noteref-');
           refs.push(el);
         } else if (r === 'note') {
           label = NOTE;
@@ -178,6 +181,11 @@ enum TPPReaderFootnoteAccessibility {
         }
         el.setAttribute('aria-label', label);
         n++;
+      }
+      var links = document.getElementsByTagName('a');
+      for (var l = 0; l < links.length; l++) {
+        var href = links[l].getAttribute('href') || '';
+        if (!links[l].id && href.indexOf('#') >= 0) links[l].id = freshID('pp-link-');
       }
       function quietAll() { for (var q = 0; q < refs.length; q++) quietGeneratedContent(refs[q]); }
       quietAll();
@@ -355,19 +363,15 @@ enum TPPReaderFootnoteAccessibility {
   ///
   /// The page script (`linkTrackingJavaScript()`) reports each link the
   /// patron activates, with its document address and id, before Readium asks
-  /// whether to follow it. Following a link with VoiceOver on records where to
-  /// return: the reference's address when it has an id, or else the reading
-  /// position at that moment. The next jump hands the address to the note as
-  /// its "Back to text" link. Following that link (or a position link) marks
-  /// the next jump as a return, which the reader announces.
-  ///
-  /// A position cannot be written into a link, so the note gets a link to
-  /// `positionFragment` instead; following it returns the recorded position.
+  /// whether to follow it. Following a link with VoiceOver on records the
+  /// link's address, and the next jump hands it to the note as its "Back to
+  /// text" link. Following that link marks the next jump as a return, which
+  /// the reader announces. Every link to a fragment has an id
+  /// (`annotationJavaScript()`), so a link without one, or without a page
+  /// message, offers nothing.
   struct NoteReturn: Equatable {
     /// The script message the page script posts a followed link under.
     static let messageName = "palaceNoteLink"
-    /// The fragment of a way back that returns to a recorded position.
-    static let positionFragment = "pp-note-return"
 
     /// A link the patron activated, as the page script reported it.
     struct FollowedLink: Equatable {
@@ -376,14 +380,8 @@ enum TPPReaderFootnoteAccessibility {
       let isReturnLink: Bool
     }
 
-    private enum Destination: Equatable {
-      case element(href: String)
-      case position(Locator)
-    }
-
     private var clicked: FollowedLink?
-    private var pending: Destination?
-    private var offeredPosition: Locator?
+    private var pendingHREF: String?
     private var returning = false
 
     /// Reads a page script message body; nil when it is not one.
@@ -400,55 +398,28 @@ enum TPPReaderFootnoteAccessibility {
       clicked = link
     }
 
-    /// Records where a followed link should return to. Returns the position to
-    /// go to instead of following the link when it is a way back to a
-    /// recorded position.
-    mutating func linkActivated(href: String, voiceOverRunning: Bool, position: Locator?) -> Locator? {
+    /// Records where the link Readium is about to follow should return to.
+    mutating func linkActivated(voiceOverRunning: Bool) {
       let link = clicked
       clicked = nil
-      pending = nil
+      pendingHREF = nil
       returning = false
-      guard voiceOverRunning else {
-        offeredPosition = nil
-        return nil
-      }
-      if Self.fragment(of: href) == Self.positionFragment {
-        return offeredPosition
-      }
-      if link?.isReturnLink == true {
+      guard voiceOverRunning, let link else { return }
+      if link.isReturnLink {
         returning = true
-        return nil
+      } else if let id = link.elementID,
+                let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) {
+        pendingHREF = Self.document(of: link.documentURL) + "#" + encoded
       }
-      if let link, let id = link.elementID,
-         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) {
-        pending = .element(href: Self.document(of: link.documentURL) + "#" + encoded)
-      } else if let position {
-        pending = .position(position)
-      }
-      return nil
     }
 
     /// What the jump after a followed link offers and announces, consumed once.
     mutating func jumpLanded() -> (returnHREF: String?, announcesReturn: Bool) {
       defer {
-        pending = nil
+        pendingHREF = nil
         returning = false
       }
-      switch pending {
-      case let .element(href):
-        return (href, false)
-      case let .position(position):
-        offeredPosition = position
-        return ("#" + Self.positionFragment, false)
-      case nil:
-        return (nil, returning)
-      }
-    }
-
-    private static func fragment(of href: String) -> String? {
-      guard let hash = href.firstIndex(of: "#") else { return nil }
-      let raw = String(href[href.index(after: hash)...])
-      return raw.removingPercentEncoding ?? raw
+      return (pendingHREF, returning)
     }
 
     private static func document(of url: String) -> String {
