@@ -53,6 +53,14 @@ enum SpokenText {
         static let more = "More"
     }
 
+    /// The loan sheet that opens after Borrow.
+    enum BorrowSheet {
+        static let borrowed = "Borrowed A Field Guide to Quiet Harbors."
+        static let downloadStarted = "Download started for A Field Guide to Quiet Harbors."
+        static let downloadCompleted = "Download completed for A Field Guide to Quiet Harbors."
+        static let read = "Read Button"
+    }
+
     enum MyBooks {
         static let search = "Search Books Button"
         static let sort = "Sort by Title Button"

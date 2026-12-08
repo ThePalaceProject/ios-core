@@ -17,9 +17,12 @@ VoiceOver on in the simulator, moves focus as a patron does, and asserts the
 utterance.
 
 Add or update a speech test when a change touches a VoiceOver label, value,
-trait, hint, reading order or focus movement. Say what it does not cover:
-announcements the app posts with `UIAccessibility.post(.announcement)` are not
-captured by the current helpers, and Braille or a real voice need a device.
+trait, hint, reading order or focus movement. `current()` returns the last
+utterance, which includes an announcement the app posts with
+`UIAccessibility.post(.announcement)` while it is spoken; poll it to hear one
+(see `BookDetailSpeechTests.utterancesUntilFocusSettles`). A short
+announcement can fall between polls, so assert order, not absence. Braille or
+a real voice need a device.
 
 ## Requirements
 

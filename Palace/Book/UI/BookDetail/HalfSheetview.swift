@@ -180,6 +180,8 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
     var backgroundColor: Color
     @Binding var coverImage: UIImage?
     @AccessibilityFocusState private var isBookTitleFocused: Bool
+    @AccessibilityFocusState private var isPrimaryActionFocused: Bool
+    @State private var focusSequencer = BorrowSheetFocusSequencer()
     @State private var originalState: TPPBookState = .unregistered
     @State private var didChangeState: Bool = false
     let accountsManager: AccountsManager
@@ -250,7 +252,7 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
                         didChangeState = true
                         viewModel.handleAction(for: type)
                     }
-                })
+                }, primaryActionFocus: $isPrimaryActionFocused)
                 .horizontallyCentered()
             } else {
                 BookButtonsView(provider: viewModel, previewEnabled: false, onButtonTapped: { type in
@@ -281,7 +283,7 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
                         didChangeState = true
                         viewModel.handleAction(for: type)
                     }
-                })
+                }, primaryActionFocus: $isPrimaryActionFocused)
             }
         }
         .padding([.horizontal, .top])
@@ -342,8 +344,17 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
         .onAppear {
             originalState = bookRegistry.state(for: viewModel.book.identifier)
             appContainer.accessibilityAnnouncer.notifyScreenTransition()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                isBookTitleFocused = true
+            sendFocusEvent(.appeared(isWaitingForBook: BorrowSheetFocusSequencer.isWaitingForBook(
+                buttonState: viewModel.buttonState,
+                progressCue: progressCue
+            )))
+            if showsPrimaryAction {
+                sendFocusEvent(.primaryActionShown)
+            }
+        }
+        .onChange(of: showsPrimaryAction) { _, shows in
+            if shows {
+                sendFocusEvent(.primaryActionShown)
             }
         }
         .onDisappear {
@@ -380,6 +391,35 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
 
                 Divider()
                     .padding(.vertical, 8)
+            }
+        }
+    }
+}
+
+// MARK: - VoiceOver focus
+private extension HalfSheetView {
+
+    var showsPrimaryAction: Bool {
+        viewModel.buttonTypes.contains(where: BorrowSheetFocusSequencer.isPrimaryAction)
+    }
+
+    /// Runs the focus sequencer and performs its effect. After a borrow the
+    /// status announcements are spoken first; focus moves to Read or Listen
+    /// only once they have finished, so the two do not talk over each other.
+    func sendFocusEvent(_ event: BorrowSheetFocusSequencer.Event) {
+        switch focusSequencer.handle(event) {
+        case .none:
+            break
+        case .focus(.title):
+            // Lets the sheet finish presenting before focus moves.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                isBookTitleFocused = true
+            }
+        case .focus(.primaryAction):
+            isPrimaryActionFocused = true
+        case .awaitAnnouncements:
+            appContainer.accessibilityAnnouncer.whenAnnouncementsSettle {
+                sendFocusEvent(.announcementsSettled)
             }
         }
     }
