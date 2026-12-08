@@ -21,10 +21,7 @@ final class RemoteFeatureFlagWiringTests: XCTestCase {
     ]
 
     /// Flags whose Remote Config key exists but is deliberately not read yet.
-    private let knownUnlinked: [PalaceFeatureFlag: String] = [
-        // Known: PP-5507 Remote Config cannot turn per-book storage on; linking it is a rollout decision.
-        .perBookRegistryStorageEnabled: "linking lets Remote Config switch the shelf storage format",
-    ]
+    private let knownUnlinked: [PalaceFeatureFlag: String] = [:]
 
     /// A flag whose Remote Config key shares its name must read that key.
     func testEveryFlagWithARemoteConfigKey_ReadsThatKey() {
