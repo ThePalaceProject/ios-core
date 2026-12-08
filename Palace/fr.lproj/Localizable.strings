@@ -209,6 +209,9 @@
 /* VoiceOver label for the footnote return link (doc-backlink) that returns the reader to the reference */
 "Back to reference" = "Retour à la référence";
 
+/* VoiceOver label for the link the reader adds at the end of a footnote that has no return link of its own, and the announcement after it returns the reader to the reference */
+"Back to text" = "Retour au texte";
+
 "Barcode or Username" = "Code-barres ou nom d'utilisateur";
 
 /* VoiceOver rotor title for block-by-block reader navigation */

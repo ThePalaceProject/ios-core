@@ -3,9 +3,9 @@
 //  PalaceTests
 //
 //  DAISY reading-420 — unit tests for the pure footnote-accessibility
-//  core: epub:type/role classification and VoiceOver label composition. The
-//  WKWebView annotation JS is a thin mirror of this spec and is verified at
-//  runtime (device VoiceOver / simdrive host-AX), not here.
+//  core: epub:type/role classification, VoiceOver label composition, link
+//  focus and the way back from a note. The page scripts run in a real
+//  WKWebView in TPPReaderFootnoteAccessibilityDOMTests.
 //
 
 import WebKit
@@ -279,6 +279,214 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     XCTAssertTrue(js.contains("\"a\\\"b\""))
   }
 
+  // MARK: - NoteReturn
+
+  private typealias NR = FA.NoteReturn
+
+  private let chapterURL = "https://readium/OEBPS/ch1.xhtml"
+  private let position = Locator(href: AnyURL(string: "OEBPS/ch1.xhtml")!, mediaType: .xhtml,
+                                 locations: Locator.Locations(progression: 0.4))
+  private let otherPosition = Locator(href: AnyURL(string: "OEBPS/ch2.xhtml")!, mediaType: .xhtml,
+                                      locations: Locator.Locations(progression: 0.7))
+
+  private func reference(_ id: String?, document: String? = nil, returnLink: Bool = false) -> NR.FollowedLink {
+    NR.FollowedLink(documentURL: document ?? chapterURL, elementID: id, isReturnLink: returnLink)
+  }
+
+  /// A reference with an id is the way back: the note is offered its address.
+  func testNoteReturn_referenceWithID_offersItsAddressAtTheNextJump() {
+    var state = NR()
+    state.linkClicked(reference("ref1"))
+
+    let goTo = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: position)
+    let landing = state.jumpLanded()
+
+    XCTAssertNil(goTo)
+    XCTAssertEqual(landing.returnHREF, "https://readium/OEBPS/ch1.xhtml#ref1")
+    XCTAssertFalse(landing.announcesReturn)
+  }
+
+  /// The address is the document's; a fragment the page reported is dropped.
+  func testNoteReturn_documentAddressWithFragment_isReplacedByTheReferenceID() {
+    var state = NR()
+    state.linkClicked(reference("ref1", document: chapterURL + "#old"))
+
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: nil)
+
+    XCTAssertEqual(state.jumpLanded().returnHREF, "https://readium/OEBPS/ch1.xhtml#ref1")
+  }
+
+  /// Ids come from the book; one with a space must still be one fragment.
+  func testNoteReturn_referenceIDWithSpace_isPercentEncodedInTheAddress() {
+    var state = NR()
+    state.linkClicked(reference("note ref"))
+
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: nil)
+
+    XCTAssertEqual(state.jumpLanded().returnHREF, "https://readium/OEBPS/ch1.xhtml#note%20ref")
+  }
+
+  /// With no id the way back is the reading position when the link was followed.
+  func testNoteReturn_referenceWithoutID_offersThePositionLinkAndReturnsThatPosition() {
+    var state = NR()
+    state.linkClicked(reference(nil))
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: position)
+    let landing = state.jumpLanded()
+
+    state.linkClicked(reference(nil, document: "https://readium/OEBPS/notes.xhtml", returnLink: true))
+    let goTo = state.linkActivated(href: "OEBPS/notes.xhtml#" + NR.positionFragment,
+                                   voiceOverRunning: true, position: otherPosition)
+
+    XCTAssertEqual(landing.returnHREF, "#" + NR.positionFragment)
+    XCTAssertEqual(goTo, position)
+  }
+
+  /// No page message (a link the script did not see) falls back to the position.
+  func testNoteReturn_linkWithNoPageMessage_offersThePositionLink() {
+    var state = NR()
+
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: position)
+
+    XCTAssertEqual(state.jumpLanded().returnHREF, "#" + NR.positionFragment)
+  }
+
+  /// Without an id or a position there is nothing to return to.
+  func testNoteReturn_noIDAndNoPosition_offersNothing() {
+    var state = NR()
+    state.linkClicked(reference(nil))
+
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: nil)
+
+    XCTAssertNil(state.jumpLanded().returnHREF)
+  }
+
+  /// The way back is only offered for VoiceOver, which is what reaches it.
+  func testNoteReturn_whenVoiceOverIsOff_offersNothing() {
+    var state = NR()
+    state.linkClicked(reference("ref1"))
+
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: false, position: position)
+
+    let landing = state.jumpLanded()
+    XCTAssertNil(landing.returnHREF)
+    XCTAssertFalse(landing.announcesReturn)
+  }
+
+  /// The offer is used once: a later jump (the table of contents) offers nothing.
+  func testNoteReturn_offer_isConsumedByTheFirstJump() {
+    var state = NR()
+    state.linkClicked(reference("ref1"))
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: nil)
+    _ = state.jumpLanded()
+
+    XCTAssertNil(state.jumpLanded().returnHREF)
+  }
+
+  /// The next reference replaces the one before it.
+  func testNoteReturn_secondReference_replacesTheFirst() {
+    var state = NR()
+    state.linkClicked(reference("ref1"))
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: nil)
+    state.linkClicked(reference("ref2"))
+
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en2", voiceOverRunning: true, position: nil)
+
+    XCTAssertEqual(state.jumpLanded().returnHREF, "https://readium/OEBPS/ch1.xhtml#ref2")
+  }
+
+  /// A page message is used by the link it precedes only.
+  func testNoteReturn_pageMessage_isConsumedByTheNextLink() {
+    var state = NR()
+    state.linkClicked(reference("ref1"))
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: nil)
+    _ = state.jumpLanded()
+
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en2", voiceOverRunning: true, position: nil)
+
+    XCTAssertNil(state.jumpLanded().returnHREF)
+  }
+
+  /// Following the way back offers nothing and announces the return at the jump.
+  func testNoteReturn_followingTheWayBack_announcesTheReturnOnce() {
+    var state = NR()
+    state.linkClicked(reference("ref1"))
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: nil)
+    _ = state.jumpLanded()
+    state.linkClicked(reference(nil, document: "https://readium/OEBPS/notes.xhtml", returnLink: true))
+
+    let goTo = state.linkActivated(href: "OEBPS/ch1.xhtml#ref1", voiceOverRunning: true, position: otherPosition)
+    let landing = state.jumpLanded()
+
+    XCTAssertNil(goTo)
+    XCTAssertNil(landing.returnHREF)
+    XCTAssertTrue(landing.announcesReturn)
+    XCTAssertFalse(state.jumpLanded().announcesReturn)
+  }
+
+  /// An ordinary link after the way back drops the pending announcement.
+  func testNoteReturn_linkAfterTheWayBackBeforeTheJump_dropsTheAnnouncement() {
+    var state = NR()
+    state.linkClicked(reference(nil, returnLink: true))
+    _ = state.linkActivated(href: "OEBPS/ch1.xhtml#ref1", voiceOverRunning: true, position: nil)
+    state.linkClicked(reference("ref2"))
+
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en2", voiceOverRunning: true, position: nil)
+
+    XCTAssertFalse(state.jumpLanded().announcesReturn)
+  }
+
+  /// A position link with nothing recorded (VoiceOver was off since) goes nowhere.
+  func testNoteReturn_positionLinkAfterVoiceOverWasOff_returnsNoPosition() {
+    var state = NR()
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: position)
+    _ = state.jumpLanded()
+    _ = state.linkActivated(href: "OEBPS/ch2.xhtml#x", voiceOverRunning: false, position: nil)
+
+    let goTo = state.linkActivated(href: "OEBPS/notes.xhtml#" + NR.positionFragment,
+                                   voiceOverRunning: true, position: otherPosition)
+
+    XCTAssertNil(goTo)
+  }
+
+  /// A position link with VoiceOver off is followed like any other link.
+  func testNoteReturn_positionLinkWithVoiceOverOff_isFollowed() {
+    var state = NR()
+    _ = state.linkActivated(href: "OEBPS/notes.xhtml#en1", voiceOverRunning: true, position: position)
+    _ = state.jumpLanded()
+
+    let goTo = state.linkActivated(href: "OEBPS/notes.xhtml#" + NR.positionFragment,
+                                   voiceOverRunning: false, position: otherPosition)
+
+    XCTAssertNil(goTo)
+  }
+
+  func testNoteReturn_messageBody_isReadIntoAFollowedLink() {
+    let link = NR.followedLink(fromMessageBody: ["document": chapterURL, "id": "ref1", "returnLink": true])
+
+    XCTAssertEqual(link, reference("ref1", returnLink: true))
+  }
+
+  func testNoteReturn_messageBodyWithEmptyIDAndNoReturnFlag_hasNoIDAndIsNotAReturn() {
+    let link = NR.followedLink(fromMessageBody: ["document": chapterURL, "id": ""])
+
+    XCTAssertEqual(link, reference(nil))
+  }
+
+  func testNoteReturn_malformedMessageBody_isIgnored() {
+    XCTAssertNil(NR.followedLink(fromMessageBody: "click"))
+    XCTAssertNil(NR.followedLink(fromMessageBody: ["id": "ref1"]))
+    XCTAssertNil(NR.followedLink(fromMessageBody: ["document": "", "id": "ref1"]))
+  }
+
+  /// The way-back address reaches the page as a JSON string, like the id.
+  func testFocusTargetJS_returnHREF_isQuotedAndNullWhenAbsent() {
+    let with = FA.focusTargetJavaScript(elementID: "en1", returnHREF: "a\"b${c}")
+    let without = FA.focusTargetJavaScript(elementID: "en1")
+
+    XCTAssertTrue(with.contains("RETURN = \"a\\\"b\\u0024{c}\""), with)
+    XCTAssertTrue(without.contains("RETURN = null"))
+  }
+
   // MARK: - Reader wiring
 
   /// Readium calls these through its delegate protocols; a signature that only
@@ -297,13 +505,26 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     )
   }
 
-  func testReader_setupUserScripts_addsTheFootnoteLabelScript() throws {
+  func testReader_setupUserScripts_addsTheFootnoteLabelAndLinkTrackingScripts() throws {
     let reader = try makeReader()
     let controller = WKUserContentController()
 
     (reader as EPUBNavigatorDelegate).navigator(reader.epubNavigator, setupUserScripts: controller)
 
-    XCTAssertEqual(controller.userScripts.map(\.source), [FA.annotationJavaScript()])
+    XCTAssertEqual(controller.userScripts.map(\.source),
+                   [FA.annotationJavaScript(), FA.linkTrackingJavaScript()])
+  }
+
+  /// Readium builds a web view per spread, and a second handler under one
+  /// name raises; setting up the same controller twice must not.
+  func testReader_setupUserScriptsTwiceOnOneController_registersTheLinkHandlerOnce() throws {
+    let reader = try makeReader()
+    let controller = WKUserContentController()
+
+    (reader as EPUBNavigatorDelegate).navigator(reader.epubNavigator, setupUserScripts: controller)
+    (reader as EPUBNavigatorDelegate).navigator(reader.epubNavigator, setupUserScripts: controller)
+
+    XCTAssertEqual(controller.userScripts.count, 4)
   }
 
   private func jump(_ reader: TPPEPUBViewController, toFragment fragment: String) {
@@ -316,7 +537,7 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     let reader = try makeReader()
     reader.isVoiceOverRunningNow = { true }
     var focused: [String] = []
-    reader.focusLinkTarget = { focused.append($0) }
+    reader.focusLinkTarget = { focused.append($0.elementID) }
 
     let allowed = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
                                                                shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
@@ -358,7 +579,7 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     let reader = try makeReader()
     reader.isVoiceOverRunningNow = { true }
     var focused: [String] = []
-    reader.focusLinkTarget = { focused.append($0) }
+    reader.focusLinkTarget = { focused.append($0.elementID) }
 
     _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
                                                       shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
@@ -371,12 +592,92 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     let reader = try makeReader()
     reader.isVoiceOverRunningNow = { false }
     var focused: [String] = []
-    reader.focusLinkTarget = { focused.append($0) }
+    reader.focusLinkTarget = { focused.append($0.elementID) }
 
     _ = (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator,
                                                       shouldNavigateToLink: Link(href: "chapter1.xhtml#ft2f"))
     jump(reader, toFragment: "ft2f")
 
     XCTAssertEqual(focused, [])
+  }
+
+  private func follow(_ reader: TPPEPUBViewController, _ href: String) -> Bool {
+    (reader as VisualNavigatorDelegate).navigator(reader.epubNavigator, shouldNavigateToLink: Link(href: href))
+  }
+
+  private func message(_ reader: TPPEPUBViewController, id: String, returnLink: Bool = false) {
+    reader.noteLinkClicked(messageBody: ["document": "https://readium/chapter1.xhtml", "id": id, "returnLink": returnLink])
+  }
+
+  /// The page message, the followed link and the jump together offer the
+  /// note the reference's address.
+  func testReader_referenceMessageThenLinkAndJump_offersTheReferenceAddressToTheNote() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+
+    message(reader, id: "ref1")
+    let allowed = follow(reader, "chapter1.xhtml#ft2f")
+    jump(reader, toFragment: "ft2f")
+
+    XCTAssertTrue(allowed)
+    XCTAssertEqual(requests, [FA.FocusRequest(elementID: "ft2f",
+                                              returnHREF: "https://readium/chapter1.xhtml#ref1",
+                                              announcesReturn: false)])
+  }
+
+  /// Following the way back focuses the reference and asks for the announcement.
+  func testReader_wayBackMessageThenLinkAndJump_focusesTheReferenceAndAnnounces() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+
+    message(reader, id: "", returnLink: true)
+    _ = follow(reader, "chapter1.xhtml#ref1")
+    jump(reader, toFragment: "ref1")
+
+    XCTAssertEqual(requests, [FA.FocusRequest(elementID: "ref1", returnHREF: nil, announcesReturn: true)])
+  }
+
+  /// A reference with no id: the position link returns to the reading position
+  /// recorded when the reference was followed, instead of being followed.
+  func testReader_positionLink_returnsToTheRecordedPositionInsteadOfFollowing() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    reader.focusLinkTarget = { _ in }
+    let recorded = Locator(href: AnyURL(string: "chapter1.xhtml")!, mediaType: .xhtml,
+                           locations: Locator.Locations(progression: 0.25))
+    reader.currentReadingPosition = { recorded }
+    var returned: [Locator] = []
+    reader.returnToReadingPosition = { returned.append($0) }
+
+    message(reader, id: "")
+    _ = follow(reader, "chapter1.xhtml#ft2f")
+    jump(reader, toFragment: "ft2f")
+    reader.currentReadingPosition = { nil }
+    message(reader, id: "", returnLink: true)
+    let allowed = follow(reader, "chapter1.xhtml#" + FA.NoteReturn.positionFragment)
+
+    XCTAssertFalse(allowed, "the position link must not be followed as a link")
+    XCTAssertEqual(returned, [recorded])
+  }
+
+  /// Without VoiceOver no position is read and nothing is offered.
+  func testReader_followedLinkWithoutVoiceOver_offersNoWayBack() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { false }
+    var positionReads = 0
+    reader.currentReadingPosition = { positionReads += 1; return nil }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+
+    message(reader, id: "ref1")
+    _ = follow(reader, "chapter1.xhtml#ft2f")
+    jump(reader, toFragment: "ft2f")
+
+    XCTAssertEqual(requests, [])
+    XCTAssertEqual(positionReads, 0)
   }
 }

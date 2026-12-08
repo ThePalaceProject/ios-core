@@ -166,42 +166,45 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
             XCTAssertTrue(next.contains(Spoken.noteTextStart), "the swipe after the note label spoke \"\(next)\"")
         }
 
-        try XCTExpectFailure("The reader offers no way back from a note that has no backlink") {
-            try step("The next swipe reaches the reader's Back to text link") {
-                let next = try speech.next()
-                XCTAssertTrue(next.hasPrefix(Spoken.returnLinkLabel), "the swipe after the note text spoke \"\(next)\"")
-            }
+        try step("The next swipe reaches the reader's Back to text link") {
+            let next = try speech.next()
+            XCTAssertTrue(next.hasPrefix(Spoken.returnLinkLabel), "the swipe after the note text spoke \"\(next)\"")
+        }
 
-            try step("Back to text returns focus to the reference and announces the return") {
-                let link = app.webViews.links[Spoken.returnLinkLabel].firstMatch
-                guard link.waitForExistence(timeout: Self.defaultTimeout) else {
-                    XCTFail("the note has no link labelled \(Spoken.returnLinkLabel)")
-                    return
-                }
-                link.doubleTap()
-                // The link loads the chapter again, so VoiceOver adds its
-                // first-stop hint to the reference.
-                let landed = referenceUtterance.map { "\($0) \(SpokenText.Endnote.newDocumentHint)" }
-                let heard = try utterances(until: { $0 == landed }, within: 20)
-                XCTAssertEqual(heard.last, landed, "after Back to text VoiceOver is not on the reference; heard \(heard)")
-                XCTAssertTrue(heard.contains(Spoken.returnAnnouncement),
-                              "the return was not announced; heard \(heard)")
+        try step("Back to text returns focus to the reference and announces the return") {
+            let link = app.webViews.links[Spoken.returnLinkLabel].firstMatch
+            guard link.waitForExistence(timeout: Self.defaultTimeout) else {
+                XCTFail("the note has no link labelled \(Spoken.returnLinkLabel)")
+                return
             }
+            link.doubleTap()
+            // A chapter loaded again adds VoiceOver's first-stop hint to
+            // the reference, so the reference is matched by its start.
+            let reference = referenceUtterance ?? Spoken.referenceLabel
+            let heard = try utterances(within: 20) { heard in
+                heard.contains { $0.hasPrefix(reference) } && heard.contains(Spoken.returnAnnouncement)
+            }
+            XCTAssertTrue(heard.contains { $0.hasPrefix(reference) },
+                          "after Back to text VoiceOver is not on the reference; heard \(heard)")
+            XCTAssertTrue(heard.contains(Spoken.returnAnnouncement),
+                          "the return was not announced; heard \(heard)")
+            let spoken = try speech.current()
+            XCTAssertTrue(spoken.hasPrefix(reference), "focus did not stay on the reference; it is on \"\(spoken)\"")
         }
     }
 
     // MARK: - Helpers
 
-    /// Reads the current speech four times a second until `done` holds or
-    /// `seconds` pass, and returns each change in order. `current()` reports
-    /// announcements as well as the focused element.
-    private func utterances(until done: (String) -> Bool, within seconds: TimeInterval) throws -> [String] {
+    /// Reads the current speech four times a second until `done` holds for
+    /// what was heard or `seconds` pass, and returns each change in order.
+    /// `current()` reports announcements as well as the focused element.
+    private func utterances(within seconds: TimeInterval, until done: ([String]) -> Bool) throws -> [String] {
         var heard: [String] = []
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
             let spoken = try speech.current()
             if heard.last != spoken { heard.append(spoken) }
-            if done(spoken) { break }
+            if done(heard) { break }
             _ = XCTWaiter().wait(for: [XCTestExpectation(description: "speech moves on")], timeout: 0.25)
         }
         return heard
