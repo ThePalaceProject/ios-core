@@ -143,8 +143,7 @@ final class SingletonResetRegistryTests: XCTestCase {
         // Release the writers together so their register calls overlap.
         for _ in 0..<threadCount { startGate.signal() }
 
-        // The bound only catches a deadlock; the wait returns when the writers finish.
-        wait(for: [finished], timeout: 60)
+        wait(for: [finished], timeout: 60) // STARVE-001-OK: the test's own threads fulfil it; the bound only reports a deadlock
 
         let names = registry.registeredNames()
         XCTAssertEqual(
