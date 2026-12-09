@@ -119,24 +119,31 @@ final class SingletonResetRegistryTests: XCTestCase {
 
     // MARK: - 5. Concurrent register from multiple threads is consistent
 
+    /// Four threads register at once; every name must persist exactly once.
+    /// Dedicated threads, not the global queue, so a busy GCD pool cannot
+    /// delay the writers, and the main run loop keeps turning while it waits.
     func testRegister_multipleThreadsConcurrently_yieldsConsistentSnapshot() {
         let registry = SingletonResetRegistry.shared
         let threadCount = 4
         let perThread = 100
-        let group = DispatchGroup()
+        let startGate = DispatchSemaphore(value: 0)
+        let finished = expectation(description: "every writer thread finished")
+        finished.expectedFulfillmentCount = threadCount
 
         for threadIndex in 0..<threadCount {
-            group.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
+            let writer = Thread {
+                startGate.wait()
                 for j in 0..<perThread {
                     registry.register("thread-\(threadIndex)-reset-\(j)") {}
                 }
-                group.leave()
+                finished.fulfill()
             }
+            writer.start()
         }
+        // Release the writers together so their register calls overlap.
+        for _ in 0..<threadCount { startGate.signal() }
 
-        let result = group.wait(timeout: .now() + 5.0)
-        XCTAssertEqual(result, .success, "Concurrent register must not deadlock")
+        wait(for: [finished], timeout: 60) // STARVE-001-OK: the test's own threads fulfil it; the bound only reports a deadlock
 
         let names = registry.registeredNames()
         XCTAssertEqual(
