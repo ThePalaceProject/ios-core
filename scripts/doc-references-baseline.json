@@ -4,11 +4,6 @@
     {
       "doc": "docs/Testing/REGRESSION_TEST_MATRIX.md",
       "kind": "script",
-      "target": "scripts/regression_crash_harvest.py"
-    },
-    {
-      "doc": "docs/Testing/REGRESSION_TEST_MATRIX.md",
-      "kind": "script",
       "target": "scripts/run-auth-matrix.sh"
     },
     {
@@ -30,11 +25,6 @@
       "doc": "docs/Testing/REGRESSION_TEST_MATRIX.md",
       "kind": "source",
       "target": "PalaceTests/SignInLogic/TPPSignInBusinessLogic+TokenTests.swift"
-    },
-    {
-      "doc": "docs/Testing/REGRESSION_TEST_MATRIX.md",
-      "kind": "workflow",
-      "target": "concurrent-borrow.yaml"
     },
     {
       "doc": "docs/Testing/REGRESSION_TEST_MATRIX.md",
