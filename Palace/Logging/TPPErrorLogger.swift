@@ -656,7 +656,25 @@ private let nullString = "null"
     // ----------------------------------------------------------------------------
     // MARK: - Private helpers
 
-    private class func record(error: NSError, origin: TPPErrorOrigin = .unknown) {
+    /// Called with every report after redaction, before it is sent. Tests use
+    /// it to read what would reach Crashlytics.
+    private static let reportObservers = ReportObservers()
+
+    @discardableResult
+    static func addReportObserver(_ observer: @escaping @Sendable (NSError) -> Void) -> UUID {
+        reportObservers.add(observer)
+    }
+
+    static func removeReportObserver(_ id: UUID) {
+        reportObservers.remove(id)
+    }
+
+    private class func record(error unredacted: NSError, origin: TPPErrorOrigin = .unknown) {
+        // Every report path ends here, so the redaction covers request URLs in
+        // responses, failing-URL keys and nested errors wherever they came from.
+        let error = LogRedaction.redact(unredacted)
+        reportObservers.notify(error)
+
         // Set error origin as a Crashlytics custom key for dashboard filtering.
         // This lets us separate client bugs from server/network/vendor errors.
         FirebaseManager.shared.setCrashlyticsKey("error_origin", value: origin.stringValue)
@@ -721,7 +739,7 @@ private let nullString = "null"
             metadata["response"] = response
         }
         if let originalError = originalError {
-            Log.error(#file, "Error: \(originalError)")
+            Log.error(#file, "Error: \(LogRedaction.redact(String(describing: originalError)))")
             metadata[NSUnderlyingErrorKey] = originalError
         }
 
@@ -874,10 +892,31 @@ private let nullString = "null"
 
         dict["severity"] = severity.stringValue()
         if let message = message {
-            Log.error(#file, message)
+            Log.error(#file, LogRedaction.redact(message))
             dict["message"] = message
         }
 
         return dict
+    }
+}
+
+/// Lock-guarded observer list; reports are filed from any queue.
+private final class ReportObservers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var observers: [UUID: @Sendable (NSError) -> Void] = [:]
+
+    func add(_ observer: @escaping @Sendable (NSError) -> Void) -> UUID {
+        let id = UUID()
+        lock.withLock { observers[id] = observer }
+        return id
+    }
+
+    func remove(_ id: UUID) {
+        lock.withLock { _ = observers.removeValue(forKey: id) }
+    }
+
+    func notify(_ error: NSError) {
+        let current = lock.withLock { Array(observers.values) }
+        current.forEach { $0(error) }
     }
 }

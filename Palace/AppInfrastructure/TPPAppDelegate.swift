@@ -198,7 +198,7 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
             // per-read detail at info, which would swamp the file.
             DefaultAudiobookManager.setLogHandler { level, message, error in
                 guard level == .warn || level == .error else { return }
-                let detail = error.map { "\(message): \($0.localizedDescription)" } ?? message
+                let detail = Self.audiobookToolkitLogDetail(message: message, error: error)
                 if level == .error {
                     Log.error("AudiobookToolkit", detail)
                 } else {
@@ -212,6 +212,13 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
             // This would prevent iOS from purging downloaded audiobook files
         }
 
+    }
+
+    /// The toolkit's warning and error lines reach Crashlytics through `Log`,
+    /// and some print track and download URLs whose query holds signed
+    /// tokens, so query values are redacted.
+    nonisolated static func audiobookToolkitLogDetail(message: String, error: NSError?) -> String {
+        LogRedaction.redact(error.map { "\(message): \($0.localizedDescription)" } ?? message)
     }
 
     // `nonisolated`: called only from the nonisolated `performBackgroundStartupTasks`;

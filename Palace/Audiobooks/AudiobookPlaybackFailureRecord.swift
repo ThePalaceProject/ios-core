@@ -174,13 +174,14 @@ extension AudiobookSessionManager {
             "atTrackStart": (position?.timestamp ?? 0) == 0 ? "true" : "false",
         ]
         if let trackUrl = position?.track.urls?.first?.absoluteString {
-            userInfo["trackUrl"] = trackUrl
+            // Signed track URLs carry tokens in the query.
+            userInfo["trackUrl"] = LogRedaction.redact(trackUrl)
         }
         if let secondsSincePreviousFailureForBook {
             userInfo["msSincePreviousFailureForBook"] = Int((secondsSincePreviousFailureForBook * 1000).rounded())
         }
         userInfo.merge(errorCauseFields(error)) { _, cause in cause }
-        let message = "Audiobook playback failed: \(error?.localizedDescription ?? "no underlying error")"
+        let message = LogRedaction.redact("Audiobook playback failed: \(error?.localizedDescription ?? "no underlying error")")
         userInfo[NSLocalizedDescriptionKey] = message
         return NSError(
             domain: "org.thepalaceproject.palace.audiobookPlayback",
@@ -203,7 +204,7 @@ extension AudiobookSessionManager {
         for (key, value) in nsError.userInfo {
             let stringKey = key as String
             guard ["httpStatusCode", "trackKey", "url"].contains(stringKey) else { continue }
-            fields[stringKey] = value
+            fields[stringKey] = LogRedaction.redact(value)
         }
         var underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
         var level = 1
@@ -323,7 +324,7 @@ extension AudiobookSessionManager {
 
     /// Sends a built record to PalaceLogging + the Crashlytics non-fatal sink.
     static func sendPlaybackFailureRecord(_ nonFatal: NSError) {
-        Log.error(#file, "Recording audiobook playback non-fatal: \(nonFatal)")
+        Log.error(#file, LogRedaction.redact("Recording audiobook playback non-fatal: \(nonFatal)"))
         FirebaseManager.shared.logError(nonFatal)
     }
 }

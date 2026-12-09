@@ -170,17 +170,6 @@ IDENTIFIER_EGRESS_CONTEXT = re.compile(
 
 IDENTIFIER_SUPPRESSION = "identifier-egress-ok:"
 
-# An identifier interpolated into a URL query: `URLRequest.loggableString`
-# prints request URLs into error reports and `Log.info` lines, so the query
-# name must be one it redacts. Keep this set equal to
-# `URLRequest.redactedQueryItemNames` in Palace/Logging/URLRequest+Logging.swift
-# (a pytest compares them).
-REDACTED_QUERY_NAMES = frozenset({"device_token"})
-QUERY_IDENTIFIER = re.compile(
-    r"[?&]([A-Za-z_]*(?:token|barcode|patron|device|user_?id)[A-Za-z_]*)=\\\("
-)
-
-
 class Finding:
     def __init__(self, path: str, line: int, text: str, kind: str = "blob"):
         self.path, self.line, self.text, self.kind = path, line, text, kind
@@ -219,10 +208,7 @@ def scan_text(text: str, path: str) -> list[Finding]:
             findings.append(Finding(path, i + 1, line))
         if IDENTIFIER_SUPPRESSION in line or line.lstrip().startswith("//"):
             continue
-        query = QUERY_IDENTIFIER.search(line)
-        if query and query.group(1) not in REDACTED_QUERY_NAMES:
-            findings.append(Finding(path, i + 1, line, "identifier"))
-        elif IDENTIFIER_SAME_LINE.search(line) or RAW_HEADERS_TO_SINK.search(line):
+        if IDENTIFIER_SAME_LINE.search(line) or RAW_HEADERS_TO_SINK.search(line):
             findings.append(Finding(path, i + 1, line, "identifier"))
         elif (IDENTIFIER_INTERPOLATION.search(line) or IDENTIFIER_LABEL.search(line)) \
                 and IDENTIFIER_EGRESS_CONTEXT.search(window):

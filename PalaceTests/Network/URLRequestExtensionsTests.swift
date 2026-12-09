@@ -114,18 +114,18 @@ final class URLRequestExtensionsTests: XCTestCase {
                       "Accept header value must be visible in the loggable string")
     }
 
-    /// The push-token exists check sends the FCM token as a query value; the
-    /// loggable form, which reaches error reports, must not carry it.
-    func testLoggableString_RedactsDeviceTokenQueryValue() {
-        let url = URL(string: "https://cm.example.org/patrons/me/devices?device_token=fcm-secret-123&kind=ios")!
-        let request = URLRequest(url: url)
+    /// Query values can hold tokens and identifiers (the FCM token, signed
+    /// download URLs); the loggable form keeps each name and drops each value.
+    func testLoggableString_RedactsEveryQueryValueAndKeepsNames() {
+        let url = URL(string: "https://cdn.example.org/a/b.mp3?device_token=fcm-secret-123&Signature=sig-9&Expires=1765&kind=ios")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
 
         let logged = request.loggableString
 
-        XCTAssertFalse(logged.contains("fcm-secret-123"))
-        XCTAssertTrue(logged.contains("device_token=REDACTED"))
-        XCTAssertTrue(logged.contains("kind=ios"), "other query values stay for diagnosis")
-        XCTAssertEqual(request.url, url, "the request sent to the server keeps the real token")
+        XCTAssertTrue(logged.hasPrefix("GET https://cdn.example.org/a/b.mp3?device_token=REDACTED&Signature=REDACTED&Expires=REDACTED&kind=REDACTED\n"), logged)
+        XCTAssertEqual(request.url?.query, "device_token=fcm-secret-123&Signature=sig-9&Expires=1765&kind=ios",
+                       "the request sent keeps every value")
     }
 
     func testLoggableString_URLWithoutQuery_IsUnchanged() {

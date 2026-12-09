@@ -176,3 +176,145 @@ final class LoginErrorResponseMetadataTests: XCTestCase {
         XCTAssertEqual(headers.values.sorted(), ["req-7"])
     }
 }
+
+/// The push-token exists check sends the FCM token in the URL query. Error
+/// reports for that request must not carry it in any request, response or
+/// error they include.
+final class TokenQueryReportRedactionTests: XCTestCase {
+
+    private let secret = "fcm-secret-4b1d"
+    private var observer: UUID?
+    private let reports = LockIsolated<[NSError]>([])
+
+    override func setUp() {
+        super.setUp()
+        let reports = self.reports
+        observer = TPPErrorLogger.addReportObserver { report in reports.withValue { $0.append(report) } }
+    }
+
+    override func tearDown() {
+        if let observer { TPPErrorLogger.removeReportObserver(observer) }
+        TokenExistsStubProtocol.received.value = []
+        super.tearDown()
+    }
+
+    private var tokenURL: URL {
+        URL(string: "https://token-redaction.example.org/patrons/me/devices?device_token=\(secret)")!
+    }
+
+    /// Reports from this test's request: reports from other tests in the process
+    /// name other hosts.
+    private var reportsForThisRequest: [String] {
+        reports.value.map { String(describing: $0) + String(describing: $0.userInfo) }
+            .filter { $0.contains("token-redaction.example.org") }
+    }
+
+    private func runTokenExistsCheck() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TokenExistsStubProtocol.self]
+        let executor = TPPNetworkExecutor(cachingStrategy: .ephemeral,
+                                          sessionConfiguration: config,
+                                          accountsManager: TPPLibraryAccountMock())
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            _ = executor.addBearerAndExecute(URLRequest(url: tokenURL)) { _, _, _ in done.resume() }
+        }
+    }
+
+    func testTokenExistsCheck_WhenProxyReturnsHTML502_ReportOmitsToken() async {
+        await runTokenExistsCheck()
+
+        XCTAssertEqual(TokenExistsStubProtocol.received.value.map { $0.query }, ["device_token=\(secret)"],
+                       "the library still receives the real token")
+        XCTAssertFalse(reportsForThisRequest.isEmpty, "the failed request files a report")
+        for report in reportsForThisRequest {
+            XCTAssertFalse(report.contains(secret), report)
+        }
+    }
+
+    /// The responder's "2xx with a transport error" branch, with the arguments
+    /// it passes: a stubbed URLProtocol cannot keep the 200 on a failed task.
+    func testNetworkErrorReport_With200AndFailingURLError_OmitsToken() {
+        let urlError = URLError(.networkConnectionLost, userInfo: [
+            NSURLErrorFailingURLErrorKey: tokenURL,
+            NSURLErrorFailingURLStringErrorKey: tokenURL.absoluteString
+        ])
+        let response = HTTPURLResponse(url: tokenURL, statusCode: 200, httpVersion: nil, headerFields: nil)
+
+        TPPErrorLogger.logNetworkError(urlError,
+                                       summary: "Network task completed with error",
+                                       request: URLRequest(url: tokenURL),
+                                       response: response,
+                                       metadata: ["urlSessionError": urlError])
+
+        XCTAssertFalse(reportsForThisRequest.isEmpty, "the failed request files a report")
+        for report in reportsForThisRequest {
+            XCTAssertFalse(report.contains(secret), report)
+        }
+    }
+
+    func testRemoveReportObserver_StopsDelivery() {
+        let seen = LockIsolated(0)
+        let id = TPPErrorLogger.addReportObserver { _ in seen.withValue { $0 += 1 } }
+        TPPErrorLogger.removeReportObserver(id)
+
+        TPPErrorLogger.logError(withCode: .ignore, summary: "observer removal check")
+
+        XCTAssertEqual(seen.value, 0)
+    }
+
+    func testRedact_KeepsQueryNamesAndErrorIdentity() {
+        let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost, userInfo: [
+            NSURLErrorFailingURLErrorKey: tokenURL,
+            NSURLErrorFailingURLStringErrorKey: tokenURL.absoluteString + "&kind=ios",
+            NSUnderlyingErrorKey: NSError(domain: "inner", code: 7, userInfo: [NSURLErrorFailingURLErrorKey: tokenURL])
+        ])
+
+        let redacted = LogRedaction.redact(error)
+
+        XCTAssertEqual(redacted.domain, NSURLErrorDomain)
+        XCTAssertEqual(redacted.code, NSURLErrorNetworkConnectionLost)
+        XCTAssertFalse(String(describing: redacted.userInfo).contains(secret))
+        XCTAssertEqual(redacted.userInfo[NSURLErrorFailingURLStringErrorKey] as? String,
+                       "https://token-redaction.example.org/patrons/me/devices?device_token=REDACTED&kind=REDACTED")
+    }
+}
+
+/// Answers the token-exists GET with a proxy's HTML 502 and records each URL
+/// it receives.
+private final class TokenExistsStubProtocol: URLProtocol {
+    static let received = LockIsolated<[URL]>([])
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        Self.received.withValue { $0.append(url) }
+        let response = HTTPURLResponse(url: url, statusCode: 502, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "text/html"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("<html><body>Bad Gateway</body></html>".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+final class AudiobookToolkitLogRedactionTests: XCTestCase {
+
+    /// Toolkit warnings print track URLs; a signed query must not reach Crashlytics.
+    func testAudiobookToolkitLogDetail_RedactsQueryValuesInMessageAndError() {
+        let error = NSError(domain: "toolkit", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "failed https://od.example.com/t.mp3?Signature=sig-in-error"
+        ])
+
+        let detail = TPPAppDelegate.audiobookToolkitLogDetail(
+            message: "Track 3: url=https://od.example.com/t.mp3?Expires=1765&Signature=sig-in-message",
+            error: error)
+
+        XCTAssertFalse(detail.contains("sig-in"), detail)
+        XCTAssertTrue(detail.hasPrefix("Track 3: url=https://od.example.com/t.mp3?Expires=REDACTED&Signature=REDACTED"), detail)
+        XCTAssertTrue(detail.hasSuffix("failed https://od.example.com/t.mp3?Signature=REDACTED"), detail)
+    }
+}
+
