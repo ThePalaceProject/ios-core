@@ -915,6 +915,24 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(active, "span||Footnote|e1|true")
   }
 
+  /// Focusing a note again puts focus on a new label. VoiceOver follows a
+  /// focus change only, and the reader focuses again when VoiceOver leaves the note.
+  func testFocusTarget_noteFocusedAgain_movesFocusToANewLabel() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+    _ = try await focus(webView, "e1", returnHREF: "#ref1")
+    _ = try await webView.evaluateJavaScript("document.activeElement.setAttribute('data-test-first', ''); 0;")
+
+    let kind = try await focus(webView, "e1", returnHREF: "#ref1")
+
+    XCTAssertEqual(kind, "note")
+    let movedToNew = try await evalInt(webView, "document.activeElement.hasAttribute('data-test-first') ? 0 : 1")
+    XCTAssertEqual(movedToNew, 1, "focus stayed on the label from the first arrival")
+    let labels = try await evalInt(webView, "document.querySelectorAll('[data-pp-footnote-label]').length")
+    XCTAssertEqual(labels, 1)
+    let active = try await activeElement(webView)
+    XCTAssertEqual(active, "span||Footnote|e1|true")
+  }
+
   /// A note with its own backlink is left as the book wrote it.
   func testFocusTarget_noteWithBacklink_getsNoBackToTextLink() async throws {
     let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")

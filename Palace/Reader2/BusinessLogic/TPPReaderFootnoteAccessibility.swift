@@ -240,9 +240,10 @@ enum TPPReaderFootnoteAccessibility {
   /// visually hidden "Footnote" label inserted as the note's first child, so
   /// VoiceOver announces the note on arrival and the next swipe reads its
   /// content. The label is removed when it loses focus, so it stays out of
-  /// Readium's first-visible-element and selection text afterwards. Any other
-  /// target is focused itself. `preventScroll` keeps the position Readium
-  /// scrolled to.
+  /// Readium's first-visible-element and selection text afterwards. A label
+  /// left from an earlier arrival is replaced, so focusing the note again is a
+  /// focus change VoiceOver follows. Any other target is focused itself.
+  /// `preventScroll` keeps the position Readium scrolled to.
   ///
   /// With a `returnHREF`, a note that has no backlink of its own gets a
   /// "Back to text" link as its last child, addressed to `returnHREF`, so a
@@ -268,20 +269,17 @@ enum TPPReaderFootnoteAccessibility {
       var kind = 'target', el = target;
       if (roleOf(target) === 'note') {
         kind = 'note';
-        var label = null;
         for (var c = target.firstElementChild; c; c = c.nextElementSibling) {
-          if (c.hasAttribute('data-pp-footnote-label')) { label = c; break; }
+          if (c.hasAttribute('data-pp-footnote-label')) { target.removeChild(c); break; }
         }
-        if (!label) {
-          label = document.createElementNS(XHTML, 'span');
-          label.setAttribute('data-pp-footnote-label', '');
-          label.setAttribute('style', HIDDEN);
-          label.textContent = NOTE;
-          label.addEventListener('blur', function() {
-            if (label.parentNode) label.parentNode.removeChild(label);
-          });
-          target.insertBefore(label, target.firstChild);
-        }
+        var label = document.createElementNS(XHTML, 'span');
+        label.setAttribute('data-pp-footnote-label', '');
+        label.setAttribute('style', HIDDEN);
+        label.textContent = NOTE;
+        label.addEventListener('blur', function() {
+          if (label.parentNode) label.parentNode.removeChild(label);
+        });
+        target.insertBefore(label, target.firstChild);
         el = label;
         if (RETURN !== null) {
           var inner = target.getElementsByTagName('*'), hasBacklink = false, way = null;
@@ -353,6 +351,47 @@ enum TPPReaderFootnoteAccessibility {
 
     private static func document(of href: String) -> String {
       href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? href
+    }
+  }
+
+  /// Keeps VoiceOver on a followed link's target for a short time after the
+  /// jump. About a second after a double tap follows a reference, VoiceOver
+  /// can move to the first element on screen (the back button) while the page
+  /// keeps focus on the note; the page did not change at that moment. If
+  /// VoiceOver leaves the reader's content within `window`, the reader
+  /// focuses the target again, once, without announcing again.
+  struct FocusHold: Equatable {
+    static let window: TimeInterval = 2
+
+    private struct Held: Equatable {
+      let request: FocusRequest
+      let deadline: Date
+    }
+
+    private var held: Held?
+
+    mutating func jumpFocused(_ request: FocusRequest, at now: Date) {
+      held = Held(
+        request: FocusRequest(elementID: request.elementID, returnHREF: request.returnHREF, announcesReturn: false),
+        deadline: now.addingTimeInterval(Self.window)
+      )
+    }
+
+    mutating func linkActivated() {
+      held = nil
+    }
+
+    /// The request to focus again after VoiceOver moved, consumed once; nil
+    /// when focus moved inside the content, or when nothing is held.
+    mutating func focusMoved(insideContent: Bool, at now: Date) -> FocusRequest? {
+      guard let held else { return nil }
+      guard now <= held.deadline else {
+        self.held = nil
+        return nil
+      }
+      guard !insideContent else { return nil }
+      self.held = nil
+      return held.request
     }
   }
 

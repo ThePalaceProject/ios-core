@@ -47,6 +47,9 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
     /// `UIAccessibility.isVoiceOverRunning` cannot be set.
     var isVoiceOverRunningNow: () -> Bool = { UIAccessibility.isVoiceOverRunning }
     private(set) var noteReturn = TPPReaderFootnoteAccessibility.NoteReturn()
+    private(set) var focusHold = TPPReaderFootnoteAccessibility.FocusHold()
+    /// Read when a followed link's jump lands and when VoiceOver moves; tests replace it.
+    var currentDate: () -> Date = { Date() }
     /// Moves focus to the element a followed link targets in the current
     /// spread, offers the way back in a note, and announces a return; tests
     /// replace it to observe the call.
@@ -204,6 +207,10 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(voiceOverElementFocused(_:)),
+            name: UIAccessibility.elementFocusedNotification, object: nil
+        )
 
         observeDecorationInteractions(inGroup: highlightGroup) { event in
             self.handleHighlightInteraction(event)
@@ -460,6 +467,31 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         let voiceOverRunning = isVoiceOverRunningNow()
         footnoteLinkFocus.linkActivated(href: link.href, voiceOverRunning: voiceOverRunning)
         noteReturn.linkActivated(voiceOverRunning: voiceOverRunning)
+        focusHold.linkActivated()
+    }
+
+    @objc private func voiceOverElementFocused(_ notification: Notification) {
+        let element = notification.userInfo?[UIAccessibility.focusedElementUserInfoKey]
+        voiceOverFocusMoved(insideReaderContent: isInsideReaderContent(element))
+    }
+
+    /// Focuses a followed link's target again when VoiceOver leaves the
+    /// reader's content just after the jump (`FocusHold`).
+    func voiceOverFocusMoved(insideReaderContent: Bool) {
+        guard let request = focusHold.focusMoved(insideContent: insideReaderContent, at: currentDate()) else { return }
+        Log.info(#file, "Link target focus: VoiceOver left the page after the jump; focusing the target again")
+        focusLinkTarget(request)
+    }
+
+    /// Whether a VoiceOver-focused element is part of the navigator's view,
+    /// found through its view or its accessibility containers. An element with
+    /// neither is treated as content, so it never triggers a second focus.
+    func isInsideReaderContent(_ element: Any?) -> Bool {
+        if let view = element as? UIView { return view.isDescendant(of: navigator.view) }
+        if let container = (element as? UIAccessibilityElement)?.accessibilityContainer {
+            return isInsideReaderContent(container)
+        }
+        return true
     }
 
     /// Called by the page script when the patron activates a link, before
@@ -487,11 +519,13 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
         let landing = noteReturn.jumpLanded()
         guard let elementID = footnoteLinkFocus.fragmentToFocus(afterJumpTo: locator.locations.fragments) else { return }
         footnoteLinkFocus.recordFocusedJump(toHREF: locator.href.string)
-        focusLinkTarget(TPPReaderFootnoteAccessibility.FocusRequest(
+        let request = TPPReaderFootnoteAccessibility.FocusRequest(
             elementID: elementID,
             returnHREF: landing.returnHREF,
             announcesReturn: landing.announcesReturn
-        ))
+        )
+        focusLinkTarget(request)
+        focusHold.jumpFocused(request, at: currentDate())
     }
 
     /// Mark the logical block elements (paragraphs, headings, list items, quotes …)

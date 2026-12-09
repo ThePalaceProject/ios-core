@@ -355,6 +355,11 @@ touch can reach it).
 Following that link is a normal internal link, so focus returns to the
 reference, and the reader then announces "Back to text". A link with no page
 message offers nothing. Notes with a backlink are unchanged.
+About a second after a jump VoiceOver can move to the back button while the
+page keeps focus on the target. `TPPReaderFootnoteAccessibility.FocusHold`
+focuses the target again, once, if VoiceOver leaves the reader's content
+within two seconds of the jump; focusing a note again replaces its label, so
+VoiceOver sees a focus change.
 The VoiceOver rotor is not used: a container's custom rotors cannot be
 reached while VoiceOver is in web content. Each state and event pair is
 pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by
@@ -425,7 +430,7 @@ test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTabl
 test: BorrowSheetFocusSequencerTests
 type: BorrowSheetFocusSequencer.Phase
 cases: BorrowSheetFocusSequencer.Phase = notShown waitingForBook waitingForAnnouncements finished
-type: TPPReaderFootnoteAccessibility.LinkFocus TPPReaderFootnoteAccessibility.NoteReturn
+type: TPPReaderFootnoteAccessibility.LinkFocus TPPReaderFootnoteAccessibility.NoteReturn TPPReaderFootnoteAccessibility.FocusHold
 member: TPPReaderFootnoteAccessibility.NoteReturn.linkActivated TPPReaderFootnoteAccessibility.NoteReturn.jumpLanded TPPReaderFootnoteAccessibility.focusTargetJavaScript
 test: TPPReaderFootnoteAccessibilityTests TPPReaderFootnoteAccessibilityDOMTests
 type: ManagedLibraryLaunchCoordinator ManagedLibraryPreconfigurator
