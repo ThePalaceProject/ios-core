@@ -13,26 +13,34 @@ final class AddLibrarySpeechTests: VoiceOverSpeechTestCase {
     /// it closes the sheet without adding a library.
     func testAddLibrary_CloseButton_IsSpokenAndClosesWithoutAdding() throws {
         launch(scenario: FixtureLibrary.scenario, resetState: true)
+        let libraryRows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "\(AccessibilityID.Libraries.row)."))
+        var rowsBefore = 0
         step("Open Add Library") {
             openTab(AccessibilityID.TabBar.settingsTab)
             tapWhenHittable(app.descendants(matching: .any)[AccessibilityID.Settings.manageLibrariesButton],
                             "Settings has no Libraries row")
+            waitFor(libraryRows.firstMatch, "the Libraries list shows no library")
+            rowsBefore = libraryRows.count
             tapWhenHittable(app.descendants(matching: .any)[AccessibilityID.Libraries.addLibraryButton],
                             "the Libraries list has no Add Library button")
             waitFor(app.searchFields.firstMatch, "the Add Library sheet did not open")
         }
-        try step("VoiceOver reads the sheet's title and Close button") {
+        try step("VoiceOver reads Close, then the sheet's title") {
             try startVoiceOver()
-            try expectSpoken(SpokenText.AddLibrary.heading)
-            try expectSpoken(SpokenText.AddLibrary.closeButton)
+            // First focus lands on Close or on the title, and its utterance can
+            // start with the app name, so the order is asserted from Close.
+            let first = try speech.current()
+            let close = first.hasSuffix(SpokenText.AddLibrary.closeButton) ? first : try speech.previous()
+            XCTAssertTrue(close.hasSuffix(SpokenText.AddLibrary.closeButton), "spoke \"\(close)\"")
+            XCTAssertEqual(try speech.next(), SpokenText.AddLibrary.heading)
         }
         step("Close the sheet with VoiceOver") {
             app.buttons[AccessibilityID.Libraries.addLibraryCloseButton].doubleTap()
             waitUntil(NSPredicate(format: "exists == false"), on: app.searchFields.firstMatch,
                       "the Add Library sheet is still open after Close")
-            let rows = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "\(AccessibilityID.Libraries.row)."))
-            XCTAssertEqual(rows.count, 1, "Close added a library")
+            waitFor(libraryRows.firstMatch, "the Libraries list is not shown after Close")
+            XCTAssertEqual(libraryRows.count, rowsBefore, "Close changed the Libraries list")
         }
     }
 }
