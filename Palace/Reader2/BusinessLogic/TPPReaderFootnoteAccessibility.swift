@@ -240,8 +240,13 @@ enum TPPReaderFootnoteAccessibility {
   /// visually hidden "Footnote" label inserted as the note's first child, so
   /// VoiceOver announces the note on arrival and the next swipe reads its
   /// content. The label is removed when it loses focus, so it stays out of
-  /// Readium's first-visible-element and selection text afterwards. Any other
-  /// target is focused itself. `preventScroll` keeps the position Readium
+  /// Readium's first-visible-element and selection text afterwards. A label
+  /// left from an earlier arrival is replaced, so focusing the note again is a
+  /// focus change VoiceOver follows. Any other target is focused itself; on a
+  /// repeat (`isRepeat`) it is blurred first when it already has focus, for the
+  /// same reason. A first arrival never blurs: the followed reference usually
+  /// still has focus in its own document, and a blur there can keep VoiceOver off
+  /// the reference on return. `preventScroll` keeps the position Readium
   /// scrolled to.
   ///
   /// With a `returnHREF`, a note that has no backlink of its own gets a
@@ -253,13 +258,13 @@ enum TPPReaderFootnoteAccessibility {
   /// with a backlink is left as the book wrote it.
   ///
   /// Returns `"note"`, `"target"`, or null when no element has the id.
-  static func focusTargetJavaScript(elementID: String, returnHREF: String? = nil) -> String {
+  static func focusTargetJavaScript(elementID: String, returnHREF: String? = nil, isRepeat: Bool = false) -> String {
     let note = jsString(Strings.TPPBaseReaderViewController.footnoteContent)
     let back = jsString(returnToText)
     let returnTo = returnHREF.map(jsString) ?? "null"
     return """
     (function() {
-      var ID = \(jsString(elementID)), NOTE = \(note), BACK = \(back), RETURN = \(returnTo);
+      var ID = \(jsString(elementID)), NOTE = \(note), BACK = \(back), RETURN = \(returnTo), REPEAT = \(isRepeat);
       var HIDDEN = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;';
       var XHTML = 'http://www.w3.org/1999/xhtml';
       \(roleOfJavaScript)
@@ -268,20 +273,17 @@ enum TPPReaderFootnoteAccessibility {
       var kind = 'target', el = target;
       if (roleOf(target) === 'note') {
         kind = 'note';
-        var label = null;
         for (var c = target.firstElementChild; c; c = c.nextElementSibling) {
-          if (c.hasAttribute('data-pp-footnote-label')) { label = c; break; }
+          if (c.hasAttribute('data-pp-footnote-label')) { target.removeChild(c); break; }
         }
-        if (!label) {
-          label = document.createElementNS(XHTML, 'span');
-          label.setAttribute('data-pp-footnote-label', '');
-          label.setAttribute('style', HIDDEN);
-          label.textContent = NOTE;
-          label.addEventListener('blur', function() {
-            if (label.parentNode) label.parentNode.removeChild(label);
-          });
-          target.insertBefore(label, target.firstChild);
-        }
+        var label = document.createElementNS(XHTML, 'span');
+        label.setAttribute('data-pp-footnote-label', '');
+        label.setAttribute('style', HIDDEN);
+        label.textContent = NOTE;
+        label.addEventListener('blur', function() {
+          if (label.parentNode) label.parentNode.removeChild(label);
+        });
+        target.insertBefore(label, target.firstChild);
         el = label;
         if (RETURN !== null) {
           var inner = target.getElementsByTagName('*'), hasBacklink = false, way = null;
@@ -303,6 +305,7 @@ enum TPPReaderFootnoteAccessibility {
       }
       var natively = (el.localName === 'a' && el.hasAttribute('href'));
       if (!natively && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      if (REPEAT && document.activeElement === el) el.blur();
       el.focus({ preventScroll: true });
       return kind;
     })()
@@ -356,6 +359,49 @@ enum TPPReaderFootnoteAccessibility {
     }
   }
 
+  /// Keeps VoiceOver on a followed link's target for a short time after the
+  /// jump. About a second after a double tap follows a reference, VoiceOver
+  /// can move to the first element on screen (the back button) while the page
+  /// keeps focus on the note; the page did not change at that moment. If
+  /// VoiceOver leaves the reader's content within `window`, the reader
+  /// focuses the target again, once, without announcing again. A patron who
+  /// moves to the top bar within that window is brought back once as well.
+  struct FocusHold: Equatable {
+    static let window: TimeInterval = 2
+
+    private struct Held: Equatable {
+      let request: FocusRequest
+      let deadline: Date
+    }
+
+    private var held: Held?
+
+    mutating func jumpFocused(_ request: FocusRequest, at now: Date) {
+      held = Held(
+        request: FocusRequest(elementID: request.elementID, returnHREF: request.returnHREF,
+                              announcesReturn: false, isRepeat: true),
+        deadline: now.addingTimeInterval(Self.window)
+      )
+    }
+
+    mutating func linkActivated() {
+      held = nil
+    }
+
+    /// The request to focus again after VoiceOver moved, consumed once; nil
+    /// when focus moved inside the content, or when nothing is held.
+    mutating func focusMoved(insideContent: Bool, at now: Date) -> FocusRequest? {
+      guard let held else { return nil }
+      guard now <= held.deadline else {
+        self.held = nil
+        return nil
+      }
+      guard !insideContent else { return nil }
+      self.held = nil
+      return held.request
+    }
+  }
+
   /// What a followed link asks of the page once the jump lands: the element to
   /// focus, the address of the way back to offer if it lands on a note with no
   /// backlink, and whether to announce that the patron has returned.
@@ -363,6 +409,8 @@ enum TPPReaderFootnoteAccessibility {
     let elementID: String
     let returnHREF: String?
     let announcesReturn: Bool
+    /// A second focus after VoiceOver left the page (`FocusHold`).
+    var isRepeat = false
   }
 
   /// The way back from a note that has no backlink.

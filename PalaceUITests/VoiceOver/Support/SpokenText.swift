@@ -23,6 +23,11 @@ enum SpokenText {
         static let aboutApp = "About App Button"
     }
 
+    enum AddLibrary {
+        static let heading = "Add Library Heading"
+        static let closeButton = "Close Button"
+    }
+
     enum SignIn {
         static let heading = "Account Heading"
         static let libraryName = "Fixture Public Library"
