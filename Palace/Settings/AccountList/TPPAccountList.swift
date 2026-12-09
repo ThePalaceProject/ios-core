@@ -1,6 +1,7 @@
 import Foundation
 import PalaceFeatureFlags
 import Combine
+import PalaceUtilities
 
 /// List of available Libraries/Accounts to select as patron's primary
 /// when going through Welcome Screen flow.
@@ -45,6 +46,42 @@ import Combine
             addedAccountUUIDs: { addedAccountUUIDs },
             featureFlags: featureFlags
         )
+    }
+
+    /// The Add Library sheet: the list in a navigation controller, so its
+    /// title shows and a Close button closes it without adding a library.
+    /// A swipe alone is hard to find and to perform with VoiceOver or Switch
+    /// Control.
+    static func makeAddLibrarySheet(
+        addedAccountUUIDs: Set<String>,
+        accountsManager: AccountsManager,
+        featureFlags: FeatureFlagProviding,
+        onClose: @escaping () -> Void,
+        onSelect: @escaping (Account) -> Void
+    ) -> UINavigationController {
+        let list = TPPAccountList(
+            addedAccountUUIDs: addedAccountUUIDs,
+            accountsManager: accountsManager,
+            featureFlags: featureFlags,
+            completion: onSelect
+        )
+        list.onClose = onClose
+        let closeButton = UIBarButtonItem(
+            title: Strings.Generic.close,
+            style: .plain,
+            target: list,
+            action: #selector(TPPAccountList.closeTapped)
+        )
+        closeButton.accessibilityLabel = Strings.Generic.close
+        closeButton.accessibilityIdentifier = AccessibilityID.Libraries.addLibraryCloseButton
+        list.navigationItem.leftBarButtonItem = closeButton
+        return UINavigationController(rootViewController: list)
+    }
+
+    private var onClose: (() -> Void)?
+
+    @objc private func closeTapped() {
+        onClose?()
     }
 
     @available(*, unavailable)

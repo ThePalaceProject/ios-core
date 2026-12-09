@@ -143,6 +143,7 @@ Run them locally (Xcode 27, iOS 27 simulator):
 xcodebuild test -project Palace.xcodeproj -scheme PalaceUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17e,OS=27.2' \
   -only-testing:PalaceUITests/SettingsSpeechTests \
+  -only-testing:PalaceUITests/AddLibrarySpeechTests \
   -only-testing:PalaceUITests/CatalogSpeechTests \
   -only-testing:PalaceUITests/BookDetailSpeechTests \
   -only-testing:PalaceUITests/SignInSpeechTests \
