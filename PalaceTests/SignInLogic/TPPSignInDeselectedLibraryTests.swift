@@ -248,6 +248,46 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
                        "The method whose fields the page shows must be the one the Sign in tap uses.")
     }
 
+    /// Two credential methods with no token default get the method chooser, so
+    /// nothing is named for the patron: they pick a method on the page.
+    func testSelectPreferredAuthIfNeeded_WhenADeselectedLibraryOffersAChooser_NamesNothing() throws {
+        let document = """
+        {"id": "two-basic", "title": "Two Methods Library",
+         "authentication": [
+           {"type": "http://opds-spec.org/auth/basic", "description": "Library Barcode",
+            "labels": {"login": "Barcode", "password": "PIN"}},
+           {"type": "http://opds-spec.org/auth/basic", "description": "Staff Login",
+            "labels": {"login": "Username", "password": "Password"}}]}
+        """
+        let logic = try businessLogic(documentData: Data(document.utf8), named: "two-basic")
+
+        logic.selectPreferredAuthIfNeeded()
+
+        XCTAssertNil(logic.selectedAuthentication,
+                     "A library whose page offers a method chooser must leave the choice to the patron.")
+    }
+
+    /// The token default need not be the first method. The page then shows the
+    /// first method's controls, so that is the method named.
+    func testSelectPreferredAuthIfNeeded_WhenTheTokenDefaultIsNotFirst_NamesTheFirstMethod() throws {
+        let document = """
+        {"id": "clever-then-token", "title": "Clever Then Token Library",
+         "authentication": [
+           {"type": "http://librarysimplified.org/authtype/OAuth-with-intermediary", "description": "Clever",
+            "links": [{"rel": "authenticate", "href": "https://example.com/oauth_authenticate?provider=Clever"}]},
+           {"type": "http://thepalaceproject.org/authtype/basic-token", "description": "Library Barcode + Token",
+            "links": [{"rel": "authenticate", "href": "https://example.com/patrons/me/token/"}]}]}
+        """
+        let logic = try businessLogic(documentData: Data(document.utf8), named: "clever-then-token")
+        XCTAssertEqual(logic.signInTargetDetails?.defaultAuth?.authType, .token,
+                       "Precondition: the default method is the token, which is second")
+
+        logic.selectPreferredAuthIfNeeded()
+
+        XCTAssertEqual(logic.selectedAuthentication?.authType, .oauthIntermediary,
+                       "The named method must be the one whose controls the page shows: the first.")
+    }
+
     /// The report's path: a token-first library, not the selected one, signed
     /// out and then signed in again on the same page.
     func testSignIn_AfterSignOutOnADeselectedTokenFirstLibrary_StartsTheSignIn() async throws {
