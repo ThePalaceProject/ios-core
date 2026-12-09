@@ -400,8 +400,13 @@ extension TPPSignInBusinessLogic {
         // what names the method on a page opened while signed in. A library
         // that is not the selected one has nothing else to fall back on, so
         // hold the method explicitly: the identity-provider logout below
-        // routes on it, and the next Sign in tap on this page uses it.
-        selectedAuthentication = selectedAuthentication
+        // routes on it, and the next Sign in tap on this page uses it. The
+        // stored copy dates from sign-in, so prefer the same method from the
+        // library's current document.
+        let inUse = selectedAuthentication
+        selectedAuthentication = signInTargetDetails?.auths.first {
+            $0.authType == inUse?.authType && $0.methodDescription == inUse?.methodDescription
+        } ?? inUse
 
         Self.removeLocalLibraryState(libraryAccountID: libraryAccountID,
                                      accountsProvider: libraryAccountsProvider,

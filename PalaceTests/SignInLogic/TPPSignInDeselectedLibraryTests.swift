@@ -386,6 +386,48 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
                       "The circulation manager SAML logout must be sent for the method the patron signed in with.")
     }
 
+    /// The definition stored at sign-in can be older than the library's
+    /// current document. Sign-out must use the current document's version of
+    /// the same method, so the logout goes to the URL the library names now.
+    func testSignOut_WhenTheStoredMethodIsOlderThanTheDocument_UsesTheDocumentsLogout() async throws {
+        func document(logout: String) -> String {
+            """
+            {"id": "oidc-library", "title": "OIDC Library",
+             "links": [{"href": "https://cm.example.com/LIB/patrons/me/", "type": "vnd.librarysimplified/user-profile+json",
+                        "rel": "http://librarysimplified.org/terms/rel/user-profile"}],
+             "authentication": [
+               {"type": "http://opds-spec.org/auth/basic", "description": "SSO",
+                "labels": {"login": "Barcode", "password": "PIN"}},
+               {"type": "http://palaceproject.io/authtype/OpenIDConnect", "description": "SSO",
+                "links": [{"rel": "authenticate", "href": "https://cm.example.com/LIB/oidc/authenticate"},
+                          {"rel": "logout", "href": "\(logout)"}]}]}
+            """
+        }
+        // The basic method shares the OIDC method's description, so only a
+        // match on type and description together finds the OIDC method.
+        let stored = try XCTUnwrap(OPDS2AuthenticationDocument
+            .fromData(Data(document(logout: "https://cm.example.com/LIB/oidc/old-logout").utf8))
+            .authentication?.last)
+        let uiDelegate = TPPSignInOutBusinessLogicUIDelegateMock()
+        let executor = TPPRequestExecutorMock()
+        let logic = try businessLogic(documentData: Data(document(logout: "https://cm.example.com/LIB/oidc/logout").utf8),
+                                      named: "oidc-current", uiDelegate: uiDelegate, networkExecutor: executor)
+        let user = try XCTUnwrap(logic.userAccount as? TPPUserAccountMock)
+        user.authDefinition = AccountDetails.Authentication(auth: stored)
+        user.setAuthToken("idp-token", barcode: nil, pin: nil, expirationDate: Date().addingTimeInterval(3600))
+
+        let finished = expectation(description: "sign-out finished")
+        uiDelegate.didFinishDeauthorizingHandler = { finished.fulfill() }
+        await logic.performLogOut()
+        await fulfillment(of: [finished], timeout: 5)
+
+        let urls = executor.executedRequestURLs.map(\.absoluteString)
+        XCTAssertTrue(urls.contains("https://cm.example.com/LIB/oidc/logout"),
+                      "Sign-out must use the logout URL in the library's current document.")
+        XCTAssertFalse(urls.contains("https://cm.example.com/LIB/oidc/old-logout"),
+                       "Sign-out must not use the logout URL stored at sign-in when the document names another.")
+    }
+
     /// Whatever the patron already chose wins over the preference.
     func testSelectPreferredAuthIfNeeded_WhenLibraryIsDeselected_DoesNotClobberAChoice() {
         deselectLibrary()
