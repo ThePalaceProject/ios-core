@@ -956,8 +956,6 @@
 
 "Please check your username and password and try again." = "Veuillez vérifier votre nom d'utilisateur et votre mot de passe, puis réessayer.";
 
-"Please contact %@ to report an issue." = "Veuillez contacter %@ pour signaler un problème.";
-
 /* Caption for asking user to enter their birth year */
 "Please enter your birth year" = "Veuillez entrer votre année de naissance";
 

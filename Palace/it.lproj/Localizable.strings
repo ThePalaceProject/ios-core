@@ -956,8 +956,6 @@
 
 "Please check your username and password and try again." = "Verifichi il suo nome utente e la sua password e riprovi.";
 
-"Please contact %@ to report an issue." = "Contatta %@ per segnalare un problema.";
-
 /* Caption for asking user to enter their birth year */
 "Please enter your birth year" = "Inserisci il tuo anno di nascita";
 
@@ -1432,7 +1430,7 @@
 "To download books, please sign in to %@." = "Per scaricare libri, effettui l'accesso a %@.";
 
 /* Alert message when no Mail account is set up. %@ is the support email address. 'Copy details' is the name of the button in the same alert. */
-"To report an issue, send an email to %@. Tap Copy details to copy the address and the report details, then paste them into any email app." = "Per segnalare un problema, invia un'e-mail a %@. Tocca Copia i dettagli per copiare l'indirizzo e i dettagli della segnalazione, quindi incollali in qualsiasi app di posta.";
+"To report an issue, send an email to %@. Tap Copy details to copy the address and the report details, then paste them into any email app." = "Per segnalare un problema, invii un'e-mail a %@. Tocchi Copia i dettagli per copiare l'indirizzo e i dettagli della segnalazione, quindi li incolli in qualsiasi app di posta.";
 
 /* Instructional text under Sync Bookmarks in Settings */
 "Toggle on sync bookmarks to save your reading position and bookmarks across all of your devices. This must be done on all devices where you are accessing Palace to synchronize reading position." = "Attivi la sincronizzazione dei segnalibri per salvare la sua posizione di lettura e i suoi segnalibri su tutti i suoi dispositivi. Questa impostazione deve essere attivata su tutti i dispositivi su cui utilizza Palace affinché la posizione di lettura venga sincronizzata.";
