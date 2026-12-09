@@ -135,6 +135,19 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, expectedRecord)
     }
 
+    /// An unreachable or slow library server is a connection error too: the
+    /// sign-out completes on the device, so no failure is shown.
+    func testSignOut_LibraryTimesOut_ShowsNoFailure() async {
+        seedSignedInWithActivation()
+        networkExecutor.forceTransportError = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(uiDelegate.signOutErrorCallCount, 0)
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+    }
+
     /// A transport failure that is not a lost connection is still reported.
     func testSignOut_NonConnectivityTransportError_StillShowsTheFailure() async {
         seedSignedInWithActivation()

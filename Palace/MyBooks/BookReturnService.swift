@@ -732,20 +732,7 @@ final class BookReturnService: @unchecked Sendable {
     /// rather than surfaced as a failure. Auth / problem-doc / parsing
     /// errors are handled by their own branches above.
     static func isOfflineNSURLError(_ error: Error) -> Bool {
-        let nsError = error as NSError
-        guard nsError.domain == NSURLErrorDomain else { return false }
-        switch nsError.code {
-        case NSURLErrorNotConnectedToInternet,
-             NSURLErrorNetworkConnectionLost,
-             NSURLErrorCannotConnectToHost,
-             NSURLErrorTimedOut,
-             NSURLErrorDataNotAllowed,
-             NSURLErrorInternationalRoamingOff,
-             NSURLErrorCannotFindHost:
-            return true
-        default:
-            return false
-        }
+        (error as NSError).isConnectivityError
     }
 
     @MainActor

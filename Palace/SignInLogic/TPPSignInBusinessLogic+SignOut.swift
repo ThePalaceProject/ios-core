@@ -344,11 +344,12 @@ extension TPPSignInBusinessLogic {
             // proceed with local cleanup silently instead of showing the
             // confusing "Unexpected Credentials" error.
             Log.info(#file, "Sign-out returned 401 (token expired) — proceeding with local cleanup")
-        } else if response == nil, BookReturnService.isOfflineNSURLError(errorWithProblemDoc) {
-            // Offline, the sign-out still completes on the device, and an Adobe
-            // release that cannot reach Adobe is recorded and retried at the
-            // next sign-in. A failure alert would tell the patron the opposite.
-            Log.info(#file, "Sign-out could not reach the library (offline) — proceeding with local cleanup")
+        } else if response == nil, (errorWithProblemDoc as NSError).isConnectivityError {
+            // Without a connection the sign-out still completes on the device,
+            // and an Adobe release that cannot reach Adobe is recorded and
+            // retried at the next sign-in. A failure alert would tell the
+            // patron the opposite.
+            Log.info(#file, "Sign-out could not reach the library (connection error \((errorWithProblemDoc as NSError).code)) — proceeding with local cleanup")
         } else {
             TPPErrorLogger.logNetworkError(
                 errorWithProblemDoc,
