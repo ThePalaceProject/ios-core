@@ -341,10 +341,8 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
         user.setAuthToken("idp-token", barcode: nil, pin: nil, expirationDate: Date().addingTimeInterval(3600))
         logic.selectPreferredAuthIfNeeded()
 
-        let finished = expectation(description: "sign-out finished")
-        uiDelegate.didFinishDeauthorizingHandler = { finished.fulfill() }
         await logic.performLogOut()
-        await fulfillment(of: [finished], timeout: 5)
+        await awaitConditionAsync { uiDelegate.didCallDidFinishDeauthorizing } // STARVE-001-OK: the logout Task awaits a mock executor that answers at once; only main-actor hops remain
 
         XCTAssertTrue(executor.executedRequestURLs.contains { $0.absoluteString == "https://cm.example.com/LIB/oidc/logout" },
                       "The circulation manager OIDC logout must be sent for the method the patron signed in with.")
@@ -377,10 +375,8 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
         user.setAuthToken("idp-token", barcode: nil, pin: nil, expirationDate: Date().addingTimeInterval(3600))
         XCTAssertTrue(logic.selectedAuthentication?.isSaml ?? false, "Precondition: signed in with SAML")
 
-        let finished = expectation(description: "sign-out finished")
-        uiDelegate.didFinishDeauthorizingHandler = { finished.fulfill() }
         await logic.performLogOut()
-        await fulfillment(of: [finished], timeout: 5)
+        await awaitConditionAsync { uiDelegate.didCallDidFinishDeauthorizing } // STARVE-001-OK: the logout Task awaits a mock executor that answers at once; only main-actor hops remain
 
         XCTAssertTrue(executor.executedRequestURLs.contains { $0.absoluteString.hasPrefix("https://cm.example.com/LIB/saml/logout") },
                       "The circulation manager SAML logout must be sent for the method the patron signed in with.")
@@ -419,10 +415,8 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
         user.authDefinition = AccountDetails.Authentication(auth: stored)
         user.setAuthToken("idp-token", barcode: nil, pin: nil, expirationDate: Date().addingTimeInterval(3600))
 
-        let finished = expectation(description: "sign-out finished")
-        uiDelegate.didFinishDeauthorizingHandler = { finished.fulfill() }
         await logic.performLogOut()
-        await fulfillment(of: [finished], timeout: 5)
+        await awaitConditionAsync { uiDelegate.didCallDidFinishDeauthorizing } // STARVE-001-OK: the logout Task awaits a mock executor that answers at once; only main-actor hops remain
 
         let urls = executor.executedRequestURLs.map(\.absoluteString)
         XCTAssertTrue(urls.contains("https://cm.example.com/LIB/oidc/logout"),
@@ -461,10 +455,8 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
         user.authDefinition = AccountDetails.Authentication(auth: stored)
         user.setAuthToken("idp-token", barcode: nil, pin: nil, expirationDate: Date().addingTimeInterval(3600))
 
-        let finished = expectation(description: "sign-out finished")
-        uiDelegate.didFinishDeauthorizingHandler = { finished.fulfill() }
         await logic.performLogOut()
-        await fulfillment(of: [finished], timeout: 5)
+        await awaitConditionAsync { uiDelegate.didCallDidFinishDeauthorizing } // STARVE-001-OK: the logout Task awaits a mock executor that answers at once; only main-actor hops remain
 
         let logout = requests.value.first { $0.url?.absoluteString.hasPrefix("https://cm.example.com/LIB/saml/logout") == true }
         XCTAssertEqual(logout?.value(forHTTPHeaderField: "Authorization"), "Bearer idp-token",
