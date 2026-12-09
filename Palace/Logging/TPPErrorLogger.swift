@@ -739,7 +739,7 @@ private let nullString = "null"
             metadata["response"] = response
         }
         if let originalError = originalError {
-            Log.error(#file, "Error: \(LogRedaction.redact(String(describing: originalError)))")
+            Log.error(#file, "Error: \(originalError)")
             metadata[NSUnderlyingErrorKey] = originalError
         }
 
@@ -892,7 +892,7 @@ private let nullString = "null"
 
         dict["severity"] = severity.stringValue()
         if let message = message {
-            Log.error(#file, LogRedaction.redact(message))
+            Log.error(#file, message)
             dict["message"] = message
         }
 

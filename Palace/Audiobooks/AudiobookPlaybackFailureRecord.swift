@@ -324,7 +324,7 @@ extension AudiobookSessionManager {
 
     /// Sends a built record to PalaceLogging + the Crashlytics non-fatal sink.
     static func sendPlaybackFailureRecord(_ nonFatal: NSError) {
-        Log.error(#file, LogRedaction.redact("Recording audiobook playback non-fatal: \(nonFatal)"))
+        Log.error(#file, "Recording audiobook playback non-fatal: \(nonFatal)")
         FirebaseManager.shared.logError(nonFatal)
     }
 }

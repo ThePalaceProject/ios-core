@@ -7,6 +7,8 @@
 //
 
 import XCTest
+import os
+import PalaceLogging
 @testable import Palace
 
 final class DeviceIDCreationLoggingTests: XCTestCase {
@@ -262,6 +264,22 @@ final class TokenQueryReportRedactionTests: XCTestCase {
         XCTAssertEqual(seen.value, 0)
     }
 
+    /// A Swift error keeps its cause: bridging keeps only domain and code, so
+    /// the redacted description travels with it.
+    func testRedact_SwiftLocalizedErrorUnderlying_KeepsRedactedCause() throws {
+        let error = NSError(domain: "outer", code: 1, userInfo: [
+            NSUnderlyingErrorKey: SignedURLError.forbidden(tokenURL.absoluteString)
+        ])
+
+        let underlying = try XCTUnwrap(LogRedaction.redact(error).userInfo[NSUnderlyingErrorKey] as? NSError)
+
+        XCTAssertEqual(underlying.localizedDescription,
+                       "Forbidden: https://token-redaction.example.org/patrons/me/devices?device_token=REDACTED")
+        let cause = try XCTUnwrap(underlying.userInfo["errorDescription"] as? String)
+        XCTAssertTrue(cause.contains("forbidden"), cause)
+        XCTAssertFalse(String(describing: underlying.userInfo).contains(secret))
+    }
+
     func testRedact_KeepsQueryNamesAndErrorIdentity() {
         let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost, userInfo: [
             NSURLErrorFailingURLErrorKey: tokenURL,
@@ -300,21 +318,58 @@ private final class TokenExistsStubProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
-final class AudiobookToolkitLogRedactionTests: XCTestCase {
+private enum SignedURLError: LocalizedError {
+    case forbidden(String)
 
-    /// Toolkit warnings print track URLs; a signed query must not reach Crashlytics.
-    func testAudiobookToolkitLogDetail_RedactsQueryValuesInMessageAndError() {
-        let error = NSError(domain: "toolkit", code: 1, userInfo: [
-            NSLocalizedDescriptionKey: "failed https://od.example.com/t.mp3?Signature=sig-in-error"
-        ])
+    var errorDescription: String? {
+        switch self {
+        case .forbidden(let url): return "Forbidden: \(url)"
+        }
+    }
+}
 
-        let detail = TPPAppDelegate.audiobookToolkitLogDetail(
-            message: "Track 3: url=https://od.example.com/t.mp3?Expires=1765&Signature=sig-in-message",
-            error: error)
+/// Every `Log` line goes to the device log, Crashlytics on release devices and
+/// the persisted log a patron exports, so the line itself is redacted.
+final class LogLineRedactionTests: XCTestCase {
 
-        XCTAssertFalse(detail.contains("sig-in"), detail)
-        XCTAssertTrue(detail.hasPrefix("Track 3: url=https://od.example.com/t.mp3?Expires=REDACTED&Signature=REDACTED"), detail)
-        XCTAssertTrue(detail.hasSuffix("failed https://od.example.com/t.mp3?Signature=REDACTED"), detail)
+    private var original: (any PersistentLogging & Sendable)?
+
+    override func tearDown() {
+        if let original { Log.persistentSink = original }
+        super.tearDown()
+    }
+
+    func testLogError_URLWithQuery_PersistsNamesWithoutValues() async {
+        original = Log.persistentSink
+        let spy = PersistedLineSpy()
+        Log.persistentSink = spy
+        let tag = "LogLineRedactionTests-\(UUID().uuidString)"
+
+        Log.error(tag, "Full URL: https://od.example.com/t.mp3?Expires=1765&Signature=sig-secret")
+
+        let line = await spy.firstMessage(taggedWith: tag)
+        XCTAssertEqual(line, "Full URL: https://od.example.com/t.mp3?Expires=REDACTED&Signature=REDACTED")
+    }
+}
+
+private actor PersistedLineSpy: PersistentLogging {
+    private var lines: [(tag: String, message: String)] = []
+
+    func log(level: OSLogType, tag: String, message: String) {
+        lines.append((tag, message))
+    }
+
+    func retrieveAllLogs() -> String { lines.map(\.message).joined(separator: "\n") }
+    func clearLogs() { lines.removeAll() }
+
+    /// Waits for the line `Log` hands over from its own task.
+    func firstMessage(taggedWith tag: String) async -> String? {
+        for _ in 0..<1_000 {
+            if let line = lines.first(where: { $0.tag.contains(tag) }) { return line.message }
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        return nil
     }
 }
 

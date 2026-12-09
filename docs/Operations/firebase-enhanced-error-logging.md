@@ -89,10 +89,13 @@ value; review those by hand.
 
 URLs in reports and log lines keep their scheme, host, path and query
 parameter names; every query value reads `REDACTED`, because a query can carry
-the FCM push token or a signed download token. `LogRedaction` applies this to
-text, URLs, responses and errors where `TPPErrorLogger` builds a report, in
-`FirebaseManager.logError`, and on audiobook toolkit warnings routed through
-`Log`. The request sent to the server keeps every value.
+the FCM push token or a signed download token. `LogRedaction` (in the
+PalaceLogging package) applies this to every `Log` line before it reaches the
+device log, Crashlytics breadcrumbs or `palace_error.log`, and to the text,
+URLs, responses and errors in each report `TPPErrorLogger` builds and
+`FirebaseManager.logError` sends. Audiobook toolkit warnings and errors reach
+Crashlytics through `Log`, so they are covered; toolkit lines printed only to
+the device console are not. The request sent to the server keeps every value.
 
 The device ID is a random UUID that Palace creates on first launch and keeps
 in the app's UserDefaults. It is not the patron's name, card number or library
@@ -110,7 +113,8 @@ test: RemoteFeatureFlagsTests.testEnhancedErrorLogging_deviceOverrideOn_flagRead
 member: TPPErrorLogger.loginErrorReportableHeaders FirebaseManager.loadOrCreateDeviceID
 test: LoginErrorResponseMetadataTests.testLoginErrorResponseMetadata_DropsCookiesAndCredentials
 test: AdobeIdentifierLoggingTests.testDRMActivationCompletionLogMessage_WithBothIDs_ReportsPresenceNotTheIDs
-type: LogRedaction
 test: TokenQueryReportRedactionTests.testTokenExistsCheck_WhenProxyReturnsHTML502_ReportOmitsToken
 test: URLRequestExtensionsTests.testLoggableString_RedactsEveryQueryValueAndKeepsNames
+test: LogLineRedactionTests.testLogError_URLWithQuery_PersistsNamesWithoutValues
+member: Log.persistentSink
 -->
