@@ -216,7 +216,7 @@ extension TPPSignInBusinessLogic {
             releaseForReset(decided, licensor: licensor, authorizer: drmAuthorizer)
             return
         }
-        adobeResetRelease = Task { @MainActor in
+        adobeUnrecordedRelease.resetRelease = Task { @MainActor in
             let decision = await self.adobeReleaseDecision(inputs)
             self.releaseForReset(decision, licensor: licensor, authorizer: drmAuthorizer)
         }

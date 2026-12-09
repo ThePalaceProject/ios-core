@@ -260,12 +260,12 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         if let deviceID { other.setDeviceID(deviceID) }
         let library = self.library
         libraryAccountMock.userAccountResolver = { $0 == library ? own : other }
-        businessLogic.libraryIDsOnDevice = { [library, "other-library"] }
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [library, "other-library"] }
     }
 
     func testSignOut_UpdatedAccountWithoutRecord_ReleasesTheDevicesOnlyActivation() async {
         seedSignedInWithActivation(activated: false)
-        businessLogic.libraryIDsOnDevice = { [] }
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
         drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
 
         await businessLogic.performLogOut()
@@ -278,7 +278,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
 
     func testSignOut_UpdatedAccountWithoutRecordOffline_RecordsTheActivationForTheRetry() async {
         seedSignedInWithActivation(activated: false)
-        businessLogic.libraryIDsOnDevice = { [] }
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
         drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
         drmAuthorizer.deauthorizeResult = (false, NSError(domain: NSURLErrorDomain,
                                                           code: NSURLErrorNotConnectedToInternet))
@@ -341,7 +341,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
 
     func testSignOut_UpdatedAccountAndAnotherLibrarysPendingRelease_ReleasesNothing() async {
         seedSignedInWithActivation(activated: false)
-        businessLogic.libraryIDsOnDevice = { [] }
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
         ledger.recordSignOutNotReleased(libraryUUID: "other-library", userID: adobeUserID, deviceID: adobeDeviceID)
         drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
 
@@ -354,7 +354,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
 
     func testSignOut_UpdatedAccountWhileTheConnectorIsBusy_ReleasesNothing() async {
         seedSignedInWithActivation(activated: false)
-        businessLogic.libraryIDsOnDevice = { [] }
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
         drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
         drmAuthorizer.workflowsInProgress = true
 
@@ -372,7 +372,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
     /// activation is released once.
     func testSignOut_SecondTapWhileTheDeviceIsRead_ReleasesOnce() async {
         seedSignedInWithActivation(activated: false)
-        businessLogic.libraryIDsOnDevice = { [] }
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
         drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
 
         let logic: TPPSignInBusinessLogic = businessLogic
@@ -425,7 +425,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
             drmAuthorizer: drmAuthorizer,
             appNetwork: SignInAppNetworkSpy())
         logic.adobePendingReleases = ledger
-        logic.libraryIDsOnDevice = { [] }
+        logic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
         drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
 
         let decision = await logic.adobeReleaseDecision(logic.adobeReleaseInputs())
@@ -436,7 +436,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
     func testSignOut_UpdatedAccountWithoutLicensor_ReleasesNothing() async {
         seedSignedInWithActivation(licensor: nil, activated: false)
         networkExecutor.forceFailureStatusCode = 401
-        businessLogic.libraryIDsOnDevice = { [] }
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
         drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
 
         await businessLogic.performLogOut()
@@ -463,7 +463,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
     func testSignOut_OnlyTheUserIDIsStoredAndOneActivation_ReleasesThatActivation() async {
         seedSignedInWithActivation(activated: false)
         (businessLogic.userAccount as! TPPUserAccountMock).setUserID(adobeUserID)
-        businessLogic.libraryIDsOnDevice = { [] }
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
         drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
 
         await businessLogic.performLogOut()
@@ -518,7 +518,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
 
     func testSignIn_AfterOfflineSignOutOfUpdatedAccount_ReleasesTheActivation() async {
         seedSignedInWithActivation(activated: false)
-        businessLogic.libraryIDsOnDevice = { [] }
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
         drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
         drmAuthorizer.deauthorizeResult = (false, NSError(domain: NSURLErrorDomain,
                                                           code: NSURLErrorNotConnectedToInternet))

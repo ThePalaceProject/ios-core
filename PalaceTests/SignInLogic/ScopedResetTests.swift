@@ -264,10 +264,10 @@ final class ScopedResetTests: XCTestCase {
             websiteDataClearing: WebsiteDataClearingSpy(completesImmediately: true)
         )
 
-        sut.libraryIDsOnDevice = { [] }
+        sut.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
 
         await withCheckedContinuation { done in sut.performForceReset { done.resume() } }
-        await sut.adobeResetRelease?.value
+        await sut.adobeUnrecordedRelease.resetRelease?.value
         return drm
     }
 

@@ -9,6 +9,7 @@
 import Foundation
 import WebKit
 import PalaceLogging
+import PalacePreferences
 import PalaceUtilities
 
 /// Sendable carrier for the non-Sendable `() -> Void` sign-out `completion`
@@ -839,9 +840,21 @@ extension TPPSignInBusinessLogic {
                                                     otherLibrariesPendingReleases: otherPending)
     }
 
+    /// The libraries in the library list plus every library whose licensor is
+    /// in the keychain: a library removed from the list keeps its keychain
+    /// items, and can still be signed in.
+    nonisolated static func adobeCensusLibraryIDs() -> [String] {
+        let listed = UserDefaults.standard.array(forKey: TPPSettings.settingsLibraryAccountsKey) as? [String] ?? []
+        let inKeychain = AdobeDeauthorization.libraryUUIDsHoldingLicensor(
+            keychainAccountNames: TPPKeychainManager.genericPasswordAccountNames(),
+            licensorKey: TPPUserAccount.licensorStorageKey,
+            unsuffixedLibraryUUID: AccountsManager.TPPAccountUUIDs[0])
+        return listed + inKeychain
+    }
+
     /// The stored Adobe state of every other library account on this device.
     private func otherAdobeAccountClaims() -> [AdobeAccountClaim] {
-        var libraryIDs = libraryIDsOnDevice()
+        var libraryIDs = adobeUnrecordedRelease.libraryIDsOnDevice()
         if let current = libraryAccountsProvider.currentAccountId { libraryIDs.append(current) }
         return Array(Set(libraryIDs))
             .filter { $0 != libraryAccountID }
@@ -875,4 +888,15 @@ private final class AdobeActivationReader: @unchecked Sendable {
         if authorizer.workflowsInProgress { return (true, nil) }
         return (false, authorizer.soleActivationIdentifiers())
     }
+}
+
+/// What sign-out and Reset Account keep for releasing an activation the
+/// account has no stored record of.
+@MainActor
+struct AdobeUnrecordedReleaseState {
+    /// The libraries on this device whose stored Adobe state is read before
+    /// such a release. Tests replace it.
+    var libraryIDsOnDevice: () -> [String] = { TPPSignInBusinessLogic.adobeCensusLibraryIDs() }
+    /// The release Reset Account started, if any.
+    var resetRelease: Task<Void, Never>?
 }
