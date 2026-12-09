@@ -350,6 +350,18 @@ final class LogLineRedactionTests: XCTestCase {
         let line = await spy.firstMessage(taggedWith: tag)
         XCTAssertEqual(line, "Full URL: https://od.example.com/t.mp3?Expires=REDACTED&Signature=REDACTED")
     }
+
+    func testLogRecord_URLWithQuery_PersistsNamesWithoutValues() async {
+        original = Log.persistentSink
+        let spy = PersistedLineSpy()
+        Log.persistentSink = spy
+        let tag = "LogLineRedactionTests-\(UUID().uuidString)"
+
+        Log.record(tag, "fetched https://cm.example.org/feed?patron=42&page=2")
+
+        let line = await spy.firstMessage(taggedWith: tag)
+        XCTAssertEqual(line, "fetched https://cm.example.org/feed?patron=REDACTED&page=REDACTED")
+    }
 }
 
 private actor PersistedLineSpy: PersistentLogging {
