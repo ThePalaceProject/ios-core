@@ -79,7 +79,7 @@ final class PendingLibraryLogoutLedger: @unchecked Sendable {
     /// successful logout arrives as a non-connection error.
     static func needsRetry(_ result: NYPLResult<Data>) -> Bool {
         guard case let .failure(error, response) = result, response == nil else { return false }
-        return BookReturnService.isOfflineNSURLError(error)
+        return (error as NSError).isConnectivityError
     }
 
     /// Keeps `request` for a later send when `result` says the library could

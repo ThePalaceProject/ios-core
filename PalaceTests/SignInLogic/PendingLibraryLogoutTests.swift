@@ -399,3 +399,66 @@ final class PendingLibraryLogoutSignOutTests: XCTestCase {
         XCTAssertTrue(dropped, "A kept logout would end the new session")
     }
 }
+
+/// The app's sender goes through the real executor: the kept bearer reaches
+/// the library unchanged, and a 401 is an answer, not a sign-in prompt.
+@MainActor
+final class PendingLibraryLogoutSenderTests: XCTestCase {
+
+    private var executor: TPPNetworkExecutor!
+    private let logoutURL = URL(string: "https://cm.example.invalid/LIB/oidc/logout")!
+    private let signInPrompts = LockIsolated(0)
+
+    override func setUp() {
+        super.setUp()
+        HTTPStubURLProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HTTPStubURLProtocol.self]
+        executor = TPPNetworkExecutor(credentialsProvider: nil, cachingStrategy: .ephemeral,
+                                      sessionConfiguration: config,
+                                      accountsManager: TPPLibraryAccountMock(), delegateQueue: nil)
+        let prompts = signInPrompts
+        executor.presentSignInAfterRefusedRefresh = { prompts.withValue { $0 += 1 } }
+    }
+
+    override func tearDown() {
+        HTTPStubURLProtocol.reset()
+        executor = nil
+        super.tearDown()
+    }
+
+    private func keptRequest() -> URLRequest {
+        PendingLibraryLogout(libraryUUID: "lib-a", url: logoutURL, authorization: "Bearer idp-token").request
+    }
+
+    private func stub(status: Int) -> LockIsolated<[URLRequest]> {
+        let seen = LockIsolated<[URLRequest]>([])
+        let url = logoutURL
+        HTTPStubURLProtocol.register { @Sendable request in
+            guard request.url == url else { return nil }
+            seen.withValue { $0.append(request) }
+            return .init(statusCode: status, headers: nil, body: Data("{}".utf8))
+        }
+        return seen
+    }
+
+    func testSender_SendsKeptBearerToLogoutURL() async {
+        let seen = stub(status: 200)
+
+        let sent = await PendingLibraryLogoutLedger.sender(executor)(keptRequest(), "lib-a")
+
+        XCTAssertFalse(PendingLibraryLogoutLedger.needsRetry(sent.result))
+        XCTAssertEqual(seen.value.map(\.url), [logoutURL])
+        XCTAssertEqual(seen.value.first?.value(forHTTPHeaderField: "Authorization"), "Bearer idp-token")
+    }
+
+    func testSender_When401_ReturnsAnswerWithoutRetryOrSignInPrompt() async {
+        let seen = stub(status: 401)
+
+        let sent = await PendingLibraryLogoutLedger.sender(executor)(keptRequest(), "lib-a")
+
+        XCTAssertFalse(PendingLibraryLogoutLedger.needsRetry(sent.result), "A 401 is the library's answer")
+        XCTAssertEqual(seen.value.count, 1, "A 401 was retried")
+        XCTAssertEqual(signInPrompts.value, 0, "A background logout showed a sign-in prompt")
+    }
+}
