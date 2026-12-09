@@ -156,18 +156,22 @@ final class ReaderFootnoteSpeechTests: VoiceOverSpeechTestCase {
             reference.tap()
             _ = try speech.current()
             reference.doubleTap()
-            let spoken = try current(until: { !$0.contains("Link") })
+            let spoken = try current(until: { $0 == Spoken.noteArrival })
             XCTAssertEqual(spoken, Spoken.noteArrival)
         }
 
-        // VoiceOver sometimes leaves the web content for the toolbar after
-        // the note label, so these steps swipe until they hear the text.
-        try step("Swiping on reads the note's own text") {
-            _ = try expectSpoken(where: { $0.contains(Spoken.noteTextStart) }, described: "the note's text")
+        // About a second after the jump VoiceOver can move to the back button;
+        // the reader brings it back to the note. Waiting past that point makes
+        // the next swipe show where focus ended up.
+        try step("Focus stays on the note, and the next swipe reads the note's own text") {
+            _ = XCTWaiter().wait(for: [XCTestExpectation(description: "focus settles")], timeout: 3)
+            let next = try speech.next()
+            XCTAssertTrue(next.contains(Spoken.noteTextStart), "the swipe after the note label spoke \"\(next)\"")
         }
 
-        try step("Swiping on reaches the reader's Back to text link") {
-            _ = try expectSpoken(where: { $0.hasPrefix(Spoken.returnLinkLabel) }, described: "the Back to text link")
+        try step("The swipe after the note's text reaches the reader's Back to text link") {
+            let next = try speech.next()
+            XCTAssertTrue(next.hasPrefix(Spoken.returnLinkLabel), "the swipe after the note's text spoke \"\(next)\"")
         }
 
         try step("Back to text returns focus to the reference and announces the return") {

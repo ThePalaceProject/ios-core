@@ -75,10 +75,11 @@ struct LibrariesView: View {
         }
         .sheet(isPresented: $viewModel.showAddLibrarySheet) {
             UIViewControllerWrapper(
-                TPPAccountList(
+                TPPAccountList.makeAddLibrarySheet(
                     addedAccountUUIDs: viewModel.addedLibraryUUIDs(),
                     accountsManager: appContainer.accountsManager,
-                    featureFlags: appContainer.featureFlags
+                    featureFlags: appContainer.featureFlags,
+                    onClose: { viewModel.showAddLibrarySheet = false }
                 ) { account in
                     DispatchQueue.main.async {
                         // Adding a library goes through the same switch chain

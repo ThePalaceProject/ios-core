@@ -344,6 +344,12 @@ extension TPPSignInBusinessLogic {
             // proceed with local cleanup silently instead of showing the
             // confusing "Unexpected Credentials" error.
             Log.info(#file, "Sign-out returned 401 (token expired) — proceeding with local cleanup")
+        } else if response == nil, (errorWithProblemDoc as NSError).isConnectivityError {
+            // Without a connection the sign-out still completes on the device,
+            // and an Adobe release that cannot reach Adobe is recorded and
+            // retried at the next sign-in. A failure alert would tell the
+            // patron the opposite.
+            Log.info(#file, "Sign-out could not reach the library (connection error \((errorWithProblemDoc as NSError).code)) — proceeding with local cleanup")
         } else {
             TPPErrorLogger.logNetworkError(
                 errorWithProblemDoc,
@@ -385,6 +391,18 @@ extension TPPSignInBusinessLogic {
             }
             return
         }
+
+        // Clearing local state removes the stored auth definition, which is
+        // what names the method on a page opened while signed in. A library
+        // that is not the selected one has nothing else to fall back on, so
+        // hold the method explicitly: the logout token and the identity-
+        // provider logout below route on it, and the next Sign in tap on this
+        // page uses it. The stored copy dates from sign-in, so prefer the
+        // same method from the library's current document.
+        let inUse = selectedAuthentication
+        selectedAuthentication = signInTargetDetails?.auths.first {
+            $0.authType == inUse?.authType && $0.methodDescription == inUse?.methodDescription
+        } ?? inUse
 
         // Capture the access token before removeAll() wipes it.
         // CM logout endpoints (OIDC and SAML SLO) require

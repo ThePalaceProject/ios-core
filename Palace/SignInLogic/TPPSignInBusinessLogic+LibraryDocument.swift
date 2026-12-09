@@ -81,6 +81,15 @@ extension TPPSignInBusinessLogic {
                 selectedAuthentication = saml
             } else if let oidc = auths.first(where: { $0.isOidc }) {
                 selectedAuthentication = oidc
+            } else if signInTargetDetails?.defaultAuth?.isToken == true,
+                      let firstAuth = auths.first,
+                      !firstAuth.needsAgeCheck {
+                // A library whose default method is a token gets no method
+                // chooser: the Account page shows the first method's fields
+                // (`AccountDetailViewModel.accountInfoSection`). On the
+                // selected library the stored-definition fallback names that
+                // method; on any other library nothing does, so name it here.
+                selectedAuthentication = firstAuth
             }
         }
 

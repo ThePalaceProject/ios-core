@@ -23,4 +23,23 @@ extension NSError {
 
         return localizedDescription + "\n\n" + suggestion
     }
+
+    /// Whether this is a transport failure from no connection or an unreachable
+    /// host. Work that can finish later (a queued return, a deferred Adobe
+    /// release) treats it as "not now" rather than as a failure to report.
+    var isConnectivityError: Bool {
+        guard domain == NSURLErrorDomain else { return false }
+        switch code {
+        case NSURLErrorNotConnectedToInternet,
+             NSURLErrorNetworkConnectionLost,
+             NSURLErrorCannotConnectToHost,
+             NSURLErrorTimedOut,
+             NSURLErrorDataNotAllowed,
+             NSURLErrorInternationalRoamingOff,
+             NSURLErrorCannotFindHost:
+            return true
+        default:
+            return false
+        }
+    }
 }

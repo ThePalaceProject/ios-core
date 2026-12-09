@@ -71,6 +71,10 @@ compares the records with `PalaceUITests/AccessibilityAudit/baseline.json`:
   Settings rows at the bottom edge, the My Books time-left and due-date lines).
 - Text kept in the view tree at zero opacity is still audited. Book detail
   builds its collapsed header only while it is shown for this reason.
+- Book detail's header is gray until the cover's color is computed, and the
+  Back button's contrast is read against whichever is on screen. The test
+  waits until a header pixel is colored and steady in two screenshots before
+  it audits, and fails by name if the header never takes the color.
 
 Run and compare locally:
 
@@ -139,6 +143,7 @@ Run them locally (Xcode 27, iOS 27 simulator):
 xcodebuild test -project Palace.xcodeproj -scheme PalaceUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17e,OS=27.2' \
   -only-testing:PalaceUITests/SettingsSpeechTests \
+  -only-testing:PalaceUITests/AddLibrarySpeechTests \
   -only-testing:PalaceUITests/CatalogSpeechTests \
   -only-testing:PalaceUITests/BookDetailSpeechTests \
   -only-testing:PalaceUITests/SignInSpeechTests \
