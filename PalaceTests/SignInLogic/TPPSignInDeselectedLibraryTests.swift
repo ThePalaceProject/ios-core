@@ -90,15 +90,21 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
                                named document: String,
                                uiDelegate: TPPSignInOutBusinessLogicUIDelegate? = nil,
                                networkExecutor: TPPRequestExecutorMock = TPPRequestExecutorMock(),
-                               appNetwork: SignInAppNetworkSpy = SignInAppNetworkSpy()) throws -> TPPSignInBusinessLogic {
+                               appNetwork: SignInAppNetworkSpy = SignInAppNetworkSpy(),
+                               isSelected: Bool = false,
+                               userAccount: TPPUserAccount? = nil) throws -> TPPSignInBusinessLogic {
         let uuid = "urn:uuid:pp5390-\(document)-\(UUID().uuidString)"
         let metadata = OPDS2Publication.Metadata(id: uuid, title: "Deselected \(document)")
         let publication = OPDS2Publication(links: [], metadata: metadata, images: nil)
         let account = Account(publication: publication, imageCache: MockImageCache())
         account.authenticationDocument = try OPDS2AuthenticationDocument.fromData(documentData)
-        account._setState(.detailsEvicted(.libraryDeselected(uuid: uuid)))
+        if isSelected, let details = account.details {
+            account._setState(.detailsLoaded(details))
+        } else {
+            account._setState(.detailsEvicted(.libraryDeselected(uuid: uuid)))
+        }
 
-        let provider = SingleDocumentAccountsProviderMock(account: account)
+        let provider = SingleDocumentAccountsProviderMock(account: account, userAccount: userAccount)
         return TPPSignInBusinessLogic(
             libraryAccountID: uuid,
             libraryAccountsProvider: provider,
@@ -344,6 +350,42 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
                       "The circulation manager OIDC logout must be sent for the method the patron signed in with.")
     }
 
+    /// On the selected library the stored-definition fallback answers with the
+    /// first method once sign-out clears the stored one. The SAML logout must
+    /// still be sent for the SAML method the patron signed in with.
+    func testSignOut_OnTheSelectedLibraryWithSAMLSecond_SendsTheSAMLLogout() async throws {
+        let document = """
+        {"id": "basic-then-saml", "title": "Basic Then SAML Library",
+         "links": [{"href": "https://cm.example.com/LIB/patrons/me/", "type": "vnd.librarysimplified/user-profile+json",
+                    "rel": "http://librarysimplified.org/terms/rel/user-profile"}],
+         "authentication": [
+           {"type": "http://opds-spec.org/auth/basic", "description": "Library Barcode",
+            "labels": {"login": "Barcode", "password": "PIN"}},
+           {"type": "http://librarysimplified.org/authtype/SAML-2.0", "description": "SSO",
+            "links": [{"rel": "authenticate", "href": "https://cm.example.com/LIB/saml_authenticate?provider=SAML"},
+                      {"rel": "logout", "href": "https://cm.example.com/LIB/saml/logout?provider=SAML"}]}]}
+        """
+        let uiDelegate = TPPSignInOutBusinessLogicUIDelegateMock()
+        let executor = TPPRequestExecutorMock()
+        let user = FirstMethodFallbackUserAccountMock(libraryUUID: "urn:uuid:pp5805-basic-then-saml")
+        let logic = try businessLogic(documentData: Data(document.utf8), named: "basic-then-saml",
+                                      uiDelegate: uiDelegate, networkExecutor: executor,
+                                      isSelected: true, userAccount: user)
+        let auths = try XCTUnwrap(logic.signInTargetDetails?.auths)
+        user.fallback = auths.first
+        user.authDefinition = try XCTUnwrap(auths.first(where: { $0.isSaml }))
+        user.setAuthToken("idp-token", barcode: nil, pin: nil, expirationDate: Date().addingTimeInterval(3600))
+        XCTAssertTrue(logic.selectedAuthentication?.isSaml ?? false, "Precondition: signed in with SAML")
+
+        let finished = expectation(description: "sign-out finished")
+        uiDelegate.didFinishDeauthorizingHandler = { finished.fulfill() }
+        await logic.performLogOut()
+        await fulfillment(of: [finished], timeout: 5)
+
+        XCTAssertTrue(executor.executedRequestURLs.contains { $0.absoluteString.hasPrefix("https://cm.example.com/LIB/saml/logout") },
+                      "The circulation manager SAML logout must be sent for the method the patron signed in with.")
+    }
+
     /// Whatever the patron already chose wins over the preference.
     func testSelectPreferredAuthIfNeeded_WhenLibraryIsDeselected_DoesNotClobberAChoice() {
         deselectLibrary()
@@ -362,9 +404,11 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
 private final class SingleDocumentAccountsProviderMock: NSObject, TPPLibraryAccountsProvider, @unchecked Sendable {
     func reportSignInProgress(_ progress: SignInProgress) {}
     private let account: Account
+    private let fixedUserAccount: TPPUserAccount?
 
-    init(account: Account) {
+    init(account: Account, userAccount: TPPUserAccount? = nil) {
         self.account = account
+        self.fixedUserAccount = userAccount
         super.init()
     }
 
@@ -373,7 +417,19 @@ private final class SingleDocumentAccountsProviderMock: NSObject, TPPLibraryAcco
     var currentAccount: Account? { account }
     func account(_ uuid: String) -> Account? { account }
     func userAccount(for libraryUUID: String) -> TPPUserAccount {
-        TPPUserAccountMock.sharedAccount(libraryUUID: libraryUUID)
+        fixedUserAccount ?? TPPUserAccountMock.sharedAccount(libraryUUID: libraryUUID)
     }
     var currentUserAccount: TPPUserAccount { userAccount(for: account.uuid) }
+}
+
+/// A user account whose auth definition falls back to a library's first
+/// method once the stored one is cleared, as `TPPUserAccount.authDefinition`
+/// does for the selected library.
+private final class FirstMethodFallbackUserAccountMock: TPPUserAccountMock, @unchecked Sendable {
+    var fallback: AccountDetails.Authentication?
+
+    override var authDefinition: AccountDetails.Authentication? {
+        get { _authDefinition ?? fallback }
+        set { _authDefinition = newValue }
+    }
 }
