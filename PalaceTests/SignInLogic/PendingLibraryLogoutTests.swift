@@ -159,6 +159,48 @@ final class PendingLibraryLogoutLedgerTests: XCTestCase {
         XCTAssertEqual(ledger.records.map(\.libraryUUID), ["lib-a"])
     }
 
+    /// A host that stays unreachable is not called at every launch forever.
+    func testSendPending_WhenUnreachableMaxTimes_DropsRecord() async {
+        ledger.recordIfUnreachable(logoutRequest(), libraryUUID: "lib-a", result: offline())
+        executor.forceTransportError = NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost)
+
+        for _ in 1..<PendingLibraryLogoutLedger.maxFailedSends {
+            await ledger.sendPending(using: send)
+        }
+        XCTAssertEqual(ledger.records.map(\.failedSends), [PendingLibraryLogoutLedger.maxFailedSends - 1])
+
+        await ledger.sendPending(using: send)
+
+        XCTAssertTrue(ledger.records.isEmpty)
+        XCTAssertEqual(executor.executedRequestURLs.count, PendingLibraryLogoutLedger.maxFailedSends)
+    }
+
+    /// Two libraries can share a logout URL and token value; a send for one
+    /// must not clear or count against the other.
+    func testSendPending_WhenOneLibraryAnswers_LeavesTheOtherLibrarysRecord() async {
+        ledger.recordIfUnreachable(logoutRequest(), libraryUUID: "lib-a", result: offline())
+        ledger.recordIfUnreachable(logoutRequest(), libraryUUID: "lib-b", result: offline())
+        let send: PendingLibraryLogoutLedger.Sender = { _, libraryUUID in
+            let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+            return SendableNetworkResult(result: libraryUUID == "lib-a" ? .success(Data(), nil) : .failure(offline, nil))
+        }
+
+        await ledger.sendPending(using: send)
+
+        XCTAssertEqual(ledger.records.map(\.libraryUUID), ["lib-b"])
+        XCTAssertEqual(ledger.records.map(\.failedSends), [1])
+    }
+
+    func testRecord_NewSignOutAfterFailedSends_StartsCountAgain() async {
+        ledger.recordIfUnreachable(logoutRequest(token: "old"), libraryUUID: "lib-a", result: offline())
+        executor.forceTransportError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        await ledger.sendPending(using: send)
+
+        ledger.recordIfUnreachable(logoutRequest(token: "new"), libraryUUID: "lib-a", result: offline())
+
+        XCTAssertEqual(ledger.records.map(\.failedSends), [0])
+    }
+
     func testSendPending_WhenNothingRecorded_SendsNothing() async {
         await ledger.sendPending(using: send)
 
@@ -390,7 +432,7 @@ final class PendingLibraryLogoutSignOutTests: XCTestCase {
         XCTAssertEqual(ledger.records.first?.authorization, "Bearer idp-token")
     }
 
-    func testSignIn_ToLibraryWithKeptLogout_DropsIt() async throws {
+    func testSavingNewCredentials_ForLibraryWithKeptLogout_DropsIt() throws {
         let logic = try XCTUnwrap(businessLogic)
         var request = URLRequest(url: URL(string: "https://cm.example.com/LIB/oidc/logout")!)
         request.addValue("Bearer old-token", forHTTPHeaderField: "Authorization")
@@ -398,31 +440,51 @@ final class PendingLibraryLogoutSignOutTests: XCTestCase {
                                    result: .failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet), nil))
         ledger.recordIfUnreachable(request, libraryUUID: "another-library",
                                    result: .failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet), nil))
-        logic.selectedAuthentication = try oidc()
 
-        logic.finalizeSignIn(forDRMAuthorization: true)
+        signIn(logic, with: try oidc())
 
-        let dropped = await eventually { self.ledger.records.map(\.libraryUUID) == ["another-library"] }
-        XCTAssertTrue(dropped, "A kept logout would end the new session")
+        XCTAssertEqual(ledger.records.map(\.libraryUUID), ["another-library"],
+                       "A kept logout would end the new session")
     }
 }
 
 /// The app's sender goes through the real executor: the kept bearer reaches
 /// the library unchanged, and a 401 is an answer, not a sign-in prompt.
+@MainActor
 final class PendingLibraryLogoutSenderTests: XCTestCase {
 
     private var executor: TPPNetworkExecutor!
     private let logoutURL = URL(string: "https://cm.example.invalid/LIB/oidc/logout")!
+    private let tokenURL = URL(string: "https://cm.example.invalid/LIB/token")!
     private let signInPrompts = LockIsolated(0)
+    private let tokenRequests = LockIsolated(0)
 
-    override func setUp() {
-        super.setUp()
+    /// The library account holds a refreshable token, so a 401 sent with auth
+    /// recovery would request a new token; the sender must not.
+    override func setUp() async throws {
+        try await super.setUp()
         HTTPStubURLProtocol.reset()
+        TPPUserAccountMock.resetShared()
+        let userAccount = TPPUserAccountMock()
+        userAccount._authDefinition = try Self.tokenAuth(tokenURL: tokenURL)
+        userAccount._credentials = .token(authToken: "current-token", barcode: "user-12345", pin: "1234",
+                                          expirationDate: Date().addingTimeInterval(3600))
+        userAccount.markLoggedIn()
+        let library = TPPLibraryAccountMock()
+        library.userAccountResolver = { @Sendable _ in userAccount }
+
+        let tokenRequests = self.tokenRequests
+        HTTPStubURLProtocol.register { @Sendable [tokenURL] request in
+            guard request.url == tokenURL else { return nil }
+            tokenRequests.withValue { $0 += 1 }
+            return .init(statusCode: 401, headers: nil, body: Data("denied".utf8))
+        }
+
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [HTTPStubURLProtocol.self]
         executor = TPPNetworkExecutor(credentialsProvider: nil, cachingStrategy: .ephemeral,
                                       sessionConfiguration: config,
-                                      accountsManager: TPPLibraryAccountMock(), delegateQueue: nil)
+                                      accountsManager: library, delegateQueue: nil)
         let prompts = signInPrompts
         executor.presentSignInAfterRefusedRefresh = { prompts.withValue { $0 += 1 } }
     }
@@ -431,6 +493,15 @@ final class PendingLibraryLogoutSenderTests: XCTestCase {
         HTTPStubURLProtocol.reset()
         executor = nil
         super.tearDown()
+    }
+
+    private static func tokenAuth(tokenURL: URL) throws -> AccountDetails.Authentication {
+        let json = """
+        {"type": "http://thepalaceproject.org/authtype/basic-token",
+         "links": [{"rel": "authenticate", "href": "\(tokenURL.absoluteString)"}]}
+        """
+        let auth = try JSONDecoder().decode(OPDS2AuthenticationDocument.Authentication.self, from: Data(json.utf8))
+        return AccountDetails.Authentication(auth: auth)
     }
 
     private func keptRequest() -> URLRequest {
@@ -465,6 +536,7 @@ final class PendingLibraryLogoutSenderTests: XCTestCase {
 
         XCTAssertFalse(PendingLibraryLogoutLedger.needsRetry(sent.result), "A 401 is the library's answer")
         XCTAssertEqual(seen.value.count, 1, "A 401 was retried")
+        XCTAssertEqual(tokenRequests.value, 0, "A 401 on a background logout started a token refresh")
         XCTAssertEqual(signInPrompts.value, 0, "A background logout showed a sign-in prompt")
     }
 }

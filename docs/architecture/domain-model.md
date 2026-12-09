@@ -303,9 +303,10 @@ value, one record per library, in the keychain: the record is a credential, so
 it is not in `UserDefaults` and is never logged. The app sends kept logouts at
 launch and each time the device comes back online
 (`PendingLibraryLogoutLedger.startSending`). Any answer from the library, a
-401 or 404 included, ends the record; only another connection error keeps it.
-A new sign-in to the same library drops the record, so the old logout cannot
-end the new session. Pinned by `PendingLibraryLogoutLedgerTests` and
+401 or 404 included, ends the record; another connection error keeps it, up
+to `PendingLibraryLogoutLedger.maxFailedSends` sends. Saving new credentials for
+the same library (`TPPSignInBusinessLogic.updateUserAccount`) drops the record,
+so the old logout cannot end the new session. Pinned by `PendingLibraryLogoutLedgerTests` and
 `PendingLibraryLogoutSignOutTests`.
 
 ### Audiobook session
@@ -439,7 +440,7 @@ test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invoke
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
 test: AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
 member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries
-member: PendingLibraryLogoutLedger.needsRetry PendingLibraryLogoutLedger.startSending
+member: PendingLibraryLogoutLedger.needsRetry PendingLibraryLogoutLedger.startSending PendingLibraryLogoutLedger.maxFailedSends TPPSignInBusinessLogic.updateUserAccount
 test: PendingLibraryLogoutLedgerTests PendingLibraryLogoutSignOutTests
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests

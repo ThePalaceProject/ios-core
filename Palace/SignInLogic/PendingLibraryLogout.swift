@@ -21,6 +21,13 @@ struct PendingLibraryLogout: Codable, Equatable, Sendable {
     let libraryUUID: String
     let url: URL
     let authorization: String
+    /// Sends since sign-out that still could not reach the library. The record
+    /// is dropped at `PendingLibraryLogoutLedger.maxFailedSends`.
+    var failedSends = 0
+
+    func isSameLogout(as other: PendingLibraryLogout) -> Bool {
+        libraryUUID == other.libraryUUID && url == other.url && authorization == other.authorization
+    }
 
     var request: URLRequest {
         var request = URLRequest(url: url, applyingCustomUserAgent: true)
@@ -37,19 +44,21 @@ protocol PendingLibraryLogoutStoring: Sendable {
 
 /// The keychain, because each record carries a bearer token. A fresh install
 /// removes every keychain item at launch, so a record does not outlive the app.
-struct KeychainPendingLibraryLogoutStore: PendingLibraryLogoutStoring {
+final class KeychainPendingLibraryLogoutStore: PendingLibraryLogoutStoring, @unchecked Sendable {
     static let key = "TPPPendingLibraryLogouts"
 
+    /// Serialized by its own queue.
+    private let item = TPPKeychainVariable<Data>(
+        key: key, accountInfoQueue: DispatchQueue(label: "org.thepalaceproject.pendingLibraryLogouts"))
+
     func load() -> Data? {
-        TPPKeychain.shared.object(forKey: Self.key) as? Data
+        // Another store instance may have written the item since this one cached it.
+        item.invalidateCache()
+        return item.read()
     }
 
     func save(_ data: Data?) {
-        if let data {
-            TPPKeychain.shared.setObject(data, forKey: Self.key)
-        } else {
-            TPPKeychain.shared.removeObject(forKey: Self.key)
-        }
+        item.write(data)
     }
 }
 
@@ -57,6 +66,10 @@ struct KeychainPendingLibraryLogoutStore: PendingLibraryLogoutStoring {
 ///
 /// One record per library: a later sign-out to the same library replaces it.
 final class PendingLibraryLogoutLedger: @unchecked Sendable {
+
+    /// A logout whose library stays unreachable for this many sends is
+    /// dropped, so a host that is gone is not called at every launch.
+    static let maxFailedSends = 10
 
     static let standard = PendingLibraryLogoutLedger(store: KeychainPendingLibraryLogoutStore())
 
@@ -128,9 +141,19 @@ final class PendingLibraryLogoutLedger: @unchecked Sendable {
 
         for record in pending {
             let sent = await send(record.request, record.libraryUUID)
-            guard !Self.needsRetry(sent.result) else { continue }
-            Log.info(#file, "Kept library logout sent")
-            update { $0.filter { $0 != record } }
+            if Self.needsRetry(sent.result) {
+                update { records in
+                    records.compactMap { kept in
+                        guard kept.isSameLogout(as: record) else { return kept }
+                        var updated = kept
+                        updated.failedSends += 1
+                        return updated.failedSends >= Self.maxFailedSends ? nil : updated
+                    }
+                }
+            } else {
+                Log.info(#file, "Kept library logout sent")
+                update { $0.filter { !$0.isSameLogout(as: record) } }
+            }
         }
     }
 

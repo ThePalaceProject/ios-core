@@ -965,6 +965,9 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
             account.markLoggedIn()
         }
+        // The new credentials use the library session again; a logout kept
+        // from an earlier offline sign-out would end it.
+        pendingLibraryLogouts.remove(libraryUUID: libraryAccountID)
 
         if libraryAccountID == libraryAccountsProvider.currentAccountId {
             bookRegistry.sync()
