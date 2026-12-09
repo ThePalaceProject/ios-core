@@ -245,6 +245,7 @@ public enum AccessibilityID {
     public enum Libraries {
         public static let list = "libraries.list"
         public static let addLibraryButton = "libraries.addLibraryButton"
+        public static let addLibraryCloseButton = "libraries.addLibrarySheet.closeButton"
         /// Prefix; the account uuid is appended: `libraries.row.<uuid>`.
         public static let row = "libraries.row"
         /// Prefix; the account uuid is appended: `libraries.selectionControl.<uuid>`.
