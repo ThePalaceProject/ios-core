@@ -396,6 +396,13 @@ extension TPPSignInBusinessLogic {
             return needsToken ? userAccount.authToken : nil
         }()
 
+        // Clearing local state removes the stored auth definition, which is
+        // what names the method on a page opened while signed in. A library
+        // that is not the selected one has nothing else to fall back on, so
+        // hold the method explicitly: the identity-provider logout below
+        // routes on it, and the next Sign in tap on this page uses it.
+        selectedAuthentication = selectedAuthentication
+
         Self.removeLocalLibraryState(libraryAccountID: libraryAccountID,
                                      accountsProvider: libraryAccountsProvider,
                                      downloads: bookDownloadsCenter,
@@ -427,13 +434,6 @@ extension TPPSignInBusinessLogic {
             TPPMainThreadRun.asyncIfNeeded { [weak self] in
                 guard let self = self else { return }
                 self.isSignOutInProgress = false
-                // While signed in, the stored auth definition named the method,
-                // so a page opened then named none itself. That definition is
-                // gone now, and a library that is not the selected one has no
-                // loaded details to fall back on. Name the method again so the
-                // next Sign in tap does not stop at the readiness gate. Done
-                // after the cleanup above, which routes on the method in use.
-                self.selectPreferredAuthIfNeeded()
                 self.uiDelegate?.businessLogicDidFinishDeauthorizing(self)
             }
         }

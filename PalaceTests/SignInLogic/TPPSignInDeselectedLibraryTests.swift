@@ -273,6 +273,37 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
                        "A token method must fetch its token from the URL its document names, not validate without one.")
     }
 
+    /// Sign-out removes the stored definition before the identity-provider
+    /// logout runs. On a library that is not the selected one nothing else
+    /// names the method, so the circulation manager logout must still be sent
+    /// for the method the patron was signed in with.
+    func testSignOut_OnADeselectedOIDCLibrarysPageOpenedSignedIn_SendsTheOIDCLogout() async throws {
+        let document = """
+        {"id": "oidc-library", "title": "OIDC Library",
+         "links": [{"href": "https://cm.example.com/LIB/patrons/me/", "type": "vnd.librarysimplified/user-profile+json",
+                    "rel": "http://librarysimplified.org/terms/rel/user-profile"}],
+         "authentication": [{"type": "http://palaceproject.io/authtype/OpenIDConnect", "description": "SSO",
+           "links": [{"rel": "authenticate", "href": "https://cm.example.com/LIB/oidc/authenticate"},
+                     {"rel": "logout", "href": "https://cm.example.com/LIB/oidc/logout"}]}]}
+        """
+        let uiDelegate = TPPSignInOutBusinessLogicUIDelegateMock()
+        let executor = TPPRequestExecutorMock()
+        let logic = try businessLogic(documentData: Data(document.utf8), named: "oidc",
+                                      uiDelegate: uiDelegate, networkExecutor: executor)
+        let user = try XCTUnwrap(logic.userAccount as? TPPUserAccountMock)
+        user.authDefinition = try XCTUnwrap(logic.signInTargetDetails?.auths.first)
+        user.setAuthToken("idp-token", barcode: nil, pin: nil, expirationDate: Date().addingTimeInterval(3600))
+        logic.selectPreferredAuthIfNeeded()
+
+        let finished = expectation(description: "sign-out finished")
+        uiDelegate.didFinishDeauthorizingHandler = { finished.fulfill() }
+        await logic.performLogOut()
+        await fulfillment(of: [finished], timeout: 5)
+
+        XCTAssertTrue(executor.executedRequestURLs.contains { $0.absoluteString == "https://cm.example.com/LIB/oidc/logout" },
+                      "The circulation manager OIDC logout must be sent for the method the patron signed in with.")
+    }
+
     /// Whatever the patron already chose wins over the preference.
     func testSelectPreferredAuthIfNeeded_WhenLibraryIsDeselected_DoesNotClobberAChoice() {
         deselectLibrary()
