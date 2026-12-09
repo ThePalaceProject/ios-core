@@ -94,6 +94,15 @@ INTERPOLATION = re.compile(
     re.IGNORECASE,
 )
 
+# `String(data: requestBody, encoding: .utf8)`: a blob decoded to text is the
+# same disclosure without an interpolation. The device-registration error
+# reports sent the FCM push token this way, as a `tokenData` metadata value.
+DECODED_BLOB = re.compile(
+    r"String\(\s*(?:data|decoding):\s*(?:\w+\??\.)*\w*(?:"
+    + "|".join(BLOB_NOUNS) + r")\b",
+    re.IGNORECASE,
+)
+
 # Something that leaves the device, or an argument label destined for one.
 EGRESS_CONTEXT = re.compile(
     r"TPPErrorLogger\.log|Crashlytics|Analytics\.logEvent"
@@ -120,7 +129,7 @@ SUPPRESSION = "no-opaque-egress:"
 
 IDENTIFIER_NOUNS = (
     "userID", "deviceID", "vendorID", "identifierForVendor", "barcode",
-    "authorizationIdentifier",
+    "authorizationIdentifier", "fcmToken", "pushToken", "deviceToken",
 )
 
 # `\(userID)`, `\(self.userAccount.deviceID ?? "N/A")`: an interpolation whose
@@ -161,7 +170,6 @@ IDENTIFIER_EGRESS_CONTEXT = re.compile(
 
 IDENTIFIER_SUPPRESSION = "identifier-egress-ok:"
 
-
 class Finding:
     def __init__(self, path: str, line: int, text: str, kind: str = "blob"):
         self.path, self.line, self.text, self.kind = path, line, text, kind
@@ -190,8 +198,12 @@ def scan_text(text: str, path: str) -> list[Finding]:
     findings: list[Finding] = []
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        window = "\n".join(lines[max(0, i - CONTEXT_LINES): i + 3])
-        if SUPPRESSION not in line and INTERPOLATION.search(line) \
+        # Comment lines send nothing; a doc comment that names a sink must not
+        # make the code below it look like egress.
+        window = "\n".join(l for l in lines[max(0, i - CONTEXT_LINES): i + 3]
+                           if not l.lstrip().startswith("//"))
+        if SUPPRESSION not in line \
+                and (INTERPOLATION.search(line) or DECODED_BLOB.search(line)) \
                 and EGRESS_CONTEXT.search(window):
             findings.append(Finding(path, i + 1, line))
         if IDENTIFIER_SUPPRESSION in line or line.lstrip().startswith("//"):
