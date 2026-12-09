@@ -151,10 +151,6 @@ import PalaceKeychain
         Log.info(#file, "Keychain cleanup completed")
     }
 
-    /// Credentials need to be accessed while the phone is locked during a
-    /// background fetch, so those keychain items need their default accessible
-    /// level lowered one notch, if not already, to allow access any time after
-    /// the first unlock per phone reboot.
     /// The account names of every generic-password item in the app's keychain.
     /// `TPPKeychain` archives its keys; the newer Codable format stores them as
     /// plain strings. Both are returned as strings.
@@ -176,6 +172,10 @@ import PalaceKeychain
         }
     }
 
+    /// Credentials need to be accessed while the phone is locked during a
+    /// background fetch, so those keychain items need their default accessible
+    /// level lowered one notch, if not already, to allow access any time after
+    /// the first unlock per phone reboot.
     static func updateKeychainForBackgroundFetch() {
         let query: [String: AnyObject] = [
             kSecClass as String: kSecClassGenericPassword,

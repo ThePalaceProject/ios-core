@@ -151,6 +151,8 @@ final class AdobeReleaseTargetTests: XCTestCase {
     // MARK: - Library census
 
     func testLibraryUUIDs_FromKeychainAccountNames_ReadsLicensorKeysOnly() {
+        // Pins the stored key name: the census reads keys written by every
+        // earlier version, so a rename would hide those libraries.
         XCTAssertEqual(TPPUserAccount.licensorStorageKey, "TPPAccountLicensorKey")
 
         let names = ["TPPAccountLicensorKey_urn:uuid:lib-a",
