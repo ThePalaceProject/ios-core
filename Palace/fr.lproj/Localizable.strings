@@ -34,9 +34,11 @@
 
 "%@ theme" = "Thème %@";
 
+/* A concise string that expresses progress through the whole book, where %@ is the percentage */
+"%@ through book" = "%@ du livre";
+
 /* A concise string that expreses the percent progress, where %@ is the percentage */
 "%@ through chapter" = "%@ du chapitre";
-"%@ through book" = "%@ du livre";
 
 /* localized time until playback pauses, for voice over */
 "%@ until playback pauses" = "%@ jusqu'à ce que la lecture soit interrompue";
@@ -133,6 +135,9 @@
 
 "Alignment" = "Alignement";
 
+/* Catalog format selector: every format */
+"All" = "Tous";
+
 "Also available as an audiobook." = "Également disponible en livre audio.";
 
 /* Generic error message while handling sign-in redirection during authentication */
@@ -192,6 +197,9 @@
 
 /* Title when a cold-load playback failure dismisses the player */
 "Audiobook Unavailable" = "Livre audio indisponible";
+
+/* Catalog format selector: audiobooks only */
+"Audiobooks" = "Livres audio";
 
 "Authenticate to reveal your PIN." = "Authentifiez-vous pour révéler votre code PIN.";
 
@@ -394,6 +402,7 @@
 /* Title above the Catalog hero row that resumes the most-recent in-progress ebook. */
 "Continue Reading" = "Reprendre la lecture";
 
+/* Button that copies the support address and report details when no Mail account is set up. */
 "Copy details" = "Copier les détails";
 
 "Copy the ticket details to email support yourself" = "Copier les détails de la demande pour envoyer vous-même un e-mail au service d'assistance";
@@ -498,14 +507,19 @@
 "Downloads are restricted to Wi-Fi in Settings. Connect to a Wi-Fi network or change your download settings to continue." = "Les téléchargements sont limités au Wi-Fi dans les Réglages. Connectez-vous à un réseau Wi-Fi ou modifiez vos réglages de téléchargement pour continuer.";
 
 "Due" = "À rendre le";
-"Due today" = "À rendre aujourd’hui";
 
 "Due %@" = "À rendre le %@";
+
+/* Loan countdown on the day the loan is due */
+"Due today" = "À rendre aujourd’hui";
 
 "Duration" = "Durée";
 
 /* VoiceOver: Indicates the book is an ebook (used by polish-phase Continue row). */
 "Ebook" = "Livre numérique";
+
+/* Catalog format selector: ebooks only */
+"Ebooks" = "Livres numériques";
 
 "Edit your ticket description" = "Modifier la description de votre demande";
 
@@ -942,7 +956,6 @@
 
 "Please check your username and password and try again." = "Veuillez vérifier votre nom d'utilisateur et votre mot de passe, puis réessayer.";
 
-/* Alert message */
 "Please contact %@ to report an issue." = "Veuillez contacter %@ pour signaler un problème.";
 
 /* Caption for asking user to enter their birth year */
@@ -1418,6 +1431,9 @@
 /* Sign in prompt */
 "To download books, please sign in to %@." = "Pour télécharger des livres, connectez-vous à %@.";
 
+/* Alert message when no Mail account is set up. %@ is the support email address. 'Copy details' is the name of the button in the same alert. */
+"To report an issue, send an email to %@. Tap Copy details to copy the address and the report details, then paste them into any email app." = "Pour signaler un problème, envoyez un e-mail à %@. Touchez Copier les détails pour copier l'adresse et les détails du rapport, puis collez-les dans n'importe quelle application de messagerie.";
+
 /* Instructional text under Sync Bookmarks in Settings */
 "Toggle on sync bookmarks to save your reading position and bookmarks across all of your devices. This must be done on all devices where you are accessing Palace to synchronize reading position." = "Activez la synchronisation des signets pour enregistrer votre position de lecture et vos signets sur tous vos appareils. Ce réglage doit être activé sur tous les appareils où vous utilisez Palace pour que la position de lecture soit synchronisée.";
 
@@ -1616,10 +1632,3 @@
 
 /* Abbreviations for seconds */
 "sec" = "s";
-
-/* Catalog format selector */
-"All" = "Tous";
-/* Catalog format selector */
-"Ebooks" = "Livres numériques";
-/* Catalog format selector */
-"Audiobooks" = "Livres audio";
