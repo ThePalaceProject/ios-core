@@ -101,4 +101,24 @@ final class NSErrorAdditionsTests: XCTestCase {
         let expected = "Authentication failed\n\nStep 1: Check username\nStep 2: Check password"
         XCTAssertEqual(error.localizedDescriptionWithRecovery, expected)
     }
+
+    // MARK: - isConnectivityError
+
+    /// Each no-connection or unreachable-host code counts, so a queued return
+    /// and an offline sign-out both treat it as "not now".
+    func testIsConnectivityError_ConnectionCodes_AreConnectivityErrors() {
+        let codes = [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost,
+                     NSURLErrorCannotConnectToHost, NSURLErrorTimedOut, NSURLErrorDataNotAllowed,
+                     NSURLErrorInternationalRoamingOff, NSURLErrorCannotFindHost]
+        for code in codes {
+            XCTAssertTrue(NSError(domain: NSURLErrorDomain, code: code).isConnectivityError, "code \(code)")
+        }
+    }
+
+    func testIsConnectivityError_OtherURLErrorsAndDomains_AreNot() {
+        XCTAssertFalse(NSError(domain: NSURLErrorDomain, code: NSURLErrorBadServerResponse).isConnectivityError)
+        XCTAssertFalse(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled).isConnectivityError)
+        XCTAssertFalse(NSError(domain: "Api call with failure HTTP status",
+                               code: NSURLErrorNotConnectedToInternet).isConnectivityError)
+    }
 }
