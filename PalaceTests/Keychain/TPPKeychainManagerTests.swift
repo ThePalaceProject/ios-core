@@ -8,6 +8,7 @@
 //
 
 import XCTest
+import PalaceKeychain
 @testable import Palace
 
 /// SRS: SET-001 — Keychain manager handles error status codes correctly
@@ -189,5 +190,30 @@ final class TPPKeychainManagerTests: XCTestCase {
             kSecClassIdentity as String
         ]
         XCTAssertEqual(expectedClasses.count, 5, "All 5 keychain classes should be covered")
+    }
+
+    // MARK: - Account names
+
+    /// Both key formats come back as names, so the sign-out library census
+    /// finds a licensor stored either way.
+    func testGenericPasswordAccountNames_ReturnsArchivedAndPlainStringKeys() throws {
+        try KeychainAvailability.skipIfUnavailable()
+        let archived = "TPPKeychainManagerTests.archived.\(UUID().uuidString)"
+        let plain = "TPPKeychainManagerTests.plain.\(UUID().uuidString)"
+        TPPKeychain.shared.setObject("value", forKey: archived)
+        let plainItem: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                        kSecAttrAccount as String: plain,
+                                        kSecValueData as String: Data("value".utf8)]
+        SecItemAdd(plainItem as CFDictionary, nil)
+        defer {
+            TPPKeychain.shared.removeObject(forKey: archived)
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                           kSecAttrAccount as String: plain] as CFDictionary)
+        }
+
+        let names = TPPKeychainManager.genericPasswordAccountNames()
+
+        XCTAssertTrue(names.contains(archived))
+        XCTAssertTrue(names.contains(plain))
     }
 }

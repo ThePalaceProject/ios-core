@@ -120,11 +120,22 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// The pending-release retry the last sign-in started, if any.
     var adobePendingReleaseRetry: Task<Void, Never>?
 
+    /// The Adobe release Reset Account started for an account with no stored
+    /// activation record, if any.
+    var adobeResetRelease: Task<Void, Never>?
+
     /// The libraries added on this device. Sign-out reads their stored Adobe
     /// state before it releases an activation the account has no record of.
     /// Tests replace it.
     var libraryIDsOnDevice: () -> [String] = {
-        UserDefaults.standard.array(forKey: TPPSettings.settingsLibraryAccountsKey) as? [String] ?? []
+        let listed = UserDefaults.standard.array(forKey: TPPSettings.settingsLibraryAccountsKey) as? [String] ?? []
+        // A library removed from the list keeps its keychain items, and can
+        // still be signed in.
+        let inKeychain = AdobeDeauthorization.libraryUUIDsHoldingLicensor(
+            keychainAccountNames: TPPKeychainManager.genericPasswordAccountNames(),
+            licensorKey: TPPUserAccount.licensorStorageKey,
+            unsuffixedLibraryUUID: AccountsManager.TPPAccountUUIDs[0])
+        return listed + inKeychain
     }
 
     /// Makes a business logic object with a network request executor that

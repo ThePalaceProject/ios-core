@@ -1,95 +1,167 @@
 //
 //  AdobeReleaseTargetTests.swift
 //
-//  Which Adobe activation sign-out and Reset Account release. An account that
-//  holds an activation with no stored identifiers (seen after an update from
-//  3.4.2) releases the device's only activation, and only when no other
-//  library account on the device can own it.
+//  Which Adobe activation sign-out and Reset Account release, and the reason
+//  when they release none. An account can hold an activation with no stored
+//  identifiers (one left from an earlier session); then the device's only
+//  activation is released, and only when no other library can own it.
 
 import XCTest
 @testable import Palace
 
 final class AdobeReleaseTargetTests: XCTestCase {
 
+    private typealias Decision = AdobeDeauthorization.ReleaseDecision
+
     private let sole = AdobeActivationIdentifiers(userID: "urn:uuid:user-a", deviceID: "urn:uuid:device-a")
 
-    private func target(recordedUserID: String? = nil,
+    private func decide(recordedUserID: String? = nil,
                         recordedDeviceID: String? = nil,
                         holdsLicensor: Bool = true,
+                        connectorBusy: Bool = false,
                         sole: AdobeActivationIdentifiers?,
-                        others: [AdobeAccountClaim] = []) -> AdobeDeauthorization.ReleaseTarget? {
-        AdobeDeauthorization.releaseTarget(recordedUserID: recordedUserID,
-                                           recordedDeviceID: recordedDeviceID,
-                                           accountHoldsLicensor: holdsLicensor,
-                                           soleActivation: sole,
-                                           otherAccounts: others)
+                        others: [AdobeAccountClaim] = [],
+                        otherPending: [AdobePendingRelease] = []) -> Decision {
+        AdobeDeauthorization.releaseDecision(recordedUserID: recordedUserID,
+                                             recordedDeviceID: recordedDeviceID,
+                                             accountHoldsLicensor: holdsLicensor,
+                                             connectorBusy: connectorBusy,
+                                             soleActivation: sole,
+                                             otherAccounts: others,
+                                             otherLibrariesPendingReleases: otherPending)
     }
 
-    private var soleTarget: AdobeDeauthorization.ReleaseTarget {
-        .init(userID: "urn:uuid:user-a", deviceID: "urn:uuid:device-a", isRecorded: false)
+    private var releaseSole: Decision {
+        .release(.init(userID: "urn:uuid:user-a", deviceID: "urn:uuid:device-a", isRecorded: false))
     }
 
-    func testReleaseTarget_RecordedActivation_IsReleasedEvenWhenTheDeviceHoldsAnother() {
-        let result = target(recordedUserID: "recorded-user", recordedDeviceID: "recorded-device", sole: sole)
-
-        XCTAssertEqual(result, .init(userID: "recorded-user", deviceID: "recorded-device", isRecorded: true))
+    private func signedIn(licensor: Bool = true, userID: String? = nil, deviceID: String? = nil) -> AdobeAccountClaim {
+        AdobeAccountClaim(isSignedIn: true, holdsLicensor: licensor, userID: userID, deviceID: deviceID)
     }
 
-    func testReleaseTarget_NoRecordAndOnlyActivationOnDevice_ReleasesThatActivation() {
-        XCTAssertEqual(target(sole: sole), soleTarget)
+    // MARK: - Release
+
+    func testDecision_RecordedActivation_IsReleasedEvenWhenTheDeviceHoldsAnother() {
+        let result = decide(recordedUserID: "recorded-user", recordedDeviceID: "recorded-device", sole: sole)
+
+        XCTAssertEqual(result, .release(.init(userID: "recorded-user", deviceID: "recorded-device", isRecorded: true)))
     }
 
-    func testReleaseTarget_NoRecordAndNoActivationOrSeveral_ReleasesNothing() {
+    func testDecision_NoRecordAndOnlyActivationOnDevice_ReleasesThatActivation() {
+        XCTAssertEqual(decide(sole: sole), releaseSole)
+    }
+
+    func testDecision_AnotherLibraryRecordsADifferentActivation_ReleasesTheOnlyOne() {
+        XCTAssertEqual(decide(sole: sole, others: [signedIn(userID: "urn:uuid:user-b", deviceID: "urn:uuid:device-b")]),
+                       releaseSole)
+    }
+
+    func testDecision_AnotherLibraryMatchesOnlyTheUserID_ReleasesTheOnlyOne() {
+        XCTAssertEqual(decide(sole: sole, others: [signedIn(userID: "urn:uuid:user-a", deviceID: "urn:uuid:device-b")]),
+                       releaseSole)
+    }
+
+    func testDecision_AnotherSignedInLibraryWithoutAdobe_DoesNotBlockTheRelease() {
+        XCTAssertEqual(decide(sole: sole, others: [signedIn(licensor: false)]), releaseSole)
+    }
+
+    /// Sign-out leaves the licensor in the keychain, so a signed-out Adobe
+    /// library still holds one; it cannot own a live activation.
+    func testDecision_SignedOutLibraryThatKeptItsLicensor_DoesNotBlockTheRelease() {
+        let signedOut = AdobeAccountClaim(isSignedIn: false, holdsLicensor: true, userID: nil, deviceID: nil)
+
+        XCTAssertEqual(decide(sole: sole, others: [signedOut]), releaseSole)
+    }
+
+    func testDecision_HalfARecord_FallsBackToTheOnlyActivation() {
+        XCTAssertEqual(decide(recordedUserID: "urn:uuid:user-a", sole: sole), releaseSole)
+        XCTAssertEqual(decide(recordedDeviceID: "urn:uuid:device-a", sole: nil), .declined(.noSingleActivation))
+    }
+
+    // MARK: - Declined, one reason each
+
+    func testDecision_AccountHasNoAdobeLicensor_DeclinesNoLicensor() {
+        XCTAssertEqual(decide(holdsLicensor: false, sole: sole), .declined(.noLicensor))
+    }
+
+    func testDecision_ConnectorBusy_DeclinesConnectorBusy() {
+        XCTAssertEqual(decide(connectorBusy: true, sole: sole), .declined(.connectorBusy))
+    }
+
+    func testDecision_NoActivationOrSeveral_DeclinesNoSingleActivation() {
         // The connector reports no sole activation for zero or two or more.
-        XCTAssertNil(target(sole: nil))
+        XCTAssertEqual(decide(sole: nil), .declined(.noSingleActivation))
     }
 
-    func testReleaseTarget_AccountHasNoAdobeLicensor_ReleasesNothing() {
-        // An account that never received Adobe credentials cannot own an activation.
-        XCTAssertNil(target(holdsLicensor: false, sole: sole))
+    func testDecision_AnotherLibraryRecordsTheActivation_DeclinesRecordedByAnotherLibrary() {
+        let other = signedIn(userID: "urn:uuid:user-a", deviceID: "urn:uuid:device-a")
+
+        XCTAssertEqual(decide(sole: sole, others: [other]), .declined(.recordedByAnotherLibrary))
     }
 
-    func testReleaseTarget_AnotherLibraryRecordsTheActivation_ReleasesNothing() {
-        let other = AdobeAccountClaim(holdsLicensor: true, userID: "urn:uuid:user-a", deviceID: "urn:uuid:device-a")
+    func testDecision_AnotherLibraryHasAPendingReleaseOfIt_DeclinesPendingForAnotherLibrary() {
+        let pending = AdobePendingRelease(libraryUUID: "other-library", userID: "urn:uuid:user-a",
+                                          deviceID: "urn:uuid:device-a", failedRetries: 0)
 
-        XCTAssertNil(target(sole: sole, others: [other]))
+        XCTAssertEqual(decide(sole: sole, otherPending: [pending]), .declined(.pendingForAnotherLibrary))
     }
 
-    func testReleaseTarget_AnotherAdobeLibraryHasNoRecord_ReleasesNothing() {
-        // That library could own the activation too, so the owner is not known.
-        let other = AdobeAccountClaim(holdsLicensor: true, userID: nil, deviceID: nil)
+    func testDecision_AnotherLibrarysPendingReleaseOfADifferentActivation_DoesNotBlock() {
+        let pending = AdobePendingRelease(libraryUUID: "other-library", userID: "urn:uuid:user-a",
+                                          deviceID: "urn:uuid:device-b", failedRetries: 0)
 
-        XCTAssertNil(target(sole: sole, others: [other]))
+        XCTAssertEqual(decide(sole: sole, otherPending: [pending]), releaseSole)
     }
 
-    func testReleaseTarget_AnotherAdobeLibraryHasHalfARecord_ReleasesNothing() {
-        let userOnly = AdobeAccountClaim(holdsLicensor: true, userID: "urn:uuid:user-b", deviceID: nil)
-        let deviceOnly = AdobeAccountClaim(holdsLicensor: true, userID: nil, deviceID: "urn:uuid:device-b")
-
-        XCTAssertNil(target(sole: sole, others: [userOnly]))
-        XCTAssertNil(target(sole: sole, others: [deviceOnly]))
+    func testDecision_AnotherSignedInAdobeLibraryWithoutRecord_DeclinesAnotherAdobeLibraryWithoutRecord() {
+        XCTAssertEqual(decide(sole: sole, others: [signedIn()]), .declined(.anotherAdobeLibraryWithoutRecord))
     }
 
-    func testReleaseTarget_AnotherLibraryRecordsADifferentActivation_ReleasesTheOnlyOne() {
-        let other = AdobeAccountClaim(holdsLicensor: true, userID: "urn:uuid:user-b", deviceID: "urn:uuid:device-b")
-
-        XCTAssertEqual(target(sole: sole, others: [other]), soleTarget)
+    func testDecision_AnotherSignedInAdobeLibraryWithHalfARecord_DeclinesAnotherAdobeLibraryWithoutRecord() {
+        XCTAssertEqual(decide(sole: sole, others: [signedIn(userID: "urn:uuid:user-b")]),
+                       .declined(.anotherAdobeLibraryWithoutRecord))
+        XCTAssertEqual(decide(sole: sole, others: [signedIn(deviceID: "urn:uuid:device-b")]),
+                       .declined(.anotherAdobeLibraryWithoutRecord))
     }
 
-    func testReleaseTarget_AnotherLibraryMatchesOnlyTheUserID_ReleasesTheOnlyOne() {
-        let other = AdobeAccountClaim(holdsLicensor: true, userID: "urn:uuid:user-a", deviceID: "urn:uuid:device-b")
+    /// Each reason logs its own fixed line, so a device log tells them apart;
+    /// none carries an identifier.
+    func testDeclineReasons_EachHasADistinctLogLineWithoutIdentifiers() {
+        let reasons: [AdobeDeauthorization.DeclineReason] = [
+            .noLicensor, .noConnector, .connectorBusy, .noSingleActivation, .recordedByAnotherLibrary,
+            .pendingForAnotherLibrary, .anotherAdobeLibraryWithoutRecord
+        ]
+        let lines = reasons.map(\.logLine)
 
-        XCTAssertEqual(target(sole: sole, others: [other]), soleTarget)
+        XCTAssertEqual(Set(lines).count, reasons.count)
+        XCTAssertFalse(lines.contains { $0.contains("urn:") })
     }
 
-    func testReleaseTarget_AnotherLibraryWithoutAdobe_DoesNotBlockTheRelease() {
-        let other = AdobeAccountClaim(holdsLicensor: false, userID: nil, deviceID: nil)
+    /// Releasing the device's only activation is logged; releasing the stored
+    /// record logs nothing extra.
+    func testReleaseTarget_LogsOnlyWhenItIsTheUnrecordedActivation() {
+        let recorded = AdobeDeauthorization.ReleaseTarget(userID: "u", deviceID: "d", isRecorded: true)
+        let unrecorded = AdobeDeauthorization.ReleaseTarget(userID: "u", deviceID: "d", isRecorded: false)
 
-        XCTAssertEqual(target(sole: sole, others: [other]), soleTarget)
+        XCTAssertNil(recorded.logLine)
+        XCTAssertEqual(unrecorded.logLine?.contains("releasing the device's only activation"), true)
+        XCTAssertFalse(unrecorded.logLine?.contains("urn:") ?? true)
     }
 
-    func testReleaseTarget_HalfARecord_FallsBackToTheOnlyActivation() {
-        XCTAssertEqual(target(recordedUserID: "urn:uuid:user-a", sole: sole), soleTarget)
-        XCTAssertNil(target(recordedDeviceID: "urn:uuid:device-a", sole: nil))
+    // MARK: - Library census
+
+    func testLibraryUUIDs_FromKeychainAccountNames_ReadsLicensorKeysOnly() {
+        XCTAssertEqual(TPPUserAccount.licensorStorageKey, "TPPAccountLicensorKey")
+
+        let names = ["TPPAccountLicensorKey_urn:uuid:lib-a",
+                     "TPPAccountCredentialsKey_urn:uuid:lib-b",
+                     "TPPAccountLicensorKey_urn:uuid:lib-c",
+                     "TPPAccountLicensorKey",
+                     "unrelated"]
+
+        XCTAssertEqual(AdobeDeauthorization.libraryUUIDsHoldingLicensor(keychainAccountNames: names,
+                                                                        licensorKey: "TPPAccountLicensorKey",
+                                                                        unsuffixedLibraryUUID: "urn:uuid:nypl"),
+                       ["urn:uuid:lib-a", "urn:uuid:lib-c", "urn:uuid:nypl"])
     }
 }

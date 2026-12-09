@@ -273,12 +273,21 @@ device ID both match (`NYPLADEPT.indexOfActivation`). When none matches, or
 either identifier is nil, it releases nothing and its completion reports
 failure with `NYPLADEPTErrorUserNotActivated`; it calls its completion once.
 Sign-out and Reset Account release the account's stored user ID and device ID
-(`AdobeDeauthorization.releaseTarget`). An account with none stored (seen after
-an update from 3.4.2, which released nothing in that state either) releases the
-device's only activation (`TPPDRMAuthorizing.soleActivationIdentifiers`), and
-only when the account holds an Adobe licensor, no other library account on the
-device stores that activation, and no other library account holds an Adobe
-licensor without stored identifiers. Otherwise they do not call it. Authorization stores the activation that the sign-in created
+(`AdobeDeauthorization.releaseDecision`). An account with none stored can still
+hold an activation: one left by an earlier session (sign-out deletes the
+identifiers whatever Adobe answers, and 3.4.2 reported success for a release
+it skipped), or one whose identifiers were not written. Then they release the
+device's only activation (`TPPDRMAuthorizing.soleActivationIdentifiers`, read
+off the main actor and not while a connector workflow runs), and only when the
+account holds an Adobe licensor, no other library account on the device stores
+that activation or has a pending release of it, and no other signed-in library
+holds an Adobe licensor without stored identifiers. The other libraries are the
+library list, the current library and every library whose licensor is in the
+keychain. Each reason for not releasing logs its own line
+(`AdobeDeauthorization.DeclineReason`). Adobe makes the final check: a release
+sent with one patron's credentials for another patron's activation fails on
+the user mismatch and RMSDK keeps the activation, so the declines prevent
+that call rather than being the only guard. Authorization stores the activation that the sign-in created
 (`NYPLADEPT.indexOfAuthorizedActivation`): the one pair not on the device
 before it. When none or several are new (RMSDK may reuse an activation), it
 keeps the last in RMSDK's list, so sign-in does not fail. A retry is still sent only while the
@@ -427,7 +436,7 @@ cases: AdobePendingReleaseEvent = signOutNotReleased released retryFailed activa
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
 test: AdobeReleaseTargetTests AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
-member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries AdobeDeauthorization.releaseTarget
+member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries AdobeDeauthorization.releaseDecision
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
 test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests HoldsReducerTests AuthReducerTests

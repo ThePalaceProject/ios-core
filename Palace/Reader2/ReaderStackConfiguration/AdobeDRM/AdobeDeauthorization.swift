@@ -23,7 +23,7 @@ enum AdobeDeauthorization {
     /// Both identifiers are required. The connector releases only the
     /// activation whose user ID and device ID both match; with either one
     /// missing it releases nothing and reports failure, so callers choose the
-    /// identifiers first with `releaseTarget`.
+    /// identifiers first with `releaseDecision`.
     struct Attempt: Equatable {
         let username: String
         let password: String
@@ -93,6 +93,9 @@ enum AdobeDeauthorization {
 /// What another library account on this device stores about Adobe, read when
 /// sign-out has no activation record of its own.
 struct AdobeAccountClaim: Equatable, Sendable {
+    /// Signed in now. Sign-out keeps the licensor, so a licensor alone does
+    /// not mean the account can own a live activation.
+    let isSignedIn: Bool
     let holdsLicensor: Bool
     let userID: String?
     let deviceID: String?
@@ -107,33 +110,101 @@ extension AdobeDeauthorization {
         /// False when the account had no stored identifiers and the target is
         /// the device's only activation.
         let isRecorded: Bool
+
+        /// Logged when the target is the device's only activation. No identifier.
+        var logLine: String? {
+            isRecorded ? nil
+                : "No Adobe activation is recorded for this account — releasing the device's only activation, which no other library can own"
+        }
+    }
+
+    /// Why no activation is released. Each reason logs its own line.
+    enum DeclineReason: Equatable, Sendable {
+        case noLicensor
+        case noConnector
+        case connectorBusy
+        case noSingleActivation
+        case recordedByAnotherLibrary
+        case pendingForAnotherLibrary
+        case anotherAdobeLibraryWithoutRecord
+
+        /// A fixed line with no identifiers: `Log.info` reaches Crashlytics.
+        var logLine: String {
+            switch self {
+            case .noLicensor:
+                return "No Adobe activation is recorded for this account — nothing to release (no Adobe licensor)"
+            case .noConnector:
+                return "No Adobe activation is recorded for this account — not released: no Adobe connector in this build"
+            case .connectorBusy:
+                return "No Adobe activation is recorded for this account — not released: the Adobe connector is busy"
+            case .noSingleActivation:
+                return "No Adobe activation is recorded for this account — not released: the device does not hold exactly one activation"
+            case .recordedByAnotherLibrary:
+                return "No Adobe activation is recorded for this account — not released: another library records the device's activation"
+            case .pendingForAnotherLibrary:
+                return "No Adobe activation is recorded for this account — not released: another library has a pending release of the device's activation"
+            case .anotherAdobeLibraryWithoutRecord:
+                return "No Adobe activation is recorded for this account — not released: another signed-in Adobe library has no record"
+            }
+        }
+    }
+
+    enum ReleaseDecision: Equatable {
+        case release(ReleaseTarget)
+        case declined(DeclineReason)
     }
 
     /// Chooses the activation to release for an account.
     ///
-    /// The account's stored user ID and device ID come first. An account
-    /// signed in before the identifiers were stored on this device can hold an
-    /// activation with no record (an update from 3.4.2 shows this). Then the
-    /// device's only activation is released, but only when nothing else on the
-    /// device can own it: the account has an Adobe licensor, no other library
-    /// account stores that activation, and no other library account holds an
-    /// Adobe licensor without a record. With two or more activations, or any
-    /// doubt about the owner, nothing is released.
-    static func releaseTarget(recordedUserID: String?,
-                              recordedDeviceID: String?,
-                              accountHoldsLicensor: Bool,
-                              soleActivation: AdobeActivationIdentifiers?,
-                              otherAccounts: [AdobeAccountClaim]) -> ReleaseTarget? {
+    /// The account's stored user ID and device ID come first. Without them
+    /// the account can still hold an activation: one left on the device by an
+    /// earlier session (sign-out deletes the identifiers whatever Adobe
+    /// answers, and RMSDK keeps an activation it did not release), or one
+    /// whose identifiers were not written. Then the device's only activation
+    /// is released, but only when nothing else on the device can own it.
+    ///
+    /// Adobe makes the final check: a release sent with this account's
+    /// credentials for another patron's activation fails on the user mismatch,
+    /// and RMSDK keeps that activation. The declines keep such a call from
+    /// being made for an activation another library can still use.
+    static func releaseDecision(recordedUserID: String?,
+                                recordedDeviceID: String?,
+                                accountHoldsLicensor: Bool,
+                                connectorBusy: Bool,
+                                soleActivation: AdobeActivationIdentifiers?,
+                                otherAccounts: [AdobeAccountClaim],
+                                otherLibrariesPendingReleases: [AdobePendingRelease]) -> ReleaseDecision {
         if let recordedUserID, let recordedDeviceID {
-            return ReleaseTarget(userID: recordedUserID, deviceID: recordedDeviceID, isRecorded: true)
+            return .release(ReleaseTarget(userID: recordedUserID, deviceID: recordedDeviceID, isRecorded: true))
         }
-        guard accountHoldsLicensor, let sole = soleActivation else { return nil }
-        let ownedElsewhere = otherAccounts.contains { other in
-            if other.userID == sole.userID && other.deviceID == sole.deviceID { return true }
-            return other.holdsLicensor && (other.userID == nil || other.deviceID == nil)
+        guard accountHoldsLicensor else { return .declined(.noLicensor) }
+        guard !connectorBusy else { return .declined(.connectorBusy) }
+        guard let sole = soleActivation else { return .declined(.noSingleActivation) }
+        if otherAccounts.contains(where: { $0.userID == sole.userID && $0.deviceID == sole.deviceID }) {
+            return .declined(.recordedByAnotherLibrary)
         }
-        guard !ownedElsewhere else { return nil }
-        return ReleaseTarget(userID: sole.userID, deviceID: sole.deviceID, isRecorded: false)
+        if otherLibrariesPendingReleases.contains(where: { $0.identifies(userID: sole.userID, deviceID: sole.deviceID) }) {
+            return .declined(.pendingForAnotherLibrary)
+        }
+        if otherAccounts.contains(where: { $0.isSignedIn && $0.holdsLicensor && ($0.userID == nil || $0.deviceID == nil) }) {
+            return .declined(.anotherAdobeLibraryWithoutRecord)
+        }
+        return .release(ReleaseTarget(userID: sole.userID, deviceID: sole.deviceID, isRecorded: false))
+    }
+
+    /// The libraries whose Adobe licensor is in the keychain, from the
+    /// keychain's account names. Covers libraries removed from the library
+    /// list while still signed in. `licensorKey` is the key without the
+    /// library suffix, which is also the whole key of one library.
+    static func libraryUUIDsHoldingLicensor(keychainAccountNames: [String],
+                                            licensorKey key: String,
+                                            unsuffixedLibraryUUID: String) -> [String] {
+        let uuids = keychainAccountNames.compactMap { name -> String? in
+            if name == key { return unsuffixedLibraryUUID }
+            guard name.hasPrefix(key + "_") else { return nil }
+            return String(name.dropFirst(key.count + 1))
+        }
+        return Array(Set(uuids)).sorted()
     }
 }
 

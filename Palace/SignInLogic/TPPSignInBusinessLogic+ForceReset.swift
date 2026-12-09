@@ -201,7 +201,7 @@ extension TPPSignInBusinessLogic {
     /// clean re-activation on the next sign-in.
     ///
     /// Skipped (with log) when there's no DRM authorizer (e.g. -noDRM build),
-    /// no activation to release (`adobeReleaseTarget()`), or no licensor
+    /// no activation to release (`adobeReleaseDecision`), or no licensor
     /// (e.g. patron never activated). In those cases there's
     /// no Adobe state to clear and the rest of Reset proceeds unchanged.
     private func deauthorizeDeviceForReset() {
@@ -209,10 +209,32 @@ extension TPPSignInBusinessLogic {
             Log.info(#file, "[RESET_ACCOUNT] step 2.5 skipped — no drmAuthorizer (likely -noDRM build)")
             return
         }
+        // Read now: step 3 clears the account right after this returns.
         let licensor = userAccount.licensor
-        guard let target = adobeReleaseTarget() else {
-            Log.info(#file, "[RESET_ACCOUNT] step 2.5 skipped — no Adobe activation is recorded for this account")
+        let inputs = adobeReleaseInputs()
+        if let decided = adobeReleaseDecisionWithoutReading(inputs) {
+            releaseForReset(decided, licensor: licensor, authorizer: drmAuthorizer)
             return
+        }
+        adobeResetRelease = Task { @MainActor in
+            let decision = await self.adobeReleaseDecision(inputs)
+            self.releaseForReset(decision, licensor: licensor, authorizer: drmAuthorizer)
+        }
+    }
+
+    private func releaseForReset(_ decision: AdobeDeauthorization.ReleaseDecision,
+                                 licensor: [String: Any]?,
+                                 authorizer drmAuthorizer: TPPDRMAuthorizing) {
+        let target: AdobeDeauthorization.ReleaseTarget
+        switch decision {
+        case .declined(let reason):
+            Log.info(#file, "[RESET_ACCOUNT] step 2.5 skipped — \(reason.logLine)")
+            return
+        case .release(let chosen):
+            target = chosen
+        }
+        if let line = target.logLine {
+            Log.info(#file, "[RESET_ACCOUNT] step 2.5 — \(line)")
         }
         guard let attempt = AdobeDeauthorization.attempt(licensor: licensor,
                                                          userID: target.userID,

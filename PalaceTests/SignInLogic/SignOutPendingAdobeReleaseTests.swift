@@ -246,13 +246,15 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, expectedRecord)
     }
 
-    // MARK: - Account with no stored activation (updated from 3.4.2)
+    // MARK: - Account with no stored activation record
 
     /// A second library account on the device, returned for every UUID other
     /// than the signed-out library.
-    private func addOtherLibrary(licensor: [String: Any]?, userID: String?, deviceID: String?) {
+    private func addOtherLibrary(licensor: [String: Any]?, userID: String?, deviceID: String?,
+                                 signedIn: Bool = true) {
         let own = businessLogic.userAccount
         let other = TPPUserAccountMock(libraryUUID: "other-library")
+        if signedIn { other.setAuthToken("other-token", barcode: "222", pin: "2222", expirationDate: nil) }
         if let licensor { other.setLicensor(licensor) }
         if let userID { other.setUserID(userID) }
         if let deviceID { other.setDeviceID(deviceID) }
@@ -321,6 +323,114 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         await awaitSignOutFinished()
 
         XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.userID), [adobeUserID])
+    }
+
+    /// Sign-out keeps the licensor, so a signed-out Adobe library still holds
+    /// one; it does not block the release.
+    func testSignOut_UpdatedAccountAndASignedOutAdobeLibrary_ReleasesTheOnlyActivation() async {
+        seedSignedInWithActivation(activated: false)
+        addOtherLibrary(licensor: ["vendor": "NYPL", "clientToken": "Other|user|password"],
+                        userID: nil, deviceID: nil, signedIn: false)
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.userID), [adobeUserID])
+    }
+
+    func testSignOut_UpdatedAccountAndAnotherLibrarysPendingRelease_ReleasesNothing() async {
+        seedSignedInWithActivation(activated: false)
+        businessLogic.libraryIDsOnDevice = { [] }
+        ledger.recordSignOutNotReleased(libraryUUID: "other-library", userID: adobeUserID, deviceID: adobeDeviceID)
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+        XCTAssertEqual(ledger.records.map(\.libraryUUID), ["other-library"])
+    }
+
+    func testSignOut_UpdatedAccountWhileTheConnectorIsBusy_ReleasesNothing() async {
+        seedSignedInWithActivation(activated: false)
+        businessLogic.libraryIDsOnDevice = { [] }
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+        drmAuthorizer.workflowsInProgress = true
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+        XCTAssertEqual(drmAuthorizer.soleActivationQueryCount, 0, "a running workflow is not read")
+        let decision = await businessLogic.adobeReleaseDecision(
+            .init(recordedUserID: nil, recordedDeviceID: nil, holdsLicensor: true))
+        XCTAssertEqual(decision, .declined(.connectorBusy))
+    }
+
+    /// A second Sign Out tap while the device is being read is ignored, so the
+    /// activation is released once.
+    func testSignOut_SecondTapWhileTheDeviceIsRead_ReleasesOnce() async {
+        seedSignedInWithActivation(activated: false)
+        businessLogic.libraryIDsOnDevice = { [] }
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        let logic: TPPSignInBusinessLogic = businessLogic
+        async let first: Void = logic.performLogOut()
+        async let second: Void = logic.performLogOut()
+        _ = await (first, second)
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 1)
+    }
+
+    func testSignOut_NoConnector_DeclinesWithItsOwnReason() {
+        let logic = TPPSignInBusinessLogic(
+            libraryAccountID: library,
+            libraryAccountsProvider: libraryAccountMock,
+            urlSettingsProvider: TPPURLSettingsProviderMock(),
+            bookRegistry: TPPBookRegistryMock(),
+            bookDownloadsCenter: TPPMyBooksDownloadsCenterMock(),
+            userAccountProvider: TPPUserAccountMock.self,
+            networkExecutor: networkExecutor,
+            uiDelegate: uiDelegate,
+            drmAuthorizer: nil,
+            appNetwork: SignInAppNetworkSpy())
+
+        let decision = logic.adobeReleaseDecisionWithoutReading(
+            .init(recordedUserID: nil, recordedDeviceID: nil, holdsLicensor: true))
+
+        XCTAssertEqual(decision, .declined(.noConnector))
+    }
+
+    /// The current library is part of the census even when the library list
+    /// does not name it.
+    func testSignOut_UpdatedAccountAndTheCurrentLibraryHoldsTheActivation_ReleasesNothing() async {
+        let own = TPPUserAccountMock(libraryUUID: "signing-out-library")
+        own.setAuthToken("token", barcode: "111", pin: "1111", expirationDate: nil)
+        own.setLicensor(["vendor": "NYPL", "clientToken": "Token|user|password"])
+        let current = TPPUserAccountMock(libraryUUID: library)
+        current.setUserID(adobeUserID)
+        current.setDeviceID(adobeDeviceID)
+        libraryAccountMock.userAccountResolver = { $0 == "signing-out-library" ? own : current }
+        let logic = TPPSignInBusinessLogic(
+            libraryAccountID: "signing-out-library",
+            libraryAccountsProvider: libraryAccountMock,
+            urlSettingsProvider: TPPURLSettingsProviderMock(),
+            bookRegistry: TPPBookRegistryMock(),
+            bookDownloadsCenter: TPPMyBooksDownloadsCenterMock(),
+            userAccountProvider: TPPUserAccountMock.self,
+            networkExecutor: networkExecutor,
+            uiDelegate: uiDelegate,
+            drmAuthorizer: drmAuthorizer,
+            appNetwork: SignInAppNetworkSpy())
+        logic.adobePendingReleases = ledger
+        logic.libraryIDsOnDevice = { [] }
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        let decision = await logic.adobeReleaseDecision(logic.adobeReleaseInputs())
+
+        XCTAssertEqual(decision, .declined(.recordedByAnotherLibrary))
     }
 
     func testSignOut_UpdatedAccountWithoutLicensor_ReleasesNothing() async {

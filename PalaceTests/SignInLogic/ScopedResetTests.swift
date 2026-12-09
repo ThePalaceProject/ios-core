@@ -246,7 +246,7 @@ final class ScopedResetTests: XCTestCase {
         account.setLicensor(["vendor": "V", "clientToken": "PALACE|123|patron-1|sig"])
         if let userID { account.setUserID(userID) }
         if let deviceID { account.setDeviceID(deviceID) }
-        provider.userAccountResolver = { (_: String) in account }
+        provider.userAccountResolver = { (uuid: String) in uuid.isEmpty ? account : TPPUserAccountMock(libraryUUID: uuid) }
         let drm = TPPDRMAuthorizingMock()
         drm.soleActivation = sole
 
@@ -267,6 +267,7 @@ final class ScopedResetTests: XCTestCase {
         sut.libraryIDsOnDevice = { [] }
 
         await withCheckedContinuation { done in sut.performForceReset { done.resume() } }
+        await sut.adobeResetRelease?.value
         return drm
     }
 

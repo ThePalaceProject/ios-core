@@ -660,15 +660,35 @@ extension TPPSignInBusinessLogic {
     }
 
     private func deauthorizeDevice() {
+        // A stored record decides at once. Without one, the device's
+        // activations are read off the main actor first.
+        let inputs = adobeReleaseInputs()
+        if let decided = adobeReleaseDecisionWithoutReading(inputs) {
+            deauthorizeDevice(decided)
+            return
+        }
+        Task { @MainActor in
+            self.deauthorizeDevice(await self.adobeReleaseDecision(inputs))
+        }
+    }
+
+    private func deauthorizeDevice(_ decision: AdobeDeauthorization.ReleaseDecision) {
         let licensor = userAccount.licensor
 
         // The connector releases only the activation that matches both
         // identifiers. Without a target there is no activation this account
         // can be shown to own, and a call would only report failure.
-        guard let target = adobeReleaseTarget() else {
-            Log.info(#file, "No Adobe activation is recorded for this account — nothing to release")
+        let target: AdobeDeauthorization.ReleaseTarget
+        switch decision {
+        case .declined(let reason):
+            Log.info(#file, reason.logLine)
             completeLogOutProcess()
             return
+        case .release(let chosen):
+            target = chosen
+        }
+        if let line = target.logLine {
+            Log.info(#file, line)
         }
         let userID = target.userID
         let deviceID = target.deviceID
@@ -764,28 +784,59 @@ extension TPPSignInBusinessLogic {
     }
     #endif
 
-    /// The activation sign-out and Reset Account release for this account:
-    /// its stored identifiers, or the device's only activation when the
-    /// account has none stored and no other library account can own it.
-    /// See `AdobeDeauthorization.releaseTarget`.
-    func adobeReleaseTarget() -> AdobeDeauthorization.ReleaseTarget? {
-        let recordedUserID = userAccount.userID
-        let recordedDeviceID = userAccount.deviceID
-        let holdsLicensor = userAccount.licensor != nil
-        let isRecorded = recordedUserID != nil && recordedDeviceID != nil
-        // Read the device and the other accounts only when the answer can
-        // depend on them.
-        let sole = isRecorded || !holdsLicensor ? nil : drmAuthorizer?.soleActivationIdentifiers()
-        let others = sole == nil ? [] : otherAdobeAccountClaims()
-        let target = AdobeDeauthorization.releaseTarget(recordedUserID: recordedUserID,
-                                                        recordedDeviceID: recordedDeviceID,
-                                                        accountHoldsLicensor: holdsLicensor,
-                                                        soleActivation: sole,
-                                                        otherAccounts: others)
-        if let target, !target.isRecorded {
-            Log.info(#file, "No Adobe activation is recorded for this account — releasing the device's only activation, which no other library account holds")
+    /// What sign-out and Reset Account read from the account before clearing it.
+    struct AdobeReleaseInputs {
+        let recordedUserID: String?
+        let recordedDeviceID: String?
+        let holdsLicensor: Bool
+
+        var recordedTarget: AdobeDeauthorization.ReleaseTarget? {
+            guard let recordedUserID, let recordedDeviceID else { return nil }
+            return AdobeDeauthorization.ReleaseTarget(userID: recordedUserID, deviceID: recordedDeviceID, isRecorded: true)
         }
-        return target
+    }
+
+    func adobeReleaseInputs() -> AdobeReleaseInputs {
+        AdobeReleaseInputs(recordedUserID: userAccount.userID,
+                           recordedDeviceID: userAccount.deviceID,
+                           holdsLicensor: userAccount.licensor != nil)
+    }
+
+    /// The decision when it needs no read of the device: a stored record, no
+    /// licensor, or no connector. Nil when the device must be read.
+    func adobeReleaseDecisionWithoutReading(_ inputs: AdobeReleaseInputs) -> AdobeDeauthorization.ReleaseDecision? {
+        if let recorded = inputs.recordedTarget { return .release(recorded) }
+        if !inputs.holdsLicensor { return .declined(.noLicensor) }
+        if drmAuthorizer == nil { return .declined(.noConnector) }
+        return nil
+    }
+
+    /// The activation to release, or why none is. See
+    /// `AdobeDeauthorization.releaseDecision`. The connector, which enters
+    /// RMSDK, is read off the main actor and only when the answer depends on
+    /// it.
+    func adobeReleaseDecision(_ inputs: AdobeReleaseInputs) async -> AdobeDeauthorization.ReleaseDecision {
+        var busy = false
+        var sole: AdobeActivationIdentifiers?
+        var others: [AdobeAccountClaim] = []
+        var otherPending: [AdobePendingRelease] = []
+        if inputs.recordedTarget == nil, inputs.holdsLicensor {
+            let reader = AdobeActivationReader(drmAuthorizer)
+            let read = await Task.detached { reader.read() }.value
+            busy = read.busy
+            sole = read.sole
+            if sole != nil {
+                others = otherAdobeAccountClaims()
+                otherPending = adobePendingReleases.records.filter { $0.libraryUUID != libraryAccountID }
+            }
+        }
+        return AdobeDeauthorization.releaseDecision(recordedUserID: inputs.recordedUserID,
+                                                    recordedDeviceID: inputs.recordedDeviceID,
+                                                    accountHoldsLicensor: inputs.holdsLicensor,
+                                                    connectorBusy: busy,
+                                                    soleActivation: sole,
+                                                    otherAccounts: others,
+                                                    otherLibrariesPendingReleases: otherPending)
     }
 
     /// The stored Adobe state of every other library account on this device.
@@ -795,8 +846,8 @@ extension TPPSignInBusinessLogic {
         return Array(Set(libraryIDs))
             .filter { $0 != libraryAccountID }
             .map { libraryAccountsProvider.userAccount(for: $0) }
-            .filter { $0 !== userAccount }
-            .map { AdobeAccountClaim(holdsLicensor: $0.licensor != nil,
+            .map { AdobeAccountClaim(isSignedIn: $0.hasCredentials(),
+                                     holdsLicensor: $0.licensor != nil,
                                      userID: $0.userID,
                                      deviceID: $0.deviceID) }
     }
@@ -805,5 +856,23 @@ extension TPPSignInBusinessLogic {
     /// `Log.info` reaches Crashlytics on release devices, so it names no Adobe ID.
     nonisolated static func signOutLicensorRefreshLogMessage(clientToken: String, userID: String?) -> String {
         "Licensor refreshed at sign-out: \(AdobeClientToken.redacted(clientToken)) Adobe user ID: \(userID == nil ? "missing" : "present")"
+    }
+}
+
+/// Reads the device's activations from a non-isolated task. Holds the
+/// connector weakly, as the business logic does.
+private final class AdobeActivationReader: @unchecked Sendable {
+    private weak var authorizer: TPPDRMAuthorizing?
+
+    init(_ authorizer: TPPDRMAuthorizing?) {
+        self.authorizer = authorizer
+    }
+
+    /// The device's only activation, unless a workflow is running: RMSDK's
+    /// activation list is not read while it may be changing.
+    func read() -> (busy: Bool, sole: AdobeActivationIdentifiers?) {
+        guard let authorizer else { return (false, nil) }
+        if authorizer.workflowsInProgress { return (true, nil) }
+        return (false, authorizer.soleActivationIdentifiers())
     }
 }
