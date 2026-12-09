@@ -41,7 +41,7 @@ Found with `git grep -n "presentSignInModalForCurrentAccount" -- Palace`. Every 
 | `Palace/AppInfrastructure/AppContainer.swift`, `Palace/MyBooks/DownloadCenterSignInRoute.swift` | `AppContainer.routeDownloadCenterSignIn`, `DownloadCenterSignInRoute.present` | Download-center sign-in prompts | Binds `MyBooksDownloadCenter.presentSignInForCurrentAccount` to the container's presenter. |
 | `Palace/MyBooks/TokenRefreshInterceptor.swift` | `TokenRefreshInterceptor.requestCredentialsAndStartDownload` | Credentials needed for a download | `isRequestingCredentials` dedupes concurrent 401s. |
 | `Palace/MyBooks/MyBooks/MyBooksViewModel.swift` | `MyBooksViewModel.reloadData` | Signed-out reload of My Books | Fire-and-forget. |
-| `Palace/MyBooks/MyBooks/BookCell/BookCellModel.swift` | `BookCellModel.requestDownload`, `BookCellModel.didSelectReserve` | Download + reserve | Two call sites. |
+| `Palace/MyBooks/MyBooks/BookCell/BookCellModel.swift` | `BookCellModel.requestDownload`, `BookCellModel.didSelectReserve` | Borrow, download, Listen + reserve from a book row | Two call sites, both through `BookCellModel.signInGate` (`BookCellSignInGate`). A cancelled sheet clears `isLoading`, so the row's button is enabled again (`BookCellModelSignInGateTests`). |
 | `Palace/SignInLogic/SignInModalPresenter+SignInModalPresenting.swift` | `CoordinatorSignInModalPresenter.presentSignInModalForCurrentAccount` | `AuthCoordinator` (PalaceAuth) | Async adapter; returns `hasCredentials()` of the account captured before presenting. |
 
 `BorrowReducerCore` emits a `.presentSignInModal` effect that `BorrowOperation` handles; that is an effect name, not a call into this surface.
@@ -184,6 +184,7 @@ Before any non-trivial change in this area:
 
 <!-- anchors
 type: HalfSheetPresence SignInModalView SignInModalPresenter SignInModalRequestGate SignInModalSheetPresenter SignInModalSheetPresenting SignInPresentationState SignInModalDismisser SignInModalDismissalHosting CoordinatorSignInModalPresenter
+type: BookCellSignInGate
 type: SignInWebSheet SignInWebSheetPresenter SignInWebSheetViewModel SignInWebViewCoordinator LegacySAMLWebViewPresenter DownloadCenterSignInRoute UserAccountAuthHelper
 member: SignInModalView.shouldAutoDismiss SignInModalPresenter.presentSignInModal SignInModalPresenter.presentSignInModalForCurrentAccount SignInModalPresenter.makeSignInModalController
 member: SignInModalSheetPresenter.presentSignInModalForCurrentAccount SignInModalSheetPresenter.presentationState SignInModalSheetPresenter.isPresentingPublisher SignInModalSheetPresenter.productionDriver
@@ -194,12 +195,14 @@ member: SignInWebSheetPresenter.present SignInWebSheetPresenter.presentOnTop Sig
 member: LegacySAMLWebViewPresenter.presentSAMLWebView LegacySAMLWebViewPresenter.dismissSAMLWebView UserAccountAuthHelper.needsAuth AppContainer.signInModalSheetPresenter AppContainer.routeDownloadCenterSignIn
 member: TPPNetworkExecutor.presentSignInAfterRefusedRefresh TPPReauthenticator.authenticateIfNeeded BookDetailViewModel.ensureAuthAndExecute TokenRefreshInterceptor.requestCredentialsAndStartDownload
 member: TokenRefreshInterceptor.triggerOIDCReauth MyBooksViewModel.reloadData BookCellModel.requestDownload BookCellModel.didSelectReserve MyBooksDownloadCenter.logInvalidURLRequest BookSignInRedirectHandler.handleSAMLStartedState
+member: BookCellModel.signInGate
 member: TPPSignInBusinessLogic.oauthLogIn TPPSignInBusinessLogic.oidcLogIn AccountDetailView.barcodeInputCell AccountDetailView.pinInputCell
 cases: AccountDetails.AuthType = basic coppa anonymous oauthIntermediary saml token oidc none
 cases: SignInPresentationState = forCurrentAccount forSpecificAccount
 test: SignInModalPredicateTests SignInModalAutoDismissTests SignInModalSAMLOIDCTests SignInWebSheetViewModelTests SignInWebSheetIntegrationTests LegacySAMLProblemDocumentPropagationTests
 test: SignInModalLifecycleTests.testPresenter_singleFlight_secondPresentationBeforeFirstDismisses_joinsAndCompletesWithIt
 test: SignInModalRequestGateTests SignInModalRequestCompletionTests
+test: BookCellModelSignInGateTests
 test: SignInModalLifecycleTests.testPresenter_currentAccountNeedsNoAuth_shortCircuitsWithoutPublishingState
 test: SignInModalLifecycleTests.testPresenter_presentingToDismissed_clearsPresentationStateOnDriverCompletion
 -->

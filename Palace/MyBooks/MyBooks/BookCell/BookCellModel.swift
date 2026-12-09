@@ -31,6 +31,35 @@ enum BookCellState {
     }
 }
 
+/// The sign-in step a borrow or hold from a book row waits on.
+@MainActor
+struct BookCellSignInGate {
+    /// The current library wants a sign-in and the patron has no credentials.
+    var needsSignIn: () -> Bool
+    /// Read after the sheet closes: true only if the patron signed in.
+    var hasCredentials: () -> Bool
+    /// Opens the sign-in sheet; the completion runs when it closes, signed in or cancelled.
+    var present: @MainActor (@escaping () -> Void) -> Void
+
+    nonisolated static func needsSignIn(needsAuth: Bool, hasCredentials: Bool) -> Bool {
+        needsAuth && !hasCredentials
+    }
+
+    static func live(accountsManager: AccountsManager) -> BookCellSignInGate {
+        BookCellSignInGate(
+            needsSignIn: {
+                let account = accountsManager.currentUserAccount
+                return BookCellSignInGate.needsSignIn(needsAuth: account.needsAuth, hasCredentials: account.hasCredentials())
+            },
+            hasCredentials: { accountsManager.currentUserAccount.hasCredentials() },
+            present: { completion in
+                AppContainer.production().signInModalSheetPresenter
+                    .presentSignInModalForCurrentAccount(completion: completion)
+            }
+        )
+    }
+}
+
 extension BookCellState {
     init(_ bookButtonState: BookButtonState) {
         // Exhaustive (no `default:`) — F-011 class-of-bug guard. Compiler
@@ -90,6 +119,9 @@ class BookCellModel: ObservableObject {
 
     /// Starts a fulfilment. Tests replace it to observe the start without running one.
     var downloadStarter: (TPPBook) -> Void
+
+    /// The sign-in a Get or Reserve tap waits on. Tests replace it to drive the sheet's outcome.
+    var signInGate: BookCellSignInGate
 
     var statePublisher = PassthroughSubject<Bool, Never>()
     @Published private(set) var state: BookCellState
@@ -196,6 +228,7 @@ class BookCellModel: ObservableObject {
         self.reachability = reachability
         self.bookOpenDependencies = bookOpenDependencies
         self.downloadStarter = { [downloadCenter] book in downloadCenter.startDownload(for: book, withRequest: nil) }
+        self.signInGate = .live(accountsManager: accountsManager)
         self.isLoading = bookRegistry.processing(forIdentifier: book.identifier)
         self.currentBookIdentifier = book.identifier
         self.imageCache = imageCache
@@ -863,20 +896,20 @@ extension BookCellModel {
     }
 
     private func requestDownload(openingPlayerWhenReady: Bool) {
-        let account = accountsManager.currentUserAccount
-        if account.needsAuth && !account.hasCredentials() {
-            // accountsManager is still read after dismissal for the
-            // `hasCredentials()` gate.
-            AppContainer.production().signInModalSheetPresenter
-                .presentSignInModalForCurrentAccount { [weak self] in
-                    guard let self else { return }
-                    // Only proceed if user successfully logged in, not if they cancelled
-                    guard accountsManager.currentUserAccount.hasCredentials() else {
-                        Log.info(#file, "Sign-in cancelled or failed, not starting download")
-                        return
-                    }
-                    self.startDownloadNow(openingPlayerWhenReady: openingPlayerWhenReady)
+        if signInGate.needsSignIn() {
+            signInGate.present { [weak self] in
+                guard let self else { return }
+                // Only proceed if user successfully logged in, not if they cancelled
+                guard signInGate.hasCredentials() else {
+                    Log.info(#file, "Sign-in cancelled or failed, not starting download")
+                    // No borrow runs, so no registry change will clear the
+                    // spinner that the tap raised; the disabled button would
+                    // stay until the row is rebuilt.
+                    self.isLoading = false
+                    return
                 }
+                self.startDownloadNow(openingPlayerWhenReady: openingPlayerWhenReady)
+            }
             return
         }
         startDownloadNow(openingPlayerWhenReady: openingPlayerWhenReady)
@@ -894,27 +927,25 @@ extension BookCellModel {
 
     func didSelectReserve() {
         isLoading = true
-        let account = accountsManager.currentUserAccount
-        if account.needsAuth && !account.hasCredentials() {
-            AppContainer.production().signInModalSheetPresenter
-                .presentSignInModalForCurrentAccount { [weak self] in
-                    guard let self else { return }
-                    // Only proceed if user successfully logged in, not if they cancelled
-                    guard accountsManager.currentUserAccount.hasCredentials() else {
-                        Log.info(#file, "Sign-in cancelled or failed, not proceeding with reservation")
-                        self.isLoading = false
-                        return
-                    }
-                    NotificationService.requestAuthorization()
-                    Task {
-                        do {
-                            _ = try await self.downloadCenter.borrowAsync(self.book, attemptDownload: false)
-                        } catch {
-                            Log.error(#file, "Failed to borrow book: \(error.localizedDescription)")
-                        }
-                        self.isLoading = false
-                    }
+        if signInGate.needsSignIn() {
+            signInGate.present { [weak self] in
+                guard let self else { return }
+                // Only proceed if user successfully logged in, not if they cancelled
+                guard signInGate.hasCredentials() else {
+                    Log.info(#file, "Sign-in cancelled or failed, not proceeding with reservation")
+                    self.isLoading = false
+                    return
                 }
+                NotificationService.requestAuthorization()
+                Task {
+                    do {
+                        _ = try await self.downloadCenter.borrowAsync(self.book, attemptDownload: false)
+                    } catch {
+                        Log.error(#file, "Failed to borrow book: \(error.localizedDescription)")
+                    }
+                    self.isLoading = false
+                }
+            }
             return
         }
         NotificationService.requestAuthorization()
