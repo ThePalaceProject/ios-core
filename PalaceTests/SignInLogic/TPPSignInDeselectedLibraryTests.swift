@@ -57,13 +57,45 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
     /// Business logic bound to a deselected library carrying `document`. The
     /// shared mock is the four-method NYPL fixture; single-method and age-gated
     /// libraries need their own documents.
-    private func businessLogic(forDocument document: String) throws -> TPPSignInBusinessLogic {
+    private func businessLogic(forDocument document: String,
+                               uiDelegate: TPPSignInOutBusinessLogicUIDelegate? = nil,
+                               networkExecutor: TPPRequestExecutorMock = TPPRequestExecutorMock()) throws -> TPPSignInBusinessLogic {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: document, withExtension: "json"))
+        return try businessLogic(documentData: try Data(contentsOf: url), named: document,
+                                 uiDelegate: uiDelegate, networkExecutor: networkExecutor)
+    }
+
+    /// A library advertising a token method first and a basic method second,
+    /// the shape of the test library in the report. The page shows the first
+    /// method's fields and no chooser, because the default method is a token.
+    private static let tokenFirstDocument = """
+    {
+      "id": "token-first",
+      "title": "Token First Library",
+      "links": [
+        {"href": "https://example.com/patrons/me/", "type": "vnd.librarysimplified/user-profile+json",
+         "rel": "http://librarysimplified.org/terms/rel/user-profile"}
+      ],
+      "authentication": [
+        {"type": "http://thepalaceproject.org/authtype/basic-token", "description": "Library Barcode + Token",
+         "labels": {"login": "Library Card", "password": "Password"},
+         "links": [{"rel": "authenticate", "href": "https://example.com/patrons/me/token/"}]},
+        {"type": "http://opds-spec.org/auth/basic", "description": "Millenium",
+         "labels": {"login": "Library Card", "password": "Password"}}
+      ]
+    }
+    """
+
+    private func businessLogic(documentData: Data,
+                               named document: String,
+                               uiDelegate: TPPSignInOutBusinessLogicUIDelegate? = nil,
+                               networkExecutor: TPPRequestExecutorMock = TPPRequestExecutorMock(),
+                               appNetwork: SignInAppNetworkSpy = SignInAppNetworkSpy()) throws -> TPPSignInBusinessLogic {
         let uuid = "urn:uuid:pp5390-\(document)-\(UUID().uuidString)"
         let metadata = OPDS2Publication.Metadata(id: uuid, title: "Deselected \(document)")
         let publication = OPDS2Publication(links: [], metadata: metadata, images: nil)
         let account = Account(publication: publication, imageCache: MockImageCache())
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: document, withExtension: "json"))
-        account.authenticationDocument = try OPDS2AuthenticationDocument.fromData(try Data(contentsOf: url))
+        account.authenticationDocument = try OPDS2AuthenticationDocument.fromData(documentData)
         account._setState(.detailsEvicted(.libraryDeselected(uuid: uuid)))
 
         let provider = SingleDocumentAccountsProviderMock(account: account)
@@ -74,10 +106,10 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
             bookRegistry: TPPBookRegistryMock(),
             bookDownloadsCenter: TPPMyBooksDownloadsCenterMock(),
             userAccountProvider: TPPUserAccountMock.self,
-            networkExecutor: TPPRequestExecutorMock(),
-            uiDelegate: nil,
+            networkExecutor: networkExecutor,
+            uiDelegate: uiDelegate,
             drmAuthorizer: nil,
-            appNetwork: SignInAppNetworkSpy()
+            appNetwork: appNetwork
         )
     }
 
@@ -172,6 +204,73 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
 
         XCTAssertNil(logic.selectedAuthentication,
                      "An age gate must not be named on a deselected library — the age check cannot be presented there and answering it discards the library's content.")
+    }
+
+    /// A page opened while signed in names no method: the stored definition
+    /// answers instead. Sign-out removes that definition, so the page must
+    /// still name one, or the next Sign in tap ends in "Login Failed".
+    func testSignIn_AfterSignOutOnADeselectedLibrarysPage_PostsToThatLibrary() async throws {
+        let uiDelegate = TPPSignInOutBusinessLogicUIDelegateMock()
+        let executor = TPPRequestExecutorMock()
+        let logic = try businessLogic(forDocument: "acl_authentication_document",
+                                      uiDelegate: uiDelegate,
+                                      networkExecutor: executor)
+        let user = try XCTUnwrap(logic.userAccount as? TPPUserAccountMock)
+        let soleMethod = try XCTUnwrap(logic.signInTargetDetails?.auths.first)
+        let profileURL = try XCTUnwrap(logic.signInTargetDetails?.userProfileUrl.flatMap(URL.init(string:)))
+        user.authDefinition = soleMethod
+        user.credentials = .barcodeAndPin(barcode: "23333000000001", pin: "1234")
+        logic.selectPreferredAuthIfNeeded()
+
+        await logic.performLogOut()
+        XCTAssertTrue(uiDelegate.didCallDidFinishDeauthorizing, "Precondition: the sign-out finished")
+        XCTAssertNil(user.authDefinition, "Precondition: sign-out removed the stored definition")
+        let requestsBeforeSignIn = executor.executedRequestURLs.filter { $0 == profileURL }.count
+
+        await logic.logIn()
+        await logic.readinessRetryTask?.value
+
+        XCTAssertNotEqual(uiDelegate.validationErrorMessage, Strings.MyDownloadCenter.libraryLoadError,
+                          "Signing back in on the same page must not report that the library could not be loaded.")
+        XCTAssertEqual(executor.executedRequestURLs.filter { $0 == profileURL }.count, requestsBeforeSignIn + 1,
+                       "The Sign in tap must post the credentials to that library's profile URL.")
+    }
+
+    /// A library whose default method is a token gets no chooser: the page
+    /// shows its first method's fields. That method must be named too, or the
+    /// Sign in tap ends in "Login Failed" while the library is not selected.
+    func testSelectPreferredAuthIfNeeded_WhenADeselectedLibraryDefaultsToAToken_NamesItsFirstMethod() throws {
+        let logic = try businessLogic(documentData: Data(Self.tokenFirstDocument.utf8), named: "token-first")
+
+        logic.selectPreferredAuthIfNeeded()
+
+        XCTAssertEqual(logic.selectedAuthentication?.authType, .token,
+                       "The method whose fields the page shows must be the one the Sign in tap uses.")
+    }
+
+    /// The report's path: a token-first library, not the selected one, signed
+    /// out and then signed in again on the same page.
+    func testSignIn_AfterSignOutOnADeselectedTokenFirstLibrary_StartsTheSignIn() async throws {
+        let uiDelegate = TPPSignInOutBusinessLogicUIDelegateMock()
+        let appNetwork = SignInAppNetworkSpy()
+        let logic = try businessLogic(documentData: Data(Self.tokenFirstDocument.utf8), named: "token-first",
+                                      uiDelegate: uiDelegate, appNetwork: appNetwork)
+        let user = try XCTUnwrap(logic.userAccount as? TPPUserAccountMock)
+        user.authDefinition = try XCTUnwrap(logic.signInTargetDetails?.auths.first)
+        user.credentials = .barcodeAndPin(barcode: "23333000000001", pin: "1234")
+        logic.selectPreferredAuthIfNeeded()
+
+        await logic.performLogOut()
+        XCTAssertNil(user.authDefinition, "Precondition: sign-out removed the stored definition")
+
+        await logic.logIn()
+        await logic.readinessRetryTask?.value
+
+        XCTAssertNotEqual(uiDelegate.validationErrorMessage, Strings.MyDownloadCenter.libraryLoadError,
+                          "Signing back in must not report that the library could not be loaded.")
+        XCTAssertTrue(uiDelegate.didCallWillSignIn, "The Sign in tap must start a sign-in.")
+        XCTAssertEqual(appNetwork.tokenRequests.map(\.tokenURL.absoluteString), ["https://example.com/patrons/me/token/"],
+                       "A token method must fetch its token from the URL its document names, not validate without one.")
     }
 
     /// Whatever the patron already chose wins over the preference.

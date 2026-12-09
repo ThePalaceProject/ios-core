@@ -681,7 +681,9 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
         case .token:
             guard let username = self.uiDelegate?.username,
                   let password = self.uiDelegate?.pin,
-                  let tokenURL = tokenURL ?? userAccount.authDefinition?.tokenURL
+                  // The method being signed in with names its own token URL;
+                  // the stored definition is gone after a sign-out.
+                  let tokenURL = tokenURL ?? wrapped.tokenURL ?? userAccount.authDefinition?.tokenURL
             else {
                 await validateCredentials()
                 return

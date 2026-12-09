@@ -124,6 +124,8 @@ The eviction marker and the "unknown UUID" error are separate cases (PR #1022):
 1. **Eviction marker** — `Account.LoadState.detailsEvicted(.libraryDeselected(uuid:))`. The `AccountsManager.currentAccount` setter writes it to the store for the **prior** UUID on a library switch. `awaitReady()` throws `AccountLoadError.evicted(reason:)`. `AuthDocumentLoader.driveCurrentAccountAuthDocIfNeeded` re-drives it when that UUID is current again. `AuthDocumentLoader.fetchCompletionMayWriteTerminal` returns false for it, so a cancelled in-flight fetch does not replace the marker with `.detailsFailed`.
 2. **Real failure** — `AccountLoadError.accountNotFound(uuid:)`: the load pipeline does not know this UUID. No code under `Palace/` writes it today (`grep -rn "accountNotFound" Palace/` finds the declaration, comments, and a read in `NotificationService`; the `PalaceError.authentication(.accountNotFound)` hits are a different enum).
 
+**Sign-in on a library that is not the selected one.** Settings signs in and out for any library, and the marker is never re-driven while that library stays deselected, so `awaitReady()` cannot pass there. `TPPSignInBusinessLogic.signInTargetDetails` falls back to the parsed document under the marker, and `TPPSignInBusinessLogic.logIn` needs a named method (`selectedAuthentication`), or it waits on readiness and reports "We can't get your library right now". While the patron is signed in, the stored auth definition names it. On the selected library, the stored-definition fallback in `TPPUserAccount.authDefinition` names the first method, but it reads only `.detailsLoaded`. `TPPSignInBusinessLogic.selectPreferredAuthIfNeeded` names it for any library: the sole method, a SAML or OIDC method, or the first method when the default method is a token (the page then shows no chooser). It runs when the Account page opens and again when a sign-out finishes, because sign-out removes the stored definition. Pinned by `TPPSignInDeselectedLibraryTests.testSignIn_AfterSignOutOnADeselectedTokenFirstLibrary_StartsTheSignIn`.
+
 `driveCurrentAccountAuthDocIfNeeded` switches over the state with no `default`: a new `AccountEvictionReason` case does not compile until its author decides whether it re-drives on re-entry.
 
 **Reviewer checklist:** any new `.detailsEvicted` write site, or a new `AccountEvictionReason` case, needs a test for its re-entry behaviour. Any new `awaitReady()` consumer that catches `AccountLoadError` decides how it treats `.evicted` (library no longer current) apart from the load failures, and tests that decision.
@@ -216,6 +218,7 @@ Before any non-trivial change in this area:
 
 | Date | Refreshed by | Notes |
 |------|-------------|-------|
+| 2026-12-09 | Sign-in after sign-out on a deselected library | Section 4: how sign-in names its method on a library under the eviction marker, and why sign-out names it again. |
 | 2026-12-02 | PP-5708 | Line numbers replaced with symbol names and an anchors block. Eviction marker text updated to `.detailsEvicted(.libraryDeselected(uuid:))` and `AccountLoadError.evicted` (PR #1022); `.accountNotFound` is described as the unknown-UUID error. Driver rows moved to `AuthDocumentLoader`, `AccountRegistryLoader` and `AccountCredentialResolver`. The removed Settings accounts list is replaced by `LibrariesSectionViewModel.switchToAccount`. Snapshot reads no longer invalidate caches on each read. |
 | 2026-07-30 | feat/pp-decomp-3a-account-networking | Wave 3 / 3a seam: `AccountsManager.networkExecutor` retyped to `any AccountNetworking` (new `AccountNetworking.swift`; app-side `TPPNetworkExecutor+AccountNetworking.swift` conformance), so `AccountsManager` no longer names `Palace/Network` app-target types. Behaviour unchanged. |
 | 2026-05-28 | PR #1019 (initial baseline) | Derived from the state-machine PoC (PR #961), the Phase 2 migration (PR #967), the warm-path driver (PR #975), the `currentAccount` setter driver (PR #985), the library swap-back redrive (PR #996), and the wiring-suite isolation flag (PR #995). |
@@ -235,6 +238,7 @@ member: AccountRegistryLoader.preloadAccountsFromDiskCacheSync AccountRegistryLo
 member: AccountCredentialResolver.userAccount AccountCredentialResolver.currentUserAccount AccountCredentialResolver.lastKnownCurrentUserAccount AccountCredentialResolver.noAccountPlaceholder
 member: Account.awaitReady Account._setState Account.loadState Account.stateStream AccountStateStore.state AccountStateStore.stateStream AccountStateStore.setState
 member: TPPUserAccount.credentials TPPUserAccount.sharedAccount TPPUserAccount.credentialSnapshot TPPUserAccount.CredentialSnapshot TPPUserAccount.invalidateCredentialCaches
+member: TPPUserAccount.authDefinition TPPSignInBusinessLogic.signInTargetDetails TPPSignInBusinessLogic.selectPreferredAuthIfNeeded TPPSignInBusinessLogic.selectedAuthentication TPPSignInBusinessLogic.logIn
 member: TPPAgeCheck.verifyCurrentAccountAgeRequirement LibrariesSectionViewModel.switchToAccount ProductionLibrariesSectionEnvironment.switchToAccount Account.fetchProfileDocument AccountsManagerAccountScopeAdapter.hasCredentials TriageBotFactory.currentPalaceFields TPPNetworkExecutor.refreshTokenAndResume
 cases: Account.LoadState = notLoaded basicInfoLoaded detailsLoading detailsLoaded detailsFailed detailsEvicted
 cases: AccountLoadError = authDocumentFetchFailed malformedAuthDocument accountNotFound evicted readinessTimedOut
@@ -247,6 +251,8 @@ test: AccountsManagerStateMachineWiringTests.testLoadCatalogs_warmPath_drivesCur
 test: AccountsManagerStateMachineWiringTests.testSingleFlight_secondCallerDuringInflightFetch_doesNotFetchAgain
 test: AccountsManagerStateMachineWiringTests.testWedgedInflightAuthDoc_stale_isReclaimedAndRefired
 test: AccountStateMachineTests.testDetailsEvicted_libraryDeselected_throwsEvictionError_fromAwaitReady
+test: TPPSignInDeselectedLibraryTests.testSignIn_AfterSignOutOnADeselectedLibrarysPage_PostsToThatLibrary
+test: TPPSignInDeselectedLibraryTests.testSignIn_AfterSignOutOnADeselectedTokenFirstLibrary_StartsTheSignIn
 test: AccountReconnectReloadTests.testOfflineLaunch_WhenConnectionReturns_CurrentAccountLoadsDetails
 test: AccountCredentialResolverTests.testCurrentUserAccount_ridesOutNilWindow_returnsLastKnownNotPlaceholder
 test: CredentialSnapshotInvalidationTests.testAccountSwitch_invalidatesNewlyCurrentAccountCredentialCache

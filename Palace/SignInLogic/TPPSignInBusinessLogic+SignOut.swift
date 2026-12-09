@@ -427,6 +427,13 @@ extension TPPSignInBusinessLogic {
             TPPMainThreadRun.asyncIfNeeded { [weak self] in
                 guard let self = self else { return }
                 self.isSignOutInProgress = false
+                // While signed in, the stored auth definition named the method,
+                // so a page opened then named none itself. That definition is
+                // gone now, and a library that is not the selected one has no
+                // loaded details to fall back on. Name the method again so the
+                // next Sign in tap does not stop at the readiness gate. Done
+                // after the cleanup above, which routes on the method in use.
+                self.selectPreferredAuthIfNeeded()
                 self.uiDelegate?.businessLogicDidFinishDeauthorizing(self)
             }
         }
