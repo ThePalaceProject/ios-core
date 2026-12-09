@@ -204,12 +204,17 @@ final class PendingLibraryLogoutLedgerTests: XCTestCase {
     func testStartSending_WhenDeviceComesOnline_SendsKeptLogout() async {
         let connectivity = PassthroughSubject<Bool, Never>()
         ledger.recordIfUnreachable(logoutRequest(), libraryUUID: "lib-a", result: offline())
-        executor.forceTransportError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        // The first send (at launch) finds no connection; later sends reach the library.
+        let attempts = LockIsolated(0)
+        let send: PendingLibraryLogoutLedger.Sender = { _, _ in
+            let attempt = attempts.withValue { $0 += 1; return $0 }
+            let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+            return SendableNetworkResult(result: attempt == 1 ? .failure(offline, nil) : .success(Data(), nil))
+        }
         ledger.startSending(using: send, connectivity: connectivity.eraseToAnyPublisher())
-        let triedAtLaunch = await eventually { !self.executor.executedRequestURLs.isEmpty }
+        let triedAtLaunch = await eventually { attempts.value == 1 }
         XCTAssertTrue(triedAtLaunch, "Precondition: the launch send ran while offline")
-        executor.forceTransportError = nil
-        executor.responseBodies[logoutURL] = "{}"
+        XCTAssertEqual(ledger.records.count, 1, "Precondition: the offline launch send kept the record")
 
         // Repeated because an online event that arrives while the launch send
         // is still finishing is skipped by the one-send-at-a-time guard.
@@ -223,14 +228,16 @@ final class PendingLibraryLogoutLedgerTests: XCTestCase {
 
     func testStartSending_WhenDeviceGoesOffline_SendsNothing() async {
         let connectivity = PassthroughSubject<Bool, Never>()
-        ledger.startSending(using: send, connectivity: connectivity.eraseToAnyPublisher())
         ledger.recordIfUnreachable(logoutRequest(), libraryUUID: "lib-a", result: offline())
-        executor.responseBodies[logoutURL] = "{}"
+        executor.forceTransportError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        ledger.startSending(using: send, connectivity: connectivity.eraseToAnyPublisher())
+        let triedAtLaunch = await eventually { !self.executor.executedRequestURLs.isEmpty }
+        XCTAssertTrue(triedAtLaunch, "Precondition: the launch send ran while offline")
 
         connectivity.send(false)
 
-        let sent = await eventually(timeout: 0.5) { !self.executor.executedRequestURLs.isEmpty }
-        XCTAssertFalse(sent, "Going offline sent the kept logout")
+        let sentAgain = await eventually(timeout: 0.5) { self.executor.executedRequestURLs.count > 1 }
+        XCTAssertFalse(sentAgain, "Going offline sent the kept logout")
         XCTAssertEqual(ledger.records.count, 1)
     }
 }
