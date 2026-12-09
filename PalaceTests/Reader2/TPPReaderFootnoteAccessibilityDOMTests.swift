@@ -933,6 +933,25 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(active, "span||Footnote|e1|true")
   }
 
+  /// Focusing a target that already has focus fires a new focus event, so
+  /// VoiceOver moves back to a reference when the reader focuses it again.
+  func testFocusTarget_ordinaryElementFocusedAgain_firesANewFocusEvent() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+    _ = try await webView.evaluateJavaScript("""
+    window.__focusins = 0;
+    document.addEventListener('focusin', function() { window.__focusins++; }, true);
+    0;
+    """)
+    _ = try await focus(webView, "ref1")
+
+    _ = try await focus(webView, "ref1")
+
+    let events = try await evalInt(webView, "window.__focusins")
+    XCTAssertEqual(events, 2)
+    let active = try await evalInt(webView, "document.activeElement.id === 'ref1' ? 1 : 0")
+    XCTAssertEqual(active, 1)
+  }
+
   /// A note with its own backlink is left as the book wrote it.
   func testFocusTarget_noteWithBacklink_getsNoBackToTextLink() async throws {
     let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")

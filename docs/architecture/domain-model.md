@@ -358,8 +358,9 @@ message offers nothing. Notes with a backlink are unchanged.
 About a second after a jump VoiceOver can move to the back button while the
 page keeps focus on the target. `TPPReaderFootnoteAccessibility.FocusHold`
 focuses the target again, once, if VoiceOver leaves the reader's content
-within two seconds of the jump; focusing a note again replaces its label, so
-VoiceOver sees a focus change.
+within two seconds of the jump (a patron who moves to the top bar in that
+time is brought back once too). Focusing a note again replaces its label, and
+any other target is blurred first, so VoiceOver sees a focus change.
 The VoiceOver rotor is not used: a container's custom rotors cannot be
 reached while VoiceOver is in web content. Each state and event pair is
 pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by

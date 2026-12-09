@@ -242,8 +242,9 @@ enum TPPReaderFootnoteAccessibility {
   /// content. The label is removed when it loses focus, so it stays out of
   /// Readium's first-visible-element and selection text afterwards. A label
   /// left from an earlier arrival is replaced, so focusing the note again is a
-  /// focus change VoiceOver follows. Any other target is focused itself.
-  /// `preventScroll` keeps the position Readium scrolled to.
+  /// focus change VoiceOver follows. Any other target is focused itself, after
+  /// a blur when it already has focus, for the same reason. `preventScroll`
+  /// keeps the position Readium scrolled to.
   ///
   /// With a `returnHREF`, a note that has no backlink of its own gets a
   /// "Back to text" link as its last child, addressed to `returnHREF`, so a
@@ -301,6 +302,7 @@ enum TPPReaderFootnoteAccessibility {
       }
       var natively = (el.localName === 'a' && el.hasAttribute('href'));
       if (!natively && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      if (document.activeElement === el) el.blur();
       el.focus({ preventScroll: true });
       return kind;
     })()
@@ -359,7 +361,8 @@ enum TPPReaderFootnoteAccessibility {
   /// can move to the first element on screen (the back button) while the page
   /// keeps focus on the note; the page did not change at that moment. If
   /// VoiceOver leaves the reader's content within `window`, the reader
-  /// focuses the target again, once, without announcing again.
+  /// focuses the target again, once, without announcing again. A patron who
+  /// moves to the top bar within that window is brought back once as well.
   struct FocusHold: Equatable {
     static let window: TimeInterval = 2
 
