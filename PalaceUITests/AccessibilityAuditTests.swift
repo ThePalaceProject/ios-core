@@ -9,6 +9,7 @@
 //  See docs/Testing/accessibility-audit-coverage.md.
 //
 
+import UIKit
 import XCTest
 
 /// The screen walks shared by both text sizes. Not run itself.
@@ -69,6 +70,7 @@ class AccessibilityAuditTestCase: JourneyTestCase {
                               "the catalog does not list the book")
             tapWhenHittable(row.staticTexts[FixtureLibrary.bookTitle], "the catalog row's title takes no taps")
         }
+        step("Wait for the header to take the cover's color") { waitForCoverColoredHeader() }
         audit(screen: "book_detail", anchor: app.staticTexts[AccessibilityID.BookDetail.title])
     }
 
@@ -105,6 +107,27 @@ class AccessibilityAuditTestCase: JourneyTestCase {
     }
 
     // MARK: - Helpers
+
+    /// The book detail header is neutral gray until the cover's color is
+    /// computed, then animates to that color; the Back button's contrast is
+    /// measured against whichever is on screen. Waits until a header pixel is
+    /// colored and the same in two screenshots taken apart, so the audit sees
+    /// the header a patron sees. The fixture cover is red, so its header color
+    /// is never neutral.
+    private func waitForCoverColoredHeader() {
+        let deadline = Date().addingTimeInterval(Self.defaultTimeout)
+        var previous: HeaderSample?
+        var current = HeaderSample(app.screenshot().image)
+        while !(current?.isColored == true && current == previous) {
+            guard Date() < deadline else {
+                XCTFail("the book detail header did not take the cover's color (last sample \(String(describing: current)), waited \(Int(Self.defaultTimeout))s)")
+                return
+            }
+            _ = XCTWaiter().wait(for: [XCTestExpectation(description: "header color settles")], timeout: 0.5)
+            previous = current
+            current = HeaderSample(app.screenshot().image)
+        }
+    }
 
     private func launchFixture() {
         launch(scenario: FixtureLibrary.scenario, resetState: true, arguments: Self.sizeArguments)
@@ -245,4 +268,43 @@ private extension XCUIElement {
     func tapIfHittable() {
         if exists && isHittable { tap() }
     }
+}
+
+/// One pixel of the book detail header, left of the cover and below the
+/// navigation bar, read from a screenshot.
+struct HeaderSample: Equatable, CustomStringConvertible {
+    /// Relative position of the pixel: clear of the Back button and the cover
+    /// at both audited text sizes.
+    static let point = CGPoint(x: 0.04, y: 0.30)
+    /// Channel spread, out of 255, above which the pixel is not neutral gray.
+    static let colorSpread = 24
+
+    let red: Int
+    let green: Int
+    let blue: Int
+
+    init?(_ image: UIImage) {
+        guard let cgImage = image.cgImage else { return nil }
+        let x = Int(CGFloat(cgImage.width) * Self.point.x)
+        let y = Int(CGFloat(cgImage.height) * Self.point.y)
+        guard let pixel = cgImage.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return nil }
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let drawn = rgba.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                          bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        guard drawn else { return nil }
+        red = Int(rgba[0])
+        green = Int(rgba[1])
+        blue = Int(rgba[2])
+    }
+
+    var isColored: Bool {
+        max(red, green, blue) - min(red, green, blue) > Self.colorSpread
+    }
+
+    var description: String { "rgb(\(red), \(green), \(blue))" }
 }
