@@ -15,6 +15,7 @@ shipped in PR #1508 and must NOT fire on the line that replaced it.
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import textwrap
 from pathlib import Path
@@ -246,6 +247,40 @@ def test_the_presence_only_token_report_is_not_flagged():
 ])
 def test_push_tokens_reaching_a_sink_are_flagged(line):
     assert len(obe.scan_text(line + "\n", "X.swift")) == 1
+
+
+def test_a_decoded_body_via_string_decoding_is_flagged():
+    src = 'TPPErrorLogger.logError(error, summary: "x", metadata: ["body": String(decoding: requestBody, as: UTF8.self)])\n'
+    assert len(obe.scan_text(src, "X.swift")) == 1
+
+
+def test_an_unredacted_identifier_query_is_flagged():
+    src = 'let url = URL(string: "\\(base)?patron_id=\\(patronID)")\n'
+    findings = obe.scan_text(src, "X.swift")
+    assert [f.kind for f in findings] == ["identifier"]
+
+
+def test_the_redacted_device_token_query_is_not_flagged():
+    src = 'let url = URL(string: "\\(endpointUrl.absoluteString)?device_token=\\(token)")\n'
+    assert obe.scan_text(src, "X.swift") == []
+
+
+def test_redacted_query_names_match_the_swift_set():
+    swift = (SCRIPT.parents[1] / "Palace/Logging/URLRequest+Logging.swift").read_text()
+    match = re.search(r"redactedQueryItemNames: Set<String> = \[([^\]]*)\]", swift)
+    assert match, "URLRequest.redactedQueryItemNames not found"
+    names = set(re.findall(r'"([^"]+)"', match.group(1)))
+    assert names == set(obe.REDACTED_QUERY_NAMES)
+
+
+def test_a_sink_named_only_in_a_comment_is_not_egress_context():
+    src = textwrap.dedent('''
+        /// Debug level, because Log forwards other levels to Crashlytics.
+        func f() {
+            Log.debug(#file, "[MARK] \\(fcmToken)")
+        }
+    ''')
+    assert obe.scan_text(src, "X.swift") == []
 
 
 def test_the_tree_is_clean_today():

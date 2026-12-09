@@ -889,8 +889,8 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
     /// `Log` forwards every other level to Crashlytics on release devices and
     /// the token identifies the device.
     public func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
-        if let token = fcmToken {
-            Log.debug(#file, "[FCM_TOKEN_REGISTERED] \(token)")
+        if let fcmToken {
+            Log.debug(#file, "[FCM_TOKEN_REGISTERED] \(fcmToken)")
         }
         updateToken()
     }

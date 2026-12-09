@@ -114,6 +114,26 @@ final class URLRequestExtensionsTests: XCTestCase {
                       "Accept header value must be visible in the loggable string")
     }
 
+    /// The push-token exists check sends the FCM token as a query value; the
+    /// loggable form, which reaches error reports, must not carry it.
+    func testLoggableString_RedactsDeviceTokenQueryValue() {
+        let url = URL(string: "https://cm.example.org/patrons/me/devices?device_token=fcm-secret-123&kind=ios")!
+        let request = URLRequest(url: url)
+
+        let logged = request.loggableString
+
+        XCTAssertFalse(logged.contains("fcm-secret-123"))
+        XCTAssertTrue(logged.contains("device_token=REDACTED"))
+        XCTAssertTrue(logged.contains("kind=ios"), "other query values stay for diagnosis")
+        XCTAssertEqual(request.url, url, "the request sent to the server keeps the real token")
+    }
+
+    func testLoggableString_URLWithoutQuery_IsUnchanged() {
+        let request = URLRequest(url: testURL)
+
+        XCTAssertTrue(request.loggableString.contains("https://example.com/api\n"))
+    }
+
     // MARK: - isTokenAuthorized Tests
 
     func testIsTokenAuthorized_WithBearerToken_ReturnsTrue() {
