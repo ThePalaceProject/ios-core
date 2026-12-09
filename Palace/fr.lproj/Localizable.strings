@@ -281,7 +281,7 @@
 "CarPlay.Error.authMessage" = "Connectez-vous à votre bibliothèque dans l'app";
 
 /* CarPlay error when authentication is required */
-"CarPlay.Error.authRequired" = "Identification requise";
+"CarPlay.Error.authRequired" = "Connexion requise";
 
 /* CarPlay error message when audiobook needs to be downloaded */
 "CarPlay.Error.downloadRequired" = "Téléchargez d'abord ce livre audio dans l'app";
@@ -1199,7 +1199,7 @@
 
 "Sign up for a library card" = "Demander une carte de bibliothèque";
 
-"Signing In" = "Connexion";
+"Signing In" = "Connexion...";
 
 "Signing out" = "Déconnexion...";
 
