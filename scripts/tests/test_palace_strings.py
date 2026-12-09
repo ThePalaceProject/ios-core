@@ -1287,3 +1287,22 @@ def test_prefers_nothing_over_an_ambiguous_carry():
     # to differ only in case for this to be the ambiguous shape.
     orphans = {"Try Again": "Erneut versuchen", "TRY AGAIN": "Nochmal"}
     assert ps.canonical_carry(orphans, {"Try again"}) == {}
+
+
+# ------------------------------------------------- shipped sign-in vocabulary
+
+# The sign-in and sign-out buttons use the termbase verbs. German "Eintragen"
+# reads as "register", so a patron can take the sign-in button for sign-up.
+SIGN_IN_TERMS = {
+    "de": {"Sign in": "Anmelden", "Sign In": "Anmelden", "Sign out": "Abmelden"},
+    "fr": {"Sign in": "Se connecter", "Sign In": "Se connecter", "Sign out": "Se déconnecter"},
+    "es": {"Sign in": "Iniciar sesión", "Sign In": "Iniciar sesión", "Sign out": "Cerrar sesión"},
+    "it": {"Sign in": "Accedi", "Sign In": "Accedi", "Sign out": "Esci"},
+}
+
+
+@pytest.mark.parametrize("lang", sorted(SIGN_IN_TERMS))
+def test_shipped_sign_in_and_sign_out_labels_use_termbase_verbs(lang):
+    table = SCRIPT.parents[1] / "Palace" / f"{lang}.lproj" / "Localizable.strings"
+    values = ps.parse_strings(table.read_text(encoding="utf-8"))
+    assert {k: values.get(k) for k in SIGN_IN_TERMS[lang]} == SIGN_IN_TERMS[lang]

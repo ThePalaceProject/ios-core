@@ -1187,21 +1187,21 @@
 "Side Loading" = "Import local";
 
 /* Sign-in web view screen title */
-"Sign In" = "S'identifier";
+"Sign In" = "Se connecter";
 
 /* Title for sign in error alert */
 "Sign In Error" = "Erreur de connexion";
 
-"Sign in" = "S'identifier";
+"Sign in" = "Se connecter";
 
 /* Title for sign out action */
-"Sign out" = "Déconnexion";
+"Sign out" = "Se déconnecter";
 
 "Sign up for a library card" = "Demander une carte de bibliothèque";
 
 "Signing In" = "Connexion";
 
-"Signing out" = "Déconnecter";
+"Signing out" = "Déconnexion...";
 
 "Skip & file a ticket" = "Ignorer et envoyer une demande";
 

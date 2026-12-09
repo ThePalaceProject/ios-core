@@ -1187,12 +1187,12 @@
 "Side Loading" = "Lokaler Import";
 
 /* Sign-in web view screen title */
-"Sign In" = "Eintragen";
+"Sign In" = "Anmelden";
 
 /* Title for sign in error alert */
 "Sign In Error" = "Anmeldefehler";
 
-"Sign in" = "Eintragen";
+"Sign in" = "Anmelden";
 
 /* Title for sign out action */
 "Sign out" = "Abmelden";
@@ -1201,7 +1201,7 @@
 
 "Signing In" = "Anmeldung";
 
-"Signing out" = "Austragen...";
+"Signing out" = "Abmeldung...";
 
 "Skip & file a ticket" = "Überspringen & Anfrage senden";
 
@@ -1505,10 +1505,10 @@
 "We're sorry to hear that. Would you like to share feedback?" = "Das tut uns leid. Möchten Sie uns eine Rückmeldung geben?";
 
 /* Message describing the fact that new patron sign up is not supported by the current selected library */
-"We're sorry. Currently we do not support signups for new patrons via the app." = "Es tut uns leid. Derzeit unterstützen wir keine Anmeldungen für neue Patrons über die App.";
+"We're sorry. Currently we do not support signups for new patrons via the app." = "Es tut uns leid. Derzeit können sich neue Nutzer nicht über die App registrieren.";
 
 /* Message for error loading the web-based card creator */
-"We're sorry. Our sign up system is currently down. Please try again later." = "Es tut uns leid. Unser Anmeldesystem ist derzeit nicht verfügbar. Bitte versuchen Sie es später erneut.";
+"We're sorry. Our sign up system is currently down. Please try again later." = "Es tut uns leid. Unser Registrierungssystem ist derzeit nicht verfügbar. Bitte versuchen Sie es später erneut.";
 
 /* Format label for streaming-media (text/html) titles. */
 "Web Article" = "Webartikel";
@@ -1578,7 +1578,7 @@
 "Your Loan Has Expired" = "Ihre Ausleihe ist abgelaufen";
 
 /* Message to prompt user to re-authenticate */
-"Your authentication details have expired. Please sign in again." = "Ihre Authentifizierungsdaten sind abgelaufen. Bitte neu eintragen.";
+"Your authentication details have expired. Please sign in again." = "Ihre Authentifizierungsdaten sind abgelaufen. Bitte melden Sie sich erneut an.";
 
 /* Warning message offering the user the choice of interrupting book registry syncing to log out immediately, or waiting until that finishes. */
 "Your bookmarks and reading positions are in the process of being saved to the server. Would you like to stop that and continue logging out?" = "Ihre Lesezeichen und Lesepositionen werden gerade auf dem Server gespeichert. Möchten Sie das beenden und sich weiter abmelden?";
