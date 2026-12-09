@@ -16,6 +16,8 @@ final class BookCellModelSignInGateTests: XCTestCase {
     private var mockRegistry: TPPBookRegistryMock!
     private var mockImageCache: MockImageCache!
     private var mockReachability: MockReachability!
+    /// One container per test: each `makeTestAppContainer()` builds an `AccountsManager` that outlives it.
+    private var container: AppContainer!
 
     /// Records the sign-in sheet's use and holds its completion until the test closes the sheet.
     private final class SheetSpy {
@@ -49,9 +51,11 @@ final class BookCellModelSignInGateTests: XCTestCase {
         mockRegistry = TPPBookRegistryMock()
         mockImageCache = MockImageCache()
         mockReachability = MockReachability(initiallyConnected: true)
+        container = makeTestAppContainer()
     }
 
     override func tearDown() {
+        container = nil
         mockReachability = nil
         mockImageCache = nil
         mockRegistry = nil
@@ -65,10 +69,10 @@ final class BookCellModelSignInGateTests: XCTestCase {
             book: book,
             imageCache: mockImageCache,
             bookRegistry: mockRegistry,
-            downloadCenter: AppContainer.production().downloadCenter,
-            accountsManager: AppContainer.production().accountsManager,
-            samplePreviewManager: AppContainer.production().samplePreviewManager,
-            readerService: AppContainer.production().readerService,
+            downloadCenter: container.downloadCenter,
+            accountsManager: container.accountsManager,
+            samplePreviewManager: container.samplePreviewManager,
+            readerService: container.readerService,
             reachability: mockReachability,
             bookOpenDependencies: .testDouble()
         )
