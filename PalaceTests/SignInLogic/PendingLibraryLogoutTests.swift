@@ -402,7 +402,6 @@ final class PendingLibraryLogoutSignOutTests: XCTestCase {
 
 /// The app's sender goes through the real executor: the kept bearer reaches
 /// the library unchanged, and a 401 is an answer, not a sign-in prompt.
-@MainActor
 final class PendingLibraryLogoutSenderTests: XCTestCase {
 
     private var executor: TPPNetworkExecutor!
