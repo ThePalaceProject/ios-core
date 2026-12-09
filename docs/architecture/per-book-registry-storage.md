@@ -1,3 +1,9 @@
+---
+purpose: How the shelf is kept as one file per book next to registry.json, behind the per_book_registry_storage_enabled Remote Config flag.
+read_when: You change shelf load or save, the per-book files, or the rollout of the per-book storage flag.
+related: [domain-model.md]
+---
+
 # Per-book registry storage
 
 PP-5507. Status: storage layer and migration, behind the Remote Config flag
@@ -59,7 +65,11 @@ state and position together is one atomic write for that book.
 
 ## When the per-book files are used
 
-The flag is read at each library load, so a change applies from the next load.
+The registry reads the flag at each library load (launch, library switch). It
+gets the Remote Config value last activated on the device; with no value on the
+server it is off. The launch fetch can activate a new value after that launch's
+first load, so a Remote Config change can apply only from the next load, which
+is usually the next launch.
 
 With it on, load decides on the disk queue:
 
@@ -168,3 +178,9 @@ always in `registry.json`.
 - Retiring `registry.json`, planned two releases after the flag is on by default.
 
 <!-- audit-verified -->
+
+<!-- anchors
+type: PerBookRegistryFiles PerBookRegistrySession RegistryExternalDependencies
+member: RegistryExternalDependencies.perBookStorageEnabled PalaceFeatureFlag.managerKey
+test: PerBookRegistryStorageTests PerBookStorageRemoteFlagTests
+-->

@@ -110,6 +110,26 @@ def test_a_queued_rerun_supersedes_an_older_red_run():
     assert pw.state(pw.newest(runs)) == "pending"
 
 
+def test_deadline_zero_stops_on_a_red_check_beside_pending_and_absent_ones():
+    """The build's one poll: red beside a running and an absent check stops it."""
+    def script(_i):
+        return {"tooling-integrity": [run("tooling-integrity", None, status="in_progress")],
+                "flake-lint": [run("flake-lint", "failure")]}
+    rc, clock, out = drive(script, deadline=0, interval=20)
+    assert rc == 1
+    assert clock.sleeps == 0, "deadline 0 polls once and never sleeps"
+    assert "red at the deadline: flake-lint" in out
+
+
+def test_deadline_zero_carries_on_when_nothing_is_red_yet():
+    def script(_i):
+        return {"tooling-integrity": [run("tooling-integrity", None, status="in_progress")],
+                "flake-lint": [run("flake-lint", "success")]}
+    rc, clock, _ = drive(script, deadline=0, interval=20)
+    assert rc == 0
+    assert clock.sleeps == 0
+
+
 def test_an_absent_check_at_the_deadline_starts_macos():
     def script(_i):
         d = all_green(0)

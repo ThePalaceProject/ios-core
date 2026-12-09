@@ -171,8 +171,9 @@ def test_the_gate_checks_the_plan_against_the_selection():
 
 @pytest.mark.parametrize("job,cond", [
     # The merge queue runs neither: the pull request's build and shards did.
-    ("build", "needs.preflight.result == 'success' && needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'"),
-    ("test", "needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'"),
+    # The build starts at once; the shards wait for the cheap checks (preflight).
+    ("build", "needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'"),
+    ("test", "needs.preflight.result == 'success' && needs.changes.outputs.run == 'true' && github.event_name != 'merge_group'"),
 ])
 def test_build_and_test_run_only_when_the_changes_require_it(job, cond):
     assert JOBS[job]["if"] == cond
