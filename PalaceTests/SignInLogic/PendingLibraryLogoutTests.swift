@@ -273,7 +273,9 @@ final class PendingLibraryLogoutLedgerTests: XCTestCase {
         ledger.recordIfUnreachable(logoutRequest(), libraryUUID: "lib-a", result: offline())
         executor.forceTransportError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
         ledger.startSending(using: send, connectivity: connectivity.eraseToAnyPublisher())
-        let triedAtLaunch = await eventually { !self.executor.executedRequestURLs.isEmpty }
+        // Wait for the launch send's answer to be counted, not only sent, so
+        // the event below rarely meets the one-send-at-a-time guard.
+        let triedAtLaunch = await eventually { self.ledger.records.first?.failedSends == 1 }
         XCTAssertTrue(triedAtLaunch, "Precondition: the launch send ran while offline")
 
         connectivity.send(false)
