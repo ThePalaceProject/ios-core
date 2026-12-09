@@ -648,6 +648,7 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
 
   private let t0 = Date(timeIntervalSinceReferenceDate: 1_000)
   private let noteRequest = FA.FocusRequest(elementID: "en2", returnHREF: "#ref2", announcesReturn: false)
+  private let noteRepeat = FA.FocusRequest(elementID: "en2", returnHREF: "#ref2", announcesReturn: false, isRepeat: true)
 
   private func heldHold() -> FA.FocusHold {
     var hold = FA.FocusHold()
@@ -661,7 +662,7 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
 
     let again = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(0.9))
 
-    XCTAssertEqual(again, noteRequest)
+    XCTAssertEqual(again, noteRepeat)
   }
 
   /// The return is announced once, so focusing the reference again does not repeat it.
@@ -671,7 +672,7 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
 
     let again = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(0.5))
 
-    XCTAssertEqual(again, FA.FocusRequest(elementID: "ref1", returnHREF: nil, announcesReturn: false))
+    XCTAssertEqual(again, FA.FocusRequest(elementID: "ref1", returnHREF: nil, announcesReturn: false, isRepeat: true))
   }
 
   func testFocusHold_focusLeavesTheContentTwice_focusesAgainOnlyOnce() {
@@ -692,7 +693,7 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     let later = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(0.9))
 
     XCTAssertNil(inside)
-    XCTAssertEqual(later, noteRequest)
+    XCTAssertEqual(later, noteRepeat)
   }
 
   /// A patron who moves to the top bar after the window keeps that focus.
@@ -711,7 +712,7 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
 
     let atEnd = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(FA.FocusHold.window))
 
-    XCTAssertEqual(atEnd, noteRequest)
+    XCTAssertEqual(atEnd, noteRepeat)
   }
 
   func testFocusHold_withoutAFocusedJump_doesNothing() {
@@ -747,6 +748,7 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     reader.voiceOverFocusMoved(insideReaderContent: false)
 
     XCTAssertEqual(requests.map(\.elementID), ["ft2f", "ft2f"])
+    XCTAssertEqual(requests.map(\.isRepeat), [false, true])
   }
 
   func testReader_voiceOverMovesInsideThePageAfterAFocusedJump_focusesNothingMore() throws {

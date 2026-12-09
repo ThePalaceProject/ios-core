@@ -59,7 +59,8 @@ class TPPEPUBViewController: TPPBaseReaderViewController {
             let result = await self.epubNavigator.evaluateJavaScript(
                 TPPReaderFootnoteAccessibility.focusTargetJavaScript(
                     elementID: request.elementID,
-                    returnHREF: request.returnHREF
+                    returnHREF: request.returnHREF,
+                    isRepeat: request.isRepeat
                 )
             )
             let kind = (try? result.get()) as? String

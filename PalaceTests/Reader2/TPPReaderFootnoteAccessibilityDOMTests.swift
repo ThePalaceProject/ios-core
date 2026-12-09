@@ -933,8 +933,8 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     XCTAssertEqual(active, "span||Footnote|e1|true")
   }
 
-  /// Focusing a target that already has focus fires a new focus event, so
-  /// VoiceOver moves back to a reference when the reader focuses it again.
+  /// A repeat focus on a target that already has focus fires a new focus
+  /// event, so VoiceOver moves back to a reference when the reader focuses it again.
   func testFocusTarget_ordinaryElementFocusedAgain_firesANewFocusEvent() async throws {
     let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
     _ = try await webView.evaluateJavaScript("""
@@ -944,12 +944,28 @@ final class TPPReaderFootnoteAccessibilityDOMTests: XCTestCase {
     """)
     _ = try await focus(webView, "ref1")
 
-    _ = try await focus(webView, "ref1")
+    _ = try await webView.evaluateJavaScript(FA.focusTargetJavaScript(elementID: "ref1", isRepeat: true))
 
     let events = try await evalInt(webView, "window.__focusins")
     XCTAssertEqual(events, 2)
     let active = try await evalInt(webView, "document.activeElement.id === 'ref1' ? 1 : 0")
     XCTAssertEqual(active, 1)
+  }
+
+  /// A first arrival on a target that already has focus does not blur it.
+  func testFocusTarget_firstArrivalOnAFocusedTarget_doesNotBlurIt() async throws {
+    let (webView, _) = try await loadAndAnnotate(mimeType: "application/xhtml+xml")
+    _ = try await focus(webView, "ref1")
+    _ = try await webView.evaluateJavaScript("""
+    window.__blurs = 0;
+    document.getElementById('ref1').addEventListener('blur', function() { window.__blurs++; });
+    0;
+    """)
+
+    _ = try await focus(webView, "ref1")
+
+    let blurs = try await evalInt(webView, "window.__blurs")
+    XCTAssertEqual(blurs, 0)
   }
 
   /// A note with its own backlink is left as the book wrote it.

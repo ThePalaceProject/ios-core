@@ -360,7 +360,8 @@ page keeps focus on the target. `TPPReaderFootnoteAccessibility.FocusHold`
 focuses the target again, once, if VoiceOver leaves the reader's content
 within two seconds of the jump (a patron who moves to the top bar in that
 time is brought back once too). Focusing a note again replaces its label, and
-any other target is blurred first, so VoiceOver sees a focus change.
+on that repeat any other target is blurred first, so VoiceOver sees a focus
+change.
 The VoiceOver rotor is not used: a container's custom rotors cannot be
 reached while VoiceOver is in web content. Each state and event pair is
 pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by
