@@ -135,9 +135,10 @@ final class PendingLibraryLogoutLedger: @unchecked Sendable {
     }
 
     /// Sends the recorded logouts now and each time the device comes online.
-    func startSending(using send: @escaping Sender) {
+    func startSending(using send: @escaping Sender,
+                      connectivity: AnyPublisher<Bool, Never> = Reachability.connectivityChanges) {
         Task { await sendPending(using: send) }
-        let subscription = Reachability.connectivityChanges
+        let subscription = connectivity
             .filter { $0 }
             .sink { [weak self] _ in
                 guard let self else { return }

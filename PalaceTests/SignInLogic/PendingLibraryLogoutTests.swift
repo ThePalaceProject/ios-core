@@ -6,6 +6,7 @@
 //  sent again later, so the library session does not stay active.
 //
 
+import Combine
 import XCTest
 import PalaceCatalog
 @testable import Palace
@@ -176,6 +177,61 @@ final class PendingLibraryLogoutLedgerTests: XCTestCase {
         _ = await (first, second)
 
         XCTAssertEqual(executor.executedRequestURLs, [logoutURL])
+    }
+
+    // MARK: - Start sending
+
+    private func eventually(timeout: TimeInterval = 5, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return condition()
+    }
+
+    func testStartSending_SendsKeptLogoutAtLaunch() async {
+        ledger.recordIfUnreachable(logoutRequest(), libraryUUID: "lib-a", result: offline())
+        executor.responseBodies[logoutURL] = "{}"
+
+        ledger.startSending(using: send, connectivity: Empty().eraseToAnyPublisher())
+
+        let sent = await eventually { self.ledger.records.isEmpty }
+        XCTAssertTrue(sent, "The kept logout was not sent at launch")
+        XCTAssertEqual(executor.executedRequestURLs, [logoutURL])
+    }
+
+    func testStartSending_WhenDeviceComesOnline_SendsKeptLogout() async {
+        let connectivity = PassthroughSubject<Bool, Never>()
+        ledger.recordIfUnreachable(logoutRequest(), libraryUUID: "lib-a", result: offline())
+        executor.forceTransportError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        ledger.startSending(using: send, connectivity: connectivity.eraseToAnyPublisher())
+        let triedAtLaunch = await eventually { !self.executor.executedRequestURLs.isEmpty }
+        XCTAssertTrue(triedAtLaunch, "Precondition: the launch send ran while offline")
+        executor.forceTransportError = nil
+        executor.responseBodies[logoutURL] = "{}"
+
+        // Repeated because an online event that arrives while the launch send
+        // is still finishing is skipped by the one-send-at-a-time guard.
+        let sent = await eventually {
+            connectivity.send(true)
+            return self.ledger.records.isEmpty
+        }
+
+        XCTAssertTrue(sent, "The kept logout was not sent when the device came online")
+    }
+
+    func testStartSending_WhenDeviceGoesOffline_SendsNothing() async {
+        let connectivity = PassthroughSubject<Bool, Never>()
+        ledger.startSending(using: send, connectivity: connectivity.eraseToAnyPublisher())
+        ledger.recordIfUnreachable(logoutRequest(), libraryUUID: "lib-a", result: offline())
+        executor.responseBodies[logoutURL] = "{}"
+
+        connectivity.send(false)
+
+        let sent = await eventually(timeout: 0.5) { !self.executor.executedRequestURLs.isEmpty }
+        XCTAssertFalse(sent, "Going offline sent the kept logout")
+        XCTAssertEqual(ledger.records.count, 1)
     }
 }
 
