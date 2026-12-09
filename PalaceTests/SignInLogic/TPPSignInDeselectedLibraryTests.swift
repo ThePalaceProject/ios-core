@@ -398,13 +398,16 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
              "authentication": [
                {"type": "http://opds-spec.org/auth/basic", "description": "SSO",
                 "labels": {"login": "Barcode", "password": "PIN"}},
+               {"type": "http://palaceproject.io/authtype/OpenIDConnect", "description": "Staff",
+                "links": [{"rel": "authenticate", "href": "https://cm.example.com/LIB/oidc/staff/authenticate"},
+                          {"rel": "logout", "href": "https://cm.example.com/LIB/oidc/staff/logout"}]},
                {"type": "http://palaceproject.io/authtype/OpenIDConnect", "description": "SSO",
                 "links": [{"rel": "authenticate", "href": "https://cm.example.com/LIB/oidc/authenticate"},
                           {"rel": "logout", "href": "\(logout)"}]}]}
             """
         }
-        // The basic method shares the OIDC method's description, so only a
-        // match on type and description together finds the OIDC method.
+        // A basic method shares the stored method's description and another
+        // OIDC method shares its type, so only a match on both finds it.
         let stored = try XCTUnwrap(OPDS2AuthenticationDocument
             .fromData(Data(document(logout: "https://cm.example.com/LIB/oidc/old-logout").utf8))
             .authentication?.last)
@@ -426,6 +429,46 @@ final class TPPSignInDeselectedLibraryTests: XCTestCase {
                       "Sign-out must use the logout URL in the library's current document.")
         XCTAssertFalse(urls.contains("https://cm.example.com/LIB/oidc/old-logout"),
                        "Sign-out must not use the logout URL stored at sign-in when the document names another.")
+        XCTAssertFalse(urls.contains("https://cm.example.com/LIB/oidc/staff/logout"),
+                       "Sign-out must not log out of another method of the same type.")
+    }
+
+    /// A SAML method stored without a logout link can gain one in the current
+    /// document. The logout needs the patron's token, so it must be captured
+    /// for the method actually used.
+    func testSignOut_WhenTheDocumentAddsASAMLLogout_SendsItWithTheToken() async throws {
+        func document(withLogout: Bool) -> String {
+            let logout = withLogout
+                ? #",{"rel": "logout", "href": "https://cm.example.com/LIB/saml/logout?provider=SAML"}"#
+                : ""
+            return """
+            {"id": "saml-library", "title": "SAML Library",
+             "links": [{"href": "https://cm.example.com/LIB/patrons/me/", "type": "vnd.librarysimplified/user-profile+json",
+                        "rel": "http://librarysimplified.org/terms/rel/user-profile"}],
+             "authentication": [{"type": "http://librarysimplified.org/authtype/SAML-2.0", "description": "SSO",
+               "links": [{"rel": "authenticate", "href": "https://cm.example.com/LIB/saml_authenticate?provider=SAML"}\(logout)]}]}
+            """
+        }
+        let stored = try XCTUnwrap(OPDS2AuthenticationDocument
+            .fromData(Data(document(withLogout: false).utf8)).authentication?.first)
+        let uiDelegate = TPPSignInOutBusinessLogicUIDelegateMock()
+        let executor = TPPRequestExecutorMock()
+        let requests = LockIsolated<[URLRequest]>([])
+        executor.onExecuteRequest = { request in requests.withValue { $0.append(request) } }
+        let logic = try businessLogic(documentData: Data(document(withLogout: true).utf8),
+                                      named: "saml-current", uiDelegate: uiDelegate, networkExecutor: executor)
+        let user = try XCTUnwrap(logic.userAccount as? TPPUserAccountMock)
+        user.authDefinition = AccountDetails.Authentication(auth: stored)
+        user.setAuthToken("idp-token", barcode: nil, pin: nil, expirationDate: Date().addingTimeInterval(3600))
+
+        let finished = expectation(description: "sign-out finished")
+        uiDelegate.didFinishDeauthorizingHandler = { finished.fulfill() }
+        await logic.performLogOut()
+        await fulfillment(of: [finished], timeout: 5)
+
+        let logout = requests.value.first { $0.url?.absoluteString.hasPrefix("https://cm.example.com/LIB/saml/logout") == true }
+        XCTAssertEqual(logout?.value(forHTTPHeaderField: "Authorization"), "Bearer idp-token",
+                       "The SAML logout the document now names must go out with the patron's token.")
     }
 
     /// Whatever the patron already chose wins over the preference.
