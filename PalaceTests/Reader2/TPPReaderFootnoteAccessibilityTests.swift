@@ -643,4 +643,196 @@ final class TPPReaderFootnoteAccessibilityTests: XCTestCase {
     var state = reader.noteReturn
     XCTAssertNil(state.jumpLanded().returnHREF)
   }
+
+  // MARK: - FocusHold
+
+  private let t0 = Date(timeIntervalSinceReferenceDate: 1_000)
+  private let noteRequest = FA.FocusRequest(elementID: "en2", returnHREF: "#ref2", announcesReturn: false)
+  private let noteRepeat = FA.FocusRequest(elementID: "en2", returnHREF: "#ref2", announcesReturn: false, isRepeat: true)
+
+  private func heldHold() -> FA.FocusHold {
+    var hold = FA.FocusHold()
+    hold.jumpFocused(noteRequest, at: t0)
+    return hold
+  }
+
+  /// VoiceOver leaving the page soon after the jump focuses the target again.
+  func testFocusHold_focusLeavesTheContentWithinTheWindow_focusesTheTargetAgain() {
+    var hold = heldHold()
+
+    let again = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(0.9))
+
+    XCTAssertEqual(again, noteRepeat)
+  }
+
+  /// The return is announced once, so focusing the reference again does not repeat it.
+  func testFocusHold_returnRequest_focusesAgainWithoutAnnouncing() {
+    var hold = FA.FocusHold()
+    hold.jumpFocused(FA.FocusRequest(elementID: "ref1", returnHREF: nil, announcesReturn: true), at: t0)
+
+    let again = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(0.5))
+
+    XCTAssertEqual(again, FA.FocusRequest(elementID: "ref1", returnHREF: nil, announcesReturn: false, isRepeat: true))
+  }
+
+  func testFocusHold_focusLeavesTheContentTwice_focusesAgainOnlyOnce() {
+    var hold = heldHold()
+    _ = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(0.9))
+
+    let second = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(1.2))
+
+    XCTAssertNil(second)
+  }
+
+  /// Focus arriving on the note, or a swipe inside the page, is left alone
+  /// and does not end the hold.
+  func testFocusHold_focusInsideTheContent_isLeftAloneAndKeepsTheHold() {
+    var hold = heldHold()
+
+    let inside = hold.focusMoved(insideContent: true, at: t0.addingTimeInterval(0.1))
+    let later = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(0.9))
+
+    XCTAssertNil(inside)
+    XCTAssertEqual(later, noteRepeat)
+  }
+
+  /// A patron who moves to the top bar after the window keeps that focus.
+  func testFocusHold_focusLeavesTheContentAfterTheWindow_isLeftAlone() {
+    var hold = heldHold()
+
+    let late = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(FA.FocusHold.window + 0.1))
+    let afterThat = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(0.5))
+
+    XCTAssertNil(late)
+    XCTAssertNil(afterThat, "a hold past its window must end")
+  }
+
+  func testFocusHold_focusLeavesTheContentAtTheEndOfTheWindow_focusesAgain() {
+    var hold = heldHold()
+
+    let atEnd = hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(FA.FocusHold.window))
+
+    XCTAssertEqual(atEnd, noteRepeat)
+  }
+
+  func testFocusHold_withoutAFocusedJump_doesNothing() {
+    var hold = FA.FocusHold()
+
+    XCTAssertNil(hold.focusMoved(insideContent: false, at: t0))
+  }
+
+  /// Following another link ends the hold for the earlier target.
+  func testFocusHold_anotherLinkFollowed_endsTheHold() {
+    var hold = heldHold()
+
+    hold.linkActivated()
+
+    XCTAssertNil(hold.focusMoved(insideContent: false, at: t0.addingTimeInterval(0.5)))
+  }
+
+  // MARK: - Reader: focus held after a followed link
+
+  /// After a followed link lands, VoiceOver moving to the top bar sends
+  /// focus back to the target once.
+  func testReader_voiceOverLeavesThePageAfterAFocusedJump_focusesTheTargetAgain() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    var now = t0
+    reader.currentDate = { now }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+    _ = follow(reader, "chapter1.xhtml#ft2f")
+    jump(reader, toFragment: "ft2f")
+    now = t0.addingTimeInterval(0.9)
+
+    reader.voiceOverFocusMoved(insideReaderContent: false)
+
+    XCTAssertEqual(requests.map(\.elementID), ["ft2f", "ft2f"])
+    XCTAssertEqual(requests.map(\.isRepeat), [false, true])
+  }
+
+  func testReader_voiceOverMovesInsideThePageAfterAFocusedJump_focusesNothingMore() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    reader.currentDate = { self.t0 }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+    _ = follow(reader, "chapter1.xhtml#ft2f")
+    jump(reader, toFragment: "ft2f")
+
+    reader.voiceOverFocusMoved(insideReaderContent: true)
+
+    XCTAssertEqual(requests.map(\.elementID), ["ft2f"])
+  }
+
+  /// A jump that focused nothing (a table of contents jump) holds nothing.
+  func testReader_voiceOverLeavesThePageAfterAnUnfocusedJump_focusesNothing() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    reader.currentDate = { self.t0 }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+    jump(reader, toFragment: "ft2f")
+
+    reader.voiceOverFocusMoved(insideReaderContent: false)
+
+    XCTAssertEqual(requests, [])
+  }
+
+  /// The reader's own views count as its content; the navigation bar does not.
+  func testReader_focusedElementInTheNavigatorView_isInsideTheContent() throws {
+    let reader = try makeReader()
+    reader.loadViewIfNeeded()
+    let inPage = UIView()
+    reader.navigator.view.addSubview(inPage)
+    let page = UIAccessibilityElement(accessibilityContainer: inPage)
+
+    XCTAssertTrue(reader.isInsideReaderContent(inPage))
+    XCTAssertTrue(reader.isInsideReaderContent(page))
+    XCTAssertFalse(reader.isInsideReaderContent(UIButton()))
+    let outside = UIView()
+    XCTAssertFalse(reader.isInsideReaderContent(UIAccessibilityElement(accessibilityContainer: outside)))
+  }
+
+  /// An element with no view to place it never triggers a second focus.
+  func testReader_focusedElementWithNoView_countsAsContent() throws {
+    let reader = try makeReader()
+    reader.loadViewIfNeeded()
+
+    XCTAssertTrue(reader.isInsideReaderContent(NSObject()))
+    XCTAssertTrue(reader.isInsideReaderContent(nil))
+  }
+
+  /// The reader listens for VoiceOver focus changes once its view loads.
+  func testReader_voiceOverFocusNotificationOutsideThePage_focusesTheTargetAgain() throws {
+    let reader = try makeReader()
+    reader.loadViewIfNeeded()
+    reader.isVoiceOverRunningNow = { true }
+    reader.currentDate = { self.t0 }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+    _ = follow(reader, "chapter1.xhtml#ft2f")
+    jump(reader, toFragment: "ft2f")
+
+    NotificationCenter.default.post(name: UIAccessibility.elementFocusedNotification, object: nil,
+                                    userInfo: [UIAccessibility.focusedElementUserInfoKey: UIButton()])
+
+    XCTAssertEqual(requests.map(\.elementID), ["ft2f", "ft2f"])
+  }
+
+  /// Following another link ends the hold on the earlier target.
+  func testReader_anotherLinkFollowedAfterAFocusedJump_dropsTheHold() throws {
+    let reader = try makeReader()
+    reader.isVoiceOverRunningNow = { true }
+    reader.currentDate = { self.t0 }
+    var requests: [FA.FocusRequest] = []
+    reader.focusLinkTarget = { requests.append($0) }
+    _ = follow(reader, "chapter1.xhtml#ft2f")
+    jump(reader, toFragment: "ft2f")
+
+    _ = follow(reader, "chapter2.xhtml")
+    reader.voiceOverFocusMoved(insideReaderContent: false)
+
+    XCTAssertEqual(requests.map(\.elementID), ["ft2f"])
+  }
 }
