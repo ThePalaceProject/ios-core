@@ -31,7 +31,6 @@ protocol RemoteConfigProviding: Sendable {
     func remoteStringValue(forKey key: FirebaseManager.RemoteConfigKey) -> String?
     func isEnhancedLoggingEnabled() -> Bool
     func getDeviceInfo() -> [String: String]
-    func setUserPropertiesForTargeting()
 }
 
 /// Conformance only — every member already exists with these signatures, so
@@ -630,11 +629,6 @@ final class RemoteFeatureFlags: @unchecked Sendable {
     /// Get device info for Firebase targeting.
     func getDeviceInfo() -> [String: String] {
         remoteConfig.getDeviceInfo()
-    }
-
-    /// Set user properties for Firebase targeting.
-    func setUserPropertiesForTargeting() {
-        remoteConfig.setUserPropertiesForTargeting()
     }
 }
 

@@ -106,12 +106,76 @@ CONTEXT_LINES = 6
 
 SUPPRESSION = "no-opaque-egress:"
 
+# ---------------------------------------------------------------- identifiers
+#
+# A second predicate on the same sinks: a person or device identifier sent off
+# the device. Privacy stance (developer decision, 2026-12-08): identifiers stay
+# on the device. Evidence, removed in the same change that added this rule: the
+# Adobe user and device IDs in three breadcrumb lines, the Palace device ID in
+# the launch breadcrumb, the `PalaceDeviceID` and `VendorDeviceID` Crashlytics
+# keys, and every response header (Set-Cookie included) in login-error reports.
+#
+# `Log.info/warn/error/fault/record/log` count as sinks here: on a release
+# device build `Log` forwards each of them to Crashlytics. `Log.debug` does not.
+
+IDENTIFIER_NOUNS = (
+    "userID", "deviceID", "vendorID", "identifierForVendor", "barcode",
+    "authorizationIdentifier",
+)
+
+# `\(userID)`, `\(self.userAccount.deviceID ?? "N/A")`: an interpolation whose
+# leading expression ENDS at an identifier noun. A presence flag named for the
+# value (`hasBarcode`, `looksLikeBarcode`), a comparison (`barcode != nil`) or a
+# member of it (`barcode.count`) is not the value.
+_NOUN = r"(?i:" + "|".join(IDENTIFIER_NOUNS) + r")"
+IDENTIFIER_INTERPOLATION = re.compile(
+    r"\\\(\s*(?:\w+\??\.)*(?!(?:has|is|looksLike)[A-Z])\w*" + _NOUN + r"\b(?!\s*[.(]|\?\.|\s*[!=]=)"
+)
+
+# "device ID: \(newID)": the text names an identifier, then interpolates a bare
+# value (optionally `?? default`). `\(userID == nil ? "missing" : "present")`
+# reports presence and does not match.
+IDENTIFIER_LABEL = re.compile(
+    r"(?i)\b(?:device|user|patron)[ _-]?id\b[^\"\\\\]{0,12}"
+    r"\\\(\s*(?:\w+\??\.)*\w+\s*(?:\?\?[^)]*)?\)"
+)
+
+# Shapes that send an identifier without interpolating it, judged on one line.
+IDENTIFIER_SAME_LINE = re.compile(
+    r"setCustomValue\(\s*(?:\w+\??\.)*\w*" + _NOUN + r"\b"
+    r"|forKey:\s*\"(?:PalaceDeviceID|VendorDeviceID)\""
+    r"|Analytics\.setUser(?:Property|ID)\([^)]*(?:" + _NOUN + r"|device_id)"
+)
+
+# Raw response headers carry Set-Cookie; they count only on a line that also
+# hands them to a sink.
+RAW_HEADERS_TO_SINK = re.compile(
+    r"allHeaderFields.*(?:Log\.\w+\(|Crashlytics|logEvent|metadata[:\[])"
+    r"|(?:Log\.\w+\(|Crashlytics|logEvent|metadata[:\[]).*allHeaderFields"
+)
+
+IDENTIFIER_EGRESS_CONTEXT = re.compile(
+    EGRESS_CONTEXT.pattern
+    + r"|\bLog\.(?:info|warn|error|fault|record|log)\(|\bmetadata\["
+)
+
+IDENTIFIER_SUPPRESSION = "identifier-egress-ok:"
+
 
 class Finding:
-    def __init__(self, path: str, line: int, text: str):
-        self.path, self.line, self.text = path, line, text
+    def __init__(self, path: str, line: int, text: str, kind: str = "blob"):
+        self.path, self.line, self.text, self.kind = path, line, text, kind
 
     def __str__(self) -> str:
+        if self.kind == "identifier":
+            return (
+                f"{self.path}:{self.line}\n"
+                f"    {self.text.strip()}\n"
+                f"    A person or device identifier (or a raw header) reaches something that\n"
+                f"    leaves the device. Identifiers stay on the device: log that the value is\n"
+                f"    present, not the value. A path a support person enrolled the device in\n"
+                f"    may say so with a trailing  // {IDENTIFIER_SUPPRESSION} <reason>"
+            )
         return (
             f"{self.path}:{self.line}\n"
             f"    {self.text.strip()}\n"
@@ -126,13 +190,17 @@ def scan_text(text: str, path: str) -> list[Finding]:
     findings: list[Finding] = []
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        if SUPPRESSION in line:
-            continue
-        if not INTERPOLATION.search(line):
-            continue
         window = "\n".join(lines[max(0, i - CONTEXT_LINES): i + 3])
-        if EGRESS_CONTEXT.search(window):
+        if SUPPRESSION not in line and INTERPOLATION.search(line) \
+                and EGRESS_CONTEXT.search(window):
             findings.append(Finding(path, i + 1, line))
+        if IDENTIFIER_SUPPRESSION in line or line.lstrip().startswith("//"):
+            continue
+        if IDENTIFIER_SAME_LINE.search(line) or RAW_HEADERS_TO_SINK.search(line):
+            findings.append(Finding(path, i + 1, line, "identifier"))
+        elif (IDENTIFIER_INTERPOLATION.search(line) or IDENTIFIER_LABEL.search(line)) \
+                and IDENTIFIER_EGRESS_CONTEXT.search(window):
+            findings.append(Finding(path, i + 1, line, "identifier"))
     return findings
 
 

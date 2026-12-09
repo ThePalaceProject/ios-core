@@ -185,5 +185,4 @@ private struct ManagedFlagRemoteConfigStub: RemoteConfigProviding {
     }
     func isEnhancedLoggingEnabled() -> Bool { false }
     func getDeviceInfo() -> [String: String] { [:] }
-    func setUserPropertiesForTargeting() {}
 }

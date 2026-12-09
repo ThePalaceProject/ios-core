@@ -197,13 +197,11 @@ extension TPPSignInBusinessLogic {
                     // cancel the previously scheduled unexpected-delay selector
                     NSObject.cancelPreviousPerformRequests(withTarget: self)
 
-                    Log.info(#file, """
-                        Activation success: \(success)
-                        Error: \(box.error?.localizedDescription ?? "N/A")
-                        DeviceID: \(deviceID ?? "N/A")
-                        UserID: \(userID ?? "N/A")
-                        ***DRM Auth/Activation completion***
-                        """)
+                    Log.info(#file, Self.drmActivationCompletionLogMessage(
+                        success: success,
+                        errorDescription: box.error?.localizedDescription,
+                        deviceID: deviceID,
+                        userID: userID))
 
                     var success = success
 
@@ -281,6 +279,21 @@ extension TPPSignInBusinessLogic {
                 Task { await logIn() }
             }
         }
+    }
+
+    /// The breadcrumb logged when Adobe activation completes. `Log.info`
+    /// reaches Crashlytics on release devices, so it names no Adobe ID.
+    nonisolated static func drmActivationCompletionLogMessage(success: Bool,
+                                                              errorDescription: String?,
+                                                              deviceID: String?,
+                                                              userID: String?) -> String {
+        """
+        Activation success: \(success)
+        Error: \(errorDescription ?? "N/A")
+        Adobe device ID: \(deviceID == nil ? "missing" : "present")
+        Adobe user ID: \(userID == nil ? "missing" : "present")
+        ***DRM Auth/Activation completion***
+        """
     }
 }
 

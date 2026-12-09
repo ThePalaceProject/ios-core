@@ -105,6 +105,81 @@ def test_suppression_requires_a_reason_marker():
     assert obe.scan_text(src, "X.swift") == []
 
 
+# ------------------------------------------------------- identifier predicate
+#
+# The lines below shipped before the identifier rule existed and were removed
+# in the change that added it; each must be flagged verbatim.
+
+REMOVED_IDENTIFIER_LINES = [
+    'Log.info(#file, "Generated new device ID: \\(newID)")',
+    'Log.info(#file, "Adobe DRM activated — fulfilling ACSM for \'\\(book.title)\' with userID: \\(userID ?? "nil")")',
+    'Log.info(#file, "Licensor refreshed at sign-out: \\(AdobeClientToken.redacted(clientToken)) for adobe user ID \\(self.userAccount.userID ?? "N/A")")',
+    'Crashlytics.crashlytics().setCustomValue(deviceID, forKey: "PalaceDeviceID")',
+    'Crashlytics.crashlytics().setCustomValue(vendorID, forKey: "VendorDeviceID")',
+    'Analytics.setUserProperty(deviceInfo["device_id"], forName: "device_id")',
+    'metadata["responseHeaders"] = response.allHeaderFields',
+]
+
+
+@pytest.mark.parametrize("line", REMOVED_IDENTIFIER_LINES)
+def test_removed_identifier_sends_are_flagged(line):
+    findings = obe.scan_text(line, "X.swift")
+    assert [f.kind for f in findings] == ["identifier"], line
+
+
+def test_the_multiline_activation_breadcrumb_is_flagged_on_both_ids():
+    src = textwrap.dedent('''
+        Log.info(#file, """
+            Activation success: \\(success)
+            Error: \\(box.error?.localizedDescription ?? "N/A")
+            DeviceID: \\(deviceID ?? "N/A")
+            UserID: \\(userID ?? "N/A")
+            ***DRM Auth/Activation completion***
+            """)
+    ''')
+    findings = obe.scan_text(src, "X.swift")
+    assert [f.line for f in findings] == [5, 6]
+
+
+@pytest.mark.parametrize("line", [
+    # The replacements: presence, never the value.
+    'Log.info(#file, "Generated a new device ID")',
+    'Log.info(#file, "fulfilling ACSM for \'\\(bookTitle)\', Adobe user ID: \\(userID == nil ? "missing" : "present")")',
+    'Log.info(#file, "hasBarcode=\\(hasBarcode), looksLikeBarcode=\\(looksLikeBarcode)")',
+    'Log.info(#file, "hasBarcode=\\(userAccount.barcode != nil)")',
+    'Log.info(#file, "barcodeLen=\\(barcode.count), userIDLength=\\(userID?.count ?? 0)")',
+    # Building a request is not sending it to a crash reporter.
+    'request.setValue("Bearer \\(token)", forHTTPHeaderField: "Authorization")',
+    'let cacheControl = response.allHeaderFields["Cache-Control"] as? String',
+    # A library DRM vendor name is not a person or device.
+    'Log.info(#file, "VendorID: \\(vendor ?? "N/A")")',
+    # Passing IDs to the DRM SDK is not egress to a crash reporter.
+    'adobeDRMService.fulfill(withACSMData: data, tag: id, userID: userID, deviceID: deviceID)',
+])
+def test_presence_flags_and_non_sinks_are_not_flagged(line):
+    assert obe.scan_text(line, "X.swift") == [], line
+
+
+def test_the_enrolled_enhanced_logging_key_needs_its_marker():
+    line = 'Crashlytics.crashlytics().setCustomValue(deviceID, forKey: "device_id")'
+    assert len(obe.scan_text(line, "X.swift")) == 1
+    marked = line + " // identifier-egress-ok: enrolled device only"
+    assert obe.scan_text(marked, "X.swift") == []
+
+
+def test_an_identifier_diff_blocks_through_the_cli():
+    diff = textwrap.dedent('''
+        diff --git a/Palace/A.swift b/Palace/A.swift
+        --- a/Palace/A.swift
+        +++ b/Palace/A.swift
+        @@ -1,0 +2,1 @@
+        +Log.info(#file, "Adobe user ID \\(userID)")
+    ''').strip()
+    r = _run(diff, "--quiet")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "identifier" in r.stdout
+
+
 # ------------------------------------------------------------------ the wiring
 
 def _run(stdin: str, *args):

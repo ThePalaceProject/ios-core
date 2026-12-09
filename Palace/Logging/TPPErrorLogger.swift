@@ -294,12 +294,6 @@ private let nullString = "null"
     // ----------------------------------------------------------------------------
     // MARK: - Configuration
 
-    class func configureCrashAnalytics() {
-        // Delegate to FirebaseManager for thread-safe Firebase access
-        // This prevents the "recursive_mutex lock failed" crash
-        FirebaseManager.shared.configureCrashlytics()
-    }
-
     // ----------------------------------------------------------------------------
     // MARK: - Generic methods for error logging
 
@@ -380,9 +374,7 @@ private let nullString = "null"
             metadata[NSUnderlyingErrorKey] = error
         }
         if let response = response as? HTTPURLResponse {
-            metadata["responseStatusCode"] = response.statusCode
-            metadata["responseMime"] = response.mimeType ?? nullString
-            metadata["responseHeaders"] = response.allHeaderFields
+            metadata.merge(loginErrorResponseMetadata(response)) { _, new in new }
         }
         if let library = library {
             metadata["libraryUUID"] = library.uuid
@@ -403,6 +395,28 @@ private let nullString = "null"
                           userInfo: userInfo)
 
         record(error: err)
+    }
+
+    /// Response headers a login-error report may carry. Everything else
+    /// (Set-Cookie, Authorization, custom patron headers) stays on the device.
+    static let loginErrorReportableHeaders: Set<String> = [
+        "content-type", "content-length", "content-language", "date",
+        "retry-after", "cache-control", "www-authenticate",
+        "x-request-id", "x-amzn-requestid", "x-amzn-trace-id"
+    ]
+
+    /// What a login-error report says about the server's response.
+    static func loginErrorResponseMetadata(_ response: HTTPURLResponse) -> [String: Any] {
+        var headers: [String: String] = [:]
+        for case let (name as String, value) in response.allHeaderFields
+        where loginErrorReportableHeaders.contains(name.lowercased()) {
+            headers[name] = "\(value)"
+        }
+        return [
+            "responseStatusCode": response.statusCode,
+            "responseMime": response.mimeType ?? nullString,
+            "responseHeaders": headers
+        ]
     }
 
     /**

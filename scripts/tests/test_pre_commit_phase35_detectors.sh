@@ -243,6 +243,43 @@ if echo "$EGRESS_CLEAN_OUT" | grep -q "OPAQUE_BLOB_EGRESS"; then
   echo "$EGRESS_CLEAN_OUT" | sed 's/^/    /'
   exit 1
 fi
+# Identifier arm: an Adobe user ID in a Log line (which reaches Crashlytics on
+# release devices) blocks; the presence form of the same line passes.
+cat > Palace/AppInfrastructure/Leaky.swift <<'EOF2'
+import Foundation
+enum Leaky {
+    static func note(userID: String?) {
+        Log.info(#file, "fulfilling ACSM with userID: \(userID ?? "nil")")
+    }
+}
+EOF2
+git add Palace
+set +e
+IDENT_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+IDENT_EXIT=$?
+set -e
+if [ "$IDENT_EXIT" -eq 0 ] || ! echo "$IDENT_OUT" | grep -q "identifier"; then
+  echo "FAIL: identifier egress did not block (exit $IDENT_EXIT)"
+  echo "$IDENT_OUT" | sed 's/^/    /'
+  exit 1
+fi
+cat > Palace/AppInfrastructure/Leaky.swift <<'EOF2'
+import Foundation
+enum Leaky {
+    static func note(userID: String?) {
+        Log.info(#file, "fulfilling ACSM, Adobe user ID: \(userID == nil ? "missing" : "present")")
+    }
+}
+EOF2
+git add Palace
+set +e
+IDENT_CLEAN_OUT=$(echo "$JSON_INPUT" | bash "$HOOK" 2>&1)
+set -e
+if echo "$IDENT_CLEAN_OUT" | grep -q "OPAQUE_BLOB_EGRESS"; then
+  echo "FAIL: identifier egress blocked the presence form; it would punish the fix"
+  echo "$IDENT_CLEAN_OUT" | sed 's/^/    /'
+  exit 1
+fi
 rm -rf Palace/AppInfrastructure/Leaky.swift
 git add -A Palace 2>/dev/null || true
 

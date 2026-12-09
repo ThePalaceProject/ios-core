@@ -129,7 +129,6 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
                 await FirebaseManager.shared.fetchAndActivateRemoteConfig()
                 _ = AppContainer.production().featureFlags.isCarPlayEnabled
             }
-            TPPErrorLogger.configureCrashAnalytics()
         }
         TPPErrorLogger.logNewAppLaunch()
 
