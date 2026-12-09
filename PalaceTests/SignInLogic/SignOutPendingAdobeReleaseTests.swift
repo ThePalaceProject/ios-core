@@ -119,6 +119,35 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         XCTAssertFalse(businessLogic.userAccount.hasCredentials())
     }
 
+    /// Offline, the patron is signed out on the device and the release waits
+    /// for the next sign-in, so the sign-out is not reported as failed.
+    func testSignOut_Offline_ShowsNoFailureAndRecordsTheActivation() async {
+        seedSignedInWithActivation()
+        let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        networkExecutor.forceTransportError = offline
+        drmAuthorizer.deauthorizeResult = (false, offline)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(uiDelegate.signOutErrorCallCount, 0)
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    /// A transport failure that is not a lost connection is still reported.
+    func testSignOut_NonConnectivityTransportError_StillShowsTheFailure() async {
+        seedSignedInWithActivation()
+        networkExecutor.forceTransportError = NSError(domain: NSURLErrorDomain,
+                                                      code: NSURLErrorBadServerResponse)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(uiDelegate.signOutErrorCallCount, 1)
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+    }
+
     func testSignOut_UnparseableClientToken_RecordsTheActivation() async {
         seedSignedInWithActivation(licensor: ["vendor": "NYPL", "clientToken": "no-separator"])
         // A 401 keeps the stored licensor; a profile answer would replace it.
