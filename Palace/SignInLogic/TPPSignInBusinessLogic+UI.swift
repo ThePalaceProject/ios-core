@@ -89,6 +89,9 @@ extension TPPSignInBusinessLogic {
             // ignoreSignedInState is cleared by `.userAccountUpdated` dispatch
             // inside `updateUserAccount`. Restore the persisted auth state too.
             self.userAccount.markLoggedIn()
+            // This sign-in uses the library session again; a logout kept
+            // from an earlier offline sign-out would end it.
+            self.pendingLibraryLogouts.remove(libraryUUID: self.libraryAccountID)
 
             let completionHandler = self.refreshAuthCompletion
             self.refreshAuthCompletion = nil

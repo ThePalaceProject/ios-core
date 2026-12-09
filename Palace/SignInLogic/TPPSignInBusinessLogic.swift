@@ -116,6 +116,10 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// sign-in. Tests replace it with a ledger on their own defaults.
     var adobePendingReleases: AdobePendingReleaseLedger = .standard
 
+    /// Library logouts that sign-out could not send while offline. Tests
+    /// replace it with a ledger on an in-memory store.
+    var pendingLibraryLogouts: PendingLibraryLogoutLedger = .standard
+
     /// The pending-release retry the last sign-in started, if any.
     var adobePendingReleaseRetry: Task<Void, Never>?
 
