@@ -338,7 +338,7 @@ class AudiobookDataManager: @unchecked Sendable {
                     "libraryId": libraryBook.libraryId,
                     "bookId": libraryBook.bookId,
                     "requestUrl": requestUrl,
-                    "requestBody": String(data: requestBody, encoding: .utf8) ?? ""
+                    "requestBody": String(data: requestBody, encoding: .utf8) ?? "" // no-opaque-egress: book, library and entry IDs with minutes played, no patron or device identifier
                 ])
 
                 audiobookLogger.logEvent(forBookId: libraryBook.bookId, event: """
@@ -356,7 +356,7 @@ class AudiobookDataManager: @unchecked Sendable {
                     "libraryId": libraryBook.libraryId,
                     "bookId": libraryBook.bookId,
                     "requestUrl": requestUrl,
-                    "requestBody": String(data: requestBody, encoding: .utf8) ?? "",
+                    "requestBody": String(data: requestBody, encoding: .utf8) ?? "", // no-opaque-egress: book, library and entry IDs with minutes played, no patron or device identifier
                     "responseCode": response.statusCode,
                     "responseBody": String(data: (result ?? Data()), encoding: .utf8) ?? ""
                 ])
@@ -377,7 +377,7 @@ class AudiobookDataManager: @unchecked Sendable {
                     "libraryId": libraryBook.libraryId,
                     "bookId": libraryBook.bookId,
                     "requestUrl": requestUrl,
-                    "requestBody": String(data: requestBody, encoding: .utf8) ?? "",
+                    "requestBody": String(data: requestBody, encoding: .utf8) ?? "", // no-opaque-egress: book, library and entry IDs with minutes played, no patron or device identifier
                     "entryId": responseEntry.id,
                     "entryStatus": responseEntry.status,
                     "entryMessage": responseEntry.message

@@ -204,14 +204,15 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         outcomeRecorder: (any OutcomeEventRecording)? = nil,
         profileFetcher: (@Sendable (Account) async -> ProfileDocumentFetch)? = nil,
         tokenExistsCheck: ((String, URL, @escaping (Bool?) -> Void) -> Void)? = nil,
-        tokenSaver: ((String, URL, @escaping (Bool) -> Void) -> Void)? = nil
+        tokenSaver: ((String, URL, @escaping (Bool) -> Void) -> Void)? = nil,
+        networkExecutor: TPPNetworkExecutor? = nil
     ) {
         // Resolved here rather than as a default argument: default arguments
         // are evaluated at the call site, which can re-enter AppContainer's
         // lock and abort launch.
         let container = AppContainer.production()
         self.accountsManager = accountsManager ?? container.accountsManager
-        self.networkExecutor = container.networkExecutor
+        self.networkExecutor = networkExecutor ?? container.networkExecutor
         self.bookRegistry = container.bookRegistry
         self.errorLogger = errorLogger ?? DefaultErrorLogger()
         self.outcomeRecorder = outcomeRecorder ?? FirebaseOutcomeEventRecorder()
@@ -498,7 +499,7 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
     ///   - endpointUrl: device-registration endpoint
     ///   - completion: invoked with `true` only when the PUT returned a 2xx
     ///     status. Used by `updateToken` to gate `hasUpdatedToken`.
-    private func saveToken(_ token: String, endpointUrl: URL, completion: ((Bool) -> Void)? = nil) {
+    func saveToken(_ token: String, endpointUrl: URL, completion: ((Bool) -> Void)? = nil) {
         guard let requestBody = TokenData(token: token).data else {
             completion?(false)
             return
@@ -509,14 +510,11 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         _ = networkExecutor.addBearerAndExecute(request) { _, response, error in
             if let error = error {
-                TPPErrorLogger.logError(error,
-                                        summary: "Couldn't upload token data",
-                                        metadata: [
-                                            "requestURL": endpointUrl,
-                                            "tokenData": String(data: requestBody, encoding: .utf8) ?? "",
-                                            "statusCode": (response as? HTTPURLResponse)?.statusCode ?? 0
-                                        ]
-                )
+                self.errorLogger.logError(error,
+                                          summary: "Couldn't upload token data",
+                                          metadata: Self.tokenRequestErrorMetadata(endpointUrl: endpointUrl,
+                                                                                   token: token,
+                                                                                   response: response))
                 completion?(false)
                 return
             }
@@ -832,7 +830,18 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         return saveSucceeded == true
     }
 
-    private func deleteToken(_ token: String, endpointUrl: URL) {
+    /// Error-report metadata for a failed device-registration request. The
+    /// FCM token identifies the device, so the report says only whether one
+    /// was sent; the token itself stays on the device.
+    static func tokenRequestErrorMetadata(endpointUrl: URL, token: String, response: URLResponse?) -> [String: Any] {
+        [
+            "requestURL": endpointUrl,
+            "tokenPresent": !token.isEmpty,
+            "statusCode": (response as? HTTPURLResponse)?.statusCode ?? 0
+        ]
+    }
+
+    func deleteToken(_ token: String, endpointUrl: URL) {
         guard let requestBody = TokenData(token: token).data else {
             return
         }
@@ -842,14 +851,11 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         _ = networkExecutor.addBearerAndExecute(request) { _, response, error in
             if let error = error {
-                TPPErrorLogger.logError(error,
-                                        summary: "Couldn't delete token data",
-                                        metadata: [
-                                            "requestURL": endpointUrl,
-                                            "tokenData": String(data: requestBody, encoding: .utf8) ?? "",
-                                            "statusCode": (response as? HTTPURLResponse)?.statusCode ?? 0
-                                        ]
-                )
+                self.errorLogger.logError(error,
+                                          summary: "Couldn't delete token data",
+                                          metadata: Self.tokenRequestErrorMetadata(endpointUrl: endpointUrl,
+                                                                                   token: token,
+                                                                                   response: response))
             }
         }
     }
@@ -878,10 +884,13 @@ class NotificationService: NSObject, UNUserNotificationCenterDelegate, Messaging
     // MARK: - Messaging Delegate
 
     /// Notifies that the token is updated.
-    /// Logs the token with a grep-able marker for automated test tooling.
+    /// Logs the token with a grep-able marker that
+    /// `scripts/test-push-notifications.py` reads. Debug level, because
+    /// `Log` forwards every other level to Crashlytics on release devices and
+    /// the token identifies the device.
     public func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
         if let token = fcmToken {
-            Log.info(#file, "[FCM_TOKEN_REGISTERED] \(token)")
+            Log.debug(#file, "[FCM_TOKEN_REGISTERED] \(token)")
         }
         updateToken()
     }

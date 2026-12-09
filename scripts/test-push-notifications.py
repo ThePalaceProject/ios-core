@@ -127,7 +127,7 @@ def capture_token_from_logs(timeout=15):
         proc = subprocess.Popen(
             [
                 "xcrun", "simctl", "spawn", "booted", "log", "stream",
-                "--style", "compact",
+                "--style", "compact", "--level", "debug",
                 "--predicate", 'process == "Palace" AND composedMessage CONTAINS "FCM_TOKEN_REGISTERED"',
             ],
             stdout=subprocess.PIPE,
