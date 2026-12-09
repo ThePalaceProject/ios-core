@@ -239,7 +239,8 @@ final class ScopedResetTests: XCTestCase {
 
     // MARK: - Full reset releases only a recorded activation
 
-    private func forceReset(userID: String?, deviceID: String?) async -> TPPDRMAuthorizingMock {
+    private func forceReset(userID: String?, deviceID: String?,
+                            sole: (userID: String, deviceID: String)? = nil) async -> TPPDRMAuthorizingMock {
         let provider = TPPLibraryAccountMock()
         let account = TPPUserAccountMock()
         account.setLicensor(["vendor": "V", "clientToken": "PALACE|123|patron-1|sig"])
@@ -247,6 +248,7 @@ final class ScopedResetTests: XCTestCase {
         if let deviceID { account.setDeviceID(deviceID) }
         provider.userAccountResolver = { (_: String) in account }
         let drm = TPPDRMAuthorizingMock()
+        drm.soleActivation = sole
 
         let sut = TPPSignInBusinessLogic(
             libraryAccountID: "",
@@ -262,8 +264,20 @@ final class ScopedResetTests: XCTestCase {
             websiteDataClearing: WebsiteDataClearingSpy(completesImmediately: true)
         )
 
+        sut.libraryIDsOnDevice = { [] }
+
         await withCheckedContinuation { done in sut.performForceReset { done.resume() } }
         return drm
+    }
+
+    /// An account updated from a version that left no stored identifiers
+    /// still releases the device's only activation.
+    func testPerformForceReset_NoRecordAndOnlyActivationOnDevice_ReleasesThatActivation() async {
+        let drm = await forceReset(userID: nil, deviceID: nil,
+                                   sole: (userID: "adobe-user", deviceID: "adobe-device"))
+
+        XCTAssertEqual(drm.deauthorizeArgs.map(\.userID), ["adobe-user"])
+        XCTAssertEqual(drm.deauthorizeArgs.map(\.deviceID), ["adobe-device"])
     }
 
     func testPerformForceReset_WithRecordedActivation_ReleasesThatActivation() async {

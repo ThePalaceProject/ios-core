@@ -204,6 +204,122 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, expectedRecord)
     }
 
+    // MARK: - Account with no stored activation (updated from 3.4.2)
+
+    /// A second library account on the device, returned for every UUID other
+    /// than the signed-out library.
+    private func addOtherLibrary(licensor: [String: Any]?, userID: String?, deviceID: String?) {
+        let own = businessLogic.userAccount
+        let other = TPPUserAccountMock(libraryUUID: "other-library")
+        if let licensor { other.setLicensor(licensor) }
+        if let userID { other.setUserID(userID) }
+        if let deviceID { other.setDeviceID(deviceID) }
+        let library = self.library
+        libraryAccountMock.userAccountResolver = { $0 == library ? own : other }
+        businessLogic.libraryIDsOnDevice = { [library, "other-library"] }
+    }
+
+    func testSignOut_UpdatedAccountWithoutRecord_ReleasesTheDevicesOnlyActivation() async {
+        seedSignedInWithActivation(activated: false)
+        businessLogic.libraryIDsOnDevice = { [] }
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.userID), [adobeUserID])
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.deviceID), [adobeDeviceID])
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testSignOut_UpdatedAccountWithoutRecordOffline_RecordsTheActivationForTheRetry() async {
+        seedSignedInWithActivation(activated: false)
+        businessLogic.libraryIDsOnDevice = { [] }
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+        drmAuthorizer.deauthorizeResult = (false, NSError(domain: NSURLErrorDomain,
+                                                          code: NSURLErrorNotConnectedToInternet))
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    func testSignOut_UpdatedAccountAndAnotherLibraryRecordsTheActivation_ReleasesNothing() async {
+        seedSignedInWithActivation(activated: false)
+        addOtherLibrary(licensor: ["vendor": "NYPL", "clientToken": "Other|user|password"],
+                        userID: adobeUserID, deviceID: adobeDeviceID)
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testSignOut_UpdatedAccountAndAnotherAdobeLibraryWithoutRecord_ReleasesNothing() async {
+        seedSignedInWithActivation(activated: false)
+        addOtherLibrary(licensor: ["vendor": "NYPL", "clientToken": "Other|user|password"],
+                        userID: nil, deviceID: nil)
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+    }
+
+    func testSignOut_UpdatedAccountAndAnotherLibraryWithoutAdobe_ReleasesTheOnlyActivation() async {
+        seedSignedInWithActivation(activated: false)
+        addOtherLibrary(licensor: nil, userID: nil, deviceID: nil)
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.userID), [adobeUserID])
+    }
+
+    func testSignOut_UpdatedAccountWithoutLicensor_ReleasesNothing() async {
+        seedSignedInWithActivation(licensor: nil, activated: false)
+        networkExecutor.forceFailureStatusCode = 401
+        businessLogic.libraryIDsOnDevice = { [] }
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+        XCTAssertEqual(ledger.records, [])
+        XCTAssertEqual(drmAuthorizer.soleActivationQueryCount, 0, "no licensor: the device is not read")
+    }
+
+    /// A stored record decides the release without reading the device's
+    /// activations, which enters the non-thread-safe RMSDK.
+    func testSignOut_RecordedActivation_ReleasesItWithoutReadingTheDevice() async {
+        seedSignedInWithActivation()
+        drmAuthorizer.soleActivation = (userID: "another-user", deviceID: "another-device")
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.userID), [adobeUserID])
+        XCTAssertEqual(drmAuthorizer.soleActivationQueryCount, 0)
+    }
+
+    func testSignOut_OnlyTheUserIDIsStoredAndOneActivation_ReleasesThatActivation() async {
+        seedSignedInWithActivation(activated: false)
+        (businessLogic.userAccount as! TPPUserAccountMock).setUserID(adobeUserID)
+        businessLogic.libraryIDsOnDevice = { [] }
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.deviceID), [adobeDeviceID])
+    }
+
     // MARK: - Next sign-in
 
     #if FEATURE_DRM_CONNECTOR
@@ -246,6 +362,25 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
 
         XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
         XCTAssertEqual(ledger.records.map(\.failedRetries), [1])
+    }
+
+    func testSignIn_AfterOfflineSignOutOfUpdatedAccount_ReleasesTheActivation() async {
+        seedSignedInWithActivation(activated: false)
+        businessLogic.libraryIDsOnDevice = { [] }
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+        drmAuthorizer.deauthorizeResult = (false, NSError(domain: NSURLErrorDomain,
+                                                          code: NSURLErrorNotConnectedToInternet))
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+        drmAuthorizer.deauthorizeResult = (true, nil)
+
+        businessLogic.saveDRMCredentials(profileData, loggingContext: [:])
+        await businessLogic.adobePendingReleaseRetry?.value
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.last?.userID, adobeUserID)
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.last?.deviceID, adobeDeviceID)
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 2)
+        XCTAssertEqual(ledger.records, [])
     }
 
     func testSignIn_NothingPending_StartsNoRetry() {

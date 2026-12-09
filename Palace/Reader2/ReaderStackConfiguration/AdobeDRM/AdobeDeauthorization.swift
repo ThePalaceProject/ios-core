@@ -22,8 +22,8 @@ enum AdobeDeauthorization {
     ///
     /// Both identifiers are required. The connector releases only the
     /// activation whose user ID and device ID both match; with either one
-    /// missing it releases nothing and reports failure, so callers skip the
-    /// call when the account has no recorded activation.
+    /// missing it releases nothing and reports failure, so callers choose the
+    /// identifiers first with `releaseTarget`.
     struct Attempt: Equatable {
         let username: String
         let password: String
@@ -87,5 +87,63 @@ enum AdobeDeauthorization {
             return .notFreed(reason: originalCode)
         }
         return .notFreed(reason: "\(ns.domain) \(ns.code): \(ns.localizedDescription)")
+    }
+}
+
+/// What another library account on this device stores about Adobe, read when
+/// sign-out has no activation record of its own.
+struct AdobeAccountClaim: Equatable, Sendable {
+    let holdsLicensor: Bool
+    let userID: String?
+    let deviceID: String?
+}
+
+extension AdobeDeauthorization {
+
+    /// The activation that sign-out or Reset Account asks Adobe to release.
+    struct ReleaseTarget: Equatable {
+        let userID: String
+        let deviceID: String
+        /// False when the account had no stored identifiers and the target is
+        /// the device's only activation.
+        let isRecorded: Bool
+    }
+
+    /// Chooses the activation to release for an account.
+    ///
+    /// The account's stored user ID and device ID come first. An account
+    /// signed in before the identifiers were stored on this device can hold an
+    /// activation with no record (an update from 3.4.2 shows this). Then the
+    /// device's only activation is released, but only when nothing else on the
+    /// device can own it: the account has an Adobe licensor, no other library
+    /// account stores that activation, and no other library account holds an
+    /// Adobe licensor without a record. With two or more activations, or any
+    /// doubt about the owner, nothing is released.
+    static func releaseTarget(recordedUserID: String?,
+                              recordedDeviceID: String?,
+                              accountHoldsLicensor: Bool,
+                              soleActivation: AdobeActivationIdentifiers?,
+                              otherAccounts: [AdobeAccountClaim]) -> ReleaseTarget? {
+        if let recordedUserID, let recordedDeviceID {
+            return ReleaseTarget(userID: recordedUserID, deviceID: recordedDeviceID, isRecorded: true)
+        }
+        guard accountHoldsLicensor, let sole = soleActivation else { return nil }
+        let ownedElsewhere = otherAccounts.contains { other in
+            if other.userID == sole.userID && other.deviceID == sole.deviceID { return true }
+            return other.holdsLicensor && (other.userID == nil || other.deviceID == nil)
+        }
+        guard !ownedElsewhere else { return nil }
+        return ReleaseTarget(userID: sole.userID, deviceID: sole.deviceID, isRecorded: false)
+    }
+}
+
+/// An activation's identifiers as the connector reports them.
+@objc final class AdobeActivationIdentifiers: NSObject, Sendable {
+    let userID: String
+    let deviceID: String
+
+    init(userID: String, deviceID: String) {
+        self.userID = userID
+        self.deviceID = deviceID
     }
 }

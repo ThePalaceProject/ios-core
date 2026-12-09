@@ -11,6 +11,7 @@ import CoreLocation
 import PalaceLogging
 import PalaceCatalog
 import PalaceAuth
+import PalacePreferences
 import PalaceUtilities
 
 @objc enum TPPAuthRequestType: Int {
@@ -118,6 +119,13 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
     /// The pending-release retry the last sign-in started, if any.
     var adobePendingReleaseRetry: Task<Void, Never>?
+
+    /// The libraries added on this device. Sign-out reads their stored Adobe
+    /// state before it releases an activation the account has no record of.
+    /// Tests replace it.
+    var libraryIDsOnDevice: () -> [String] = {
+        UserDefaults.standard.array(forKey: TPPSettings.settingsLibraryAccountsKey) as? [String] ?? []
+    }
 
     /// Makes a business logic object with a network request executor that
     /// performs no persistent storage for caching.

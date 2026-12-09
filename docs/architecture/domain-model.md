@@ -272,8 +272,13 @@ The connector's deauthorize releases only the activation whose user ID and
 device ID both match (`NYPLADEPT.indexOfActivation`). When none matches, or
 either identifier is nil, it releases nothing and its completion reports
 failure with `NYPLADEPTErrorUserNotActivated`; it calls its completion once.
-Sign-out and Reset Account do not call it when the account has no stored user
-ID and device ID. Authorization stores the activation that the sign-in created
+Sign-out and Reset Account release the account's stored user ID and device ID
+(`AdobeDeauthorization.releaseTarget`). An account with none stored (seen after
+an update from 3.4.2, which released nothing in that state either) releases the
+device's only activation (`TPPDRMAuthorizing.soleActivationIdentifiers`), and
+only when the account holds an Adobe licensor, no other library account on the
+device stores that activation, and no other library account holds an Adobe
+licensor without stored identifiers. Otherwise they do not call it. Authorization stores the activation that the sign-in created
 (`NYPLADEPT.indexOfAuthorizedActivation`): the one pair not on the device
 before it. When none or several are new (RMSDK may reuse an activation), it
 keeps the last in RMSDK's list, so sign-in does not fail. A retry is still sent only while the
@@ -414,8 +419,8 @@ cases: ReturnReducer.StartRoute = cleanupWithoutNetwork revokeOverNetwork
 cases: AdobePendingReleaseEvent = signOutNotReleased released retryFailed activationIsCurrent
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
-test: AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
-member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries
+test: AdobeReleaseTargetTests AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
+member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries AdobeDeauthorization.releaseTarget
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
 test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests HoldsReducerTests AuthReducerTests

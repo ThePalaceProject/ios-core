@@ -29,4 +29,7 @@ protocol TPPBookRegistrySyncing {
     /// release is retried only then, so a retry never runs while the account's
     /// current activation is also on the device.
     func isSoleActivation(userID: String, deviceID: String) -> Bool
+    /// The device's activation when it holds exactly one, else nil. Sign-out
+    /// uses it for an account that holds an activation with no stored record.
+    func soleActivationIdentifiers() -> AdobeActivationIdentifiers?
 }

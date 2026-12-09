@@ -645,13 +645,15 @@ extension TPPSignInBusinessLogic {
         let licensor = userAccount.licensor
 
         // The connector releases only the activation that matches both
-        // identifiers. Without them there is no activation to release, and a
-        // call would only report failure.
-        guard let userID = userAccount.userID, let deviceID = userAccount.deviceID else {
+        // identifiers. Without a target there is no activation this account
+        // can be shown to own, and a call would only report failure.
+        guard let target = adobeReleaseTarget() else {
             Log.info(#file, "No Adobe activation is recorded for this account — nothing to release")
             completeLogOutProcess()
             return
         }
+        let userID = target.userID
+        let deviceID = target.deviceID
 
         // Signing out is the only thing that returns an Adobe activation slot,
         // so every way of not doing it is worth naming. `attempt` is nil only
@@ -743,6 +745,43 @@ extension TPPSignInBusinessLogic {
         }
     }
     #endif
+
+    /// The activation sign-out and Reset Account release for this account:
+    /// its stored identifiers, or the device's only activation when the
+    /// account has none stored and no other library account can own it.
+    /// See `AdobeDeauthorization.releaseTarget`.
+    func adobeReleaseTarget() -> AdobeDeauthorization.ReleaseTarget? {
+        let recordedUserID = userAccount.userID
+        let recordedDeviceID = userAccount.deviceID
+        let holdsLicensor = userAccount.licensor != nil
+        let isRecorded = recordedUserID != nil && recordedDeviceID != nil
+        // Read the device and the other accounts only when the answer can
+        // depend on them.
+        let sole = isRecorded || !holdsLicensor ? nil : drmAuthorizer?.soleActivationIdentifiers()
+        let others = sole == nil ? [] : otherAdobeAccountClaims()
+        let target = AdobeDeauthorization.releaseTarget(recordedUserID: recordedUserID,
+                                                        recordedDeviceID: recordedDeviceID,
+                                                        accountHoldsLicensor: holdsLicensor,
+                                                        soleActivation: sole,
+                                                        otherAccounts: others)
+        if let target, !target.isRecorded {
+            Log.info(#file, "No Adobe activation is recorded for this account — releasing the device's only activation, which no other library account holds")
+        }
+        return target
+    }
+
+    /// The stored Adobe state of every other library account on this device.
+    private func otherAdobeAccountClaims() -> [AdobeAccountClaim] {
+        var libraryIDs = libraryIDsOnDevice()
+        if let current = libraryAccountsProvider.currentAccountId { libraryIDs.append(current) }
+        return Array(Set(libraryIDs))
+            .filter { $0 != libraryAccountID }
+            .map { libraryAccountsProvider.userAccount(for: $0) }
+            .filter { $0 !== userAccount }
+            .map { AdobeAccountClaim(holdsLicensor: $0.licensor != nil,
+                                     userID: $0.userID,
+                                     deviceID: $0.deviceID) }
+    }
 
     /// The breadcrumb logged when sign-out refreshes the Adobe licensor.
     /// `Log.info` reaches Crashlytics on release devices, so it names no Adobe ID.

@@ -201,8 +201,8 @@ extension TPPSignInBusinessLogic {
     /// clean re-activation on the next sign-in.
     ///
     /// Skipped (with log) when there's no DRM authorizer (e.g. -noDRM build),
-    /// no recorded activation identifiers, or no licensor (e.g. patron never
-    /// activated). In those cases there's
+    /// no activation to release (`adobeReleaseTarget()`), or no licensor
+    /// (e.g. patron never activated). In those cases there's
     /// no Adobe state to clear and the rest of Reset proceeds unchanged.
     private func deauthorizeDeviceForReset() {
         guard let drmAuthorizer = drmAuthorizer else {
@@ -210,13 +210,13 @@ extension TPPSignInBusinessLogic {
             return
         }
         let licensor = userAccount.licensor
-        guard let userID = userAccount.userID, let deviceID = userAccount.deviceID else {
+        guard let target = adobeReleaseTarget() else {
             Log.info(#file, "[RESET_ACCOUNT] step 2.5 skipped — no Adobe activation is recorded for this account")
             return
         }
         guard let attempt = AdobeDeauthorization.attempt(licensor: licensor,
-                                                         userID: userID,
-                                                         deviceID: deviceID) else {
+                                                         userID: target.userID,
+                                                         deviceID: target.deviceID) else {
             Log.info(#file, "[RESET_ACCOUNT] step 2.5 skipped — no licensor on userAccount (patron never activated)")
             return
         }
