@@ -370,6 +370,10 @@ focuses the book title. A waiting sheet that never shows Read or Listen
 no focus. Every phase and event pair is pinned by
 `BorrowSheetFocusSequencerTests`; the spoken result by
 `BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`.
+The sheet's content scrolls at every text size (`ScrollsWhenTallerThanSheet`):
+on a 375 by 667 point phone the medium sheet is shorter than the content even
+at the default size, so the focused title or button may sit below the fold.
+Pinned by `LoanSheetSmallPhoneLayoutTests`.
 
 ### Reader footnote focus and way back
 
@@ -462,7 +466,8 @@ test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnRed
 test: TPPAccountAuthStateEnumTests TPPUserAccountAuthStateTests DownloadAccountContextAdapterTests.testDownloadAuthStateMapping_coversEveryState
 test: TPPBookRegistryStateConcurrencyTests AudiobookSessionStateTests
 test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTableTests CatalogStateTests CatalogViewModelStateMachineTests
-test: BorrowSheetFocusSequencerTests
+test: BorrowSheetFocusSequencerTests LoanSheetSmallPhoneLayoutTests
+type: ScrollsWhenTallerThanSheet
 type: BorrowSheetFocusSequencer.Phase
 cases: BorrowSheetFocusSequencer.Phase = notShown waitingForBook waitingForAnnouncements finished
 type: TPPReaderFootnoteAccessibility.LinkFocus TPPReaderFootnoteAccessibility.NoteReturn TPPReaderFootnoteAccessibility.FocusHold
