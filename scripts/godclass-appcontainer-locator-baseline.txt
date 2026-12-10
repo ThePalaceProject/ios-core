@@ -82,4 +82,6 @@
 #   and UnifiedOPDSService, each with an AppContainer.production() default.
 # 191 -> 189: removing the Firebase Dynamic Links navigator drops its two
 #   AppContainer.production() reads.
-189
+# 189 -> 188: PP-5817 moves BookCellModel's two sign-in presenter reads into
+#   one read in BookCellSignInGate.live.
+188
