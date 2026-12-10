@@ -69,3 +69,7 @@ struct BookListRow: View {
         return ""
     }
 }
+
+extension Strings.BookCell {
+    static let loading = NSLocalizedString("Loading", comment: "VoiceOver value on a book row while a borrow, return or other action for that book is in progress")
+}
