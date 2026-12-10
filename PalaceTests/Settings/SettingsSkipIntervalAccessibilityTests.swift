@@ -78,7 +78,20 @@ final class SettingsSkipIntervalAccessibilityTests: XCTestCase {
         // Tall enough that the lazy List builds the Playback section.
         let host = AccessibilityAuditHost(root, size: CGSize(width: 402, height: 3000))
         self.host = host
-        host.settle(0.6)
+        return waitForPlaybackSection(in: host)
+    }
+
+    /// Waits until both pickers are in the accessibility tree, then returns it;
+    /// a timeout fails the test, and the assertions report the tree they saw.
+    private func waitForPlaybackSection(in host: AccessibilityAuditHost) -> [AXAuditElement] {
+        let names = [Strings.Settings.skipForwardInterval, Strings.Settings.skipBackInterval]
+        func pickersPresent(in elements: [AXAuditElement]) -> Bool {
+            names.allSatisfy { name in elements.contains { $0.label.hasPrefix(name) } }
+        }
+        awaitCondition {
+            host.window.layoutIfNeeded()
+            return pickersPresent(in: AccessibilityTraversalAudit.traverse(host.window))
+        }
         return AccessibilityTraversalAudit.traverse(host.window)
     }
 
