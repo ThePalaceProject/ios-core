@@ -107,12 +107,12 @@ final class BookListRowAccessibilityTests: XCTestCase {
         )
     }
 
-    private func hostRow(_ model: BookCellModel, previewEnabled: Bool = true) {
+    private func hostRow(_ model: BookCellModel, previewEnabled: Bool = true, onSelect: @escaping () -> Void = {}) {
         let row = BookListRow(
             model: model,
             samplePreviewManager: container.samplePreviewManager,
             previewEnabled: previewEnabled,
-            onSelect: {}
+            onSelect: onSelect
         )
         host = AccessibilityAuditHost(UIHostingController(rootView: row))
         host?.settle()
@@ -132,6 +132,24 @@ final class BookListRowAccessibilityTests: XCTestCase {
 
     private func actionNames(for model: BookCellModel, file: StaticString = #filePath, line: UInt = #line) -> [String] {
         (rowElement(for: model, file: file, line: line)?.accessibilityCustomActions ?? []).map(\.name)
+    }
+
+    // MARK: - The row element
+
+    /// The row is one button read as "Title, by Author" with the details hint,
+    /// and a double-tap opens the book's details.
+    func testRow_IsOneButtonThatOpensDetails() throws {
+        var selections = 0
+        let model = makeModel(book: makeBook(.EpubZip), state: .downloadSuccessful)
+        hostRow(model, onSelect: { selections += 1 })
+        let row = try XCTUnwrap(rowElement(for: model))
+
+        _ = row.accessibilityActivate()
+        host?.settle(0.2)
+
+        XCTAssertTrue(row.accessibilityTraits.contains(.button))
+        XCTAssertEqual(row.accessibilityHint, Strings.Accessibility.opensBookDetails)
+        XCTAssertEqual(selections, 1, "a double-tap on the row must open the book's details once")
     }
 
     // MARK: - Actions per state

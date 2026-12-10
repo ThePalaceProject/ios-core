@@ -1,6 +1,6 @@
 # Accessibility audit coverage
 
-**Status:** as built · **Updated:** 2026-12-04
+**Status:** as built · **Updated:** 2026-12-10
 
 This page lists which tool covers which accessibility check, and how the
 runtime audit and its baseline work.
@@ -17,7 +17,8 @@ runtime audit and its baseline work.
 | Static WCAG 2.1 AA analysis of Swift sources | replaced: the external static analyzer's CI lane was removed on 2026-12-02 (the project does not depend on outside tools). Its fixed-font, screen-title and Reduce Motion rules are in `scripts/check-fixed-font-size.py`; missing labels, hit regions, contrast and Dynamic Type are checked at runtime by the audit below | replaced |
 | Contrast / white-on-white, light **and** dark | simdrive `visual_checks` (vision review, both appearances) | **active** — caught the PP-4168 dark-mode contrast bug |
 | What VoiceOver speaks: the utterance for each element as focus moves, and where focus lands after activating a control | `XCUIVoiceOverService` speech tests in `PalaceUITests/VoiceOver/` | written; run locally with Xcode 27 on an iOS 27 simulator; skipped in CI until CI moves to Xcode 27 |
-| VoiceOver announcements + rotor custom actions (dynamic) | simdrive `get_announcements`, `perform_accessibility_action` | **capability, not a standing suite** — driven on demand. No journey files exist in this repo: `.simdrive/` is absent and nothing under it is tracked. |
+| Book row custom actions (the Actions rotor): which of the row's buttons are offered, in order, per state, and the row's busy value | `BookListRowAccessibilityTests` (in process, reads the row element's `accessibilityCustomActions`); `MyBooksSpeechTests.testMyBooks_BookRowActions_NameTheRowButtons` (speech) | active, unit tests; speech test as above |
+| VoiceOver announcements + other rotor custom actions (dynamic) | simdrive `get_announcements`, `perform_accessibility_action` | **capability, not a standing suite** — driven on demand. No journey files exist in this repo: `.simdrive/` is absent and nothing under it is tracked. |
 | Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run on a new finding; another iOS version or device warns with no verdict |
 | Contrast of the app's own named colors (default and Increase Contrast variants), the book detail header text color, the book detail description fade (only when the text overflows), the My Books loan line colors, and the checkmark shown on selected options with Differentiate Without Color | `PalaceTests/Accessibility/ContrastAndDifferentiateWithoutColorTests.swift` (unit tests on `WCAGContrast`, `BookDetailHeaderStyle`, `BookDetailView.descriptionOverflows`, `SelectionCue`; a render of `NormalBookCell.loanTermsRow`) | active |
 | Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | same gate; first screenful only |
@@ -127,8 +128,10 @@ runtime), move focus, and assert what VoiceOver says.
   `XCTExpectFailure` (strict), so the run stays green and the fix shows up as an
   unexpected pass that removes the wrapper.
 
-The service has no "activate" call. A test focuses an element with a tap and
-activates it with a double tap, as a patron does with VoiceOver on. The double
+The service has no "activate" or rotor call. A test focuses an element with a tap and
+activates it with a double tap, as a patron does with VoiceOver on. A
+one-finger swipe down on the focused element (`swipeDown()`) moves to its next
+custom action, and `current()` then returns the action's name. The double
 tap lands on the element's centre, so `ReaderFootnoteSpeechTests` also checks
 that a followed note sits below the reader's navigation bar, which VoiceOver
 keeps shown.
