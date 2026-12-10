@@ -18,6 +18,11 @@ struct BookButtonsView<T: BookButtonProvider>: View {
     var previewEnabled: Bool = true
     var backgroundColor: Color?
     var size: ButtonSize = .large
+    /// Set inside a book list row, which offers the buttons as named VoiceOver
+    /// actions. A button that cannot be used now is then hidden, so SwiftUI does
+    /// not merge it into the row as an action. Usable buttons stay in the tree
+    /// for Voice Control, Full Keyboard Access and UI tests.
+    var hidesUnusableButtonsFromAccessibility = false
     var onButtonTapped: ((BookButtonType) -> Void)?
     /// When set, VoiceOver focus can be moved to the button that opens the book
     /// (Read, Listen or streaming Read). The half sheet uses it after a borrow.
@@ -56,6 +61,10 @@ struct BookButtonsView<T: BookButtonProvider>: View {
                     onButtonTapped: onButtonTapped
                 )
                 .modifier(PrimaryActionFocus(binding: buttonType == primaryActionType ? primaryActionFocus : nil))
+                .accessibilityHidden(
+                    hidesUnusableButtonsFromAccessibility
+                        && !BookButtonType.isUsable(buttonType, isProcessing: provider.isProcessing(for: buttonType))
+                )
                 .transition(.asymmetric(
                     insertion: .scale(scale: 0.8).combined(with: .opacity),
                     removal: .opacity
@@ -73,6 +82,13 @@ extension BookButtonType {
     static func shown(_ types: [BookButtonType], previewEnabled: Bool) -> [BookButtonType] {
         guard !previewEnabled else { return types }
         return types.filter { $0 != .sample && $0 != .audiobookSample }
+    }
+
+    /// Whether a shown button can be used now. A processing row's buttons are
+    /// disabled, and "Returning" is a progress indicator: activating it would
+    /// start a second return without the confirmation.
+    static func isUsable(_ type: BookButtonType, isProcessing: Bool) -> Bool {
+        type != .returning && !isProcessing
     }
 }
 

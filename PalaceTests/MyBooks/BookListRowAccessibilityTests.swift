@@ -48,16 +48,38 @@ final class BookListRowAccessibilityTests: XCTestCase {
 
     // MARK: - Fixtures
 
-    private func makeBook(_ type: DistributorType, hasSample: Bool = false) -> TPPBook {
+    private func makeBook(
+        _ type: DistributorType,
+        hasSample: Bool = false,
+        availability: TPPOPDSAcquisitionAvailability = TPPOPDSAcquisitionAvailabilityUnlimited()
+    ) -> TPPBook {
         let identifier = UUID().uuidString
         let acquisition = TPPOPDSAcquisition(
             relation: .openAccess,
             type: type.rawValue,
             hrefURL: URL(string: "http://example.com/\(identifier)")!,
             indirectAcquisitions: [],
+            availability: availability
+        )
+        return makeBook(acquisition: acquisition, identifier: identifier, hasSample: hasSample)
+    }
+
+    /// A streaming-HTML loan: its buttons are Read and Return whatever the
+    /// account's auth type is, so it gives this suite a Return action.
+    private func makeStreamingBook() -> TPPBook {
+        let identifier = UUID().uuidString
+        let acquisition = TPPOPDSAcquisition(
+            relation: .borrow,
+            type: ContentTypeOPDSPublication,
+            hrefURL: URL(string: "https://example.com/streaming/\(identifier)")!,
+            indirectAcquisitions: [TPPOPDSIndirectAcquisition(type: ContentTypeStreamingHTML, indirectAcquisitions: [])],
             availability: TPPOPDSAcquisitionAvailabilityUnlimited()
         )
-        return TPPBook(
+        return makeBook(acquisition: acquisition, identifier: identifier, hasSample: false)
+    }
+
+    private func makeBook(acquisition: TPPOPDSAcquisition, identifier: String, hasSample: Bool) -> TPPBook {
+        TPPBook(
             acquisitions: [acquisition],
             authors: [TPPBookAuthor(authorName: "Row Author", relatedBooksURL: nil)],
             categoryStrings: ["Fiction"],
@@ -115,23 +137,63 @@ final class BookListRowAccessibilityTests: XCTestCase {
             onSelect: onSelect
         )
         host = AccessibilityAuditHost(UIHostingController(rootView: row))
-        host?.settle()
+    }
+
+    /// Runs the main run loop until `condition` holds or `timeout` passes. The
+    /// model's button state reaches the view through a throttled publisher.
+    @discardableResult
+    private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() > deadline { return false }
+            host?.window.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        return true
     }
 
     /// The row element VoiceOver lands on, found by the row's spoken label.
-    private func rowElement(for model: BookCellModel, file: StaticString = #filePath, line: UInt = #line) -> NSObject? {
+    private func findRow(for model: BookCellModel) -> NSObject? {
         guard let host else { return nil }
-        let elements = AccessibilityTraversalAudit.traverse(host.window)
-        let row = elements.first { $0.label == model.book.voiceOverLabel }?.object
-        if row == nil {
+        return AccessibilityTraversalAudit.traverse(host.window)
+            .first { $0.label == model.book.voiceOverLabel }?.object
+    }
+
+    private func rowElement(for model: BookCellModel, file: StaticString = #filePath, line: UInt = #line) -> NSObject? {
+        waitUntil { findRow(for: model) != nil }
+        let row = findRow(for: model)
+        if row == nil, let host {
+            let elements = AccessibilityTraversalAudit.traverse(host.window)
             XCTFail("no element labelled \(model.book.voiceOverLabel)\n" + elements.map(\.displayName).joined(separator: "\n"),
                     file: file, line: line)
         }
         return row
     }
 
-    private func actionNames(for model: BookCellModel, file: StaticString = #filePath, line: UInt = #line) -> [String] {
-        (rowElement(for: model, file: file, line: line)?.accessibilityCustomActions ?? []).map(\.name)
+    private func names(_ row: NSObject?) -> [String] {
+        (row?.accessibilityCustomActions ?? []).map(\.name)
+    }
+
+    /// Waits for the row to offer `expected`, then asserts it, so a failure
+    /// shows what the row offered at the deadline.
+    private func assertActions(_ model: BookCellModel, _ expected: [String],
+                               file: StaticString = #filePath, line: UInt = #line) {
+        let row = rowElement(for: model, file: file, line: line)
+        waitUntil { names(findRow(for: model)) == expected }
+        XCTAssertEqual(names(findRow(for: model) ?? row), expected, file: file, line: line)
+    }
+
+    private func assertValue(_ model: BookCellModel, _ expected: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        _ = rowElement(for: model, file: file, line: line)
+        waitUntil { (findRow(for: model)?.accessibilityValue ?? "") == expected }
+        XCTAssertEqual(findRow(for: model)?.accessibilityValue ?? "", expected, file: file, line: line)
+    }
+
+    private func action(_ name: String, on model: BookCellModel) throws -> UIAccessibilityCustomAction {
+        waitUntil { names(findRow(for: model)).contains(name) }
+        return try XCTUnwrap(rowElement(for: model)?.accessibilityCustomActions?.first { $0.name == name },
+                             "the row offers no \(name) action: \(names(findRow(for: model)))")
     }
 
     // MARK: - The row element
@@ -145,7 +207,7 @@ final class BookListRowAccessibilityTests: XCTestCase {
         let row = try XCTUnwrap(rowElement(for: model))
 
         _ = row.accessibilityActivate()
-        host?.settle(0.2)
+        waitUntil { selections > 0 }
 
         XCTAssertTrue(row.accessibilityTraits.contains(.button))
         XCTAssertEqual(row.accessibilityHint, Strings.Accessibility.opensBookDetails)
@@ -154,39 +216,49 @@ final class BookListRowAccessibilityTests: XCTestCase {
 
     // MARK: - Actions per state
 
-    /// A downloaded EPUB offers Read and Return (or Remove) in the Actions rotor.
-    func testRow_DownloadedEPUB_OffersReadAndReturnActions() {
-        let book = makeBook(.EpubZip)
-        let model = makeModel(book: book, state: .downloadSuccessful)
-        hostRow(model)
+    /// Each state offers the row's usable buttons as actions, once each, in the
+    /// order the buttons show (Read before Return).
+    func testRow_ActionsPerState_FollowTheButtonsInOrder() {
+        let readyHold = TPPOPDSAcquisitionAvailabilityReady(since: Date(), until: Date().addingTimeInterval(86400 * 3))
+        let noCopies = TPPOPDSAcquisitionAvailabilityUnavailable(copiesHeld: 5, copiesTotal: 5)
+        let epub = makeBook(.EpubZip)
+        let usedEpub = makeBook(.EpubZip)
+        let audiobook = makeBook(.OpenAccessAudiobook)
+        let pending = makeBook(.EpubZip)
+        let cases: [(name: String, book: TPPBook, state: TPPBookState, previewEnabled: Bool, expected: [String])] = [
+            ("downloaded EPUB", epub, .downloadSuccessful, true,
+             [Strings.BookButton.read, loanEndTitle(epub, .downloadSuccessful)]),
+            ("used EPUB", usedEpub, .used, true,
+             [Strings.BookButton.read, loanEndTitle(usedEpub, .used)]),
+            ("downloaded audiobook", audiobook, .downloadSuccessful, true,
+             [Strings.BookButton.listen, loanEndTitle(audiobook, .downloadSuccessful)]),
+            ("download needed", pending, .downloadNeeded, true,
+             [Strings.BookButton.download, loanEndTitle(pending, .downloadNeeded)]),
+            ("streaming loan", makeStreamingBook(), .downloadNeeded, true,
+             [Strings.BookButton.readStreaming, Strings.BookButton.return]),
+            ("failed download", makeBook(.EpubZip), .downloadFailed, true,
+             [Strings.BookButton.cancel, Strings.BookButton.retry]),
+            ("no copies, with a sample", makeBook(.EpubZip, hasSample: true, availability: noCopies), .unregistered, true,
+             [Strings.BookButton.placeHold, Strings.BookButton.preview]),
+            ("hold waiting", TPPBookMocker.snapshotReservedBook(identifier: UUID().uuidString), .holding, false,
+             [Strings.BookButton.manageHold]),
+            ("hold ready", makeBook(.EpubZip, availability: readyHold), .holding, false,
+             [Strings.BookButton.borrow]),
+            ("available, with a sample", makeBook(.EpubZip, hasSample: true), .unregistered, true,
+             [Strings.BookButton.borrow, Strings.BookButton.preview]),
+            ("available, previews off", makeBook(.EpubZip, hasSample: true), .unregistered, false,
+             [Strings.BookButton.borrow]),
+        ]
+        for c in cases {
+            let model = makeModel(book: c.book, state: c.state)
+            hostRow(model, previewEnabled: c.previewEnabled)
 
-        XCTAssertEqual(actionNames(for: model), [Strings.BookButton.read, loanEndTitle(book, .downloadSuccessful)])
-    }
+            waitUntil { names(findRow(for: model)) == c.expected }
+            XCTAssertEqual(names(findRow(for: model)), c.expected, c.name)
 
-    /// A downloaded audiobook offers Listen and Return.
-    func testRow_DownloadedAudiobook_OffersListenAndReturnActions() {
-        let book = makeBook(.OpenAccessAudiobook)
-        let model = makeModel(book: book, state: .downloadSuccessful)
-        hostRow(model)
-
-        XCTAssertEqual(actionNames(for: model), [Strings.BookButton.listen, loanEndTitle(book, .downloadSuccessful)])
-    }
-
-    /// A loan not yet downloaded offers Download and Return.
-    func testRow_DownloadNeeded_OffersDownloadAndReturnActions() {
-        let book = makeBook(.EpubZip)
-        let model = makeModel(book: book, state: .downloadNeeded)
-        hostRow(model)
-
-        XCTAssertEqual(actionNames(for: model), [Strings.BookButton.download, loanEndTitle(book, .downloadNeeded)])
-    }
-
-    /// A failed download offers Cancel and Retry, in the order the buttons show.
-    func testRow_DownloadFailed_OffersCancelAndRetryActions() {
-        let model = makeModel(book: makeBook(.EpubZip), state: .downloadFailed)
-        hostRow(model)
-
-        XCTAssertEqual(actionNames(for: model), [Strings.BookButton.cancel, Strings.BookButton.retry])
+            host?.tearDown()
+            host = nil
+        }
     }
 
     /// A download in progress offers Cancel and says it is downloading.
@@ -194,30 +266,8 @@ final class BookListRowAccessibilityTests: XCTestCase {
         let model = makeModel(book: makeBook(.EpubZip), state: .downloading)
         hostRow(model)
 
-        let row = rowElement(for: model)
-        XCTAssertEqual((row?.accessibilityCustomActions ?? []).map(\.name), [Strings.BookButton.cancel])
-        XCTAssertEqual(row?.accessibilityValue, Strings.BookCell.downloading)
-    }
-
-    /// A hold not yet ready offers Manage Hold.
-    func testRow_Holding_OffersManageHoldAction() {
-        let book = TPPBookMocker.snapshotReservedBook(identifier: UUID().uuidString)
-        let model = makeModel(book: book, state: .holding)
-        hostRow(model, previewEnabled: false)
-
-        XCTAssertEqual(actionNames(for: model), [Strings.BookButton.manageHold])
-    }
-
-    /// A book with a sample offers Preview, unless the list turns previews off.
-    func testRow_PreviewDisabled_LeavesOutThePreviewAction() {
-        let book = makeBook(.EpubZip, hasSample: true)
-        let model = makeModel(book: book, state: .unregistered)
-        hostRow(model, previewEnabled: true)
-        XCTAssertEqual(actionNames(for: model), [Strings.BookButton.borrow, Strings.BookButton.preview])
-
-        host?.tearDown()
-        hostRow(model, previewEnabled: false)
-        XCTAssertEqual(actionNames(for: model), [Strings.BookButton.borrow])
+        assertActions(model, [Strings.BookButton.cancel])
+        assertValue(model, Strings.BookCell.downloading)
     }
 
     /// While a return is in flight the visible button reads "Returning" and is not
@@ -226,23 +276,21 @@ final class BookListRowAccessibilityTests: XCTestCase {
         let model = makeModel(book: makeBook(.EpubZip), state: .returning)
         hostRow(model)
 
-        let row = rowElement(for: model)
-        XCTAssertEqual((row?.accessibilityCustomActions ?? []).map(\.name), [])
-        XCTAssertEqual(row?.accessibilityValue, Strings.BookDetailView.returning)
+        assertValue(model, Strings.BookDetailView.returning)
+        assertActions(model, [])
     }
 
     /// While the row is busy its buttons are disabled, so no action is offered.
     func testRow_Processing_OffersNoActionAndSaysLoading() {
         let model = makeModel(book: makeBook(.EpubZip), state: .downloadSuccessful)
         hostRow(model)
+        assertActions(model, [Strings.BookButton.read, loanEndTitle(model.book, .downloadSuccessful)])
 
         // The flag a tapped button raises while its request is in flight.
         model.isLoading = true
-        host?.settle()
 
-        let row = rowElement(for: model)
-        XCTAssertEqual((row?.accessibilityCustomActions ?? []).map(\.name), [])
-        XCTAssertEqual(row?.accessibilityValue, Strings.BookCell.loading)
+        assertValue(model, Strings.BookCell.loading)
+        assertActions(model, [])
     }
 
     /// An idle row has no value, so VoiceOver reads only title, author and hint.
@@ -250,7 +298,8 @@ final class BookListRowAccessibilityTests: XCTestCase {
         let model = makeModel(book: makeBook(.EpubZip), state: .downloadSuccessful)
         hostRow(model)
 
-        XCTAssertEqual(rowElement(for: model)?.accessibilityValue ?? "", "")
+        assertActions(model, [Strings.BookButton.read, loanEndTitle(model.book, .downloadSuccessful)])
+        XCTAssertEqual(findRow(for: model)?.accessibilityValue ?? "", "")
     }
 
     // MARK: - Actions follow state and run the button's handler
@@ -260,12 +309,25 @@ final class BookListRowAccessibilityTests: XCTestCase {
         let book = makeBook(.EpubZip)
         let model = makeModel(book: book, state: .downloadNeeded)
         hostRow(model)
-        XCTAssertEqual(actionNames(for: model).first, Strings.BookButton.download)
+        assertActions(model, [Strings.BookButton.download, loanEndTitle(book, .downloadNeeded)])
 
         mockRegistry.setState(.downloadSuccessful, for: book.identifier)
-        host?.settle()
 
-        XCTAssertEqual(actionNames(for: model), [Strings.BookButton.read, loanEndTitle(book, .downloadSuccessful)])
+        assertActions(model, [Strings.BookButton.read, loanEndTitle(book, .downloadSuccessful)])
+    }
+
+    /// The Return action asks for confirmation, as the Return button does, and
+    /// does not start the return by itself.
+    func testRow_ReturnAction_AsksForConfirmation() throws {
+        let model = makeModel(book: makeStreamingBook(), state: .downloadNeeded)
+        hostRow(model)
+        let returnAction = try action(Strings.BookButton.return, on: model)
+
+        _ = returnAction.actionHandler?(returnAction)
+
+        XCTAssertEqual(model.showAlert?.title, Strings.BookCell.return, "Return must show the return confirmation")
+        XCTAssertNotEqual(model.bookState, .returning, "the return must wait for the confirmation")
+        XCTAssertFalse(model.isLoading)
     }
 
     /// The Download action runs the Download button's handler: offline, it shows
@@ -274,9 +336,9 @@ final class BookListRowAccessibilityTests: XCTestCase {
         mockReachability = MockReachability(initiallyConnected: false)
         let model = makeModel(book: makeBook(.EpubZip), state: .downloadNeeded)
         hostRow(model)
-        let action = try XCTUnwrap(rowElement(for: model)?.accessibilityCustomActions?.first { $0.name == Strings.BookButton.download })
+        let download = try action(Strings.BookButton.download, on: model)
 
-        _ = action.actionHandler?(action)
+        _ = download.actionHandler?(download)
 
         XCTAssertNotNil(model.showAlert, "Download offline must show the no-connection alert")
         XCTAssertFalse(model.isLoading, "Download offline must not start the spinner")
@@ -287,10 +349,10 @@ final class BookListRowAccessibilityTests: XCTestCase {
         let book = TPPBookMocker.snapshotReservedBook(identifier: UUID().uuidString)
         let model = makeModel(book: book, state: .holding)
         hostRow(model, previewEnabled: false)
-        let action = try XCTUnwrap(rowElement(for: model)?.accessibilityCustomActions?.first { $0.name == Strings.BookButton.manageHold })
+        let manageHold = try action(Strings.BookButton.manageHold, on: model)
 
-        _ = action.actionHandler?(action)
-        host?.settle(0.8)
+        _ = manageHold.actionHandler?(manageHold)
+        waitUntil { host?.window.rootViewController?.presentedViewController != nil }
 
         XCTAssertNotNil(host?.window.rootViewController?.presentedViewController, "Manage Hold must present the hold sheet")
     }

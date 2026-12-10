@@ -87,11 +87,6 @@ struct NormalBookCell: View {
                             // One-shot scale pulse when the download completes.
                             .scaleEffect(readButtonPulseActive ? 1.06 : 1.0)
                             .accessibleAnimation(PalaceMotion.emphasized, value: readButtonPulseActive)
-                            // `BookListRow` offers these buttons as named
-                            // VoiceOver actions. Left visible, SwiftUI also merges
-                            // them into the row on its own, unordered and
-                            // including disabled ones.
-                            .accessibilityHidden(true)
                         borrowedInfoView
                     }
                     .padding(.bottom, 5)
@@ -294,7 +289,12 @@ struct NormalBookCell: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        BookButtonsView(provider: model, previewEnabled: previewEnabled, size: buttonSize) { type in
+        BookButtonsView(
+            provider: model,
+            previewEnabled: previewEnabled,
+            size: buttonSize,
+            hidesUnusableButtonsFromAccessibility: true
+        ) { type in
             // Exhaustive (no `default:`) — F-011 class-of-bug guard. Compiler
             // flags this site if BookButtonType gains a case, so a button
             // can't silently route to the callDelegate fallback.

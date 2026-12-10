@@ -15,7 +15,9 @@ import PalaceUtilities
 /// the Read, Return and other buttons inside it are not swipe stops. Each
 /// button the row shows is therefore also offered as a named custom action
 /// (the Actions rotor), with the button's title and handler. On a device
-/// (iOS 26) the inner buttons did not reach the rotor by themselves.
+/// (iOS 26) the inner buttons did not reach the rotor by themselves. The
+/// inner buttons stay in the tree for Voice Control and Full Keyboard Access;
+/// `BookButtonsView` hides only the ones that cannot be used now.
 struct BookListRow: View {
     @ObservedObject var model: BookCellModel
     /// Observed so a sample's Preview/Close action title follows playback.
@@ -46,13 +48,10 @@ struct BookListRow: View {
         }
     }
 
-    /// The row's visible buttons that a patron can use now. A button is
-    /// disabled while the row is processing, so it is not offered then.
-    /// "Returning" is a progress indicator: its action would start a second
-    /// return without the confirmation.
+    /// The row's visible buttons that a patron can use now.
     private var actionTypes: [BookButtonType] {
         BookButtonType.shown(model.buttonTypes, previewEnabled: previewEnabled)
-            .filter { $0 != .returning && !model.isProcessing(for: $0) }
+            .filter { BookButtonType.isUsable($0, isProcessing: model.isProcessing(for: $0)) }
     }
 
     /// Says why the row has no actions while it is busy; empty otherwise.
