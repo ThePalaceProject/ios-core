@@ -145,7 +145,7 @@ class AudiobookTimeTracker: NSObject, AudiobookPlaybackTrackerDelegate, @uncheck
 
     static let terminationFlushTimeout: TimeInterval = 1
 
-        func receiveValue(_ value: Date) {
+    func receiveValue(_ value: Date) {
         syncQueue.async { [weak self] in
             guard let self = self else { return }
 

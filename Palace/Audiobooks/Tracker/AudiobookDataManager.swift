@@ -200,7 +200,7 @@ class AudiobookDataManager: @unchecked Sendable {
         return drained.wait(timeout: .now() + timeout) == .success
     }
 
-        private func reachabilityStatusChanged(_ notification: Notification) {
+    private func reachabilityStatusChanged(_ notification: Notification) {
         if let isConnected = notification.object as? Bool, isConnected {
             syncValues()
         }
