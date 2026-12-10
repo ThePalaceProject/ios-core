@@ -448,6 +448,81 @@ final class PendingLibraryLogoutSignOutTests: XCTestCase {
         XCTAssertEqual(ledger.records.map(\.libraryUUID), ["another-library"],
                        "A kept logout would end the new session")
     }
+
+    /// A failed Adobe activation keeps the patron's earlier credentials, so the
+    /// kept logout for that library must stay too.
+    func testSignIn_WhenDRMActivationFails_KeepsTheKeptLogout() throws {
+        let logic = try XCTUnwrap(businessLogic)
+        var request = URLRequest(url: URL(string: "https://cm.example.com/LIB/oidc/logout")!)
+        request.addValue("Bearer old-token", forHTTPHeaderField: "Authorization")
+        ledger.recordIfUnreachable(request, libraryUUID: libraryMock.tppAccountUUID,
+                                   result: .failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet), nil))
+        logic.selectedAuthentication = try oidc()
+
+        logic.updateUserAccount(forDRMAuthorization: false, withBarcode: nil, pin: nil,
+                                authToken: "new-token", expirationDate: Date().addingTimeInterval(3600),
+                                patron: nil, cookies: nil)
+
+        XCTAssertEqual(ledger.records.map(\.libraryUUID), [libraryMock.tppAccountUUID])
+    }
+}
+
+/// A keychain item that keeps a cache over a shared backing value, as
+/// `TPPKeychainVariable` does over the keychain.
+private final class FakeKeychainItem: PendingLibraryLogoutKeychainItem {
+    final class Backing { var value: Data? }
+    let backing: Backing
+    private var cached: Data??
+
+    init(backing: Backing) { self.backing = backing }
+
+    func read() -> Data? {
+        if let cached { return cached }
+        cached = .some(backing.value)
+        return backing.value
+    }
+
+    func write(_ newValue: Data?) {
+        backing.value = newValue
+        cached = .some(newValue)
+    }
+
+    func invalidateCache() { cached = nil }
+}
+
+final class KeychainPendingLibraryLogoutStoreTests: XCTestCase {
+
+    func testSave_WritesTheItem() {
+        let backing = FakeKeychainItem.Backing()
+        let store = KeychainPendingLibraryLogoutStore(item: FakeKeychainItem(backing: backing))
+
+        store.save(Data("records".utf8))
+
+        XCTAssertEqual(backing.value, Data("records".utf8))
+    }
+
+    func testSaveNil_RemovesTheItem() {
+        let backing = FakeKeychainItem.Backing()
+        backing.value = Data("records".utf8)
+        let store = KeychainPendingLibraryLogoutStore(item: FakeKeychainItem(backing: backing))
+
+        store.save(nil)
+
+        XCTAssertNil(backing.value)
+    }
+
+    /// Two stores can share the item (the app's and the one tests reset), so a
+    /// load must not return what this store cached before the other wrote.
+    func testLoad_AfterAnotherStoreWrote_ReturnsTheNewValue() {
+        let backing = FakeKeychainItem.Backing()
+        let store = KeychainPendingLibraryLogoutStore(item: FakeKeychainItem(backing: backing))
+        let other = KeychainPendingLibraryLogoutStore(item: FakeKeychainItem(backing: backing))
+        store.save(Data("old".utf8))
+
+        other.save(nil)
+
+        XCTAssertNil(store.load())
+    }
 }
 
 /// The app's sender goes through the real executor: the kept bearer reaches

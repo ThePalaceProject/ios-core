@@ -42,14 +42,28 @@ protocol PendingLibraryLogoutStoring: Sendable {
     func save(_ data: Data?)
 }
 
+/// One keychain item. `TPPKeychainVariable` is the app's; tests pass a fake,
+/// so the store is tested without the real keychain.
+protocol PendingLibraryLogoutKeychainItem: AnyObject {
+    func read() -> Data?
+    func write(_ newValue: Data?)
+    func invalidateCache()
+}
+
+extension TPPKeychainVariable: PendingLibraryLogoutKeychainItem where VariableType == Data {}
+
 /// The keychain, because each record carries a bearer token. A fresh install
 /// removes every keychain item at launch, so a record does not outlive the app.
 final class KeychainPendingLibraryLogoutStore: PendingLibraryLogoutStoring, @unchecked Sendable {
     static let key = "TPPPendingLibraryLogouts"
 
-    /// Serialized by its own queue.
-    private let item = TPPKeychainVariable<Data>(
-        key: key, accountInfoQueue: DispatchQueue(label: "org.thepalaceproject.pendingLibraryLogouts"))
+    /// The app's item serializes reads and writes on its own queue.
+    private let item: PendingLibraryLogoutKeychainItem
+
+    init(item: PendingLibraryLogoutKeychainItem = TPPKeychainVariable<Data>(
+        key: key, accountInfoQueue: DispatchQueue(label: "org.thepalaceproject.pendingLibraryLogouts"))) {
+        self.item = item
+    }
 
     func load() -> Data? {
         // Another store instance may have written the item since this one cached it.
