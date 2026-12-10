@@ -289,9 +289,9 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
         .padding([.horizontal, .top])
         .padding(.bottom, 40) // SQ-008: ensure Cancel Hold button clears the home indicator safe area
         // Set inside the scroll view: on the outside it would name only the
-        // scroll view at accessibility sizes, and the sheet's texts would lose it.
+        // scroll view, and the sheet's texts would lose it.
         .accessibilityIdentifier(AccessibilityID.BookDetail.halfSheet)
-        .scrollsAtAccessibilitySizes()
+        .scrollsWhenTallerThanSheet()
         .accessibleAnimation(.easeInOut(duration: 0.2), value: viewModel.bookState)
         .accessibleAnimation(.easeInOut(duration: 0.2), value: viewModel.buttonState)
         .accessibleAnimation(.easeInOut(duration: 0.15), value: viewModel.downloadProgress)
@@ -621,22 +621,19 @@ struct BorrowingProgressRow: View {
     }
 }
 
-/// At accessibility text sizes the sheet's content can be taller than the
-/// screen, so it scrolls instead of being squeezed and cut off.
-struct ScrollsAtAccessibilitySizes: ViewModifier {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
+/// The sheet's content can be taller than the sheet: the medium height on a
+/// 375 by 667 point phone is about 351 points, at any text size. A sheet
+/// centres content that does not fit and cuts off its top and bottom, so the
+/// content scrolls instead. It does not bounce when it fits.
+struct ScrollsWhenTallerThanSheet: ViewModifier {
     func body(content: Content) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            ScrollView { content }
-        } else {
-            content
-        }
+        ScrollView { content }
+            .scrollBounceBehavior(.basedOnSize)
     }
 }
 
 extension View {
-    func scrollsAtAccessibilitySizes() -> some View {
-        modifier(ScrollsAtAccessibilitySizes())
+    func scrollsWhenTallerThanSheet() -> some View {
+        modifier(ScrollsWhenTallerThanSheet())
     }
 }
