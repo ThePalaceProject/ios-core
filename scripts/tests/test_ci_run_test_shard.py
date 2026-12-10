@@ -1162,8 +1162,23 @@ def test_a_relaunch_that_does_not_fit_is_skipped_and_the_shard_still_reports(env
     assert "the relaunch of the 1 class(es) the runner lost" in r.stdout
     assert "Runner failure not recovered" in r.stdout
     assert _report(tmp_path)["missing"] == ["PalaceTests/A"]
+    assert _report(tmp_path)["missing_reason"] == "runner-failure"
+    assert "because a test runner failed before it ran them" in r.stdout
     assert len((tmp_path / "xcodebuild.log").read_text().splitlines()) == 2, \
         "the two original passes only; no relaunch pass"
+
+
+def test_classes_cut_off_by_the_time_limit_are_reported_as_such_not_as_a_runner_failure(env):
+    """Run 48463658455: an interrupted pass's classes, with no time left to run
+    them again, were reported as lost to a runner failure."""
+    tmp_path, e = env
+    r = _run(tmp_path, e, STUB_INTERRUPT="serial", **NO_TIME)
+    assert r.returncode == 1
+    assert "::error title=Shard hit its time limit::" in r.stdout
+    assert "Runner failure not recovered" not in r.stdout
+    assert _report(tmp_path)["missing"] == ["PalaceTests/Iso"]
+    assert _report(tmp_path)["missing_reason"] == "time-limit"
+    assert "because the shard hit its time limit before it ran them: PalaceTests/Iso" in r.stdout
 
 
 def test_a_relaunch_that_fits_still_runs(env):

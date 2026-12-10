@@ -227,6 +227,11 @@ SHARD_INT_GRACE_SECONDS="${SHARD_INT_GRACE_SECONDS:-60}"
 SHARD_TERM_GRACE_SECONDS="${SHARD_TERM_GRACE_SECONDS:-30}"
 SHARD_HARD_STOP=$(( SHARD_DEADLINE - SHARD_INT_GRACE_SECONDS - SHARD_TERM_GRACE_SECONDS ))
 HARD_STOP_MARK="$OUT/hard-stop"     # written before the hard stop's first signal
+# Why a planned class has no result, for the shard report: the budget or the
+# hard stop cut the shard short, or else a test runner failed.
+missing_reason() {
+    if [ -e "$BUDGET_MARK" ] || [ -e "$HARD_STOP_MARK" ]; then echo time-limit; else echo runner-failure; fi
+}
 CURRENT_PASS="$OUT/current-pass"    # the running pass's log path; absent between passes
 RECOVERY_MARK="$OUT/recovery"      # written once the main passes are over; see below
 XCB_PATTERN="xcodebuild test-without-building"
@@ -333,7 +338,7 @@ cleanup() {
         if ! python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$OUT/tests.json" 2>/dev/null; then
             echo '{"testNodes": []}' > "$OUT/tests.json"
         fi
-        python3 "$SHARDS_PY" verify-shard --plan "$PLAN" --shard "$SHARD" \
+        python3 "$SHARDS_PY" verify-shard --plan "$PLAN" --shard "$SHARD" --missing-reason time-limit \
             --tests-json "$OUT/tests.json" --out "$OUT/shard-report.json" || true
         if [ -f "$OUT/shard-report.json" ]; then
             echo "Shard $SHARD: wrote shard-report.json from the results it had when it stopped"
@@ -603,7 +608,7 @@ set_aside_if_interrupted() {  # $1 = bundle, $2 = log, $3 = 1 if interrupted, $4
         fi
         return 0
     fi
-    local verdict in_flight failed discounted=""
+    local verdict in_flight retried failed discounted=""
     verdict=$(python3 "$SHARDS_PY" interrupted-failures --tests-json "$OUT/$name-tests.json" --log "$log") || status=$?
     if [ "$status" -ne 0 ]; then
         INTERRUPTED_FAILED=1
@@ -623,7 +628,11 @@ set_aside_if_interrupted() {  # $1 = bundle, $2 = log, $3 = 1 if interrupted, $4
     fi
     in_flight=$(printf '%s\n' "$verdict" | sed -n 's/^in-flight //p' | paste -sd, -)
     if [ -n "$in_flight" ]; then
-        discounted=" Discounted the failure of $in_flight, logged after the interrupt: it was the test in flight, and it must pass when its class runs again."
+        discounted=" Discounted the failure of $in_flight: it was the test in flight at the interrupt, and it must pass when its class runs again."
+    fi
+    retried=$(printf '%s\n' "$verdict" | sed -n 's/^retry-passed //p' | paste -sd, -)
+    if [ -n "$retried" ]; then
+        discounted="$discounted Failed, then passed on a retry before the interrupt: $retried."
     fi
     echo "::warning title=Pass interrupted; its classes run again::shard $SHARD, $name pass: xcodebuild was interrupted at the shard budget with no test failure recorded. An interrupted bundle has no coverage report, so it is kept in partial/ instead of the shard results, and every class it was given is relaunched below.$discounted"
     # Its own name in partial/, so it does not replace a crashed bundle of the same pass.
@@ -727,7 +736,11 @@ RUNNER_RECOVERED=0
 RELAUNCH_SKIPPED=0
 if [ "$LOST_COUNT" -gt 0 ] && ! phase_fits "$RELAUNCH_NEED_SECONDS" "the relaunch of the $LOST_COUNT class(es) the runner lost"; then
     RELAUNCH_SKIPPED=1
-    echo "::error title=Runner failure not recovered::shard $SHARD: $LOST_COUNT class(es) never ran, and the relaunch does not fit before the step deadline. The shard report records them as missing, so the gate sees the loss rather than a coverage drop."
+    if [ "$(missing_reason)" = time-limit ]; then
+        echo "::error title=Shard hit its time limit::shard $SHARD: $LOST_COUNT class(es) did not run because the shard hit its ${SHARD_BUDGET_SECONDS}s time limit, and running them again does not fit before the step deadline. The shard report records them as missing, so the gate sees the loss rather than a coverage drop."
+    else
+        echo "::error title=Runner failure not recovered::shard $SHARD: $LOST_COUNT class(es) never ran, and the relaunch does not fit before the step deadline. The shard report records them as missing, so the gate sees the loss rather than a coverage drop."
+    fi
 fi
 if [ "$LOST_COUNT" -gt 0 ] && [ "$RELAUNCH_SKIPPED" -eq 0 ]; then
     REASON="${RUNNER_FAILURES:-no runner failure is recorded in the result bundle}"
@@ -859,7 +872,7 @@ if [ "$TEST_EXIT" -ne 0 ]; then
 fi
 
 VERIFY_EXIT=0
-python3 "$SHARDS_PY" verify-shard --plan "$PLAN" --shard "$SHARD" \
+python3 "$SHARDS_PY" verify-shard --plan "$PLAN" --shard "$SHARD" --missing-reason "$(missing_reason)" \
     --tests-json "$OUT/tests.json" --out "$OUT/shard-report.json" || VERIFY_EXIT=$?
 
 if [ "$TEST_EXIT" -ne 0 ] || [ "$VERIFY_EXIT" -ne 0 ] || [ "$INTERRUPTED_FAILED" -ne 0 ]; then
