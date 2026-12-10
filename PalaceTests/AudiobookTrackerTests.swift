@@ -523,7 +523,8 @@ final class AudiobookTimeTrackerLifecycleTests: XCTestCase {
         XCTAssertEqual(totalSaved, 15, "Tracker should save accumulated time when stopAndSave is called")
     }
 
-    /// Test simulated app termination notification saves data
+    /// The willTerminate notification saves every second played, including the
+    /// seconds not yet filed under a finished minute.
     func testAppTerminationNotification_savesData() {
         // Arrange
         tracker.playbackStarted()
@@ -531,25 +532,26 @@ final class AudiobookTimeTrackerLifecycleTests: XCTestCase {
             let time = Calendar.current.date(byAdding: .second, value: i, to: baseDate)!
             tracker.receiveValue(time)
         }
+        // A minute boundary inside the 25 ticks saves part of the time early,
+        // but the last tick is always unsaved, so the wait below can fail.
+        mockDataManager.flush()
+        XCTAssertLessThan(savedSeconds(), 25, "Precondition: some played time is still unsaved")
 
-        // Act - simulate app termination notification.
-        // The handler is registered with queue: .main, so it is dispatched asynchronously
-        // on the main queue. Poll until save() has been called before flushing.
+        // Act
         NotificationCenter.default.post(name: UIApplication.willTerminateNotification, object: nil)
 
-        let entriesSaved = XCTNSPredicateExpectation(
-            predicate: NSPredicate { [weak mockDataManager] _, _ in
-                mockDataManager?.savedTimeEntries.isEmpty == false
-            },
-            object: nil
-        )
-        wait(for: [entriesSaved], timeout: 2.0)
-
-        mockDataManager.flush()
+        // XCTNSPredicateExpectation polls about once a second, so a 2 s wait
+        // gets one or two looks; on a loaded runner both can miss.
+        awaitCondition(timeout: 10) { [mockDataManager] in
+            mockDataManager?.savedTimeEntries.reduce(0) { $0 + $1.duration } == 25
+        }
 
         // Assert
-        let totalSaved = mockDataManager.savedTimeEntries.reduce(0) { $0 + $1.duration }
-        XCTAssertEqual(totalSaved, 25, "App termination notification should trigger save")
+        XCTAssertEqual(savedSeconds(), 25, "App termination notification should trigger save")
+    }
+
+    private func savedSeconds() -> Int {
+        mockDataManager.savedTimeEntries.reduce(0) { $0 + $1.duration }
     }
 
     /// Test thread safety of timeEntry property access

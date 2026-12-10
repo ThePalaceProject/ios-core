@@ -66,6 +66,13 @@ enum SpokenText {
         static let read = "Read Button"
     }
 
+    /// The sheet that opens from Return on a borrowed book's detail page.
+    enum ReturnSheet {
+        static let title = "A Field Guide to Quiet Harbors"
+        static let author = "June Calloway"
+        static let returnLoan = "Return Loan Button"
+    }
+
     enum MyBooks {
         static let search = "Search Books Button"
         static let sort = "Sort by Title Button"
