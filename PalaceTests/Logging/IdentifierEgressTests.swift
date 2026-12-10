@@ -7,6 +7,8 @@
 //
 
 import XCTest
+import os
+import PalaceLogging
 @testable import Palace
 
 final class DeviceIDCreationLoggingTests: XCTestCase {
@@ -176,3 +178,210 @@ final class LoginErrorResponseMetadataTests: XCTestCase {
         XCTAssertEqual(headers.values.sorted(), ["req-7"])
     }
 }
+
+/// The push-token exists check sends the FCM token in the URL query. Error
+/// reports for that request must not carry it in any request, response or
+/// error they include.
+final class TokenQueryReportRedactionTests: XCTestCase {
+
+    private let secret = "fcm-secret-4b1d"
+    private var observer: UUID?
+    private let reports = LockIsolated<[NSError]>([])
+
+    override func setUp() {
+        super.setUp()
+        let reports = self.reports
+        observer = TPPErrorLogger.addReportObserver { report in reports.withValue { $0.append(report) } }
+    }
+
+    override func tearDown() {
+        if let observer { TPPErrorLogger.removeReportObserver(observer) }
+        TokenExistsStubProtocol.received.value = []
+        super.tearDown()
+    }
+
+    private var tokenURL: URL {
+        URL(string: "https://token-redaction.example.org/patrons/me/devices?device_token=\(secret)")!
+    }
+
+    /// Reports from this test's request: reports from other tests in the process
+    /// name other hosts.
+    private var reportsForThisRequest: [String] {
+        reports.value.map { String(describing: $0) + String(describing: $0.userInfo) }
+            .filter { $0.contains("token-redaction.example.org") }
+    }
+
+    private func runTokenExistsCheck() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TokenExistsStubProtocol.self]
+        let executor = TPPNetworkExecutor(cachingStrategy: .ephemeral,
+                                          sessionConfiguration: config,
+                                          accountsManager: TPPLibraryAccountMock())
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            _ = executor.addBearerAndExecute(URLRequest(url: tokenURL)) { _, _, _ in done.resume() }
+        }
+    }
+
+    func testTokenExistsCheck_WhenProxyReturnsHTML502_ReportOmitsToken() async {
+        await runTokenExistsCheck()
+
+        XCTAssertEqual(TokenExistsStubProtocol.received.value.map { $0.query }, ["device_token=\(secret)"],
+                       "the library still receives the real token")
+        XCTAssertFalse(reportsForThisRequest.isEmpty, "the failed request files a report")
+        for report in reportsForThisRequest {
+            XCTAssertFalse(report.contains(secret), report)
+        }
+    }
+
+    /// The responder's "2xx with a transport error" branch, with the arguments
+    /// it passes: a stubbed URLProtocol cannot keep the 200 on a failed task.
+    func testNetworkErrorReport_With200AndFailingURLError_OmitsToken() {
+        let urlError = URLError(.networkConnectionLost, userInfo: [
+            NSURLErrorFailingURLErrorKey: tokenURL,
+            NSURLErrorFailingURLStringErrorKey: tokenURL.absoluteString
+        ])
+        let response = HTTPURLResponse(url: tokenURL, statusCode: 200, httpVersion: nil, headerFields: nil)
+
+        TPPErrorLogger.logNetworkError(urlError,
+                                       summary: "Network task completed with error",
+                                       request: URLRequest(url: tokenURL),
+                                       response: response,
+                                       metadata: ["urlSessionError": urlError])
+
+        XCTAssertFalse(reportsForThisRequest.isEmpty, "the failed request files a report")
+        for report in reportsForThisRequest {
+            XCTAssertFalse(report.contains(secret), report)
+        }
+    }
+
+    func testRemoveReportObserver_StopsDelivery() {
+        let seen = LockIsolated(0)
+        let id = TPPErrorLogger.addReportObserver { _ in seen.withValue { $0 += 1 } }
+        TPPErrorLogger.removeReportObserver(id)
+
+        TPPErrorLogger.logError(withCode: .ignore, summary: "observer removal check")
+
+        XCTAssertEqual(seen.value, 0)
+    }
+
+    /// A Swift error keeps its cause: bridging keeps only domain and code, so
+    /// the redacted description travels with it.
+    func testRedact_SwiftLocalizedErrorUnderlying_KeepsRedactedCause() throws {
+        let error = NSError(domain: "outer", code: 1, userInfo: [
+            NSUnderlyingErrorKey: SignedURLError.forbidden(tokenURL.absoluteString)
+        ])
+
+        let underlying = try XCTUnwrap(LogRedaction.redact(error).userInfo[NSUnderlyingErrorKey] as? NSError)
+
+        XCTAssertEqual(underlying.localizedDescription,
+                       "Forbidden: https://token-redaction.example.org/patrons/me/devices?device_token=REDACTED")
+        let cause = try XCTUnwrap(underlying.userInfo["errorDescription"] as? String)
+        XCTAssertTrue(cause.contains("forbidden"), cause)
+        XCTAssertFalse(String(describing: underlying.userInfo).contains(secret))
+    }
+
+    func testRedact_KeepsQueryNamesAndErrorIdentity() {
+        let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost, userInfo: [
+            NSURLErrorFailingURLErrorKey: tokenURL,
+            NSURLErrorFailingURLStringErrorKey: tokenURL.absoluteString + "&kind=ios",
+            NSUnderlyingErrorKey: NSError(domain: "inner", code: 7, userInfo: [NSURLErrorFailingURLErrorKey: tokenURL])
+        ])
+
+        let redacted = LogRedaction.redact(error)
+
+        XCTAssertEqual(redacted.domain, NSURLErrorDomain)
+        XCTAssertEqual(redacted.code, NSURLErrorNetworkConnectionLost)
+        XCTAssertFalse(String(describing: redacted.userInfo).contains(secret))
+        XCTAssertEqual(redacted.userInfo[NSURLErrorFailingURLStringErrorKey] as? String,
+                       "https://token-redaction.example.org/patrons/me/devices?device_token=REDACTED&kind=REDACTED")
+    }
+}
+
+/// Answers the token-exists GET with a proxy's HTML 502 and records each URL
+/// it receives.
+private final class TokenExistsStubProtocol: URLProtocol {
+    static let received = LockIsolated<[URL]>([])
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        Self.received.withValue { $0.append(url) }
+        let response = HTTPURLResponse(url: url, statusCode: 502, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "text/html"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("<html><body>Bad Gateway</body></html>".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+private enum SignedURLError: LocalizedError {
+    case forbidden(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .forbidden(let url): return "Forbidden: \(url)"
+        }
+    }
+}
+
+/// Every `Log` line goes to the device log, Crashlytics on release devices and
+/// the persisted log a patron exports, so the line itself is redacted.
+final class LogLineRedactionTests: XCTestCase {
+
+    private var original: (any PersistentLogging & Sendable)?
+
+    override func tearDown() {
+        if let original { Log.persistentSink = original }
+        super.tearDown()
+    }
+
+    func testLogError_URLWithQuery_PersistsNamesWithoutValues() async {
+        original = Log.persistentSink
+        let spy = PersistedLineSpy()
+        Log.persistentSink = spy
+        let tag = "LogLineRedactionTests-\(UUID().uuidString)"
+
+        Log.error(tag, "Full URL: https://od.example.com/t.mp3?Expires=1765&Signature=sig-secret")
+
+        let line = await spy.firstMessage(taggedWith: tag)
+        XCTAssertEqual(line, "Full URL: https://od.example.com/t.mp3?Expires=REDACTED&Signature=REDACTED")
+    }
+
+    func testLogRecord_URLWithQuery_PersistsNamesWithoutValues() async {
+        original = Log.persistentSink
+        let spy = PersistedLineSpy()
+        Log.persistentSink = spy
+        let tag = "LogLineRedactionTests-\(UUID().uuidString)"
+
+        Log.record(tag, "fetched https://cm.example.org/feed?patron=42&page=2")
+
+        let line = await spy.firstMessage(taggedWith: tag)
+        XCTAssertEqual(line, "fetched https://cm.example.org/feed?patron=REDACTED&page=REDACTED")
+    }
+}
+
+private actor PersistedLineSpy: PersistentLogging {
+    private var lines: [(tag: String, message: String)] = []
+
+    func log(level: OSLogType, tag: String, message: String) {
+        lines.append((tag, message))
+    }
+
+    func retrieveAllLogs() -> String { lines.map(\.message).joined(separator: "\n") }
+    func clearLogs() { lines.removeAll() }
+
+    /// Waits for the line `Log` hands over from its own task.
+    func firstMessage(taggedWith tag: String) async -> String? {
+        for _ in 0..<1_000 {
+            if let line = lines.first(where: { $0.tag.contains(tag) }) { return line.message }
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        return nil
+    }
+}
+

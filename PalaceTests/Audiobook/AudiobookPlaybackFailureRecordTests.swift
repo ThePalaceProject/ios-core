@@ -57,6 +57,21 @@ final class PlaybackFailureRecordCauseTests: XCTestCase {
         return TrackPosition(track: track, timestamp: timestamp, tracks: tracks)
     }
 
+    /// Signed track URLs carry tokens in the query; the record keeps the
+    /// path and the parameter names only.
+    func testRecord_SignedURLInError_IsRedactedInUrlAndMessage() {
+        let signed = "https://od.example.com/t/1.mp3?Expires=1765&Signature=sig-secret"
+        let error = NSError(domain: "OpenAccessPlayerErrorDomain", code: 403, userInfo: [
+            "url": signed,
+            NSLocalizedDescriptionKey: "Forbidden: \(signed)"
+        ])
+
+        let info = record(error)
+
+        XCTAssertEqual(info["url"] as? String, "https://od.example.com/t/1.mp3?Expires=REDACTED&Signature=REDACTED")
+        XCTAssertFalse((info[NSLocalizedDescriptionKey] as? String ?? "").contains("sig-secret"))
+    }
+
     func testRecord_AVFoundationWrappedLoaderError_KeepsTheOriginalCodeFromTheUnderlyingError() {
         let info = record(avFoundationWrappedLoaderError(originalCode: 12345))
 
