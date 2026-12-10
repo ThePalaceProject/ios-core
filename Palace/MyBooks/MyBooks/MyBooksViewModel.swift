@@ -29,7 +29,16 @@ enum Group: Int {
     @Published var alert: AlertModel?
     @Published var searchQuery = ""
     @Published var showInstructionsLabel = false
-    @Published var showSearchSheet = false
+    /// Hiding the search bar also ends the search, so the shelf is never
+    /// filtered by text the patron cannot see (a later sync re-applies
+    /// `searchQuery` in `loadData`).
+    @Published var showSearchSheet = false {
+        didSet {
+            guard oldValue, !showSearchSheet else { return }
+            searchQuery = ""
+            resetFilter()
+        }
+    }
     @Published var selectNewLibrary = false
     @Published var showLibraryAccountView = false
     @Published var selectedBook: TPPBook?

@@ -55,8 +55,6 @@ struct MyBooksView: View {
                     Button(action: {
                         isSearchFocused = false
                         model.showSearchSheet = false
-                        model.resetFilter()
-                        model.searchQuery = ""
                     }, label: {
                         Text(Strings.Generic.cancel)
                     })
