@@ -88,7 +88,7 @@ final class AccountListPresentationTouchTests: PalaceWiringTestCase {
         func clearAllBorrowReauthState() {}
     }
 
-    private func makeAccountsManager() -> AccountsManager {
+    private func accountsManagerForTest() -> AccountsManager {
         let network = PendingAccountNetworking()
         let deps = AccountSwitchDependencies(
             imageCache: MockImageCache(),
@@ -165,7 +165,7 @@ final class AccountListPresentationTouchTests: PalaceWiringTestCase {
     // MARK: - Tests
 
     func testAddLibrarySheet_whenPresented_closeButtonAndListReceiveTouches() throws {
-        let accountsManager = makeAccountsManager()
+        let accountsManager = accountsManagerForTest()
         let featureFlags = MockFeatureFlagProvider()
         let host = UIHostingController(rootView: Color.clear.sheet(isPresented: .constant(true)) {
             AddLibrarySheet(
@@ -193,7 +193,7 @@ final class AccountListPresentationTouchTests: PalaceWiringTestCase {
     func testFirstRunPicker_whenPresentedByUIKit_requiresAChoiceAndReceivesTouches() throws {
         let presenter = UIViewController()
         let window = showInWindow(presenter)
-        let list = TPPAccountList(completion: { _ in }, accountsManager: makeAccountsManager())
+        let list = TPPAccountList(completion: { _ in }, accountsManager: accountsManagerForTest())
         list.requiresSelectionBeforeDismiss = true
         presenter.present(UINavigationController(rootViewController: list), animated: true)
 
@@ -211,7 +211,7 @@ final class AccountListPresentationTouchTests: PalaceWiringTestCase {
     func testAccountList_afterAppearing_hasPullToRefreshOnce() throws {
         let presenter = UIViewController()
         _ = showInWindow(presenter)
-        let list = TPPAccountList(completion: { _ in }, accountsManager: makeAccountsManager())
+        let list = TPPAccountList(completion: { _ in }, accountsManager: accountsManagerForTest())
         presenter.present(UINavigationController(rootViewController: list), animated: true)
         _ = try awaitPresentedNavigation(from: presenter)
 
