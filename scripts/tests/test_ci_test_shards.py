@@ -1412,12 +1412,12 @@ def test_plan_for_selection_ASmallSelectionRunsOnOneShard():
 
 
 def test_plan_for_selection_ShardCountFollowsTheEstimateAndIsCapped():
-    """ceil(estimate / 800 s), here driven by the per-test overhead alone."""
+    """ceil(estimate / 1200 s), here driven by the per-test overhead alone."""
     classes = [f"PalaceTests/C{i:03d}" for i in range(400)] + ["TenPrintCoverTests/T"]
     timings = {"classes": {}, "extras": {}}
     wanted = classes[:100]
-    assert shards.SHARD_TARGET_SECONDS == 800.0
-    for per_class, expected in [(10, 1), (40, 2), (80, 3), (1000, 4)]:
+    assert shards.SHARD_TARGET_SECONDS == 1200.0
+    for per_class, expected in [(10, 1), (60, 2), (110, 3), (1000, 4)]:
         plan = shards.plan_for_selection(classes, _counts(classes, per_class), timings, 4, [],
                                          _select(wanted))
         assert plan["shards"] == expected, (per_class, plan["estimated_total_seconds"])

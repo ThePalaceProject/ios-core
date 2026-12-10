@@ -24,7 +24,7 @@ off.
 | Mode | What runs | Coverage floors |
 |---|---|---|
 | `full` | Every enumerated class, every extra leg (flag-ON leg, package tests), `UNIT_TEST_SHARDS` shards | Evaluated |
-| `selected` | The selected classes and extras, on `ceil(estimate / 800 s)` shards, at most `UNIT_TEST_SHARDS` | Not evaluated (they compare whole-suite coverage) |
+| `selected` | The selected classes and extras, on `ceil(estimate / 1200 s)` shards, at most `UNIT_TEST_SHARDS` | Not evaluated (they compare whole-suite coverage) |
 | `lint-only` | The source-reading and lint classes, for a change that only edits comments | Not evaluated |
 | `none` | Nothing; no changed path can affect the tests | - |
 
