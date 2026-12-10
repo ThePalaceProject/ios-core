@@ -356,4 +356,33 @@ final class BookListRowAccessibilityTests: XCTestCase {
 
         XCTAssertNotNil(host?.window.rootViewController?.presentedViewController, "Manage Hold must present the hold sheet")
     }
+
+    // MARK: - Which buttons stay in the tree
+
+    private func buttonLabels(hidingUnusable: Bool, model: BookCellModel) -> [String] {
+        let buttons = BookButtonsView(provider: model, hidesUnusableButtonsFromAccessibility: hidingUnusable)
+        host = AccessibilityAuditHost(UIHostingController(rootView: buttons))
+        waitUntil { host.map { !AccessibilityTraversalAudit.traverse($0.window).isEmpty } ?? false }
+        return host.map { AccessibilityTraversalAudit.traverse($0.window).map(\.label) } ?? []
+    }
+
+    /// In a row, usable buttons stay separate elements (Voice Control, Full
+    /// Keyboard Access, UI tests); a busy row's disabled buttons are hidden.
+    func testButtons_InARow_HideOnlyUnusableButtons() {
+        let model = makeModel(book: makeBook(.EpubZip), state: .downloadSuccessful)
+        XCTAssertTrue(buttonLabels(hidingUnusable: true, model: model).contains(Strings.BookButton.read))
+        host?.tearDown()
+
+        model.isLoading = true
+
+        XCTAssertFalse(buttonLabels(hidingUnusable: true, model: model).contains(Strings.BookButton.read))
+    }
+
+    /// Outside a row (book detail, the borrow sheet) a disabled button stays in the tree.
+    func testButtons_OutsideARow_KeepDisabledButtons() {
+        let model = makeModel(book: makeBook(.EpubZip), state: .downloadSuccessful)
+        model.isLoading = true
+
+        XCTAssertTrue(buttonLabels(hidingUnusable: false, model: model).contains(Strings.BookButton.read))
+    }
 }
