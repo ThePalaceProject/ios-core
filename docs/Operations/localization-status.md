@@ -39,4 +39,4 @@ python3 scripts/palace_strings.py packet --file /tmp/review-packet
 
 See `docs/Operations/localization-workflow.md` for how strings are added and translated.
 
-<!-- l10n-state: a41e26765977e76f -->
+<!-- l10n-state: 412607cfba9aec53 -->
