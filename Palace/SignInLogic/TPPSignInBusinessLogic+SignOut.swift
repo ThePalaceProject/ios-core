@@ -618,6 +618,7 @@ extension TPPSignInBusinessLogic {
         let downloads = bookDownloadsCenter
         let clearNetworkCache = networkCacheClearer
         let networker = self.networker
+        let pendingLogouts = pendingLibraryLogouts
         // Built now: the request reads the selected auth method and the token,
         // and both are gone once this object is released.
         let logoutRequest = cmLogoutRequest(accessToken: account.authToken)
@@ -640,6 +641,7 @@ extension TPPSignInBusinessLogic {
                     if case .failure(let error, _) = result {
                         Log.info(#file, "Identity-provider logout after a released sign-out: \(error.localizedDescription)")
                     }
+                    pendingLogouts.recordIfUnreachable(logoutRequest, libraryUUID: accountID, result: result)
                 }
             }
 

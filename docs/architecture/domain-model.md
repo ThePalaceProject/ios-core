@@ -306,6 +306,23 @@ stateDiagram-v2
     pending --> none : retry failed for the last time
 ```
 
+### Library logout after an offline sign-out
+
+For an OIDC library, and a SAML library that advertises a logout link,
+sign-out also asks the library to end the session, with the patron's bearer
+token. The token leaves the account before that request, so when the request
+fails with a connection error (`PendingLibraryLogoutLedger.needsRetry`),
+`PendingLibraryLogoutLedger` keeps the logout URL and its `Authorization`
+value, one record per library, in the keychain: the record is a credential, so
+it is not in `UserDefaults` and is never logged. The app sends kept logouts at
+launch and each time the device comes back online
+(`PendingLibraryLogoutLedger.startSending`). Any answer from the library, a
+401 or 404 included, ends the record; another connection error keeps it, up
+to `PendingLibraryLogoutLedger.maxFailedSends` sends. Saving new credentials for
+the same library (`TPPSignInBusinessLogic.updateUserAccount`) drops the record,
+so the old logout cannot end the new session. Pinned by `PendingLibraryLogoutLedgerTests` and
+`PendingLibraryLogoutSignOutTests`.
+
 ### Audiobook session
 
 `AudiobookSessionState` is what the audiobook player shows for the open book:
@@ -411,7 +428,7 @@ pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by
 type: BookRegistrySync Account AccountsManager AccountDetails AccountStateStore TPPUserAccount TPPBook TPPBookRegistry TPPBookRegistryRecord
 type: BorrowOperation BorrowReducerCore BorrowReducer DownloadStartCoordinator DownloadStartDispatcher DownloadStartReducer MyBooksDownloadCenter
 type: RightsManagementDispatcher LCPFulfillmentHandler BookReturnService ReturnReducer HoldsReducer HoldsState AuthReducer AuthState TPPSignInBusinessLogic
-type: AdobePendingReleaseLedger AdobePendingReleases AdobePendingRelease
+type: AdobePendingReleaseLedger AdobePendingReleases AdobePendingRelease PendingLibraryLogoutLedger PendingLibraryLogout
 type: BorrowAction AuthAction AudiobookSessionManager AudiobookPlaybackOutcome AudiobookPlaybackRecoveryReducer MediaServicesResetRecoveryReducer PlaybackReadinessGate CatalogState ConversationReducer
 member: AccountsManager.currentAccount AccountsManager.userAccount Account.awaitReady AccountDetails.supportsReservations TPPBookRegistry.setState
 member: BorrowOperation.borrowAsync BorrowReducerCore.responseState BorrowReducerCore.postResponseEffects BorrowReducerCore.failureEffects
@@ -437,6 +454,8 @@ test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invoke
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
 test: AdobeReleaseTargetTests AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
 member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries AdobeDeauthorization.releaseDecision
+member: PendingLibraryLogoutLedger.needsRetry PendingLibraryLogoutLedger.startSending PendingLibraryLogoutLedger.maxFailedSends TPPSignInBusinessLogic.updateUserAccount
+test: PendingLibraryLogoutLedgerTests PendingLibraryLogoutSignOutTests
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
 test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests HoldsReducerTests AuthReducerTests
