@@ -35,5 +35,11 @@ first token of a line here.
 ## Firebase-outage contract
 
 If the Firebase service account is missing or the fetch fails, the export is
-empty and the gate PASSES — a Crashlytics outage must not block a release. The
-manual maintainer triage is the backstop for that window.
+marked `"fetch": {"status": "unavailable"}` and the gate fails as NOT VERIFIED
+(exit 3): an empty export is not a clean board. After reading the release's
+FATAL issues in the Crashlytics console by hand, a maintainer records it with
+one ledger line:
+
+```
+manual-triage <who, when, what was seen>
+```
