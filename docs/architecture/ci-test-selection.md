@@ -3,7 +3,7 @@ name: ci-test-selection
 type: evolving
 status: active
 created: 2026-12-02
-last_refresh: 2026-12-04
+last_refresh: 2026-12-10
 freshness_window: 180d
 owners: [general]
 description: How the Unit Tests workflow decides between the full suite and a selected subset, and why every doubt runs the full suite
@@ -24,18 +24,28 @@ off.
 | Mode | What runs | Coverage floors |
 |---|---|---|
 | `full` | Every enumerated class, every extra leg (flag-ON leg, package tests), `UNIT_TEST_SHARDS` shards | Evaluated |
-| `selected` | The selected classes and extras, on `ceil(estimate / 1200 s)` shards, at most `UNIT_TEST_SHARDS` | Not evaluated (they compare whole-suite coverage) |
+| `selected` | The selected classes and extras, on `ceil(estimate / 800 s)` shards, at most `UNIT_TEST_SHARDS` | Not evaluated (they compare whole-suite coverage) |
 | `lint-only` | The source-reading and lint classes, for a change that only edits comments | Not evaluated |
 | `none` | Nothing; no changed path can affect the tests | - |
 
 The estimate for a selected run is the class seconds from
-`scripts/ci-test-timings.json` plus 0.24 s per test (the measured gap between
-tests in the main pass) plus the extra legs. The planner balances the shards
-on the same wall-time weight, for full and selected runs alike: each class
-weighs its class seconds plus 0.24 s per test, and each extra leg weighs its
-measured wall time (`extras` in the timings file). A shard with no class would run
-xcodebuild with no `-only-testing` filter, which runs the whole bundle, so the
-planner uses fewer shards rather than plan an empty one.
+`scripts/ci-test-timings.json` (scaled by `class_scale`) plus the serial
+pass's launch when it holds an isolated class. A class's seconds are its suite
+wall time in full runs, which already includes the time between its tests, so
+`per_test_overhead_seconds` is 0; an older file of summed test durations
+without that key falls back to 0.24 s per test. The planner balances the
+shards on the same weight, for full and selected runs alike. The extra legs
+(flag-ON leg, package tests) run in their own steps after the shard's test
+step, outside its time limit, so they weigh 0 (`extras` in the timings file)
+and each is placed on a shard of its own first. A shard with no class would
+run xcodebuild with no `-only-testing` filter, which runs the whole bundle, so
+the planner uses fewer shards rather than plan an empty one.
+
+When a class does not run, the logs say why. A class the selection left out
+is not in the plan; the gate's `verify-union` line counts those as "not
+selected for this change". A planned class with no result is missing from its
+shard report, and the report's `missing_reason` says whether the shard hit its
+time limit or a test runner failed.
 
 ## Where each decision is made
 

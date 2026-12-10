@@ -59,6 +59,7 @@ import statistics
 import subprocess
 import sys
 import time
+from datetime import datetime
 from collections import defaultdict
 from pathlib import Path
 
@@ -228,6 +229,7 @@ def assign(classes: list[str], seconds: dict[str, float], shards: int,
     by "Target/Class"; either matches. Units with timing data are placed
     longest-first onto the least-loaded shard. Units without it are placed by
     stable_shard() and contribute no load, because there is nothing to add.
+    The extra legs (EXTRAS) are placed first, one per shard from shard 0.
     """
     if shards < 1:
         raise PlanError("shard count must be at least 1")
@@ -241,10 +243,17 @@ def assign(classes: list[str], seconds: dict[str, float], shards: int,
         else:
             timed.append((float(s), c))
     for name, s in extras.items():
-        timed.append((float(s), f"@{name}"))
+        if name not in EXTRAS:  # the serial pass, a unit like any class
+            timed.append((float(s), f"@{name}"))
 
     load = [0.0] * shards
     units: dict[str, int] = {}
+    # The extra legs run in their own steps after the shard step, so each gets
+    # a shard of its own (while there are enough) whatever it weighs; weighed
+    # at 0, longest-first would stack them on one shard.
+    for i, name in enumerate(n for n in EXTRAS if n in extras):
+        units[f"@{name}"] = i % shards
+        load[i % shards] += float(extras[name])
     for s, name in sorted(timed, key=lambda t: (-t[0], t[1])):
         k = min(range(shards), key=lambda i: (load[i], i))
         units[name] = k
@@ -274,12 +283,13 @@ def build_plan(classes: list[str], timings: dict, shards: int, isolated: list[st
                         f"ignore them and the class would run in neither pass): {unknown_iso}")
     scale = float(timings.get("class_scale", 1.0))
     seconds = {c: s * scale for c, s in timings.get("classes", {}).items()}
-    if counts:
+    per_test = per_test_overhead(timings)
+    if counts and per_test:
         # Keyed by the enumerated name, which assign() tries first.
         for c in classes:
             s = seconds.get(c, seconds.get(c.split("/", 1)[-1]))
             if s is not None:
-                seconds[c] = s + PER_TEST_OVERHEAD_SECONDS * counts.get(c, 0)
+                seconds[c] = s + per_test * counts.get(c, 0)
     extras = {e: timings.get("extras", {}).get(e, 0.0) for e in EXTRAS if e in extras_run}
     # The isolated classes are one unit: one serial pass on one shard, weighed
     # with the cost of launching it. A serial pass is a second xcodebuild run,
@@ -332,8 +342,10 @@ def check_plan(plan: dict, classes: list[str], extras_run: tuple[str, ...] = EXT
 # A selection holding more than this share of the classes runs the full suite:
 # the saving is small and a full run needs no argument about what it left out.
 MAX_SELECTED_SHARE = 0.60
-# Shard count for a selection: one shard per this many estimated wall seconds.
-SHARD_TARGET_SECONDS = 1200.0
+# Shard count for a selection: one shard per this many estimated seconds of
+# tests. With about 420 s of set-up per shard, 800 s keeps a selected shard
+# near 60% of the 2,100 s shard budget, the share a full run's shards use.
+SHARD_TARGET_SECONDS = 800.0
 # Wall time per test on top of its own duration in the main pass (0.21 to
 # 0.26 s measured over 4 shards in 2 runs, 2026-12). It sizes a selected run,
 # and balancing adds it to each class (build_plan). Without it a shard of about
@@ -341,6 +353,13 @@ SHARD_TARGET_SECONDS = 1200.0
 # while the streaming-ON leg weighed its wall time, so the shard holding that
 # leg finished 6 to 10 minutes after the others (runs 47288710479, 47399757979).
 PER_TEST_OVERHEAD_SECONDS = 0.24
+
+
+def per_test_overhead(timings: dict) -> float:
+    """A timings file of suite wall times already holds the time between tests
+    and sets "per_test_overhead_seconds": 0; an older file of summed test
+    durations omits it and gets PER_TEST_OVERHEAD_SECONDS."""
+    return float(timings.get("per_test_overhead_seconds", PER_TEST_OVERHEAD_SECONDS))
 
 
 def tests_per_class(doc: dict) -> dict[str, int]:
@@ -361,7 +380,7 @@ def estimated_seconds(classes: list[str], counts: dict[str, int], timings: dict,
     total = 0.0
     for c in classes:
         total += scale * float(secs.get(c, secs.get(c.split("/", 1)[-1], 0.0)))
-        total += PER_TEST_OVERHEAD_SECONDS * counts.get(c, 0)
+        total += per_test_overhead(timings) * counts.get(c, 0)
     total += sum(float(timings.get("extras", {}).get(e, 0.0)) for e in extras_run)
     if set(isolated) & set(classes):
         total += float(timings.get("serial_launch_seconds", 0.0))
@@ -510,10 +529,24 @@ def suite_results(tests_doc: dict) -> dict[str, list[str]]:
 PER_RUN_CLASSES = frozenset({"PalaceTests/EgressAuditGateCase"})
 
 
-def verify_shard(plan: dict, shard: int, tests_doc: dict) -> dict:
-    """-> {"shard", "assigned", "executed", "skipped_only", "missing", "foreign",
-    "system_failures", "per_run", "warnings"}. PER_RUN_CLASSES are listed under
-    "per_run" only.
+# Why a planned class has no result, as the shard runner knows it. A class the
+# selection left out is not planned, so it is never "missing"; verify-union
+# counts those separately.
+MISSING_REASONS = {
+    "time-limit": "the shard hit its time limit before it ran",
+    "runner-failure": "a test runner failed before it ran",
+}
+
+
+def missing_why(reason: str | None) -> str:
+    return MISSING_REASONS.get(reason or "", "no result was recorded for")
+
+
+def verify_shard(plan: dict, shard: int, tests_doc: dict, missing_reason: str | None = None) -> dict:
+    """-> {"shard", "assigned", "executed", "skipped_only", "missing",
+    "missing_reason", "foreign", "system_failures", "per_run", "warnings"}.
+    PER_RUN_CLASSES are listed under "per_run" only. `missing_reason` is a
+    MISSING_REASONS key, recorded only when a class is missing.
 
     A class whose every case reported Skipped is listed separately: XCTSkip is
     a verdict the unsharded job would have reached too, so it is not a class
@@ -534,7 +567,9 @@ def verify_shard(plan: dict, shard: int, tests_doc: dict) -> dict:
         warnings.append(f"shard {shard} ran PalaceTests but no {', '.join(sorted(PER_RUN_CLASSES))}")
     return {"shard": shard, "assigned": sorted(assigned), "executed": sorted(ran),
             "skipped_only": sorted(skipped),
-            "missing": sorted(assigned - present), "foreign": sorted(present - assigned),
+            "missing": sorted(assigned - present),
+            "missing_reason": missing_reason if assigned - present else None,
+            "foreign": sorted(present - assigned),
             "system_failures": system_failures(tests_doc),
             "per_run": per_run, "warnings": warnings}
 
@@ -545,6 +580,16 @@ def lost_classes(plan: dict, shard: int, tests_doc: dict, kind: str) -> list[str
     xcodebuild does not hand them to another runner."""
     present = set(suite_results(tests_doc))
     return [c for c in shard_classes(plan, shard, kind) if c not in present]
+
+
+def unselected_note(plan: dict) -> str | None:
+    """-> a line naming how many enumerated classes this run left out because
+    the change did not select them, or None for a full run."""
+    left_out = int(plan.get("enumerated", len(plan["classes"]))) - len(plan["classes"])
+    if plan.get("mode") in ("selected", "lint-only") and left_out > 0:
+        return (f"{left_out} class(es) did not run, because they were not selected for this "
+                "change (scripts/ci-test-selection.py)")
+    return None
 
 
 def verify_union(plan: dict, reports: list[dict]) -> list[str]:
@@ -559,7 +604,8 @@ def verify_union(plan: dict, reports: list[dict]) -> list[str]:
         for c in set(r["executed"]) | set(r.get("skipped_only", [])):
             owner[c].append(r["shard"])
         if r.get("missing"):
-            problems.append(f"shard {r['shard']} did not run: {', '.join(r['missing'])}")
+            problems.append(f"shard {r['shard']}: {len(r['missing'])} class(es) did not run, because "
+                            f"{missing_why(r.get('missing_reason'))} them: {', '.join(r['missing'])}")
     planned = set(plan["classes"])
     never = sorted(planned - set(owner))
     if never:
@@ -652,54 +698,91 @@ def kill_rerun_candidates(tests_doc: dict) -> tuple[int, list[str]]:
 #
 # After "** TEST EXECUTE INTERRUPTED **", xcodebuild logs the test that was running
 # as failed in 0.000 seconds (runs 38271986218 and 38278109196), whatever that
-# test would have done. The shard sets such a pass aside and runs every class it
-# was given again, so that test must pass there; its failure here is the
-# interrupt's. A failure logged before the marker, or recorded in the bundle for
-# any other test, is the test's own.
+# test would have done. When the bundle cannot be finalized ("Could not write the
+# 1_Test action log"), it may log nothing for that test: its last line is
+# "started", and the bundle records it as failed (run 48463658455, shard 2).
+# The shard sets such a pass aside and runs every class it was given again, so
+# that test must pass there; its failure here is the interrupt's.
+# A test that failed and then passed on a retry before the marker passed, as in
+# a pass that was not interrupted (run 48463658455, shard 3). Any other failure
+# logged before the marker, or recorded in the bundle for any other test, is
+# the test's own.
 
 INTERRUPTED_MARK = "** TEST EXECUTE INTERRUPTED **"
 _LOGGED_FAILURE = re.compile(r"Test [Cc]ase '([^']+)' failed")
+_LOGGED_EVENT = re.compile(r"Test [Cc]ase '([^']+)' (started|passed|failed|skipped)")
 _TEST_NAME = (
     re.compile(r"(?:[\w.]*\.)?(\w+)\.(\w+)\(\)"),        # parallel clones: [Module.]Class.method()
     re.compile(r"-\[(?:[\w.]*\.)?(\w+) (\w+)\]"),         # one test process: -[Module.Class method]
 )
 
 
+def _test_key(name: str) -> str:
+    """-> "Class/method"; a name in neither known shape is kept whole, so it
+    can never match a bundle test and is never taken for the test in flight."""
+    for shape in _TEST_NAME:
+        k = shape.fullmatch(name)
+        if k:
+            return f"{k.group(1)}/{k.group(2)}"
+    return f"unparsed:{name}"
+
+
 def _logged_failures(lines) -> set[str]:
-    """-> "Class/method" for each failed-test line; a name in neither known
-    shape is kept whole, so it can never match a bundle test and is never
-    taken for the test in flight."""
-    out = set()
+    """-> "Class/method" for each failed-test line."""
+    return {_test_key(m.group(1)) for line in lines for m in [_LOGGED_FAILURE.search(line)] if m}
+
+
+def _logged_events(lines) -> list[tuple[str, str]]:
+    """-> [("Class/method", "started"|"passed"|"failed"|"skipped")] in log order."""
+    out = []
     for line in lines:
-        m = _LOGGED_FAILURE.search(line)
-        if not m:
-            continue
-        name = m.group(1)
-        for shape in _TEST_NAME:
-            k = shape.fullmatch(name)
-            if k:
-                out.add(f"{k.group(1)}/{k.group(2)}")
-                break
-        else:
-            out.add(f"unparsed:{name}")
+        for m in _LOGGED_EVENT.finditer(line):
+            out.append((_test_key(m.group(1)), m.group(2)))
     return out
 
 
-def interrupted_pass_failures(tests_doc: dict, log: str) -> tuple[list[str], list[str]]:
-    """-> (failures, in_flight) for a pass the shard budget interrupted.
+def interrupted_pass_verdict(tests_doc: dict, log: str) -> dict[str, list[str]]:
+    """-> {"failures", "in_flight", "retry_passed"} for a pass the shard budget
+    interrupted.
 
     in_flight: "Class/method" of each test logged as failed only after the
-    interrupt marker. failures: every other failure, from the bundle
+    interrupt marker, and of the last test the log shows starting with no
+    result after it. retry_passed: tests that failed before the marker and
+    then passed a retry. failures: every other failure, from the bundle
     ("Bundle/Class/method") or logged before the marker ("Class/method").
     """
     lines = log.splitlines()
     cut = next((i for i, line in enumerate(lines) if INTERRUPTED_MARK in line), len(lines))
-    before = _logged_failures(lines[:cut])
+    last_before: dict[str, str] = {}
+    failed_before: set[str] = set()
+    for key, event in _logged_events(lines[:cut]):
+        last_before[key] = event
+        if event == "failed":
+            failed_before.add(key)
+    retry_passed = {k for k in failed_before if last_before[k] == "passed"}
+    before = failed_before - retry_passed
     after = _logged_failures(lines[cut:]) - before
     in_flight = {k for k in after if not k.startswith("unparsed:")}
+    # One test process runs one test at a time, so only the last test started
+    # can be cut off; one with a result logged after its start is not.
+    events = _logged_events(lines)
+    starts = [i for i, (_, e) in enumerate(events) if e == "started"]
+    if starts:
+        key = events[starts[-1]][0]
+        if not key.startswith("unparsed:") and key not in before and not any(
+                k == key for k, _ in events[starts[-1] + 1:]):
+            in_flight.add(key)
+    excused = in_flight | retry_passed
     failures = {f["id"] for f in final_failures(tests_doc)
-                if f["id"].split("/", 1)[-1] not in in_flight}
-    return sorted(failures | before | (after - in_flight)), sorted(in_flight)
+                if f["id"].split("/", 1)[-1] not in excused}
+    return {"failures": sorted(failures | before | (after - in_flight)),
+            "in_flight": sorted(in_flight), "retry_passed": sorted(retry_passed)}
+
+
+def interrupted_pass_failures(tests_doc: dict, log: str) -> tuple[list[str], list[str]]:
+    """-> (failures, in_flight); see interrupted_pass_verdict."""
+    v = interrupted_pass_verdict(tests_doc, log)
+    return v["failures"], v["in_flight"]
 
 
 RERUN_PASSES = {"Passed", "Expected Failure"}
@@ -758,13 +841,24 @@ _TIMESTAMP = re.compile(r"^﻿?\d{4}-\d\d-\d\dT[\d:.]+Z ")
 
 
 def class_seconds_from_log(log: str) -> tuple[dict[str, float], float]:
-    """-> ({class: summed seconds}, depth) for one run's main test passes.
+    """-> ({class: seconds}, depth) for one run's main test passes.
+
+    A class's seconds are its suite's wall time, from its "Test Suite 'X'
+    started at" line to its "passed at" or "failed at" line. A class with no
+    such pair in the log (the parallel-clone log form) gets its summed test
+    durations instead. The suite wall time is what a shard spends: on
+    2026-12-09/10 the shards' summed test durations were about a fifth of it,
+    and the rest (set-up, tear-down, waits between tests) varied by class from
+    1x to over 100x, so balancing on durations left two shards 700 s longer
+    than the others.
 
     Depth is executions per distinct test. Only a run sampled once (depth ~1)
     measures a class's cost; a retried run counts its failures twice.
     """
     per_class: dict[str, float] = defaultdict(float)
     per_test: dict[str, int] = defaultdict(int)
+    suite_wall: dict[str, float] = defaultdict(float)
+    suite_open: dict[str, float] = {}
     in_on_leg = False
     for line in log.splitlines():
         fields = line.split("\t", 2)
@@ -782,9 +876,31 @@ def class_seconds_from_log(log: str) -> tuple[dict[str, float], float]:
                 cls, meth, _verdict, secs = m.groups()
                 per_class[cls] += float(secs)
                 per_test[f"{cls}.{meth}"] += 1
+        for m in SUITE.finditer(line):
+            name, event, stamp = m.groups()
+            if name in SUITE_WRAPPERS or name.endswith(".xctest"):
+                continue
+            t = _suite_time(stamp)
+            if event == "started":
+                suite_open[name] = t
+            elif name in suite_open:
+                suite_wall[name] += max(0.0, t - suite_open.pop(name))
     if not per_test:
         return {}, 0.0
+    for cls, wall in suite_wall.items():
+        if cls in per_class:
+            per_class[cls] = round(wall, 3)
     return dict(per_class), sum(per_test.values()) / len(per_test)
+
+
+SUITE = re.compile(r"Test Suite '([^']+)' (started|passed|failed) at "
+                   r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?)")
+SUITE_WRAPPERS = frozenset({"All tests", "Selected tests"})
+
+
+def _suite_time(stamp: str) -> float:
+    fmt = "%Y-%m-%d %H:%M:%S.%f" if "." in stamp else "%Y-%m-%d %H:%M:%S"
+    return datetime.strptime(stamp, fmt).timestamp()
 
 
 def median_timings(per_run: list[dict[str, float]]) -> dict[str, float]:
@@ -795,8 +911,12 @@ def median_timings(per_run: list[dict[str, float]]) -> dict[str, float]:
     return {c: round(statistics.median(v), 3) for c, v in sorted(acc.items())}
 
 
-# A log with fewer test lines than this cannot have measured the suite.
-MIN_CLASSES_PER_RUN = 100
+# A log with fewer classes than this did not run the whole suite. A selected
+# run measures its classes in shorter test processes: on 2026-12-09/10 the
+# heavier classes took about 10 s less each than in a full run, so medians
+# that mixed the two put about 200 s more on one shard of a full run than the
+# plan said. A full run has over 1,300 classes.
+MIN_CLASSES_PER_RUN = 1000
 MIN_RUNS = 3
 
 
@@ -841,20 +961,25 @@ def run_scale(per_run: list[dict[str, float]], medians: dict[str, float]) -> flo
 
 
 def timings_doc(per_run: list[dict[str, float]], used: list[int], previous: dict) -> dict:
-    medians = median_timings(per_run)
+    # A per-run class is never planned (classes_from_enumeration drops it).
+    per_run_names = {c.split("/", 1)[-1] for c in PER_RUN_CLASSES}
+    medians = {c: s for c, s in median_timings(per_run).items() if c not in per_run_names}
     return {
-        "_comment": ("Per-class test seconds for shard balancing: the median, over the runs "
-                     "listed, of each class's summed test durations in a run that sampled "
-                     "every test once. class_scale converts them to a typical run's wall "
-                     "seconds; extras are wall seconds for the streaming-ON leg and the "
-                     "package tests; serial_launch_seconds is the fixed cost of the serial "
-                     "pass's xcodebuild launch. Regenerate with `python3 scripts/ci-test-shards.py "
-                     "timings`. A stale file only unbalances the shards; it cannot drop a "
-                     "class."),
+        "_comment": ("Per-class seconds for shard balancing: the median, over the full runs "
+                     "listed, of each class's suite wall time (its 'Test Suite' started to "
+                     "passed lines), which already holds the time between its tests, so "
+                     "per_test_overhead_seconds is 0. class_scale converts them to a typical "
+                     "run's wall seconds. extras are what the streaming-ON leg and the package "
+                     "tests add to their shard's test step: 0, as they run in their own steps "
+                     "after it; each still gets a shard of its own. serial_launch_seconds is "
+                     "the fixed cost of the serial pass's xcodebuild launch. Regenerate with "
+                     "`python3 scripts/ci-test-shards.py timings`. A stale file only "
+                     "unbalances the shards; it cannot drop a class."),
         "runs": used,
         "class_scale": run_scale(per_run, medians),
         "extras": previous.get("extras", {"streaming-on": 150.0, "packages": 170.0}),
         "serial_launch_seconds": previous.get("serial_launch_seconds", 250.0),
+        "per_test_overhead_seconds": 0.0,
         "classes": medians,
     }
 
@@ -1038,6 +1163,8 @@ def main(argv: list[str]) -> int:
     v.add_argument("--shard", type=int, required=True)
     v.add_argument("--tests-json", required=True, help="xcresulttool get test-results tests")
     v.add_argument("--out", required=True, help="shard report JSON for verify-union")
+    v.add_argument("--missing-reason", choices=sorted(MISSING_REASONS),
+                   help="why a planned class may have no result")
 
     u = sub.add_parser("verify-union")
     u.add_argument("--plan", required=True)
@@ -1059,7 +1186,8 @@ def main(argv: list[str]) -> int:
     lo.add_argument("--kind", choices=("parallel", "serial"), required=True)
 
     ip = sub.add_parser("interrupted-failures",
-                        help="print 'failed <id>' and 'in-flight <id>' for an interrupted pass; "
+                        help="print 'failed <id>', 'in-flight <id>' and 'retry-passed <id>' for an "
+                        "interrupted pass; "
                         "exit 1 when any failure is not the test in flight")
     ip.add_argument("--tests-json", required=True)
     ip.add_argument("--log", required=True, help="the pass's own xcodebuild output")
@@ -1123,16 +1251,21 @@ def main(argv: list[str]) -> int:
             print(json.dumps(list(range(int(plan["shards"])))))
         elif args.cmd == "verify-shard":
             plan = _load(args.plan)
-            report = verify_shard(plan, args.shard, _load(args.tests_json))
+            report = verify_shard(plan, args.shard, _load(args.tests_json), args.missing_reason)
             Path(args.out).write_text(json.dumps(report, indent=1) + "\n")
             print(f"shard {args.shard}: {len(report['assigned'])} assigned, "
                   f"{len(report['executed'])} executed, "
                   f"{len(report['skipped_only'])} with every test skipped")
             for w in report["warnings"]:
                 print(f"::warning::{w}")
+            if report["missing"]:
+                print(f"::error::shard {args.shard}: {len(report['missing'])} class(es) did not run, "
+                      f"because {missing_why(report['missing_reason'])} them: "
+                      f"{', '.join(report['missing'])}")
+            if report["foreign"]:
+                print(f"::error::shard {args.shard} ran classes assigned elsewhere: "
+                      f"{', '.join(report['foreign'])}")
             if report["missing"] or report["foreign"]:
-                print(f"::error::shard {args.shard} did not run {report['missing']}; "
-                      f"ran classes assigned elsewhere: {report['foreign']}")
                 return 1
         elif args.cmd == "verify-union":
             plan = _load(args.plan)
@@ -1143,14 +1276,19 @@ def main(argv: list[str]) -> int:
                 return 1
             print(f"all {len(plan['classes'])} planned classes ran in exactly one of "
                   f"{plan['shards']} shards")
+            note = unselected_note(plan)
+            if note:
+                print(note)
         elif args.cmd == "interrupted-failures":
             log = Path(args.log).read_text(encoding="utf-8", errors="replace")
-            failures, in_flight = interrupted_pass_failures(_load(args.tests_json), log)
-            for i in failures:
+            v = interrupted_pass_verdict(_load(args.tests_json), log)
+            for i in v["failures"]:
                 print(f"failed {i}")
-            for i in in_flight:
+            for i in v["in_flight"]:
                 print(f"in-flight {i}")
-            return 1 if failures else 0
+            for i in v["retry_passed"]:
+                print(f"retry-passed {i}")
+            return 1 if v["failures"] else 0
         elif args.cmd == "kills":
             status, ids = kill_rerun_candidates(_load(args.tests_json))
             for i in ids:
