@@ -68,7 +68,7 @@ class AudiobookTimeTracker: NSObject, AudiobookPlaybackTrackerDelegate, @uncheck
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.stopAndSave()
+            self?.saveBeforeTermination()
         }
 
         audiobookLogger.logEvent(forBookId: bookId, event: "TimeTracker initialized for bookId: \(bookId)")
@@ -135,7 +135,17 @@ class AudiobookTimeTracker: NSObject, AudiobookPlaybackTrackerDelegate, @uncheck
         audiobookLogger.logEvent(forBookId: bookId, event: "TimeTracker stopped and saved for bookId: \(bookId)")
     }
 
-    func receiveValue(_ value: Date) {
+    /// The process can exit as soon as the willTerminate handlers return, and
+    /// `save(time:)` only queues its write, so wait for it, bounded so a stuck
+    /// write cannot hold the main thread past the termination window.
+    func saveBeforeTermination() {
+        stopAndSave()
+        dataManager.flushPendingWrites(timeout: Self.terminationFlushTimeout)
+    }
+
+    static let terminationFlushTimeout: TimeInterval = 1
+
+        func receiveValue(_ value: Date) {
         syncQueue.async { [weak self] in
             guard let self = self else { return }
 

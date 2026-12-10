@@ -644,3 +644,90 @@ final class AudiobookDataManagerEmptyQueueTests: XCTestCase {
         XCTAssertTrue(mockNetworkExecutor.requestHistory.isEmpty, "Should not make any requests with empty queue")
     }
 }
+
+// MARK: - Flush before termination
+
+@MainActor
+final class AudiobookDataManagerFlushTests: XCTestCase {
+
+    private var dataManager: AudiobookDataManager!
+    private var blocker: DispatchSemaphore?
+
+    private var storeFile: URL? {
+        TPPBookContentMetadataFilesHelper.directory(for: "timetracker")?.appendingPathComponent("store.json")
+    }
+
+    override func setUp() {
+        super.setUp()
+        clearAudiobookTimeTrackerStore()
+        dataManager = AudiobookDataManager(
+            networkService: MockNetworkExecutorForSync(),
+            currentAccountIdProvider: { nil },
+            currentLibraryChanges: Empty<CurrentLibraryChange, Never>().eraseToAnyPublisher()
+        )
+        dataManager.store.queue.removeAll()
+        dataManager.store.urls.removeAll()
+    }
+
+    override func tearDown() {
+        blocker?.signal()
+        blocker = nil
+        dataManager?.syncQueue.sync {}
+        dataManager = nil
+        clearAudiobookTimeTrackerStore()
+        super.tearDown()
+    }
+
+    private func holdSyncQueue() {
+        let semaphore = DispatchSemaphore(value: 0)
+        blocker = semaphore
+        dataManager.syncQueue.async { semaphore.wait() }
+    }
+
+    private func releaseSyncQueue() {
+        blocker?.signal()
+        blocker = nil
+    }
+
+    private func storedEntryIds() -> [String] {
+        guard let storeFile, let data = try? Data(contentsOf: storeFile),
+              let store = AudiobookDataManagerStore(data: data) else { return [] }
+        return store.queue.map(\.id)
+    }
+
+    private func makeEntry(id: String) -> AudiobookTimeEntry {
+        AudiobookTimeEntry(
+            id: id, bookId: "book-1", libraryId: "lib-1",
+            timeTrackingUrl: URL(string: "https://example.com/track")!,
+            duringMinute: "2024-01-15T10:30Z", duration: 30
+        )
+    }
+
+    /// `save(time:)` only queues the write, so an entry saved just before exit
+    /// is not on disk until the queue runs; flushing waits for it.
+    func testSave_IsNotOnDiskUntilFlushed() {
+        holdSyncQueue()
+        dataManager.save(time: makeEntry(id: "last-minute"))
+        XCTAssertEqual(storedEntryIds(), [], "the write is still queued")
+
+        releaseSyncQueue()
+        let drained = dataManager.flushPendingWrites(timeout: 5)
+
+        XCTAssertTrue(drained)
+        XCTAssertEqual(storedEntryIds(), ["last-minute"])
+    }
+
+    /// A write that cannot finish does not hold the caller past the timeout.
+    func testFlush_WhenTheQueueIsStuck_ReturnsFalseWithinTheTimeout() {
+        holdSyncQueue()
+        dataManager.save(time: makeEntry(id: "stuck"))
+
+        let start = Date()
+        let drained = dataManager.flushPendingWrites(timeout: 0.2)
+        let elapsed = Date().timeIntervalSince(start)
+
+        XCTAssertFalse(drained)
+        XCTAssertLessThan(elapsed, 2, "the wait is bounded by the timeout")
+        XCTAssertEqual(storedEntryIds(), [])
+    }
+}
