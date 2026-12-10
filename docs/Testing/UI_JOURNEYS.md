@@ -9,7 +9,7 @@ library account, no network and no private tooling.
 | Resume reading | `ResumeReadingJourneyTests` | After reading to the last chapter and relaunching, reopening the book shows that chapter, not the first |
 | Close an audiobook while it loads | `AudiobookCloseMidLoadJourneyTests` | With the open held mid-load, closing the player leaves the Listen button usable, with no spinner, alert or error text, and a second open also leaves it usable with no error (PP-5302) |
 | Accessibility audit | `AccessibilityAuditTests`, `AccessibilityAuditLargestTextTests` | Records Apple's accessibility audit on seven screens at the default and largest text size; see [`accessibility-audit-coverage.md`](accessibility-audit-coverage.md) |
-| What VoiceOver says | `SettingsSpeechTests`, `SignInSpeechTests`, `CatalogSpeechTests`, `BookDetailSpeechTests`, `MyBooksSpeechTests`, `ReaderFootnoteSpeechTests` | Turns VoiceOver on and asserts its spoken text on each screen; needs Xcode 27 and iOS 27, skipped otherwise; see [`accessibility-audit-coverage.md`](accessibility-audit-coverage.md#voiceover-speech-tests) |
+| What VoiceOver says | `SettingsSpeechTests`, `AddLibrarySpeechTests`, `SignInSpeechTests`, `CatalogSpeechTests`, `BookDetailSpeechTests`, `MyBooksSpeechTests`, `ReaderFootnoteSpeechTests` | Turns VoiceOver on and asserts its spoken text on each screen; needs Xcode 27 and iOS 27, skipped otherwise; see [`accessibility-audit-coverage.md`](accessibility-audit-coverage.md#voiceover-speech-tests) |
 
 ## Run them
 
