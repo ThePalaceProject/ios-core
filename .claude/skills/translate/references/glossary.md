@@ -504,7 +504,7 @@ Apply rule 1:
   `%d reservas en la lista de espera` / `%d prenotazioni in lista d'attesa`.
 - `%d patrons ahead of you in the queue` → same treatment.
 - `Patron ID` → `Ausweisnummer` / `Numéro d'usager` / `Número de usuario` / `Numero utente`.
-- `new patrons` (people, not holds) → `neue Benutzer` / `nouveaux usagers` / `nuevos usuarios` / `nuovi utenti`.
+- `new patrons` (people, not holds) → `neue Nutzer` / `nouveaux usagers` / `nuevos usuarios` / `nuovi utenti`.
   Never `Mäzene` / `mécènes` / `mecenas` / `contributeurs`: those mean patrons of the arts or donors.
 - `Patron Support` → drop the person: `Support` / `Assistance` / `Asistencia` / `Assistenza`.
 
