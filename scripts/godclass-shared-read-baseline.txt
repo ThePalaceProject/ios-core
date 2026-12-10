@@ -55,4 +55,8 @@
 #   `.shared` reads.
 # 137 -> 136: TPPErrorLogger.configureCrashAnalytics, which read
 #   FirebaseManager.shared only to set device-ID Crashlytics keys, is removed.
-136
+# 136 -> 137 (raise): LocalBookContentService takes the toolkit's download
+#   records as an init argument, defaulting to AudiobookDownloadCoordinator.shared.
+#   The toolkit coordinator has a private init and no other entry point, so this
+#   default argument is the composition-root seam; tests inject a spy.
+137
