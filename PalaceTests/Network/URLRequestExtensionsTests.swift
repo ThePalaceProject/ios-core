@@ -114,6 +114,26 @@ final class URLRequestExtensionsTests: XCTestCase {
                       "Accept header value must be visible in the loggable string")
     }
 
+    /// Query values can hold tokens and identifiers (the FCM token, signed
+    /// download URLs); the loggable form keeps each name and drops each value.
+    func testLoggableString_RedactsEveryQueryValueAndKeepsNames() {
+        let url = URL(string: "https://cdn.example.org/a/b.mp3?device_token=fcm-secret-123&Signature=sig-9&Expires=1765&kind=ios")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+
+        let logged = request.loggableString
+
+        XCTAssertTrue(logged.hasPrefix("GET https://cdn.example.org/a/b.mp3?device_token=REDACTED&Signature=REDACTED&Expires=REDACTED&kind=REDACTED\n"), logged)
+        XCTAssertEqual(request.url?.query, "device_token=fcm-secret-123&Signature=sig-9&Expires=1765&kind=ios",
+                       "the request sent keeps every value")
+    }
+
+    func testLoggableString_URLWithoutQuery_IsUnchanged() {
+        let request = URLRequest(url: testURL)
+
+        XCTAssertTrue(request.loggableString.contains("https://example.com/api\n"))
+    }
+
     // MARK: - isTokenAuthorized Tests
 
     func testIsTokenAuthorized_WithBearerToken_ReturnsTrue() {

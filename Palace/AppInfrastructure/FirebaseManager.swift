@@ -387,8 +387,10 @@ final class FirebaseManager: @unchecked Sendable {
 
     // MARK: - Crashlytics
 
-    /// Logs an error to Crashlytics with enhanced metadata if enabled.
-    func logError(_ error: NSError) {
+    /// Logs an error to Crashlytics with enhanced metadata if enabled. Query
+    /// values in any URL the error carries are redacted first.
+    func logError(_ unredacted: NSError) {
+        let error = LogRedaction.redact(unredacted)
         guard Bundle.main.applicationEnvironment == .production else {
             Log.error("LOG_ERROR", "\(error)")
             return

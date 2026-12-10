@@ -22,5 +22,15 @@ extension NYPLADEPT: TPPDRMAuthorizing {
                                            userID: userID,
                                            deviceID: deviceID)
     }
+
+    func soleActivationIdentifiers() -> AdobeActivationIdentifiers? {
+        // Reports identifiers only when the device holds exactly one activation.
+        var soleUserID: NSString?
+        var soleDeviceID: NSString?
+        getMigrationUserID(&soleUserID, deviceID: &soleDeviceID)
+        guard let userID = soleUserID as String?, let deviceID = soleDeviceID as String?,
+              !userID.isEmpty, !deviceID.isEmpty else { return nil }
+        return AdobeActivationIdentifiers(userID: userID, deviceID: deviceID)
+    }
 }
 #endif

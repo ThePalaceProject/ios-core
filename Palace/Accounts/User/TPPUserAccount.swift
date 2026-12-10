@@ -264,6 +264,9 @@ private enum StorageKey: String {
         return AppContainer.production().accountsManager.currentUserAccount
     }
 
+    /// The keychain key of the Adobe licensor, before the library suffix.
+    static let licensorStorageKey = StorageKey.licensor.rawValue
+
     @available(*, deprecated, message: "Use appContainer.accountsManager.userAccount(for:) or .currentUserAccount")
     class func sharedAccount(libraryUUID: String?) -> TPPUserAccount {
         let accountsManager = AppContainer.production().accountsManager

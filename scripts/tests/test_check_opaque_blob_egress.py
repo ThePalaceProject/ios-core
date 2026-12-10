@@ -213,6 +213,56 @@ def test_test_files_are_exempt():
     assert obe.is_production_swift("Palace/AppInfrastructure/X.swift")
 
 
+def test_a_decoded_request_body_in_error_metadata_is_flagged():
+    """The FCM push token reached error reports as the decoded request body."""
+    src = textwrap.dedent('''
+        TPPErrorLogger.logError(error,
+                                summary: "Couldn't upload token data",
+                                metadata: [
+                                    "requestURL": endpointUrl,
+                                    "tokenData": String(data: requestBody, encoding: .utf8) ?? "",
+                                ])
+    ''')
+    assert len(obe.scan_text(src, "X.swift")) == 1
+
+
+def test_a_decoded_body_away_from_any_sink_is_not_flagged():
+    src = 'let text = String(data: responseBody, encoding: .utf8)\n'
+    assert obe.scan_text(src, "X.swift") == []
+
+
+def test_the_presence_only_token_report_is_not_flagged():
+    src = textwrap.dedent('''
+        errorLogger.logError(error,
+                             summary: "Couldn't upload token data",
+                             metadata: ["tokenPresent": !token.isEmpty, "statusCode": status])
+    ''')
+    assert obe.scan_text(src, "X.swift") == []
+
+
+@pytest.mark.parametrize("line", [
+    'Log.info(#file, "registered \\(fcmToken)")',
+    'Log.warn(#file, "push \\(self.pushToken)")',
+])
+def test_push_tokens_reaching_a_sink_are_flagged(line):
+    assert len(obe.scan_text(line + "\n", "X.swift")) == 1
+
+
+def test_a_decoded_body_via_string_decoding_is_flagged():
+    src = 'TPPErrorLogger.logError(error, summary: "x", metadata: ["body": String(decoding: requestBody, as: UTF8.self)])\n'
+    assert len(obe.scan_text(src, "X.swift")) == 1
+
+
+def test_a_sink_named_only_in_a_comment_is_not_egress_context():
+    src = textwrap.dedent('''
+        /// Debug level, because Log forwards other levels to Crashlytics.
+        func f() {
+            Log.debug(#file, "[MARK] \\(fcmToken)")
+        }
+    ''')
+    assert obe.scan_text(src, "X.swift") == []
+
+
 def test_the_tree_is_clean_today():
     """Calibration, asserted rather than claimed in a comment.
 

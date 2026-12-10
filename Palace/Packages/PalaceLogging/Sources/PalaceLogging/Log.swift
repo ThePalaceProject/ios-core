@@ -17,6 +17,15 @@ public final class Log {
 
     private static let palaceLog = OSLog(subsystem: subsystem, category: "Palace")
 
+    /// Where error, fault and `record` lines are persisted (`palace_error.log`
+    /// by default). Tests replace it to read what a line becomes.
+    private static let _persistentSink = OSAllocatedUnfairLock<any PersistentLogging & Sendable>(initialState: PersistentLogger.shared)
+    // PUBLIC_INTENT: app-target tests replace the sink to read a persisted line.
+    public static var persistentSink: any PersistentLogging & Sendable {
+        get { _persistentSink.withLock { $0 } }
+        set { _persistentSink.withLock { $0 = newValue } }
+    }
+
     /// Formats a timestamp for the non-debug forwarding path. Returns a fresh
     /// formatter per call rather than holding a shared mutable `DateFormatter`
     /// (a non-`Sendable` reference type) as global state. The path is rare
@@ -42,8 +51,11 @@ public final class Log {
         }
     }
 
-    private static func log(_ level: OSLogType, _ tag: String, _ message: String) {
+    private static func log(_ level: OSLogType, _ tag: String, _ unredacted: String) {
         let tag = trimTag(tag)
+        // Every sink below (os_log, Crashlytics, the persisted log) gets the
+        // redacted line: URLs keep their query names, not their values.
+        let message = LogRedaction.redact(unredacted)
 
         #if !targetEnvironment(simulator) && !DEBUG
         if level != .debug, let bridge = crashlyticsBridge {
@@ -65,8 +77,9 @@ public final class Log {
         // OSLogStore entries may be pruned by the system, so PersistentLogger ensures
         // critical messages survive between sessions.
         if level == .error || level == .fault {
+            let sink = persistentSink
             Task {
-                await PersistentLogger.shared.log(level: level, tag: tag, message: message)
+                await sink.log(level: level, tag: tag, message: message)
             }
         }
     }
@@ -85,11 +98,13 @@ public final class Log {
     /// it across launches and is not throttled. For measurement lines that a
     /// device run reads back.
     // PUBLIC_INTENT: called by the app target's memory event record.
-    public static func record(_ tag: String, _ message: String) {
+    public static func record(_ tag: String, _ unredacted: String) {
         let tag = trimTag(tag)
+        let message = LogRedaction.redact(unredacted)
         os_log("%{public}@: %{public}@", log: palaceLog, type: .info, tag, message)
+        let sink = persistentSink
         Task {
-            await PersistentLogger.shared.log(level: .info, tag: tag, message: message)
+            await sink.log(level: .info, tag: tag, message: message)
         }
     }
 

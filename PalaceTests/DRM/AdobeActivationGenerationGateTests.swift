@@ -216,6 +216,20 @@ final class AdobeActivationGenerationGateTests: XCTestCase {
                        "a device activated under the current connector is already activated")
     }
 
+    /// A device that already holds an activation but an account with no stored
+    /// identifiers activates again, so the account gets a record to release.
+    func testNoStoredIdentifiers_DeviceAlreadyActivated_ActivatesAndStoresTheIdentifiers() async throws {
+        drm.isUserAuthorizedReturnValue = true
+        let account = GenerationAccount(licensor: Self.validLicensor)
+
+        try await activate(account)
+
+        XCTAssertEqual(drm.authorizeCallCount, 1)
+        await waitFor("the activation write") { account.userID != nil }
+        XCTAssertEqual(account.userID, drm.userID)
+        XCTAssertEqual(account.deviceID, drm.deviceID)
+    }
+
     // MARK: - The predicate's own guards
 
     /// Measured survivor before this existed: flipping
