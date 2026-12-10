@@ -38,8 +38,7 @@ struct BookButtonsView<T: BookButtonProvider>: View {
     }
 
     private var filteredButtonTypes: [BookButtonType] {
-        guard !previewEnabled else { return provider.buttonTypes }
-        return provider.buttonTypes.filter { $0 != .sample && $0 != .audiobookSample }
+        BookButtonType.shown(provider.buttonTypes, previewEnabled: previewEnabled)
     }
 
     private var primaryActionType: BookButtonType? {
@@ -65,6 +64,15 @@ struct BookButtonsView<T: BookButtonProvider>: View {
         }
         .padding(.vertical)
         .accessibleAnimation(.spring(response: 0.4, dampingFraction: 0.7), value: filteredButtonTypes)
+    }
+}
+
+extension BookButtonType {
+    /// The buttons a book row or sheet shows: sample buttons are left out
+    /// when the list turns previews off.
+    static func shown(_ types: [BookButtonType], previewEnabled: Bool) -> [BookButtonType] {
+        guard !previewEnabled else { return types }
+        return types.filter { $0 != .sample && $0 != .audiobookSample }
     }
 }
 

@@ -87,6 +87,11 @@ struct NormalBookCell: View {
                             // One-shot scale pulse when the download completes.
                             .scaleEffect(readButtonPulseActive ? 1.06 : 1.0)
                             .accessibleAnimation(PalaceMotion.emphasized, value: readButtonPulseActive)
+                            // `BookListRow` offers these buttons as named
+                            // VoiceOver actions. Left visible, SwiftUI also merges
+                            // them into the row on its own, unordered and
+                            // including disabled ones.
+                            .accessibilityHidden(true)
                         borrowedInfoView
                     }
                     .padding(.bottom, 5)
@@ -162,6 +167,13 @@ struct NormalBookCell: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 readButtonPulseActive = false
             }
+        }
+        // Opens the hold sheet when the model asks for it outside this cell's
+        // own buttons (the row's VoiceOver Manage Hold action). Only opening is
+        // mirrored: the model also clears the flag after a return, and closing
+        // the sheet there would move the return's error alert to the cell.
+        .onChange(of: model.showHalfSheet) { _, isRequested in
+            if isRequested { showHalfSheet = true }
         }
         .onDisappear { model.isLoading = false }
         .onReceive(downloadProgressPublisher) { progress in

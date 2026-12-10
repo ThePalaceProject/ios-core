@@ -827,6 +827,7 @@ struct Strings {
         static let removeHold = NSLocalizedString("Remove Hold", comment: "")
         static let removeHoldMessage = NSLocalizedString("Are you sure you want to remove \"%@\" from your holds? You will no longer be in line for this book.", comment: "Message shown in an alert to the user prior to removing a held title.")
         static let downloading = NSLocalizedString("Downloading", comment: "")
+        static let loading = NSLocalizedString("Loading", comment: "VoiceOver value on a book row while a borrow, return or other action for that book is in progress")
         static let downloadFailedMessage = NSLocalizedString("The download could not be completed.", comment: "")
     }
 
