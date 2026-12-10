@@ -283,6 +283,16 @@ class TPPDRMAuthorizingMock: NSObject, TPPDRMAuthorizing, @unchecked Sendable {
         return sole.userID == userID && sole.deviceID == deviceID
     }
 
+    /// Counts `soleActivationIdentifiers()` calls; each one enters RMSDK.
+    private var _soleActivationQueryCount = 0
+    var soleActivationQueryCount: Int { lock.withLock { _soleActivationQueryCount } }
+
+    /// The `soleActivation` set by the test; nil when none is set.
+    func soleActivationIdentifiers() -> AdobeActivationIdentifiers? {
+        lock.withLock { _soleActivationQueryCount += 1 }
+        return soleActivation.map { AdobeActivationIdentifiers(userID: $0.userID, deviceID: $0.deviceID) }
+    }
+
     /// The arguments of one `deauthorize` call, so a test can tell WHICH
     /// activation was released and with which credentials.
     struct DeauthorizeArgs: Equatable {
@@ -322,6 +332,7 @@ class TPPDRMAuthorizingMock: NSObject, TPPDRMAuthorizing, @unchecked Sendable {
         lock.withLock {
             _deauthorizeArgs = []
             _soleActivation = nil
+            _soleActivationQueryCount = 0
             _deauthorizeResult = (true, nil)
             _lastAuthorizeArgs = nil
             _deferredAuthCompletions = []

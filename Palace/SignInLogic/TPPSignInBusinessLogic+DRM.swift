@@ -314,3 +314,45 @@ private struct DRMAuthCompletionBox: @unchecked Sendable {
 private struct DRMLoggingContextBox: @unchecked Sendable {
     let loggingContext: [String: Any]
 }
+
+extension TPPSignInBusinessLogic {
+
+    // MARK: - Adobe DRM Activation Skip Logic
+
+    /// Determines whether Adobe DRM activation should be skipped during sign-in.
+    ///
+    /// Adobe device activation should be skipped when:
+    /// 1. The account is in `.credentialsStale` state (session expired but Adobe still valid)
+    /// 2. The DRM authorizer confirms the device is already authorized
+    /// 3. We have existing Adobe credentials (userID and deviceID)
+    ///
+    /// This prevents burning through device activations when users simply need to
+    /// refresh their session (e.g., SAML cookie expiration).
+    ///
+    /// - Returns: `true` if Adobe activation should be skipped, `false` otherwise.
+    func shouldSkipAdobeActivation() -> Bool {
+        // Only skip if we're in the credentialsStale state
+        guard userAccount.authState == .credentialsStale else {
+            return false
+        }
+
+        // Check if we have existing Adobe credentials
+        guard let userID = userAccount.userID,
+              let deviceID = userAccount.deviceID else {
+            Log.info(#file, "No existing Adobe credentials - cannot skip activation")
+            return false
+        }
+
+        // Verify the device is actually still authorized with Adobe
+        #if FEATURE_DRM_CONNECTOR
+        guard let drmAuthorizer = drmAuthorizer,
+              drmAuthorizer.canUseRecordedActivation(userAccount) else {
+            Log.info(#file, "Device not usable by this connector - cannot skip activation")
+            return false
+        }
+        #endif
+
+        Log.info(#file, "Stale credentials with valid Adobe authorization - will skip activation")
+        return true
+    }
+}

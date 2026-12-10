@@ -8,11 +8,30 @@
 //
 
 import XCTest
+import PalaceKeychain
 @testable import Palace
 
 /// SRS: SET-001 — Keychain manager handles error status codes correctly
 @MainActor
 final class TPPKeychainManagerTests: XCTestCase {
+
+    /// Keys a test wrote to the real keychain, removed in tearDown so a failing
+    /// or skipped test leaves no item for a later test's keychain census.
+    private var archivedKeysWritten: [String] = []
+    private var plainKeysWritten: [String] = []
+
+    override func tearDownWithError() throws {
+        for key in archivedKeysWritten {
+            TPPKeychain.shared.removeObject(forKey: key)
+        }
+        for key in plainKeysWritten {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                           kSecAttrAccount as String: key] as CFDictionary)
+        }
+        archivedKeysWritten = []
+        plainKeysWritten = []
+        try super.tearDownWithError()
+    }
 
     // MARK: - Safe archive decoding (launch-path crash safety)
 
@@ -142,8 +161,8 @@ final class TPPKeychainManagerTests: XCTestCase {
             status: -99999,
             message: "Second call same status"
         )
-        // If we reach here, both calls completed without error
-        XCTAssertTrue(true, "logKeychainError should handle unknown status idempotently")
+        // MISSING-001-OK: crash-guard — logKeychainError returns nothing and its
+        // logger has no test seam; the test passes if both calls return.
     }
 
     func testLogKeychainError_doesNotCrash_withEmptyVendor() {
@@ -158,7 +177,8 @@ final class TPPKeychainManagerTests: XCTestCase {
             status: errSecParam,
             message: "Non-empty vendor after empty vendor"
         )
-        XCTAssertTrue(true, "logKeychainError should handle empty and non-empty vendors without crashing")
+        // MISSING-001-OK: crash-guard — logKeychainError returns nothing and its
+        // logger has no test seam; the test passes if both calls return.
     }
 
     func testLogKeychainError_doesNotCrash_withEmptyMessage() {
@@ -173,7 +193,8 @@ final class TPPKeychainManagerTests: XCTestCase {
             status: errSecIO,
             message: "Non-empty message after empty message"
         )
-        XCTAssertTrue(true, "logKeychainError should handle empty and non-empty messages without crashing")
+        // MISSING-001-OK: crash-guard — logKeychainError returns nothing and its
+        // logger has no test seam; the test passes if both calls return.
     }
 
     // MARK: - secClassItems coverage
@@ -189,5 +210,28 @@ final class TPPKeychainManagerTests: XCTestCase {
             kSecClassIdentity as String
         ]
         XCTAssertEqual(expectedClasses.count, 5, "All 5 keychain classes should be covered")
+    }
+
+    // MARK: - Account names
+
+    /// Both key formats come back as names, so the sign-out library census
+    /// finds a licensor stored either way.
+    func testGenericPasswordAccountNames_ReturnsArchivedAndPlainStringKeys() throws {
+        try KeychainAvailability.skipIfUnavailable()
+        let archived = "TPPKeychainManagerTests.archived.\(UUID().uuidString)"
+        let plain = "TPPKeychainManagerTests.plain.\(UUID().uuidString)"
+        archivedKeysWritten.append(archived)
+        TPPKeychain.shared.setObject("value", forKey: archived)
+        let plainItem: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                        kSecAttrAccount as String: plain,
+                                        kSecValueData as String: Data("value".utf8)]
+        plainKeysWritten.append(plain)
+        XCTAssertEqual(SecItemAdd(plainItem as CFDictionary, nil), errSecSuccess,
+                       "precondition: the plain-string item must be stored")
+
+        let names = TPPKeychainManager.genericPasswordAccountNames()
+
+        XCTAssertTrue(names.contains(archived))
+        XCTAssertTrue(names.contains(plain))
     }
 }
