@@ -37,6 +37,7 @@ class LocalBookContentService {
     private let bookFileManager: BookFileManager
     private let fileManager: FileManager
     private let lcpContentFulfiller: LCPContentFulfilling
+    private let audiobookDownloadRecords: AudiobookDownloadRecordClearing
     // No streaming-flag input by design. Skipping the `.lcpa`
     // re-download while streaming is on left "Downloaded" LCP audiobooks with
     // no audio on disk, so the content fetch is unconditional.
@@ -246,8 +247,10 @@ class LocalBookContentService {
         downloadCenterHasTransfer: ((String) -> Bool)? = nil,
         monotonicClock: (() -> UInt64)? = nil,
         currentAccountIdProvider: (() -> String?)? = nil,
-        playingBookIdentifierProvider: (() -> String?)? = nil
+        playingBookIdentifierProvider: (() -> String?)? = nil,
+        audiobookDownloadRecords: AudiobookDownloadRecordClearing = AudiobookDownloadCoordinator.shared
     ) {
+        self.audiobookDownloadRecords = audiobookDownloadRecords
         self.inflightIdleTimeout = inflightIdleTimeout
         self.monotonicClock = monotonicClock ?? LocalBookContentService.monotonicNow
         self.currentAccountIdProvider = currentAccountIdProvider ?? { [weak accountsManager] in
@@ -516,6 +519,9 @@ class LocalBookContentService {
         // so it waits while any other audiobook is downloading or shelved.
         AudiobookCacheSweep(bookRegistry: bookRegistry, fileManager: fileManager)
             .purge(force: false, excluding: book.identifier)
+
+        // Before the manifest decode below, which can throw.
+        audiobookDownloadRecords.removeDownloadRecords(forBookID: book.identifier)
 
         #if LCP
         if isLcpAudiobook {
