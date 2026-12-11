@@ -119,6 +119,23 @@ import PalaceUtilities
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        attachPullToRefreshIfNeeded()
+    }
+
+    /// Attaching a refresh control starts a UIKit reveal animation. When the
+    /// view loads inside a sheet's presentation (a navigation controller in a
+    /// SwiftUI sheet loads it while sizing), that animation also takes the
+    /// sheet's own transition animation, and the sheet ignores touches until it
+    /// ends. After the list has appeared no transition is in flight.
+    private func attachPullToRefreshIfNeeded() {
+        guard tableView.refreshControl == nil else { return }
+        let refreshControl = UIRefreshControl()
+        refreshControl.addTarget(self, action: #selector(pullToRefresh), for: .valueChanged)
+        tableView.refreshControl = refreshControl
+    }
+
     private func catalogDidLoad() {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isViewLoaded else { return }
@@ -156,10 +173,6 @@ import PalaceUtilities
         tableView.estimatedRowHeight = estimatedRowHeight
         tableView.backgroundColor = TPPConfiguration.backgroundColor()
         tableView.register(TPPAccountListCell.self, forCellReuseIdentifier: TPPAccountListCell.reuseIdentifier)
-
-        let refreshControl = UIRefreshControl()
-        refreshControl.addTarget(self, action: #selector(pullToRefresh), for: .valueChanged)
-        tableView.refreshControl = refreshControl
 
         stackView.addArrangedSubview(searchBar)
         stackView.addArrangedSubview(tableView)

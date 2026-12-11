@@ -2428,7 +2428,9 @@ final class MyBooksViewModelSearchAfterSyncTests: XCTestCase {
         await awaitPublishedAsync(viewModel.$isLoading.dropFirst()) { !$0 }
     }
 
+    /// The field exists only while the bar is shown, so a search opens it first.
     private func search(_ query: String) async {
+        viewModel.showSearchSheet = true
         viewModel.searchQuery = query
         await viewModel.filterBooks(query: query)
     }
@@ -2519,6 +2521,7 @@ final class MyBooksViewModelSearchAfterSyncTests: XCTestCase {
     func testFilter_WhenReloadLandsDuringFilter_KeepsReloadedShelf() async {
         let sequel = { TPPBookMocker.mockBook(identifier: "s4", title: "Harry and the Hendersons", authors: "Dryer") }
         await completeSync(with: [harry(), sequel(), moby()])
+        viewModel.showSearchSheet = true
         viewModel.searchQuery = "Harry"
 
         // The filter task runs up to its await before this test resumes, so
@@ -2543,5 +2546,67 @@ final class MyBooksViewModelSearchAfterSyncTests: XCTestCase {
 
         XCTAssertEqual(Set(viewModel.books.map(\.identifier)), ["s1", "s2"],
             "closing the search must not be undone by a filter still in flight")
+    }
+
+    // MARK: - Hidden search
+
+    /// My Books hides the search bar each time it appears (after a tab switch
+    /// or a pushed screen); the shelf must not stay filtered by hidden text.
+    func testHideSearch_ClearsTextAndShowsEveryLoan() async {
+        await completeSync(with: [harry(), moby(), emma()])
+        await search("Harry")
+        XCTAssertEqual(viewModel.books.map(\.identifier), ["s1"], "Precondition: the search narrows the shelf")
+
+        viewModel.showSearchSheet = false
+
+        XCTAssertEqual(viewModel.searchQuery, "")
+        XCTAssertEqual(Set(viewModel.books.map(\.identifier)), ["s1", "s2", "s3"])
+    }
+
+    func testSync_AfterSearchHidden_ChangedShelf_ShowsEveryLoan() async {
+        await completeSync(with: [harry(), moby()])
+        await search("Harry")
+        viewModel.showSearchSheet = false
+
+        await completeSync(with: [harry(), moby(), emma()])
+
+        XCTAssertEqual(Set(viewModel.books.map(\.identifier)), ["s1", "s2", "s3"],
+            "a sync must not apply a search the patron cannot see")
+    }
+
+    /// Pull to refresh with no change on the server skips the republish.
+    func testSync_AfterSearchHidden_UnchangedShelf_ShowsEveryLoan() async {
+        await completeSync(with: [harry(), moby(), emma()])
+        await search("Harry")
+        viewModel.showSearchSheet = false
+
+        await completeSync(with: [harry(), moby(), emma()])
+
+        XCTAssertEqual(Set(viewModel.books.map(\.identifier)), ["s1", "s2", "s3"])
+    }
+
+    func testFilter_WhenSearchHiddenDuringFilter_ShowsEveryLoan() async {
+        await completeSync(with: [harry(), moby()])
+        viewModel.showSearchSheet = true
+        viewModel.searchQuery = "Harry"
+
+        let filter = Task { await viewModel.filterBooks(query: "Harry") }
+        await Task.yield()
+        viewModel.showSearchSheet = false
+        await filter.value
+
+        XCTAssertEqual(Set(viewModel.books.map(\.identifier)), ["s1", "s2"],
+            "hiding the search must not be undone by a filter still in flight")
+    }
+
+    /// Only a hide ends the search; showing the bar again keeps the filter.
+    func testShowSearch_WhileAlreadyShown_KeepsSearch() async {
+        await completeSync(with: [harry(), moby()])
+        await search("Harry")
+
+        viewModel.showSearchSheet = true
+
+        XCTAssertEqual(viewModel.searchQuery, "Harry")
+        XCTAssertEqual(viewModel.books.map(\.identifier), ["s1"])
     }
 }

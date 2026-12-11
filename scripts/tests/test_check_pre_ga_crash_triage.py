@@ -135,5 +135,42 @@ def test_bad_json_errors(tmp_path: Path):
     assert res.returncode == 2, res.stderr
 
 
+def test_unavailable_export_is_not_verified(tmp_path: Path):
+    """An export whose fetch failed (no secret, outage) is not a clean board."""
+    issues = _write(tmp_path, "i.json",
+                    {"issues": [], "fetch": {"status": "unavailable",
+                                             "reason": "no service account"}})
+    res = _run(tmp_path, issues)
+    assert res.returncode == 3, res.stderr
+    assert "NOT VERIFIED" in res.stderr
+    assert "no service account" in res.stderr
+
+
+def test_unavailable_export_with_manual_triage_line_passes(tmp_path: Path):
+    """A maintainer who triaged the board by hand records it in the ledger."""
+    issues = _write(tmp_path, "i.json",
+                    {"issues": [], "fetch": {"status": "unavailable", "reason": "outage"}})
+    ledger = tmp_path / "ledger.txt"
+    ledger.write_text("manual-triage RC board read in the console on 12 Dec, no new FATAL\n")
+    res = _run(tmp_path, issues, "--triage-file", str(ledger))
+    assert res.returncode == 0, res.stderr
+    assert "manual triage" in res.stderr
+
+
+def test_unavailable_export_with_bare_manual_triage_token_is_not_verified(tmp_path: Path):
+    """The manual-triage line needs a reason; a bare token does not count."""
+    issues = _write(tmp_path, "i.json",
+                    {"issues": [], "fetch": {"status": "unavailable", "reason": "outage"}})
+    ledger = tmp_path / "ledger.txt"
+    ledger.write_text("manual-triage\n")
+    res = _run(tmp_path, issues, "--triage-file", str(ledger))
+    assert res.returncode == 3, res.stderr
+
+
+def test_ok_export_with_empty_board_passes(tmp_path: Path):
+    issues = _write(tmp_path, "i.json", {"issues": [], "fetch": {"status": "ok"}})
+    assert _run(tmp_path, issues).returncode == 0
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

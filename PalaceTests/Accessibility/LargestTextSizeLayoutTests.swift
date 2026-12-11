@@ -205,16 +205,16 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(squeezed, needed * 0.9, "the loan line is cut to fewer lines than it needs")
     }
 
-    /// Sheet content taller than the screen scrolls at accessibility sizes and keeps its height otherwise.
-    func testSheetContent_TallerThanScreen_ScrollsOnlyAtAccessibilitySizes() {
-        let content = Color.clear.frame(height: 2000).scrollsAtAccessibilitySizes()
+    /// Sheet content taller than the sheet scrolls at every text size. A small phone's
+    /// medium sheet is shorter than the content even at the default size.
+    func testSheetContent_TallerThanSheet_ScrollsAtEveryTextSize() {
+        let content = Color.clear.frame(height: 2000).scrollsWhenTallerThanSheet()
         let offered = CGSize(width: phoneContentWidth, height: 600)
 
-        let largest = UIHostingController(rootView: content.environment(\.dynamicTypeSize, .accessibility5)).sizeThatFits(in: offered)
-        let standard = UIHostingController(rootView: content.environment(\.dynamicTypeSize, .large)).sizeThatFits(in: offered)
-
-        XCTAssertLessThanOrEqual(largest.height, offered.height, "content does not scroll at the largest size")
-        XCTAssertEqual(standard.height, 2000, accuracy: 0.5, "content scrolls at the default size")
+        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
+            let fitted = UIHostingController(rootView: content.environment(\.dynamicTypeSize, size)).sizeThatFits(in: offered)
+            XCTAssertLessThanOrEqual(fitted.height, offered.height, "content does not scroll at \(size)")
+        }
     }
 
     /// The borrow sheet's "Borrowing…" line takes the height of its text at the largest size,
@@ -233,7 +233,8 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertEqual(fittingSize(of: BorrowingProgressRow(), at: .large).height, 6, accuracy: 0.5)
     }
 
-    /// The borrow sheet opens at full height at accessibility sizes and keeps its usual heights otherwise.
+    /// The borrow sheet opens at full height at accessibility sizes and keeps its usual heights
+    /// otherwise; below accessibility sizes its content scrolls when it is taller than the sheet.
     func testBorrowSheetDetents_AtAccessibilitySizes_AreFullHeight() {
         typealias Sheet = HalfSheetView<BookCellModel>
         XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: false, dynamicTypeSize: .accessibility5), [.large])

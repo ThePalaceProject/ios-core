@@ -115,7 +115,7 @@ This document maps requirements to their implementing code and corresponding tes
 | `TPPBookRegistry.swift` | `TPPBookRegistryRecordTests.swift` | 4 tests | ~30% |
 | `BookCellModelCache.swift` | `BookCellModelCacheInvalidationTests.swift` | 3 tests | ~60% |
 | `MyBooksDownloadCenter.swift` | `MyBooksDownloadCenterTests.swift` | 5 tests | ~25% |
-| `MyBooksViewModel.swift` | `MyBooksViewModelTests.swift` | 2 tests | ~20% |
+| `MyBooksViewModel.swift` | `MyBooksViewModelTests.swift` | 136 tests | Not measured |
 | `DownloadErrorRecovery.swift` | `DownloadRecoveryTests.swift` | 3 tests | ~50% |
 
 ### Test Gaps
@@ -302,7 +302,7 @@ This document maps requirements to their implementing code and corresponding tes
 
 | File | Test File | Test Methods | Coverage |
 |------|-----------|--------------|----------|
-| `HoldsViewModel.swift` | `Holds/HoldsViewModelTests.swift`, `ViewModels/HoldsReducerTests.swift`, `HoldsSnapshotTests.swift` | 52 + 11 tests + snapshots | Not measured |
+| `HoldsViewModel.swift` | `Holds/HoldsViewModelTests.swift`, `ViewModels/HoldsReducerTests.swift`, `HoldsSnapshotTests.swift` | 62 + 22 tests + snapshots | Not measured |
 
 ### Test Gaps
 

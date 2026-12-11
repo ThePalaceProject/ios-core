@@ -131,6 +131,9 @@ enum HoldsReducer {
             }
 
         case .filterCompleted(let books):
+            // A filter still running when the search ends must not replace
+            // the full list that the empty query already published.
+            guard !state.searchQuery.isEmpty else { return .none }
             state.visibleBooks = books
             return .none
 

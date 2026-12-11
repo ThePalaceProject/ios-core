@@ -260,21 +260,26 @@ def test_test_counts_leave_an_untimed_class_hashed():
     assert plan["classes"]["PalaceTests/New"] == shards.stable_shard("PalaceTests/New", 2)
 
 
+# A timings file of summed test durations, which has no per_test_overhead_seconds.
+DURATION_TIMINGS = {k: v for k, v in TIMINGS.items() if k != "per_test_overhead_seconds"}
+
+
 def test_the_full_plan_from_a_selection_weighs_test_counts():
     classes = _realistic_classes()
     counts = {c: (200 if i % 7 == 0 else 3) for i, c in enumerate(sorted(classes))}
-    plan = shards.plan_for_selection(classes, counts, TIMINGS, 4, ISOLATED, None)
-    assert plan["classes"] == shards.build_plan(classes, TIMINGS, 4, ISOLATED, counts=counts)["classes"]
-    assert plan["classes"] != shards.build_plan(classes, TIMINGS, 4, ISOLATED)["classes"]
+    t = DURATION_TIMINGS
+    plan = shards.plan_for_selection(classes, counts, t, 4, ISOLATED, None)
+    assert plan["classes"] == shards.build_plan(classes, t, 4, ISOLATED, counts=counts)["classes"]
+    assert plan["classes"] != shards.build_plan(classes, t, 4, ISOLATED)["classes"]
 
 
 def test_a_selected_plan_weighs_test_counts():
     classes = _realistic_classes()
     wanted = [c for c in sorted(classes) if c not in ISOLATED][:300]
     counts = {c: (200 if i % 7 == 0 else 3) for i, c in enumerate(sorted(classes))}
-    plan = shards.plan_for_selection(classes, counts, TIMINGS, 4, ISOLATED, _select(wanted))
+    plan = shards.plan_for_selection(classes, counts, DURATION_TIMINGS, 4, ISOLATED, _select(wanted))
     assert plan["mode"] == "selected" and plan["shards"] > 1
-    args = (wanted, TIMINGS, plan["shards"], [], ())
+    args = (wanted, DURATION_TIMINGS, plan["shards"], [], ())
     assert plan["classes"] == shards.build_plan(*args, check_bundles=False, counts=counts)["classes"]
     assert plan["classes"] != shards.build_plan(*args, check_bundles=False)["classes"]
 
@@ -508,11 +513,41 @@ def test_a_missing_fifth_report_turns_the_gate_red():
 
 
 def test_the_workflow_runs_four_shards():
-    """Four, not five: a fifth shard adds a macOS job per run to a queue that
-    is full most of the time; the longer budget gives the headroom instead."""
+    """Four, not five: a fifth shard adds a macOS job per push to a queue of
+    about five concurrent macOS jobs that is full most of the time."""
     import yaml
     doc = yaml.safe_load((REPO / ".github/workflows/unit-testing.yml").read_text())
     assert doc["env"]["UNIT_TEST_SHARDS"] == 4
+
+
+def test_verify_union_says_why_a_class_did_not_run():
+    plan = _small_plan()
+    victim = shards.shard_classes(plan, 1, "all")[0]
+    r1 = _report(plan, 1, drop=[victim])
+    r1["missing"], r1["missing_reason"] = [victim], "time-limit"
+    problems = shards.verify_union(plan, [_report(plan, 0), r1])
+    assert any(f"because the shard hit its time limit before it ran them: {victim}" in p
+               for p in problems)
+    r1["missing_reason"] = "runner-failure"
+    problems = shards.verify_union(plan, [_report(plan, 0), r1])
+    assert any("because a test runner failed before it ran them" in p for p in problems)
+
+
+def test_verify_shard_records_the_reason_only_when_a_class_is_missing():
+    plan = _small_plan()
+    mine = shards.shard_classes(plan, 0, "all")
+    full = shards.verify_shard(plan, 0, _tests_doc({c: ["Passed"] for c in mine}), "time-limit")
+    assert full["missing"] == [] and full["missing_reason"] is None
+    cut = shards.verify_shard(plan, 0, _tests_doc({c: ["Passed"] for c in mine[1:]}), "time-limit")
+    assert cut["missing"] == [mine[0]] and cut["missing_reason"] == "time-limit"
+
+
+def test_a_selected_run_names_the_classes_it_left_out_as_not_selected():
+    plan = {**_small_plan(), "mode": "selected", "enumerated": 50}
+    note = shards.unselected_note(plan)
+    assert note.startswith(f"{50 - len(plan['classes'])} class(es) did not run, because they "
+                           "were not selected for this change")
+    assert shards.unselected_note({**_small_plan(), "mode": "full", "enumerated": 50}) is None
 
 
 def test_verify_union_catches_a_class_run_twice():
@@ -587,6 +622,86 @@ def test_the_on_leg_ends_at_the_next_step():
              "passed on 'Clone 1 of iPhone 17 Pro - Palace (6619)' (0.016 seconds)")
     secs, _ = shards.class_seconds_from_log(UNKNOWN_STEP_LOG + "\n" + later)
     assert secs == {"AudiobookSAMLReauthTests": 0.008, "TPPProblemDocumentCacheManagerTests": 0.016}
+
+
+# Run 48495730188, shard 2: two classes whose summed test durations were about
+# 2 s and 0.3 s took 28 s and 40 s from suite start to suite end.
+SUITE_LOG = "\n".join([
+    "2026-12-10T07:52:32.8618350Z Test Suite 'Selected tests' started at 2026-12-10 07:52:32.199.",
+    "2026-12-10T07:52:32.8794840Z Test Suite 'PalaceTests.xctest' started at 2026-12-10 07:52:32.201.",
+    "2026-12-10T07:52:32.8915670Z Test Suite 'BarTests' started at 2026-12-10 07:52:32.202.",
+    "2026-12-10T07:52:33.7585010Z Test Case '-[PalaceTests.BarTests testC]' passed (2.000 seconds).",
+    "2026-12-10T07:53:01.2091240Z Test Suite 'BarTests' passed at 2026-12-10 07:53:00.202.",
+    "2026-12-10T07:53:01.2681680Z Test Suite 'BazTests' started at 2026-12-10 07:53:00.500.",
+    "2026-12-10T07:53:01.7585010Z Test Case '-[PalaceTests.BazTests testD]' failed (0.300 seconds).",
+    "2026-12-10T07:53:41.2091240Z Test Suite 'BazTests' failed at 2026-12-10 07:53:40.500.",
+    "2026-12-10T07:53:41.3091240Z Test Suite 'PalaceTests.xctest' failed at 2026-12-10 07:53:40.600.",
+    "2026-12-10T07:53:41.4091240Z Test Suite 'Selected tests' failed at 2026-12-10 07:53:40.700.",
+])
+
+
+def test_a_class_weighs_its_suite_wall_time_not_its_test_durations():
+    secs, depth = shards.class_seconds_from_log(SUITE_LOG)
+    assert secs == {"BarTests": 28.0, "BazTests": 40.0}
+    assert depth == 1.0
+
+
+def test_a_suite_with_no_end_line_keeps_its_test_durations():
+    cut = "\n".join(SUITE_LOG.splitlines()[:7])  # BazTests never ends
+    secs, _ = shards.class_seconds_from_log(cut)
+    assert secs == {"BarTests": 28.0, "BazTests": 0.3}
+
+
+def test_the_on_leg_suites_do_not_add_to_the_class():
+    on_leg = "\n".join([
+        'test (shard 0)\tUNKNOWN STEP\t2026-12-10T08:00:00.0Z ##[group]Run set -euo pipefail',
+        'test (shard 0)\tUNKNOWN STEP\t2026-12-10T08:00:00.1Z   TEST_RUNNER_PALACE_TEST_LCP_STREAMING: on',
+        "test (shard 0)\tUNKNOWN STEP\t2026-12-10T08:00:01.0Z Test Suite 'BarTests' started at 2026-12-10 08:00:01.000.",
+        "test (shard 0)\tUNKNOWN STEP\t2026-12-10T08:00:02.0Z Test Case '-[PalaceTests.BarTests testC]' passed (1.000 seconds).",
+        "test (shard 0)\tUNKNOWN STEP\t2026-12-10T08:09:00.0Z Test Suite 'BarTests' passed at 2026-12-10 08:09:00.000.",
+    ])
+    secs, _ = shards.class_seconds_from_log(SUITE_LOG + "\n" + on_leg)
+    assert secs["BarTests"] == 28.0
+
+
+def test_regenerated_timings_hold_suite_walls_so_add_no_per_test_overhead():
+    doc = shards.timings_doc([{"A": 1.0, "EgressAuditGateCase": 1.0}], [1], {})
+    assert doc["classes"] == {"A": 1.0}, "a per-run class is never planned"
+    assert doc["per_test_overhead_seconds"] == 0.0
+    assert shards.per_test_overhead(doc) == 0.0
+    assert shards.per_test_overhead({}) == shards.PER_TEST_OVERHEAD_SECONDS
+
+
+def test_with_suite_walls_the_test_count_adds_nothing():
+    classes = ["PalaceTests/Many", "PalaceTests/Few", "TenPrintCoverTests/T"]
+    t = {"class_scale": 1.0, "per_test_overhead_seconds": 0.0, "extras": {},
+         "classes": {"Many": 10.0, "Few": 20.0, "T": 0.0}}
+    counts = {"PalaceTests/Many": 100, "PalaceTests/Few": 2, "TenPrintCoverTests/T": 0}
+    plan = shards.build_plan(classes, t, 2, [], counts=counts)
+    assert sorted(plan["estimated_seconds"]) == [10.0, 20.0]
+
+
+def test_extra_legs_that_weigh_nothing_still_get_a_shard_each():
+    """Weighed at 0, longest-first would put both legs on the lightest shard,
+    and that job would run the flag-ON leg and the package tests back to back."""
+    classes = [f"PalaceTests/C{i}" for i in range(20)] + ["TenPrintCoverTests/T"]
+    t = {"class_scale": 1.0, "extras": {"streaming-on": 0.0, "packages": 0.0},
+         "classes": {**{f"C{i}": 10.0 for i in range(20)}, "T": 10.0}}
+    plan = shards.build_plan(classes, t, 5, [])
+    assert plan["extras"] == {"streaming-on": 0, "packages": 1}
+    assert max(plan["estimated_seconds"]) - min(plan["estimated_seconds"]) <= 10.0
+
+
+def test_with_one_shard_both_extra_legs_share_it():
+    classes = ["PalaceTests/A", "TenPrintCoverTests/T"]
+    t = {"classes": {"A": 1.0, "T": 1.0}, "extras": {"streaming-on": 0.0, "packages": 0.0}}
+    plan = shards.build_plan(classes, t, 1, [])
+    assert plan["extras"] == {"streaming-on": 0, "packages": 0}
+
+
+def test_the_committed_timings_are_suite_walls_with_weightless_extras():
+    assert TIMINGS["per_test_overhead_seconds"] == 0.0
+    assert set(TIMINGS["extras"].values()) == {0.0}
 
 
 def test_a_retried_run_reports_its_depth():
@@ -1040,6 +1155,85 @@ def test_a_failure_line_in_an_unknown_shape_counts_as_a_failure_on_either_side()
     assert failures == ["unparsed:other thing", "unparsed:weird name"] and in_flight == []
 
 
+# Run 48463658455, shard 2: the bundle could not be finalized, so Xcode logged
+# no result for the test in flight; its last line is "started", interleaved with
+# the interrupt's stack dump, and the bundle records it as failed.
+UNFINALIZED_LOG = "\n".join([
+    " 15   -[Xcode3CommandLineBuildTool run] (in Xcode3CTest Case '-[PalaceTests.TPPReaderFootnoteAccessibilityTests "
+    "testNoteReturn_secondLinkWithNothingToOffer_dropsTheFirstOffer]' passed (0.001 seconds).",
+    "Test Case '-[PalaceTests.TPPReaderFootnoteAccessibilityTests testLabel_referenceWithMarker_includesMarker]' "
+    "started (Iteration 1 of 3).",
+    "ore)",
+    MARK,
+    'Error saving invocation record to resultBundlePath:Error Domain=IDEFoundationErrorDomain Code=12 "The result '
+    "bundle could not be saved due to an error: Could not write the 1_Test action log because the log hasn't "
+    'finished recording after waiting 30 seconds."',
+])
+IN_FLIGHT = "TPPReaderFootnoteAccessibilityTests/testLabel_referenceWithMarker_includesMarker"
+
+
+def test_the_last_test_started_with_no_result_is_in_flight_when_the_bundle_was_not_finalized():
+    doc = _doc(_case(IN_FLIGHT + "()", "Failed"))
+    assert shards.interrupted_pass_failures(doc, UNFINALIZED_LOG) == ([], [IN_FLIGHT])
+
+
+def test_a_started_test_that_logged_a_result_is_not_in_flight():
+    log = UNFINALIZED_LOG.replace("started (Iteration 1 of 3).",
+                                  "started (Iteration 1 of 3).\nTest Case '-[PalaceTests."
+                                  "TPPReaderFootnoteAccessibilityTests testLabel_referenceWithMarker_"
+                                  "includesMarker]' failed (0.300 seconds).")
+    failures, in_flight = shards.interrupted_pass_failures(_doc(_case(IN_FLIGHT + "()", "Failed")), log)
+    assert failures == ["PalaceTests/" + IN_FLIGHT, IN_FLIGHT] and in_flight == []
+
+
+def test_only_the_last_test_started_can_be_in_flight():
+    earlier = "Test Case '-[PalaceTests.S testEarly]' started (Iteration 1 of 3).\n"
+    doc = _doc(_case("S/testEarly()", "Failed"), _case(IN_FLIGHT + "()", "Failed"))
+    failures, in_flight = shards.interrupted_pass_failures(doc, earlier + UNFINALIZED_LOG)
+    assert failures == ["PalaceTests/S/testEarly"] and in_flight == [IN_FLIGHT]
+
+
+# Run 48463658455, shard 3: a test failed its first iteration and passed the
+# retry long before the interrupt; LogTests was in flight with no result line.
+RETRIED = "CriticalScreensVoiceOverAuditTests/testEPUBReaderChrome_withVoiceOverChromeShown_everyControlIsReachableLabeledAndActivates"
+_R = ("Test Case '-[PalaceTests.CriticalScreensVoiceOverAuditTests testEPUBReaderChrome_withVoiceOverChromeShown_"
+      "everyControlIsReachableLabeledAndActivates]' ")
+RETRY_LOG = "\n".join([
+    _R + "started (Iteration 1 of 3).",
+    _R + "failed (9.683 seconds).",
+    _R + "started (Iteration 2 of 3).",
+    _R + "passed (9.304 seconds).",
+    "  9   -[IDEScheme buildAndActionTaskForSchemeOperationParameters:shouldBuild:onlyBuild:buildParameters:buildLog:"
+    "deviceAvailableChecker:restorePersistedBuildResults:dontActuallyRunCommands:error:comTest Case '-[PalaceTests.LogTests ",
+    "Test Case '-[PalaceTests.LogTests testDebug_doesNotCrash]' started (Iteration 1 of 3).",
+    "pletionBlock:] (in IDEFoundation)",
+    MARK,
+])
+
+
+def test_a_failure_whose_retry_passed_before_the_marker_is_reported_as_retry_passed():
+    doc = _doc(_case("LogTests/testDebug_doesNotCrash()", "Failed"))
+    verdict = shards.interrupted_pass_verdict(doc, RETRY_LOG)
+    assert verdict == {"failures": [], "in_flight": ["LogTests/testDebug_doesNotCrash"],
+                       "retry_passed": [RETRIED]}
+
+
+def test_a_failure_whose_last_retry_also_failed_still_counts():
+    log = RETRY_LOG.replace(_R + "passed (9.304 seconds).", _R + "failed (9.304 seconds).")
+    failures, _ = shards.interrupted_pass_failures(_doc(), log)
+    assert failures == [RETRIED]
+
+
+def test_cli_interrupted_failures_prints_retry_passed_and_exits_0(tmp_path):
+    (tmp_path / "tests.json").write_text(json.dumps(_doc()))
+    (tmp_path / "pass.log").write_text(RETRY_LOG)
+    r = _cli("interrupted-failures", "--tests-json", str(tmp_path / "tests.json"),
+             "--log", str(tmp_path / "pass.log"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.splitlines() == ["in-flight LogTests/testDebug_doesNotCrash",
+                                     f"retry-passed {RETRIED}"]
+
+
 # --------------------------------------------------------------------------
 # Phase timestamps and the per-shard overhead share
 # --------------------------------------------------------------------------
@@ -1222,6 +1416,7 @@ def test_plan_for_selection_ShardCountFollowsTheEstimateAndIsCapped():
     classes = [f"PalaceTests/C{i:03d}" for i in range(400)] + ["TenPrintCoverTests/T"]
     timings = {"classes": {}, "extras": {}}
     wanted = classes[:100]
+    assert shards.SHARD_TARGET_SECONDS == 1200.0
     for per_class, expected in [(10, 1), (60, 2), (110, 3), (1000, 4)]:
         plan = shards.plan_for_selection(classes, _counts(classes, per_class), timings, 4, [],
                                          _select(wanted))

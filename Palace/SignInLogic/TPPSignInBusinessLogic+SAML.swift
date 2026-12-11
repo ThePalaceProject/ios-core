@@ -149,6 +149,7 @@ extension TPPSignInBusinessLogic {
                     Log.warn(#file, "SAML logout: CM session invalidation failed (best-effort): \(error.localizedDescription)")
                 }
             }
+            pendingLibraryLogouts.recordIfUnreachable(request, libraryUUID: libraryAccountID, result: result)
             completion()
         }
     }
