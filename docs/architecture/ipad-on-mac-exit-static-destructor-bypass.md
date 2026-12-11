@@ -30,9 +30,9 @@ paths, each gated on `ProcessInfo.processInfo.isiOSAppOnMac`:
    documents no scene exception for it, unlike the foreground and background
    callbacks.
 
-`applicationWillTerminate` first sets the launch recorder's clean-exit flag
-(`AppLaunchRecorder.recordWillTerminate`), then runs `AppTerminationSequence.run`:
-clear the clean-exit marker, clean up, then `_exit(0)` on a Mac. The next launch
+`applicationWillTerminate` runs `AppTerminationSequence.run`: set the launch
+recorder's clean-exit flag (`AppLaunchRecorder.recordWillTerminate`), clear the
+clean-exit marker, clean up, then `_exit(0)` on a Mac. The next launch
 reads the flag and writes "previous session ended terminated normally" to the
 device log. Whether a `UserDefaults` write made just before `_exit(0)` reaches
 disk has not been measured, so on a Mac a Cmd-Q can read as "without

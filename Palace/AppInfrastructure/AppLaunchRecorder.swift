@@ -33,6 +33,11 @@ enum AppLaunchState: String {
 /// example one playing audio in the background). A suspended app that iOS
 /// reclaims, or a process that crashes or is killed, never gets the call, so
 /// "without willTerminate" names a class of exits, not a crash.
+///
+/// The line says how long after launch the state was read: a background launch
+/// that was suspended and later opened by the patron reads "foreground" after a
+/// long delay. A process that iOS ends before the line is written leaves no
+/// line, though the next launch still reports this launch's date.
 final class AppLaunchRecorder: @unchecked Sendable {
 
     /// `ErrorLogExporter` prints this key as "Last Launch".
@@ -49,6 +54,7 @@ final class AppLaunchRecorder: @unchecked Sendable {
     private struct PreviousSession {
         let launch: Date?
         let calledWillTerminate: Bool
+        let thisLaunch: Date
     }
 
     /// How long after launch the app delegate reads the state for a launch
@@ -57,7 +63,7 @@ final class AppLaunchRecorder: @unchecked Sendable {
 
     init(store: AppLaunchStateStore,
          now: @escaping () -> Date = Date.init,
-         write: @escaping (String) -> Void = { Log.error("AppLaunch", $0) }) {
+         write: @escaping (String) -> Void = { Log.record("AppLaunch", $0) }) {
         self.store = store
         self.now = now
         self.write = write
@@ -88,17 +94,31 @@ final class AppLaunchRecorder: @unchecked Sendable {
             ending = "none"
         }
         let previousLaunchText = previous.launch?.ISO8601Format() ?? "none"
-        write("App launch: launched in \(state.rawValue), previous launch \(previousLaunchText), previous session ended \(ending)")
+        let readAfter = String(format: "%.1f", now().timeIntervalSince(previous.thisLaunch))
+        write("App launch: launched in \(state.rawValue), state read \(readAfter) s after launch, "
+              + "previous launch \(previousLaunchText), previous session ended \(ending)")
+    }
+
+    /// For a launch that no scene brings forward: waits, then writes the line
+    /// with the state at that time. A scene that came forward first has
+    /// already written it, so this then writes nothing.
+    @MainActor
+    func recordLaunchIfNoSceneCameForward(after wait: () async -> Void,
+                                          applicationState: () -> UIApplication.State) async {
+        await wait()
+        recordLaunch(state: AppLaunchState(applicationState()))
     }
 
     private func readPreviousSession() -> PreviousSession {
         lock.withLock {
             if let previousSession { return previousSession }
+            let thisLaunch = now()
             let read = PreviousSession(
                 launch: store.object(forKey: Self.lastLaunchDateKey) as? Date,
-                calledWillTerminate: store.object(forKey: Self.cleanExitKey) as? Bool == true)
+                calledWillTerminate: store.object(forKey: Self.cleanExitKey) as? Bool == true,
+                thisLaunch: thisLaunch)
             store.removeObject(forKey: Self.cleanExitKey)
-            store.set(now(), forKey: Self.lastLaunchDateKey)
+            store.set(thisLaunch, forKey: Self.lastLaunchDateKey)
             previousSession = read
             return read
         }

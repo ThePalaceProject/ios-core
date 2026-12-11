@@ -5,6 +5,7 @@
 //  The launch line in the device log that says how the previous session ended.
 //
 
+import UIKit
 import XCTest
 @testable import Palace
 
@@ -37,7 +38,7 @@ final class AppLaunchRecorderTests: XCTestCase {
     func testRecordLaunch_OnFirstLaunch_SaysNoPreviousLaunch() {
         makeRecorder().recordLaunch(state: .foreground)
 
-        XCTAssertEqual(lines, ["App launch: launched in foreground, previous launch none, previous session ended none"])
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch none, previous session ended none"])
     }
 
     func testRecordLaunch_AfterWillTerminate_SaysTerminatedNormally() {
@@ -46,7 +47,7 @@ final class AppLaunchRecorderTests: XCTestCase {
 
         makeRecorder().recordLaunch(state: .foreground)
 
-        XCTAssertEqual(lines, ["App launch: launched in foreground, previous launch 2026-12-11T08:00:00Z, previous session ended terminated normally"])
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch 2026-12-11T08:00:00Z, previous session ended terminated normally"])
     }
 
     func testRecordLaunch_WithoutWillTerminate_SaysWithoutWillTerminate() {
@@ -54,7 +55,7 @@ final class AppLaunchRecorderTests: XCTestCase {
 
         makeRecorder().recordLaunch(state: .foreground)
 
-        XCTAssertEqual(lines, ["App launch: launched in foreground, previous launch 2026-12-11T08:00:00Z, previous session ended without willTerminate"])
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch 2026-12-11T08:00:00Z, previous session ended without willTerminate"])
     }
 
     /// A background launch after a session with no clean exit is the signal that
@@ -64,14 +65,13 @@ final class AppLaunchRecorderTests: XCTestCase {
 
         makeRecorder().recordLaunch(state: .background)
 
-        XCTAssertEqual(lines, ["App launch: launched in background, previous launch 2026-12-11T08:00:00Z, previous session ended without willTerminate"])
+        XCTAssertEqual(lines, ["App launch: launched in background, state read 0.0 s after launch, previous launch 2026-12-11T08:00:00Z, previous session ended without willTerminate"])
     }
 
     /// The log exporter prints this key as "Last Launch".
     func testRecordLaunch_StoresThisLaunchDateUnderTheExporterKey() {
         makeRecorder().recordLaunch(state: .foreground)
 
-        XCTAssertEqual(AppLaunchRecorder.lastLaunchDateKey, "LastAppLaunchDate")
         XCTAssertEqual(store.values["LastAppLaunchDate"] as? Date, now)
     }
 
@@ -84,7 +84,7 @@ final class AppLaunchRecorderTests: XCTestCase {
         makeRecorder(now: now.addingTimeInterval(3_600)).recordLaunch(state: .foreground)
 
         XCTAssertNil(store.values[AppLaunchRecorder.cleanExitKey])
-        XCTAssertEqual(lines.last, "App launch: launched in foreground, previous launch 2026-12-11T10:00:00Z, previous session ended without willTerminate")
+        XCTAssertEqual(lines.last, "App launch: launched in foreground, state read 0.0 s after launch, previous launch 2026-12-11T10:00:00Z, previous session ended without willTerminate")
     }
 
     func testRecordLaunch_CalledTwice_WritesOneLineAndKeepsTheFirstDate() {
@@ -94,7 +94,7 @@ final class AppLaunchRecorderTests: XCTestCase {
 
         recorder.recordLaunch(state: .background)
 
-        XCTAssertEqual(lines, ["App launch: launched in foreground, previous launch none, previous session ended none"])
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch none, previous session ended none"])
         XCTAssertEqual(store.values[AppLaunchRecorder.cleanExitKey] as? Bool, true)
         XCTAssertEqual(store.values[AppLaunchRecorder.lastLaunchDateKey] as? Date, now)
     }
@@ -105,7 +105,7 @@ final class AppLaunchRecorderTests: XCTestCase {
 
         makeRecorder(now: now.addingTimeInterval(60)).recordLaunch(state: .foreground)
 
-        XCTAssertEqual(lines.last, "App launch: launched in foreground, previous launch 2026-12-11T10:00:00Z, previous session ended terminated normally")
+        XCTAssertEqual(lines.last, "App launch: launched in foreground, state read 0.0 s after launch, previous launch 2026-12-11T10:00:00Z, previous session ended terminated normally")
     }
 
     func testBeginLaunch_StoresTheDateAndClearsTheFlagWithoutWriting() {
@@ -129,7 +129,7 @@ final class AppLaunchRecorderTests: XCTestCase {
 
         recorder.recordLaunch(state: .foreground)
 
-        XCTAssertEqual(lines, ["App launch: launched in foreground, previous launch 2026-12-11T08:00:00Z, previous session ended without willTerminate"])
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch 2026-12-11T08:00:00Z, previous session ended without willTerminate"])
         XCTAssertEqual(store.values[AppLaunchRecorder.cleanExitKey] as? Bool, true)
     }
 
@@ -141,12 +141,60 @@ final class AppLaunchRecorderTests: XCTestCase {
         XCTAssertEqual(AppLaunchState(.active), .foreground)
     }
 
+    /// A suspended background launch that the patron opens later reads
+    /// "foreground"; the delay since launch is what shows it.
+    func testRecordLaunch_WritesHowLongAfterLaunchTheStateWasRead() {
+        var clock = now
+        let recorder = AppLaunchRecorder(store: store, now: { clock }, write: { [unowned self] in self.lines.append($0) })
+        recorder.beginLaunch()
+        clock = now.addingTimeInterval(3_600.4)
+
+        recorder.recordLaunch(state: .foreground)
+
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 3600.4 s after launch, previous launch none, previous session ended none"])
+        XCTAssertEqual(store.values[AppLaunchRecorder.lastLaunchDateKey] as? Date, now)
+    }
+
+    // MARK: - Launch that no scene brings forward
+
+    @MainActor
+    func testRecordLaunchIfNoSceneCameForward_StillInBackground_SaysBackground() async {
+        var waited = false
+
+        await makeRecorder().recordLaunchIfNoSceneCameForward(after: { waited = true },
+                                                              applicationState: { .background })
+
+        XCTAssertTrue(waited)
+        XCTAssertEqual(lines, ["App launch: launched in background, state read 0.0 s after launch, previous launch none, previous session ended none"])
+    }
+
+    /// The state is read after the wait, not before it.
+    @MainActor
+    func testRecordLaunchIfNoSceneCameForward_ReadsTheStateAfterTheWait() async {
+        var state = UIApplication.State.background
+
+        await makeRecorder().recordLaunchIfNoSceneCameForward(after: { state = .active },
+                                                              applicationState: { state })
+
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch none, previous session ended none"])
+    }
+
+    @MainActor
+    func testRecordLaunchIfNoSceneCameForward_AfterASceneWroteTheLine_WritesNothingMore() async {
+        let recorder = makeRecorder()
+        recorder.recordLaunch(state: .foreground)
+
+        await recorder.recordLaunchIfNoSceneCameForward(after: {}, applicationState: { .background })
+
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch none, previous session ended none"])
+    }
+
     func testRecordLaunch_CleanExitFlagWithoutADate_SaysTerminatedNormally() {
         store.values[AppLaunchRecorder.cleanExitKey] = true
 
         makeRecorder().recordLaunch(state: .foreground)
 
-        XCTAssertEqual(lines, ["App launch: launched in foreground, previous launch none, previous session ended terminated normally"])
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch none, previous session ended terminated normally"])
     }
 
     func testRecordLaunch_WithUnreadableStoredDate_SaysNone() {
@@ -154,6 +202,40 @@ final class AppLaunchRecorderTests: XCTestCase {
 
         makeRecorder().recordLaunch(state: .foreground)
 
-        XCTAssertEqual(lines, ["App launch: launched in foreground, previous launch none, previous session ended none"])
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch none, previous session ended none"])
+    }
+}
+
+/// The main window scene writes the launch line when it first enters the foreground.
+@MainActor
+final class SceneDelegateLaunchLineTests: XCTestCase {
+
+    private final class InMemoryStore: AppLaunchStateStore {
+        var values: [String: Any] = [:]
+        func object(forKey defaultName: String) -> Any? { values[defaultName] }
+        func set(_ value: Any?, forKey defaultName: String) { values[defaultName] = value }
+        func removeObject(forKey defaultName: String) { values[defaultName] = nil }
+    }
+
+    func testSceneWillEnterForeground_WritesOneForegroundLaunchLine() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first)
+        var lines: [String] = []
+        let sceneDelegate = SceneDelegate()
+        sceneDelegate.foregroundShelfSync = nil
+        sceneDelegate.ratingSessionRecorder = nil
+        sceneDelegate.activityPolicy = ActivityPolicy(
+            notificationCenter: NotificationCenter(),
+            thermalState: { .nominal },
+            isLowPowerModeEnabled: { false },
+            scheduler: TimerTickScheduler()
+        )
+        sceneDelegate.appLaunchRecorder = AppLaunchRecorder(store: InMemoryStore(),
+                                                            now: { Date(timeIntervalSince1970: 0) },
+                                                            write: { lines.append($0) })
+
+        sceneDelegate.sceneWillEnterForeground(scene)
+        sceneDelegate.sceneWillEnterForeground(scene)
+
+        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch none, previous session ended none"])
     }
 }

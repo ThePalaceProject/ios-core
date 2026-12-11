@@ -57,7 +57,7 @@ final class AppExitDiagnostics: @unchecked Sendable {
     private let lock = NSLock()
     private var subscriber: MetricKitSubscriber?
 
-    init(write: @escaping @Sendable (String) -> Void = { Log.error("AppExitDiagnostics", $0) },
+    init(write: @escaping @Sendable (String) -> Void = { Log.record("AppExitDiagnostics", $0) },
          addSubscriber: @escaping @Sendable (any MXMetricManagerSubscriber) -> Void = { MXMetricManager.shared.add($0) }) {
         self.write = write
         self.addSubscriber = addSubscriber

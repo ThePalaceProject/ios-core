@@ -83,12 +83,14 @@ final class LastSessionCrashProbe {
   }
 }
 
-/// The order of work in `applicationWillTerminate`. The marker is cleared
-/// first, because on iPad-on-Mac the method ends in `_exit(0)`.
+/// The order of work in `applicationWillTerminate`. The clean-exit record and
+/// the marker come first, because on iPad-on-Mac the method ends in `_exit(0)`.
 enum AppTerminationSequence {
-  static func run(clearCleanExitMarker: () -> Void,
+  static func run(recordCleanExit: () -> Void,
+                  clearCleanExitMarker: () -> Void,
                   cleanUp: () -> Void,
                   exitIfNeeded: () -> Void) {
+    recordCleanExit()
     clearCleanExitMarker()
     cleanUp()
     exitIfNeeded()
