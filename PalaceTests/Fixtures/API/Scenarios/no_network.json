@@ -1,0 +1,14 @@
+{
+  "id": "no_network",
+  "displayName": "No Network (library)",
+  "description": "Every request to the current library fails with 'not connected to the internet' (-1009). Other hosts and files on the device are unaffected.",
+  "routes": [
+    {
+      "pathPattern": ".*",
+      "fixtureName": "none",
+      "statusCode": 0,
+      "contentType": "none",
+      "urlErrorCode": -1009
+    }
+  ]
+}

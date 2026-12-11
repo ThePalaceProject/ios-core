@@ -110,15 +110,29 @@ final class AudiobookLoader {
 
     private let tokenReadyPolicy: TokenReadyPolicy
 
+    /// Whether the book's content is on the device, so it can open without
+    /// the network. Read only when the token has expired.
+    private let contentIsLocal: (String) -> Bool
+
+    /// Whether the device reports a network path. The default reports
+    /// connected, which keeps the refresh attempt; `AudiobookSessionManager`
+    /// passes the device's reachability.
+    let isConnectedToNetwork: () -> Bool
+
     init(
         adapters: [AudiobookVendorAdapter]? = nil,
         currentUserAccount: (() -> TPPUserAccount)? = nil,
         refreshToken: ((String?) async -> NYPLResult<Data>)? = nil,
         currentAccountId: (() -> String?)? = nil,
         isTokenValid: (@Sendable () -> Bool)? = nil,
-        tokenReadyPolicy: TokenReadyPolicy = TokenReadyPolicy()
+        tokenReadyPolicy: TokenReadyPolicy = TokenReadyPolicy(),
+        contentIsLocal: ((String) -> Bool)? = nil,
+        isConnectedToNetwork: (() -> Bool)? = nil
     ) {
         self.tokenReadyPolicy = tokenReadyPolicy
+        self.contentIsLocal = contentIsLocal
+            ?? { AudiobookSessionManager.audiobookContentIsLocal($0) }
+        self.isConnectedToNetwork = isConnectedToNetwork ?? { true }
         self.adapters = adapters ?? Self.makeProductionAdapters()
         self.currentUserAccount = currentUserAccount
             ?? { AppContainer.production().accountsManager.currentUserAccount }
@@ -133,8 +147,9 @@ final class AudiobookLoader {
     /// Re-fulfill loader. Bypasses `LocalFileAdapter` so an already-
     /// downloaded book gets a fresh fulfillment (fresh signed URLs) instead of
     /// replaying the stale on-disk manifest.
-    convenience init(forceRefulfill: Bool) {
-        self.init(adapters: forceRefulfill ? Self.makeProductionAdapters(excludeLocalFile: true) : nil)
+    convenience init(forceRefulfill: Bool, isConnectedToNetwork: (() -> Bool)? = nil) {
+        self.init(adapters: forceRefulfill ? Self.makeProductionAdapters(excludeLocalFile: true) : nil,
+                  isConnectedToNetwork: isConnectedToNetwork)
     }
 
     // MARK: - Public API
@@ -210,6 +225,16 @@ final class AudiobookLoader {
             return .success(())
         }
 
+        // A book on the device needs no token to open (the LCP licence on the
+        // device still decides whether the loan is current). Offline, the
+        // refresh can only fail, and a failed token request pauses the next
+        // one, which would delay the refresh once the connection returns.
+        let bookIsLocal = contentIsLocal(book.identifier)
+        if bookIsLocal && !isConnectedToNetwork() {
+            Log.info(#file, "Auth token expired and the device is offline; opening the downloaded audiobook without a refresh")
+            return .success(())
+        }
+
         Log.info(#file, "🔄 Auth token expired for audiobook - refreshing before opening")
         logAccountDiagnostics(userAccount: userAccount, book: book)
 
@@ -249,9 +274,24 @@ final class AudiobookLoader {
                 Log.error(#file, "❌ Timed out awaiting in-flight token refresh")
                 return .failure(.tokenRefreshFailed(underlying: error))
             }
+            if bookIsLocal && Self.isNoNetworkRefreshFailure(error) {
+                Log.info(#file, "Token refresh could not reach the server; opening the downloaded audiobook: \(error.localizedDescription)")
+                return .success(())
+            }
             Log.error(#file, "❌ Token refresh failed: \(error.localizedDescription)")
             return .failure(.tokenRefreshFailed(underlying: error))
         }
+    }
+
+    /// True when the refresh failed because the token request could not reach
+    /// the server: a transport error, either as is or under the executor's
+    /// wrapper (`NSUnderlyingErrorKey`), which also carries the failure that
+    /// started a pause for a refresh held during it. A refusal or a server
+    /// error is not one.
+    nonisolated static func isNoNetworkRefreshFailure(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.isConnectivityError { return true }
+        return (nsError.userInfo[NSUnderlyingErrorKey] as? NSError)?.isConnectivityError ?? false
     }
 
     /// True when `error` is the "Token refresh in progress" signal from

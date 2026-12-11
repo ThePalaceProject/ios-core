@@ -104,10 +104,14 @@ struct MockRoute: Codable {
     /// When set, serving this route raises the flag.
     let setsFlag: String?
 
+    /// When set, the request fails with this `NSURLErrorDomain` code instead of
+    /// a response, as when the device has no network (-1009).
+    let urlErrorCode: Int?
+
     private enum CodingKeys: String, CodingKey {
         case method, pathPattern, fixtureName, fixtureKey
         case statusCode, contentType, delayMs, headers
-        case requiresFlag, setsFlag
+        case requiresFlag, setsFlag, urlErrorCode
     }
 
     init(
@@ -120,7 +124,8 @@ struct MockRoute: Codable {
         delayMs: Int? = nil,
         headers: [String: String]? = nil,
         requiresFlag: String? = nil,
-        setsFlag: String? = nil
+        setsFlag: String? = nil,
+        urlErrorCode: Int? = nil
     ) {
         self.method = method
         self.pathPattern = pathPattern
@@ -132,6 +137,7 @@ struct MockRoute: Codable {
         self.headers = headers
         self.requiresFlag = requiresFlag
         self.setsFlag = setsFlag
+        self.urlErrorCode = urlErrorCode
     }
 
     /// Check if this route matches a given URLRequest while `flags` are raised.
