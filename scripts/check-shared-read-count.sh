@@ -49,7 +49,7 @@ MODE="${1:-}"
 
 # Platform/system singletons that are exempt (Apple-owned; not campaign targets).
 # Anchored to the start of the "<Type>.shared" match.
-SYS_EXCLUDE='^(UIApplication|URLSession|URLCache|HTTPCookieStorage|FileManager|NotificationCenter|Bundle|ProcessInfo|UNUserNotificationCenter|BGTaskScheduler|XCTestObservationCenter|UIScreen|UIDevice|UIAccessibility|UIPasteboard|NSUbiquitousKeyValueStore|FileHandle|UIMenuSystem|UIFont)\.shared'
+SYS_EXCLUDE='^(UIApplication|URLSession|URLCache|HTTPCookieStorage|FileManager|NotificationCenter|Bundle|ProcessInfo|UNUserNotificationCenter|BGTaskScheduler|XCTestObservationCenter|UIScreen|UIDevice|UIAccessibility|UIPasteboard|NSUbiquitousKeyValueStore|FileHandle|UIMenuSystem|UIFont|MXMetricManager)\.shared'
 
 [ -d "$SCAN_ROOT" ] || { echo "[shared-read] ERROR: scan root not found: $SCAN_ROOT"; exit 2; }
 

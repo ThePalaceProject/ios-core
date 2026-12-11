@@ -203,7 +203,7 @@ actor ErrorLogExporter {
         var logs = "=== Application Logs ===\n"
 
         // Collect app launch information
-        logs += "Last Launch: \(UserDefaults.standard.object(forKey: "LastAppLaunchDate") ?? "Unknown")\n"
+        logs += "Last Launch: \(UserDefaults.standard.object(forKey: AppLaunchRecorder.lastLaunchDateKey) ?? "Unknown")\n"
         logs += "App Version: \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown")\n"
         logs += "Build Number: \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "Unknown")\n"
 
