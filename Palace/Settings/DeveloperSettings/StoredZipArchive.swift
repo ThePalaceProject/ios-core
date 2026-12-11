@@ -17,7 +17,6 @@ enum StoredZipArchive {
     }
 
     enum Failure: Error, Equatable {
-        /// Classic zip records sizes and offsets in 32 bits.
         case tooLarge
     }
 
@@ -25,15 +24,21 @@ enum StoredZipArchive {
     private static let utf8NamesFlag: UInt16 = 0x0800
     private static let version: UInt16 = 20
 
-    static func make(entries: [Entry], modified: Date) throws -> Data {
+    /// Classic zip records sizes and offsets in 32 bits; `sizeLimit` is
+    /// lowered only by tests.
+    static func make(entries: [Entry], modified: Date, sizeLimit: Int = Int(UInt32.max)) throws -> Data {
+        let names = entries.map { Data($0.name.utf8) }
+        // Each entry: a 30-byte local header and a 46-byte central header, each
+        // followed by the name; then the data. The end record is 22 bytes.
+        let archiveSize = zip(entries, names).reduce(22) { $0 + 76 + 2 * $1.1.count + $1.0.data.count }
+        guard archiveSize < sizeLimit, entries.count <= Int(UInt16.max),
+              names.allSatisfy({ $0.count <= Int(UInt16.max) }) else {
+            throw Failure.tooLarge
+        }
         let (dosTime, dosDate) = dosDateTime(modified)
         var archive = Data()
         var centralDirectory = Data()
-        for entry in entries {
-            let name = Data(entry.name.utf8)
-            guard entry.data.count < Int(UInt32.max), archive.count < Int(UInt32.max), name.count <= Int(UInt16.max) else {
-                throw Failure.tooLarge
-            }
+        for (entry, name) in zip(entries, names) {
             let crc = crc32(entry.data)
             let size = UInt32(entry.data.count)
             let offset = UInt32(archive.count)
@@ -70,9 +75,6 @@ enum StoredZipArchive {
             centralDirectory.append(le32: 0)      // external attributes
             centralDirectory.append(le32: offset)
             centralDirectory.append(name)
-        }
-        guard entries.count <= Int(UInt16.max), archive.count + centralDirectory.count < Int(UInt32.max) else {
-            throw Failure.tooLarge
         }
         let directoryOffset = UInt32(archive.count)
         archive.append(centralDirectory)

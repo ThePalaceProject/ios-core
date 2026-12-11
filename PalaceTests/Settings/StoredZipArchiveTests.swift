@@ -36,6 +36,18 @@ final class StoredZipArchiveTests: XCTestCase {
         XCTAssertEqual(read.map(\.crc), entries.map { StoredZipArchive.crc32($0.data) })
     }
 
+    /// The archive must stay below the 32-bit size limit; one byte short of it
+    /// is written, exactly at it is refused.
+    func testMake_SizeLimit_RefusesAnArchiveThatReachesIt() throws {
+        let entries = [StoredZipArchive.Entry(name: "a.json", data: Data("{}".utf8))]
+        let size = try StoredZipArchive.make(entries: entries, modified: Date()).count
+
+        XCTAssertNoThrow(try StoredZipArchive.make(entries: entries, modified: Date(), sizeLimit: size + 1))
+        XCTAssertThrowsError(try StoredZipArchive.make(entries: entries, modified: Date(), sizeLimit: size)) {
+            XCTAssertEqual($0 as? StoredZipArchive.Failure, .tooLarge)
+        }
+    }
+
     func testMake_NoEntries_IsAnEmptyArchive() throws {
         let zip = try StoredZipArchive.make(entries: [], modified: Date())
 
