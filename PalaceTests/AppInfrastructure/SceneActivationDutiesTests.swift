@@ -47,6 +47,28 @@ final class SceneActivationDutiesTests: XCTestCase {
     return sceneDelegate
   }
 
+  /// The main window scene writes the launch line on its first foreground only.
+  func testSceneWillEnterForeground_WritesOneForegroundLaunchLine() throws {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first)
+    var lines: [String] = []
+    let sceneDelegate = makeSceneDelegate(duties: makeDuties())
+    sceneDelegate.appLaunchRecorder = AppLaunchRecorder(store: InMemoryLaunchStateStore(),
+                                                        now: { Date(timeIntervalSince1970: 0) },
+                                                        write: { lines.append($0) })
+
+    sceneDelegate.sceneWillEnterForeground(scene)
+    sceneDelegate.sceneWillEnterForeground(scene)
+
+    XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch none, previous session ended none"])
+  }
+
+  private final class InMemoryLaunchStateStore: AppLaunchStateStore {
+    var values: [String: Any] = [:]
+    func object(forKey defaultName: String) -> Any? { values[defaultName] }
+    func set(_ value: Any?, forKey defaultName: String) { values[defaultName] = value }
+    func removeObject(forKey defaultName: String) { values[defaultName] = nil }
+  }
+
   /// The CarPlay cache must read the flag after the fetch has activated, not
   /// after a guessed delay.
   func testRun_readsTheCarPlayFlagAfterTheFetchCompletes() async {

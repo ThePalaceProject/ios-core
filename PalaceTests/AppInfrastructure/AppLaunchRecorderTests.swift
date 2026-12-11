@@ -206,36 +206,3 @@ final class AppLaunchRecorderTests: XCTestCase {
     }
 }
 
-/// The main window scene writes the launch line when it first enters the foreground.
-@MainActor
-final class SceneDelegateLaunchLineTests: XCTestCase {
-
-    private final class InMemoryStore: AppLaunchStateStore {
-        var values: [String: Any] = [:]
-        func object(forKey defaultName: String) -> Any? { values[defaultName] }
-        func set(_ value: Any?, forKey defaultName: String) { values[defaultName] = value }
-        func removeObject(forKey defaultName: String) { values[defaultName] = nil }
-    }
-
-    func testSceneWillEnterForeground_WritesOneForegroundLaunchLine() throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first)
-        var lines: [String] = []
-        let sceneDelegate = SceneDelegate()
-        sceneDelegate.foregroundShelfSync = nil
-        sceneDelegate.ratingSessionRecorder = nil
-        sceneDelegate.activityPolicy = ActivityPolicy(
-            notificationCenter: NotificationCenter(),
-            thermalState: { .nominal },
-            isLowPowerModeEnabled: { false },
-            scheduler: TimerTickScheduler()
-        )
-        sceneDelegate.appLaunchRecorder = AppLaunchRecorder(store: InMemoryStore(),
-                                                            now: { Date(timeIntervalSince1970: 0) },
-                                                            write: { lines.append($0) })
-
-        sceneDelegate.sceneWillEnterForeground(scene)
-        sceneDelegate.sceneWillEnterForeground(scene)
-
-        XCTAssertEqual(lines, ["App launch: launched in foreground, state read 0.0 s after launch, previous launch none, previous session ended none"])
-    }
-}
