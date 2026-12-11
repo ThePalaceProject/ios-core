@@ -135,7 +135,7 @@ struct DeveloperSettingsView: View {
                 title: "Export QA State",
                 subtitle: "Log, book registry and test settings as a zip for QA. No sign-in details or patron identifiers."
             ) {
-                present { viewModel.exportQAState(from: $0) }
+                present { QAStateExportPresenter.export(from: $0) }
             }
             .accessibilityHint("Opens the share sheet with the zip file.")
         }

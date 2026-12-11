@@ -80,7 +80,7 @@ patron or Adobe identifier.
   exported, because the reader's allow-list does not accept them yet.
 
 <!-- anchors
-type: QAStateExport QAStateExportSources StoredZipArchive PersistentLogger TPPBookContentMetadataFilesHelper
+type: QAStateExport QAStateExportSources QAStateExportPresenter StoredZipArchive PersistentLogger TPPBookContentMetadataFilesHelper
 member: QAStateExport.sanitizeRecord QAStateExport.isAllowedPreferenceKey QAStateExport.allowedPreferenceKeys QAStateExport.forbiddenPreferenceKeys
 test: QAStateExportTests StoredZipArchiveTests SignOutPendingAdobeReleaseTests
 -->
