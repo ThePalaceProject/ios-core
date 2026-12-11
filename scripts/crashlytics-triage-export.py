@@ -29,12 +29,12 @@ USAGE
 
 FAILURE CONTRACT
     On any Firebase auth / network error (or a missing service account) the
-    underlying sentinel fetch returns [] with a warning on stderr, so this
-    emits {"issues": []}. The triage gate then finds nothing to block on — a
-    Firebase outage MUST NOT block a release (matching the sentinel's
-    "outage must not page" contract). The manual maintainer triage is the
-    backstop for that window. The gate is HARD only on real, fetched,
-    un-triaged new-in-release signatures.
+    underlying sentinel fetch returns [] with a warning on stderr. An empty
+    list read that way is not an empty board, so the export records it:
+        {"issues": [], "fetch": {"status": "unavailable", "reason": "<warning>"}}
+    A fetch that worked carries {"fetch": {"status": "ok"}}. The triage gate
+    reports an unavailable fetch as NOT VERIFIED (exit 3) unless the triage
+    ledger records a manual triage of the board.
 
 EXIT CODES
     0  export emitted (possibly empty).
@@ -103,13 +103,31 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[crashlytics-triage-export] ERROR: {exc}", file=sys.stderr)
         return 2
 
-    if args.snapshot:
-        normalized = sentinel.load_snapshot(args.snapshot)
-    else:
-        normalized = sentinel.fetch_top_issues_from_firebase(
-            days=args.days, page_size=args.page_size)
+    # Every sentinel failure path warns and returns []; record the warnings so
+    # an empty result can be told apart from a board with no FATAL issues.
+    warnings: list[str] = []
+    original_warn = sentinel.warn
 
-    print(json.dumps({"issues": to_triage_shape(normalized)}, indent=2))
+    def _capture(msg: str) -> None:
+        warnings.append(msg)
+        original_warn(msg)
+
+    sentinel.warn = _capture
+    try:
+        if args.snapshot:
+            normalized = sentinel.load_snapshot(args.snapshot)
+        else:
+            normalized = sentinel.fetch_top_issues_from_firebase(
+                days=args.days, page_size=args.page_size)
+    finally:
+        sentinel.warn = original_warn
+
+    issues = to_triage_shape(normalized)
+    if not issues and warnings:
+        fetch = {"status": "unavailable", "reason": "; ".join(warnings)}
+    else:
+        fetch = {"status": "ok"}
+    print(json.dumps({"issues": issues, "fetch": fetch}, indent=2))
     return 0
 
 

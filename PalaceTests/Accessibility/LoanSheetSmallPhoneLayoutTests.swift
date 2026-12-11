@@ -22,8 +22,16 @@ final class LoanSheetSmallPhoneLayoutTests: XCTestCase {
     private var registry: TPPBookRegistryMock!
     private var appContainer: AppContainer!
 
+    override class func tearDown() {
+        MainActor.assumeIsolated { AccessibilityRuntime.restore() }
+        super.tearDown()
+    }
+
     override func setUp() {
         super.setUp()
+        // SwiftUI builds the accessibility tree these frames are read from only
+        // while the accessibility runtime is on; a fresh simulator has it off.
+        XCTAssertTrue(AccessibilityRuntime.enable(), "could not enable the accessibility runtime")
         registry = TPPBookRegistryMock()
         appContainer = makeTestAppContainer(bookRegistry: registry)
     }
