@@ -1653,6 +1653,38 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
         XCTAssertEqual(tokenPosts.value, afterFirst * 2, "the refresh after a 403 was held as if the server were down")
     }
 
+    /// A failed refresh keeps the token request's own error underneath its
+    /// wrapper, so a caller can tell a refusal from a request that never
+    /// reached the server (the audiobook open reads this offline).
+    func testRefreshFailure_KeepsTheTokenRequestErrorAsUnderlying() async throws {
+        executor.now = { Date(timeIntervalSince1970: 1_000_000) }
+        _ = stubTokenEndpoint(status: 403)
+
+        let failure = await refreshOnce()
+
+        XCTAssertEqual(failure?.code, TPPErrorCode.invalidCredentials.rawValue,
+                       "the wrapper keeps its code for existing callers")
+        let underlying = failure?.userInfo[NSUnderlyingErrorKey] as? NSError
+        XCTAssertEqual(underlying?.domain, TokenRequest.httpErrorDomain)
+        XCTAssertEqual(underlying?.code, 403)
+    }
+
+    /// A refresh held during the pause after a failure carries that failure
+    /// underneath, so a caller can tell a pause after no network from a pause
+    /// after a server error.
+    func testRefreshHeldDuringPause_CarriesTheFailureThatStartedThePause() async throws {
+        executor.now = { Date(timeIntervalSince1970: 1_000_000) }
+        _ = stubTokenEndpoint(status: 503)
+        await refreshOnce()
+
+        let held = await refreshOnce()
+
+        XCTAssertEqual(held?.code, TPPErrorCode.responseFail.rawValue, "the second refresh is held")
+        let cause = held?.userInfo[NSUnderlyingErrorKey] as? NSError
+        XCTAssertEqual(cause?.domain, TokenRequest.httpErrorDomain)
+        XCTAssertEqual(cause?.code, 503)
+    }
+
     /// Only a network error or a status the token request retries is waited out.
     func testIsServerOrNetworkFailure_ClassifiesTheTokenRequestErrors() {
         let domain = TokenRequest.httpErrorDomain

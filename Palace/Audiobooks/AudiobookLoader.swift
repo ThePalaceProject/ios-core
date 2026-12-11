@@ -110,15 +110,28 @@ final class AudiobookLoader {
 
     private let tokenReadyPolicy: TokenReadyPolicy
 
+    /// Whether the book's content is on the device, so it can open without
+    /// the network. Read only when the token has expired.
+    private let contentIsLocal: (String) -> Bool
+
+    /// Whether the device reports a network path.
+    private let isConnectedToNetwork: () -> Bool
+
     init(
         adapters: [AudiobookVendorAdapter]? = nil,
         currentUserAccount: (() -> TPPUserAccount)? = nil,
         refreshToken: ((String?) async -> NYPLResult<Data>)? = nil,
         currentAccountId: (() -> String?)? = nil,
         isTokenValid: (@Sendable () -> Bool)? = nil,
-        tokenReadyPolicy: TokenReadyPolicy = TokenReadyPolicy()
+        tokenReadyPolicy: TokenReadyPolicy = TokenReadyPolicy(),
+        contentIsLocal: ((String) -> Bool)? = nil,
+        isConnectedToNetwork: (() -> Bool)? = nil
     ) {
         self.tokenReadyPolicy = tokenReadyPolicy
+        self.contentIsLocal = contentIsLocal
+            ?? { AudiobookSessionManager.audiobookContentIsLocal($0) }
+        self.isConnectedToNetwork = isConnectedToNetwork
+            ?? { AppContainer.production().reachability.isConnectedToNetwork() }
         self.adapters = adapters ?? Self.makeProductionAdapters()
         self.currentUserAccount = currentUserAccount
             ?? { AppContainer.production().accountsManager.currentUserAccount }
