@@ -105,7 +105,9 @@ read -r -d '' ALLOWLIST <<'EOF'
 # didSelectReturn to BookDetailViewModel+Return.swift; 807 -> 765 when the
 # sign-in gate moved to BookDetailViewModel+AuthGate.swift.
 765  Palace/Book/UI/BookDetail/BookDetailViewModel.swift
-834  Palace/Utilities/Localization/Strings.swift
+# Strings.swift: 834 -> 828 when PP-5820 removed the unused problem-report
+# email strings.
+828  Palace/Utilities/Localization/Strings.swift
 # AccountsManager is 363 under this metric: it was pinned at 367 after #1520
 # landed `_ = registryLoader` in init, then lowered when #1624 moved the DEBUG
 # disk-cache preload flag into AccountsManager+TestingSupport.swift. Measured
