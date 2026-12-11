@@ -116,6 +116,10 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// sign-in. Tests replace it with a ledger on their own defaults.
     var adobePendingReleases: AdobePendingReleaseLedger = .standard
 
+    /// Library logouts that sign-out could not send while offline. Tests
+    /// replace it with a ledger on an in-memory store.
+    var pendingLibraryLogouts: PendingLibraryLogoutLedger = .standard
+
     /// The pending-release retry the last sign-in started, if any.
     var adobePendingReleaseRetry: Task<Void, Never>?
 
@@ -964,6 +968,9 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
             account.markLoggedIn()
         }
+        // The new credentials use the library session again; a logout kept
+        // from an earlier offline sign-out would end it.
+        pendingLibraryLogouts.remove(libraryUUID: libraryAccountID)
 
         if libraryAccountID == libraryAccountsProvider.currentAccountId {
             bookRegistry.sync()
@@ -978,14 +985,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
     // MARK: - Available Features Checks
 
-    @objc func librarySupportsBarcodeDisplay() -> Bool {
-        // For now, only supports libraries granted access in Accounts.json,
-        // is signed in, and has an authorization ID returned from the loans feed.
-        return userAccount.hasBarcodeAndPIN() &&
-            userAccount.authorizationIdentifier != nil &&
-            (selectedAuthentication?.supportsBarcodeDisplay ?? false)
-    }
-
     func isSignedIn() -> Bool {
         // Phase 4: Use auth state instead of boolean flag.
         // credentialsStale means we have credentials but the session expired
@@ -997,20 +996,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
             return false
         }
         return userAccount.hasCredentials()
-    }
-
-    @objc func shouldShowEULALink() -> Bool {
-        // BUG-002 — Account screen leaked "By signing in, you agree to the End
-        // User License Agreement." copy post-auth, directly under the Sign-out
-        // button. The agreement-acceptance footer is contextually a sign-in
-        // affordance; once the patron is signed in they have already agreed,
-        // and the standalone EULA entry is reachable via Settings → User
-        // Agreement and the Software Licenses sheet. Gate visibility on the
-        // sign-in form being the active surface.
-        guard loadedAccountDetails?.getLicenseURL(.eula) != nil else {
-            return false
-        }
-        return !isSignedIn()
     }
 }
 

@@ -100,6 +100,36 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
         }
     }
 
+    /// At a large text size the return sheet's content is taller than the sheet and scrolls.
+    /// Focus still lands on the book title, and a swipe reaches Return Loan below it.
+    func testReturnSheet_AtExtraLargeText_FocusesTitleThenReachesReturnLoan() throws {
+        launch(scenario: FixtureLibrary.scenario, resetState: true,
+               arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"])
+        signInWithLibraryCard()
+        borrowFixtureBookFromDetailPage()
+        try step("Open the return sheet with VoiceOver gestures") {
+            try startVoiceOver()
+            let returnButton = hittable(app.buttons.matching(identifier: AccessibilityID.BookDetail.returnButton),
+                                        "the detail page's Return button is not on screen")
+            returnButton.doubleTap()
+            waitFor(app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label ==[c] %@",
+                                                         AccessibilityID.BookDetail.halfSheet, "Returning")).firstMatch,
+                    "the return sheet did not open")
+        }
+        try step("Focus is on the title, and Return Loan follows the author") {
+            // The sheet moves focus to the title a moment after it opens.
+            var spoken = try speech.current()
+            let deadline = Date().addingTimeInterval(3)
+            while spoken != SpokenText.ReturnSheet.title, Date() < deadline {
+                _ = XCTWaiter().wait(for: [XCTestExpectation(description: "focus moves")], timeout: 0.25)
+                spoken = try speech.current()
+            }
+            XCTAssertEqual(spoken, SpokenText.ReturnSheet.title, "Heard:\n\(speech.transcript)")
+            XCTAssertEqual(try speech.next(), SpokenText.ReturnSheet.author)
+            try expectSpoken(SpokenText.ReturnSheet.returnLoan, maxSteps: 4)
+        }
+    }
+
     /// The fixture download finishes at once, so only its completion is
     /// spoken, and Read is the last thing VoiceOver says.
     private func assertBorrowSpeech(_ heard: [String], file: StaticString = #filePath, line: UInt = #line) {

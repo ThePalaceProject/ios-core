@@ -27,6 +27,10 @@ INPUT (normalized JSON — the CI wrapper produces this from the Crashlytics API
       "eventsCount": 8,               # events in the window
       "impactedUsersCount": 6
     }
+  The `{"issues": [...]}` form may carry `"fetch": {"status", "reason"}` from
+  crashlytics-triage-export.py. A status other than "ok" means the board was
+  not read, so the gate cannot say it is clean (exit 3, NOT VERIFIED). A bare
+  list, or a dict without "fetch", is taken as read.
   Extra keys are ignored, so the raw `crashlytics_get_report topIssues` groups
   can be flattened into this shape by the wrapper without pruning.
 
@@ -36,6 +40,8 @@ TRIAGE LEDGER
   ignored (an id is a hex string, never bare `#...`, so `#` is always a comment
   here — unlike the release-fix waiver which also accepts `#<pr>`). An issue is
   triaged if its id (full or as a prefix) is the first token of a ledger line.
+  `manual-triage <reason>` records that a maintainer read the release's board
+  by hand; it is the only way past an unavailable export.
 
 USAGE
   check-pre-ga-crash-triage.py --release-version 3.2.0 --issues-json export.json \
@@ -45,6 +51,8 @@ EXIT CODES
   0  every new-in-release FATAL signature (>= --min-events) is triaged.
   1  one or more un-triaged new-in-release crash signatures (printed).
   2  usage / parse error.
+  3  not verified: the export could not read Crashlytics (no service account,
+     missing dependency, outage) and the ledger has no manual-triage line.
 """
 
 from __future__ import annotations
@@ -55,30 +63,52 @@ import os
 import sys
 
 
-def _load_issues(path: str) -> list[dict]:
+MANUAL_TRIAGE = "manual-triage"
+
+
+def _load_export(path: str) -> tuple[list[dict], dict]:
+    """(issues, fetch) from the export; fetch defaults to {"status": "ok"}."""
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
+    fetch: dict = {"status": "ok"}
     if isinstance(data, dict):
+        if isinstance(data.get("fetch"), dict):
+            fetch = data["fetch"]
         data = data.get("issues", [])
     if not isinstance(data, list):
         raise ValueError("issues JSON must be a list or {\"issues\": [...]}")
-    return data
+    return data, fetch
 
 
-def _load_triaged(path: str | None, release_version: str) -> set[str]:
+def _load_issues(path: str) -> list[dict]:
+    return _load_export(path)[0]
+
+
+def _load_ledger(path: str | None, release_version: str) -> tuple[set[str], str]:
+    """(triaged ids, manual-triage reason or "")."""
     if path is None:
         safe = release_version.replace("/", "-")
         path = os.path.join("config", "ci", "crash-triage", f"{safe}.txt")
     ids: set[str] = set()
+    manual = ""
     if not os.path.exists(path):
-        return ids
+        return ids, manual
     with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
-            ids.add(line.split()[0])
-    return ids
+            first, _, rest = line.partition(" ")
+            if first == MANUAL_TRIAGE:
+                if rest.strip():
+                    manual = rest.strip()
+                continue
+            ids.add(first)
+    return ids, manual
+
+
+def _load_triaged(path: str | None, release_version: str) -> set[str]:
+    return _load_ledger(path, release_version)[0]
 
 
 def _is_triaged(issue_id: str, triaged: set[str]) -> bool:
@@ -150,11 +180,25 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     try:
-        issues = _load_issues(args.issues_json)
-        triaged = _load_triaged(args.triage_file, args.release_version)
+        issues, fetch = _load_export(args.issues_json)
+        triaged, manual = _load_ledger(args.triage_file, args.release_version)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"[pre-ga-crash-triage] ERROR: {exc}", file=sys.stderr)
         return 2
+
+    if fetch.get("status") != "ok":
+        reason = fetch.get("reason") or fetch.get("status") or "unknown"
+        if manual:
+            print(f"[pre-ga-crash-triage] Crashlytics export unavailable ({reason}); "
+                  f"accepted on the ledger's manual triage: {manual}", file=sys.stderr)
+            return 0
+        print(f"[pre-ga-crash-triage] NOT VERIFIED: the Crashlytics export could not "
+              f"read the board ({reason}).", file=sys.stderr)
+        print("  An empty export is not a clean board. Fix the service account or the "
+              "outage and rerun, or read the release's FATAL issues in the console and "
+              f"add `{MANUAL_TRIAGE} <who, when, what was seen>` to the triage ledger.",
+              file=sys.stderr)
+        return 3
 
     untriaged, triaged_new = evaluate(
         issues, args.release_version, triaged, args.min_events, args.include_anr

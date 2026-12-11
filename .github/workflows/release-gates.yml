@@ -12,16 +12,17 @@ name: Release Gates
 #        and are not waived. This is the gate that would have caught 3.2.0
 #        shipping without the saveSync-deadlock fix (#1097).
 #
-#   2. pre-ga-crash-triage (HARD on real findings, SOFT on Firebase outage)
+#   2. pre-ga-crash-triage (HARD on real findings, NOT VERIFIED without data)
 #        pull the release version's FATAL Crashlytics signatures and block if
 #        any signature that FIRST appeared in this release is un-triaged. A
-#        Firebase outage / missing service account emits an empty export and
-#        passes (the sentinel's "an outage must not block a release" contract);
-#        the manual maintainer triage is the backstop for that window.
+#        Firebase outage / missing service account marks the export
+#        unavailable and the gate fails as NOT VERIFIED, unless the triage
+#        ledger records `manual-triage <reason>` for a board read by hand.
 #
 # Waivers / triage ledgers (leave an audit trail for every deliberate exclusion):
 #   config/ci/release-waivers/<release>.txt   — `<sha-or-#pr> <reason>` per line
-#   config/ci/crash-triage/<version>.txt      — `<issue-id> <ticket-or-reason>` per line
+#   config/ci/crash-triage/<version>.txt      — `<issue-id> <ticket-or-reason>` per line,
+#                                               or `manual-triage <reason>` for a hand-read board
 
 on:
   pull_request:
@@ -114,9 +115,8 @@ jobs:
         run: pip install pyjwt cryptography
 
       - name: Write Firebase service account
-        # Same secret + fall-through contract as crashlytics-sentinel.yml: a
-        # missing service account warns and the export comes back empty, so the
-        # gate passes rather than blocking a release on a CI-config gap.
+        # Same secret as crashlytics-sentinel.yml. Without it the export is
+        # marked unavailable and the gate step fails as NOT VERIFIED.
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -125,7 +125,7 @@ jobs:
             printf '%s' "$FIREBASE_SA" > ~/.palace/firebase-service-account.json
             echo "Service account written."
           else
-            echo "::warning::FIREBASE_SERVICE_ACCOUNT secret not set; crash-triage export will be empty (gate passes)."
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT secret not set; crash-triage export is unavailable; the gate reports NOT VERIFIED unless the ledger has a manual-triage line."
           fi
 
       - name: Resolve release version from pbxproj

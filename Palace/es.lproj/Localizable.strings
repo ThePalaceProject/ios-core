@@ -1505,7 +1505,7 @@
 "We're sorry to hear that. Would you like to share feedback?" = "Lamentamos saberlo. ¿Desea enviarnos sus comentarios?";
 
 /* Message describing the fact that new patron sign up is not supported by the current selected library */
-"We're sorry. Currently we do not support signups for new patrons via the app." = "Sentimos decirte que, en estos momentos, no admitimos el registro de nuevos mecenas a través de la aplicación.";
+"We're sorry. Currently we do not support signups for new patrons via the app." = "Sentimos decirte que, en estos momentos, no admitimos el registro de nuevos usuarios a través de la aplicación.";
 
 /* Message for error loading the web-based card creator */
 "We're sorry. Our sign up system is currently down. Please try again later." = "Sentimos decirte que nuestro sistema de registro sufre problemas en este momento. Vuelve a intentarlo en otro momento.";
