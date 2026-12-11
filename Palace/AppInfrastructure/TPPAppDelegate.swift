@@ -38,6 +38,10 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     /// registry change. Built at launch, before the first Remote Config fetch.
     private var managedLibraryCoordinator: ManagedLibraryLaunchCoordinator?
 
+    /// The launch line and previous-exit lines in the device log.
+    private let appLaunchRecorder = AppLaunchRecorder(store: UserDefaults.standard)
+    private let appExitDiagnostics = AppExitDiagnostics()
+
     // MARK: - Application Lifecycle
 
     func applicationDidFinishLaunching(_ application: UIApplication) {
@@ -79,6 +83,16 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         let startupQueue = DispatchQueue.global(qos: .userInitiated)
+
+        // The state is read here, on the main thread, before a scene connects;
+        // the log write and the MetricKit registration run off the main thread.
+        let launchState: AppLaunchState = application.applicationState == .background ? .background : .foreground
+        let launchRecorder = appLaunchRecorder
+        let exitDiagnostics = appExitDiagnostics
+        startupQueue.async {
+            launchRecorder.recordLaunch(state: launchState)
+            exitDiagnostics.startReceivingMetricKitPayloads()
+        }
 
         // Build identifier marker — logged on every app launch so a sysdiagnose
         // unambiguously identifies which 3.0.2 build is running.
@@ -345,6 +359,7 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
+        appLaunchRecorder.recordWillTerminate()
         AppTerminationSequence.run(
             clearCleanExitMarker: { AppContainer.production().cleanExitMarker.markInactive() },
             cleanUp: terminationCleanUp,

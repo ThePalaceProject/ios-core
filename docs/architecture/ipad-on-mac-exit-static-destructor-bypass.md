@@ -1,10 +1,9 @@
-# ADR (DRAFT — pending Chairman ratification): iPad-on-Mac exit-time static-destructor bypass via `_exit(0)`
+# ADR: iPad-on-Mac exit-time static-destructor bypass via `_exit(0)`
 
-- **Status:** DRAFT — proposed by w-mutex (WS-4), awaiting Chairman ratification.
+- **Status:** Shipped in #1067.
 - **Area:** app-lifecycle / DRM (Adobe RMSDK)
-- **Branch:** `fleet/w-mutex` (local commit `e85119b8a`, not pushed)
 - **Crashlytics:** 9a91840677 (294 events, 89 users, all `iOS_ON_MAC`)
-- **Verification status:** UNVERIFIED — see "Consequences / verification gate".
+- **Verification status:** the gating helpers have unit tests (`iPadOnMacRMSDKGuardTests`); the exit paths themselves need the Mac checks in "Consequences / verification gate".
 
 ## Decision
 
@@ -30,6 +29,14 @@ paths, each gated on `ProcessInfo.processInfo.isiOSAppOnMac`:
    `applicationWillTerminate` is still called in a scene-based app; Apple
    documents no scene exception for it, unlike the foreground and background
    callbacks.
+
+`applicationWillTerminate` first sets the launch recorder's clean-exit flag
+(`AppLaunchRecorder.recordWillTerminate`), then runs `AppTerminationSequence.run`:
+clear the clean-exit marker, clean up, then `_exit(0)` on a Mac. The next launch
+reads the flag and writes "previous session ended terminated normally" to the
+device log. Whether a `UserDefaults` write made just before `_exit(0)` reaches
+disk has not been measured, so on a Mac a Cmd-Q can read as "without
+willTerminate" on the next launch.
 
 The decision is pinned by two pure, injectable helpers
 (`shouldSkipStaticDestructorsOnExit(isiOSAppOnMac:)`,
