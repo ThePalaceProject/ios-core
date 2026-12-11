@@ -34,9 +34,11 @@
 
 "%@ theme" = "Tema %@";
 
+/* A concise string that expresses progress through the whole book, where %@ is the percentage */
+"%@ through book" = "%@ del libro";
+
 /* A concise string that expreses the percent progress, where %@ is the percentage */
 "%@ through chapter" = "%@ del capitolo";
-"%@ through book" = "%@ del libro";
 
 /* localized time until playback pauses, for voice over */
 "%@ until playback pauses" = "%@ finché la riproduzione non viene messa in pausa";
@@ -133,6 +135,9 @@
 
 "Alignment" = "Allineamento";
 
+/* Catalog format selector: every format */
+"All" = "Tutti";
+
 "Also available as an audiobook." = "Disponibile anche come audiolibro.";
 
 /* Generic error message while handling sign-in redirection during authentication */
@@ -192,6 +197,9 @@
 
 /* Title when a cold-load playback failure dismisses the player */
 "Audiobook Unavailable" = "Audiolibro non disponibile";
+
+/* Catalog format selector: audiobooks only */
+"Audiobooks" = "Audiolibri";
 
 "Authenticate to reveal your PIN." = "Autenticati per rivelare il tuo PIN.";
 
@@ -394,6 +402,7 @@
 /* Title above the Catalog hero row that resumes the most-recent in-progress ebook. */
 "Continue Reading" = "Continua a leggere";
 
+/* Button that copies the support address and report details when no Mail account is set up. */
 "Copy details" = "Copia i dettagli";
 
 "Copy the ticket details to email support yourself" = "Copia i dettagli della richiesta per inviare autonomamente un'e-mail al servizio di assistenza";
@@ -498,14 +507,19 @@
 "Downloads are restricted to Wi-Fi in Settings. Connect to a Wi-Fi network or change your download settings to continue." = "I download sono limitati al Wi-Fi nelle Impostazioni. Si colleghi a una rete Wi-Fi o modifichi le impostazioni di download per continuare.";
 
 "Due" = "Scade il";
-"Due today" = "Scade oggi";
 
 "Due %@" = "Scade il %@";
+
+/* Loan countdown on the day the loan is due */
+"Due today" = "Scade oggi";
 
 "Duration" = "Durata";
 
 /* VoiceOver: Indicates the book is an ebook (used by polish-phase Continue row). */
 "Ebook" = "Ebook";
+
+/* Catalog format selector: ebooks only */
+"Ebooks" = "Ebook";
 
 "Edit your ticket description" = "Modifica la descrizione della sua richiesta";
 
@@ -941,9 +955,6 @@
 "Please check your connection and try again." = "Controlla la tua connessione e riprova.";
 
 "Please check your username and password and try again." = "Verifichi il suo nome utente e la sua password e riprovi.";
-
-/* Alert message */
-"Please contact %@ to report an issue." = "Contatta %@ per segnalare un problema.";
 
 /* Caption for asking user to enter their birth year */
 "Please enter your birth year" = "Inserisci il tuo anno di nascita";
@@ -1418,6 +1429,9 @@
 /* Sign in prompt */
 "To download books, please sign in to %@." = "Per scaricare libri, effettui l'accesso a %@.";
 
+/* Alert message when no Mail account is set up. %@ is the support email address. 'Copy details' is the name of the button in the same alert. */
+"To report an issue, send an email to %@. Tap Copy details to copy the address and the report details, then paste them into any email app." = "Per segnalare un problema, invii un'e-mail a %@. Tocchi Copia i dettagli per copiare l'indirizzo e i dettagli della segnalazione, quindi li incolli in qualsiasi app di posta.";
+
 /* Instructional text under Sync Bookmarks in Settings */
 "Toggle on sync bookmarks to save your reading position and bookmarks across all of your devices. This must be done on all devices where you are accessing Palace to synchronize reading position." = "Attivi la sincronizzazione dei segnalibri per salvare la sua posizione di lettura e i suoi segnalibri su tutti i suoi dispositivi. Questa impostazione deve essere attivata su tutti i dispositivi su cui utilizza Palace affinché la posizione di lettura venga sincronizzata.";
 
@@ -1616,10 +1630,3 @@
 
 /* Abbreviations for seconds */
 "sec" = "s";
-
-/* Catalog format selector */
-"All" = "Tutti";
-/* Catalog format selector */
-"Ebooks" = "Ebook";
-/* Catalog format selector */
-"Audiobooks" = "Audiolibri";

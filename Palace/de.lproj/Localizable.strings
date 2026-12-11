@@ -34,9 +34,11 @@
 
 "%@ theme" = "Design %@";
 
+/* A concise string that expresses progress through the whole book, where %@ is the percentage */
+"%@ through book" = "%@ von Buch";
+
 /* A concise string that expreses the percent progress, where %@ is the percentage */
 "%@ through chapter" = "%@ von Kapitel";
-"%@ through book" = "%@ von Buch";
 
 /* localized time until playback pauses, for voice over */
 "%@ until playback pauses" = "%@ bis die Wiedergabe pausiert";
@@ -133,6 +135,9 @@
 
 "Alignment" = "Ausrichtung";
 
+/* Catalog format selector: every format */
+"All" = "Alle";
+
 "Also available as an audiobook." = "Auch als Hörbuch verfügbar.";
 
 /* Generic error message while handling sign-in redirection during authentication */
@@ -192,6 +197,9 @@
 
 /* Title when a cold-load playback failure dismisses the player */
 "Audiobook Unavailable" = "Hörbuch nicht verfügbar";
+
+/* Catalog format selector: audiobooks only */
+"Audiobooks" = "Hörbücher";
 
 "Authenticate to reveal your PIN." = "Authentifizieren Sie sich, um Ihre PIN anzuzeigen.";
 
@@ -394,6 +402,7 @@
 /* Title above the Catalog hero row that resumes the most-recent in-progress ebook. */
 "Continue Reading" = "Weiterlesen";
 
+/* Button that copies the support address and report details when no Mail account is set up. */
 "Copy details" = "Details kopieren";
 
 "Copy the ticket details to email support yourself" = "Details der Anfrage kopieren, um selbst eine E-Mail an den Support zu senden";
@@ -498,14 +507,19 @@
 "Downloads are restricted to Wi-Fi in Settings. Connect to a Wi-Fi network or change your download settings to continue." = "Downloads sind in den Einstellungen auf WLAN beschränkt. Verbinden Sie sich mit einem WLAN-Netzwerk oder ändern Sie Ihre Download-Einstellungen, um fortzufahren.";
 
 "Due" = "Fällig am";
-"Due today" = "Heute fällig";
 
 "Due %@" = "Fällig am %@";
+
+/* Loan countdown on the day the loan is due */
+"Due today" = "Heute fällig";
 
 "Duration" = "Dauer";
 
 /* VoiceOver: Indicates the book is an ebook (used by polish-phase Continue row). */
 "Ebook" = "E-Book";
+
+/* Catalog format selector: ebooks only */
+"Ebooks" = "E-Books";
 
 "Edit your ticket description" = "Beschreibung Ihrer Anfrage bearbeiten";
 
@@ -941,9 +955,6 @@
 "Please check your connection and try again." = "Überprüfen Sie bitte Ihre Verbindung und versuchen Sie es erneut.";
 
 "Please check your username and password and try again." = "Bitte prüfen Sie Ihren Benutzernamen und Ihr Passwort und versuchen Sie es erneut.";
-
-/* Alert message */
-"Please contact %@ to report an issue." = "Bitte kontaktieren Sie %@, um ein Problem zu melden.";
 
 /* Caption for asking user to enter their birth year */
 "Please enter your birth year" = "Bitte geben Sie Ihr Geburtsjahr ein";
@@ -1418,6 +1429,9 @@
 /* Sign in prompt */
 "To download books, please sign in to %@." = "Um Bücher zu laden, melden Sie sich bitte bei %@ an.";
 
+/* Alert message when no Mail account is set up. %@ is the support email address. 'Copy details' is the name of the button in the same alert. */
+"To report an issue, send an email to %@. Tap Copy details to copy the address and the report details, then paste them into any email app." = "Um ein Problem zu melden, senden Sie eine E-Mail an %@. Tippen Sie auf Details kopieren, um die Adresse und die Berichtsdetails zu kopieren, und fügen Sie sie dann in eine beliebige E-Mail-App ein.";
+
 /* Instructional text under Sync Bookmarks in Settings */
 "Toggle on sync bookmarks to save your reading position and bookmarks across all of your devices. This must be done on all devices where you are accessing Palace to synchronize reading position." = "Aktivieren Sie die Lesezeichen-Synchronisierung, um Ihre Leseposition und Ihre Lesezeichen auf allen Ihren Geräten zu speichern. Diese Einstellung muss auf allen Geräten aktiviert werden, auf denen Sie Palace verwenden, damit die Leseposition synchronisiert wird.";
 
@@ -1616,10 +1630,3 @@
 
 /* Abbreviations for seconds */
 "sec" = "Sek.";
-
-/* Catalog format selector */
-"All" = "Alle";
-/* Catalog format selector */
-"Ebooks" = "E-Books";
-/* Catalog format selector */
-"Audiobooks" = "Hörbücher";

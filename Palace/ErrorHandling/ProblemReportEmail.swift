@@ -11,6 +11,22 @@ import PalaceUtilities
 
     fileprivate weak var lastPresentingViewController: UIViewController?
 
+    private let canSendMail: () -> Bool
+    private let copyToPasteboard: (String) -> Void
+
+    @nonobjc init(
+        canSendMail: @escaping () -> Bool = { MFMailComposeViewController.canSendMail() },
+        copyToPasteboard: @escaping (String) -> Void = { UIPasteboard.general.string = $0 }
+    ) {
+        self.canSendMail = canSendMail
+        self.copyToPasteboard = copyToPasteboard
+        super.init()
+    }
+
+    override convenience init() {
+        self.init(canSendMail: { MFMailComposeViewController.canSendMail() })
+    }
+
     /// Composes a problem report email. The caller snapshots the
     /// account-derived context (see AccountsManager.problemReportContext) so
     /// ErrorHandling does not name AccountsManager/TPPUserAccount. `context`
@@ -30,17 +46,10 @@ import PalaceUtilities
         to emailAddress: String,
         presentingViewController: UIViewController,
         body: String) {
-        guard MFMailComposeViewController.canSendMail() else {
-            let alertController = UIAlertController(
-                title: DisplayStrings.noAccountSetupTitle,
-                message: String(format: NSLocalizedString("Please contact %@ to report an issue.", comment: "Alert message"),
-                                emailAddress),
-                preferredStyle: .alert)
-            alertController.addAction(
-                UIAlertAction(title: Strings.Generic.ok,
-                              style: .default,
-                              handler: nil))
-            presentingViewController.present(alertController, animated: true)
+        guard canSendMail() else {
+            presentingViewController.present(
+                Self.alertController(for: noMailFallback(to: emailAddress, body: body)),
+                animated: true)
             return
         }
 
@@ -48,10 +57,66 @@ import PalaceUtilities
 
         let mailComposeViewController = MFMailComposeViewController.init()
         mailComposeViewController.mailComposeDelegate = self
-        mailComposeViewController.setSubject(TPPLocalizationNotNeeded("Problem Report"))
+        mailComposeViewController.setSubject(Self.problemReportSubject)
         mailComposeViewController.setToRecipients([emailAddress])
         mailComposeViewController.setMessageBody(body, isHTML: false)
         presentingViewController.present(mailComposeViewController, animated: true)
+    }
+
+    /// What the patron sees when no Mail account is set up: the support
+    /// address in full, and a way to copy the report and send it from any
+    /// email app. Kept free of UIKit presentation so tests can read the text
+    /// and run the actions.
+    struct NoMailFallback {
+        struct Action {
+            let title: String
+            let style: UIAlertAction.Style
+            let run: () -> Void
+        }
+
+        let title: String
+        let message: String
+        let actions: [Action]
+    }
+
+    func noMailFallback(to emailAddress: String, body: String) -> NoMailFallback {
+        let copyText = Self.copyableReport(to: emailAddress, body: body)
+        let copy = copyToPasteboard
+        return NoMailFallback(
+            title: DisplayStrings.noAccountSetupTitle,
+            message: String(format: DisplayStrings.noAccountSetupMessage, emailAddress),
+            actions: [
+                NoMailFallback.Action(
+                    title: DisplayStrings.copyDetails,
+                    style: .default,
+                    run: { copy(copyText) }),
+                NoMailFallback.Action(
+                    title: Strings.Generic.ok,
+                    style: .cancel,
+                    run: {})
+            ])
+    }
+
+    /// The text "Copy details" puts on the pasteboard: the address and subject
+    /// the composer would have filled in, then the same body. Nothing beyond
+    /// what the email itself carries.
+    static func copyableReport(to emailAddress: String, body: String) -> String {
+        let details = body.trimmingCharacters(in: .newlines)
+        return "To: \(emailAddress)\nSubject: \(problemReportSubject)\n\n\(details)\n"
+    }
+
+    static let problemReportSubject = TPPLocalizationNotNeeded("Problem Report")
+
+    static func alertController(for fallback: NoMailFallback) -> UIAlertController {
+        let alertController = UIAlertController(
+            title: fallback.title,
+            message: fallback.message,
+            preferredStyle: .alert)
+        for action in fallback.actions {
+            let run = action.run
+            alertController.addAction(UIAlertAction(title: action.title, style: action.style) { _ in run() })
+        }
+        return alertController
     }
 
     /// The value rendered after `Library:` in a problem report. Never empty.
