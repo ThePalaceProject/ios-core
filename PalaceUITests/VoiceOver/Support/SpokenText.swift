@@ -78,6 +78,9 @@ enum SpokenText {
     enum MyBooks {
         static let search = "Search Books Button"
         static let sort = "Sort by Title Button"
+        /// Names spoken by a swipe down on a borrowed book's row (Actions rotor).
+        static let readAction = "Read"
+        static let returnAction = "Return"
     }
 
     /// The footnote in Chapter Three of the fixture EPUB, marked up like the
