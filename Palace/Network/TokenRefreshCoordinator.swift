@@ -123,6 +123,8 @@ actor TokenRefreshCoordinator {
     private var refusedCredentials: [String: (credentials: Int, until: Date)] = [:]
     /// Until when token requests wait after a server error, per account.
     private var pausedUntil: [String: Date] = [:]
+    /// The failure that started each account's pause.
+    private var pauseCauses: [String: NSError] = [:]
 
     func hold(account: String, credentials: Int, now: Date) -> Hold? {
         if let refusal = refusedCredentials[account], refusal.credentials == credentials, now < refusal.until {
@@ -136,8 +138,14 @@ actor TokenRefreshCoordinator {
         refusedCredentials[account] = (credentials, until)
     }
 
-    func recordFailure(account: String, until: Date) {
+    func recordFailure(account: String, until: Date, cause: NSError? = nil) {
         pausedUntil[account] = until
+        pauseCauses[account] = cause
+    }
+
+    /// The failure that started the account's current pause, if it recorded one.
+    func pauseCause(account: String) -> NSError? {
+        pauseCauses[account]
     }
 
     /// Whether these credentials were refused before, expired or not. A retry
@@ -150,5 +158,6 @@ actor TokenRefreshCoordinator {
     func recordSuccess(account: String) {
         refusedCredentials[account] = nil
         pausedUntil[account] = nil
+        pauseCauses[account] = nil
     }
 }

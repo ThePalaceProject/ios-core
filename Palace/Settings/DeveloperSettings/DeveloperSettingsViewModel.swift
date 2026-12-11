@@ -948,6 +948,31 @@ final class DeveloperSettingsViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Session Token Testing (DEBUG)
+
+    /// Dates the current library's session token an hour in the past, keeping
+    /// the token, card, PIN and sign-in state. `setAuthToken` leaves the sign-in
+    /// state alone for an expired token, so the account stays signed in.
+    /// Returns false when the account holds no token to expire.
+    static func expireSessionToken(of user: TPPUserAccount, now: Date = Date()) -> Bool {
+        guard let token = user.authToken else { return false }
+        user.setAuthToken(token, barcode: user.barcode, pin: user.PIN,
+                          expirationDate: now.addingTimeInterval(-3600))
+        Log.info(#file, "Developer settings: session token expired for the current library")
+        return true
+    }
+
+    func expireSessionToken(from presenter: UIViewController) {
+        let expired = Self.expireSessionToken(of: accountsManager.currentUserAccount)
+        presentResetAccountAlert(
+            title: expired ? "Session Token Expired" : "No Session Token",
+            message: expired
+                ? "The token now expired an hour ago. The next request or audiobook open refreshes it."
+                : "The current library has no token. Sign in to a library that uses token sign-in first.",
+            from: presenter
+        )
+    }
+
     // MARK: - Reset Account Testing (DEBUG)
 
     /// Step 1: force the patron's app into the broken state.

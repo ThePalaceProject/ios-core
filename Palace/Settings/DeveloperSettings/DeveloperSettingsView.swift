@@ -42,6 +42,7 @@ struct DeveloperSettingsView: View {
                 errorSimulationSection
                 #if DEBUG
                 mockBackendSection
+                sessionTokenTestingSection
                 resetAccountTestingSection
                 #endif
             }
@@ -253,6 +254,18 @@ struct DeveloperSettingsView: View {
     // MARK: - Reset Account Testing (DEBUG)
 
     #if DEBUG
+    // MARK: - Session Token Testing (DEBUG)
+
+    @ViewBuilder private var sessionTokenTestingSection: some View {
+        Section(header: Text("Session Token Testing")) {
+            DevSubtitleDisclosureRow(
+                title: "Expire Session Token",
+                subtitle: "Dates the current library's token an hour in the past. Keeps the token, card and signed-in state, as when a patron's token lapses."
+            ) {
+                present { viewModel.expireSessionToken(from: $0) }
+            }
+        }
+    }
     @ViewBuilder private var resetAccountTestingSection: some View {
         Section(header: Text("Reset Account Testing (PP-4282)")) {
             DevSubtitleDisclosureRow(
