@@ -453,6 +453,16 @@ final class QAStateExportTests: XCTestCase {
 
     /// The share sheet gets a fresh file; an earlier export in the folder is
     /// removed so exports do not pile up in the app's temporary folder.
+    /// The first export of a session writes into a folder that does not exist yet.
+    func testWriteArchive_FolderMissing_CreatesItAndWritesTheZip() throws {
+        let folder = root.appendingPathComponent("not-yet/share", isDirectory: true)
+        let archive = QAStateArchive(fileName: "palace-qa-export-3.5.0-525-20251211T150000Z.zip", data: Data("zip".utf8))
+
+        let url = try QAStateExport.writeArchive(archive, to: folder)
+
+        XCTAssertEqual(try Data(contentsOf: url), Data("zip".utf8))
+    }
+
     func testWriteArchive_EarlierExportInFolder_IsReplaced() throws {
         let folder = root.appendingPathComponent("share", isDirectory: true)
         try write("old", to: folder.appendingPathComponent("palace-qa-export-3.5.0-524-20251210T000000Z.zip"))
