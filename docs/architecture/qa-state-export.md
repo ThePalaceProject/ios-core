@@ -25,6 +25,7 @@ copies only the files below, on the tester's tap, with identifiers removed.
 |---|---|
 | `manifest.json` | format `palace-qa-export`, version 1, `created` (UTC), app bundle id, version and build, every other file with its SHA-256 and size, the exported preference keys |
 | `preferences.json` | allow-listed `UserDefaults` keys only |
+| `accounts.json` | one row per current and added library: `id` (`urn:uuid:`), `name` (one line, at most 100 code points, empty while the library's details are not loaded), `signed_in` |
 | `container/Documents/Logs/palace_error[.N].log` | the persisted log (`PersistentLogger`), passed through `LogRedaction` again |
 | `container/Library/Application Support/<bundle id>[/<account id>]/registry/...` | `registry.json`, `registry.json.bak`, `books-state.json`, `books/*.json`, `books.migrating/*.json` |
 
@@ -50,12 +51,20 @@ these rules, so a change here needs the same change on the reader's side.
 - **Per-book files**: `identifier`, `sequence` and `location` are kept; a
   `record` is reduced as above.
 - **Preferences** (`QAStateExport.isAllowedPreferenceKey`): only
-  `QAStateExport.allowedPreferenceKeys` and keys of the form
-  `RemoteFeatureFlags.<name>LocalOverride`. A key in
+  `QAStateExport.allowedPreferenceKeys` (which names the three override keys
+  that do not end in `LocalOverride`), keys of the form
+  `RemoteFeatureFlags.<name>LocalOverride`, and the `TPPAppRating<name>` counters.
+  A value that is not JSON (a date) is left out. A key in
   `QAStateExport.forbiddenPreferenceKeys` (device identifier, custom feed and
   registry URLs, the managed configuration) or one naming a token, password,
   barcode, credential, cookie, patron, auth, secret, e-mail, UDID or serial is
   never exported.
+- **Accounts** (`QAStateExport.accounts`): `signed_in` is a credential-presence
+  check (`TPPUserAccount.hasCredentials`); no credential value is read.
+  A library is signed in before its first loans sync writes `registry.json`,
+  so the registry files alone cannot show sign-in; the reader allows
+  deleting the app only when every row says `signed_in` false and no registry
+  file remains.
 - A registry or per-book file that is not a JSON object is left out, because
   identifiers in it could not be removed.
 
@@ -75,12 +84,9 @@ patron or Adobe identifier.
 - Log lines are exported as written. A line that logs a barcode or a token
   in plain text (outside a URL query) would reach the zip; `LogRedaction`
   covers URL query values only.
-- Feature-flag overrides whose key ends in `Override` without `Local`
-  (for example `RemoteFeatureFlags.chapterScrubberOverride`) are not
-  exported, because the reader's allow-list does not accept them yet.
 
 <!-- anchors
 type: QAStateExport QAStateExportSources QAStateExportPresenter StoredZipArchive PersistentLogger TPPBookContentMetadataFilesHelper
-member: QAStateExport.sanitizeRecord QAStateExport.isAllowedPreferenceKey QAStateExport.allowedPreferenceKeys QAStateExport.forbiddenPreferenceKeys
+member: QAStateExport.accounts QAStateExport.sanitizeRecord QAStateExport.isAllowedPreferenceKey QAStateExport.allowedPreferenceKeys QAStateExport.forbiddenPreferenceKeys
 test: QAStateExportTests StoredZipArchiveTests SignOutPendingAdobeReleaseTests
 -->

@@ -14,12 +14,11 @@ final class QAStateExportTests: XCTestCase {
     private let bundleID = "org.thepalaceproject.palace"
     private let firstAccount = AccountsManager.TPPAccountUUIDs[0]
     private let secondAccount = "urn:uuid:11111111-2222-3333-4444-555555555555"
-    private var root: URL!
+    private let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("QAStateExportTests-\(UUID().uuidString)", isDirectory: true)
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("QAStateExportTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
@@ -51,11 +50,12 @@ final class QAStateExportTests: XCTestCase {
         String(decoding: try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
     }
 
-    private func sources(preferences: [String: Any] = [:]) -> QAStateExportSources {
+    private func sources(preferences: [String: Any] = [:], accounts: [QAStateExportAccount] = []) -> QAStateExportSources {
         QAStateExportSources(documentsDirectory: documents,
                              applicationSupportDirectory: appSupport,
                              bundleIdentifier: bundleID,
                              preferences: preferences,
+                             accounts: accounts,
                              appVersion: "3.5.0",
                              appBuild: "525",
                              now: Date(timeIntervalSince1970: 1_765_465_200)) // 2025-12-11T15:00:00Z
@@ -79,8 +79,9 @@ final class QAStateExportTests: XCTestCase {
         return record
     }
 
-    private func makeArchive(preferences: [String: Any] = [:]) throws -> (QAStateArchive, [String: Data]) {
-        let archive = try QAStateExport.makeArchive(from: sources(preferences: preferences))
+    private func makeArchive(preferences: [String: Any] = [:],
+                             accounts: [QAStateExportAccount] = []) throws -> (QAStateArchive, [String: Data]) {
+        let archive = try QAStateExport.makeArchive(from: sources(preferences: preferences, accounts: accounts))
         let entries = try StoredZipReader.entries(in: archive.data)
         return (archive, Dictionary(uniqueKeysWithValues: entries.map { ($0.name, $0.data) }))
     }
@@ -122,6 +123,7 @@ final class QAStateExportTests: XCTestCase {
         XCTAssertEqual(Set(entries.keys), [
             "manifest.json",
             "preferences.json",
+            "accounts.json",
             "container/Documents/Logs/palace_error.log",
             "container/Documents/Logs/palace_error.1.log",
             "\(support)/registry/registry.json",
@@ -137,7 +139,7 @@ final class QAStateExportTests: XCTestCase {
     func testArchive_EmptyContainer_HoldsManifestAndPreferencesOnly() throws {
         let (_, entries) = try makeArchive()
 
-        XCTAssertEqual(Set(entries.keys), ["manifest.json", "preferences.json"])
+        XCTAssertEqual(Set(entries.keys), ["manifest.json", "preferences.json", "accounts.json"])
     }
 
     /// A registry file the export cannot parse could hold identifiers it
@@ -148,7 +150,7 @@ final class QAStateExportTests: XCTestCase {
 
         let (archive, entries) = try makeArchive()
 
-        XCTAssertEqual(Set(entries.keys), ["manifest.json", "preferences.json"])
+        XCTAssertEqual(Set(entries.keys), ["manifest.json", "preferences.json", "accounts.json"])
         XCTAssertNil(archive.data.range(of: Data("fulfillment-raw".utf8)))
     }
 
@@ -200,9 +202,14 @@ final class QAStateExportTests: XCTestCase {
             XCTAssertTrue(fixture.contains(canary), "the fixture must hold \(canary), or this test cannot fail")
         }
 
-        let (archive, entries) = try makeArchive(preferences: preferences)
+        let accounts = QAStateExport.accounts(currentID: firstAccount, addedIDs: [firstAccount],
+                                              name: { _ in "Canary Library" },
+                                              hasCredentials: { TPPUserAccountMock.sharedAccount(libraryUUID: $0).hasCredentials() })
+
+        let (archive, entries) = try makeArchive(preferences: preferences, accounts: accounts)
 
         XCTAssertGreaterThan(entries.count, 3, "registry files were exported, so the search covered them")
+        XCTAssertNotNil(entries["accounts.json"], "the account list was exported, so the search covered it")
         for canary in canaries {
             XCTAssertNil(archive.data.range(of: Data(canary.utf8)), "\(canary) reached the zip")
         }
@@ -283,6 +290,9 @@ final class QAStateExportTests: XCTestCase {
             "debug.coverFormatAndDRMLabels": true,
             "RemoteFeatureFlags.authStubLocalOverride": true,
             "RemoteFeatureFlags.chapterScrubberOverride": true,
+            "RemoteFeatureFlags.sideLoadingOverride": true,
+            "TPPAppRatingSessionCount": 4,
+            "TPPAppRatingLastPromptDate": Date(),
             "TPPDeviceIdentifier": "device",
             "NYPLSettingsCustomMainFeedURL": "https://feed.example.org",
             "AppleLanguages": ["en"],
@@ -295,11 +305,120 @@ final class QAStateExportTests: XCTestCase {
         XCTAssertEqual(Set(exported.keys), [
             "TPPCurrentAccountIdentifier", "NYPLSettingsLibraryAccountsKey", "NYPLUseBetaLibrariesKey",
             "showDeveloperSettings", "RemoteFeatureFlags.sideLoadingLocalOverride",
-            "RemoteFeatureFlags.carPlayEnabled", "debug.coverFormatAndDRMLabels"
+            "RemoteFeatureFlags.carPlayEnabled", "debug.coverFormatAndDRMLabels",
+            "RemoteFeatureFlags.chapterScrubberOverride", "TPPAppRatingSessionCount"
         ])
         XCTAssertEqual(exported["NYPLSettingsLibraryAccountsKey"] as? [String], [firstAccount, secondAccount])
         let manifest = try object(entries["manifest.json"])
         XCTAssertEqual(manifest["preferences_keys"] as? [String], exported.keys.sorted())
+    }
+
+    // MARK: - Accounts
+
+    func testAccounts_CurrentAndAdded_ListEachIdOnceCurrentFirst() {
+        let accounts = QAStateExport.accounts(currentID: secondAccount, addedIDs: [firstAccount, secondAccount, firstAccount],
+                                              name: { $0 == firstAccount ? "First" : "Second" },
+                                              hasCredentials: { _ in false })
+
+        XCTAssertEqual(accounts.map(\.id), [secondAccount, firstAccount])
+    }
+
+    func testAccounts_Name_IsTheNameTheAppShowsOrEmpty() {
+        let accounts = QAStateExport.accounts(currentID: firstAccount, addedIDs: [secondAccount],
+                                              name: { $0 == firstAccount ? "Palace Bookshelf" : nil },
+                                              hasCredentials: { _ in false })
+
+        XCTAssertEqual(accounts.map(\.name), ["Palace Bookshelf", ""])
+    }
+
+    /// A library with credentials but no registry file yet (its first loans
+    /// sync has not finished) is reported signed in, so it cannot read as signed out.
+    func testAccounts_SignedIn_TrueWithCredentialsAndNoRegistry_FalseAfterSignOut() throws {
+        let users = [firstAccount: TPPUserAccountMock(libraryUUID: firstAccount),
+                     secondAccount: TPPUserAccountMock(libraryUUID: secondAccount)]
+        users[firstAccount]?.setAuthToken("token", barcode: "barcode", pin: "pin", expirationDate: nil)
+        let check = { (id: String) in users[id]?.hasCredentials() ?? false }
+
+        let signedIn = QAStateExport.accounts(currentID: firstAccount, addedIDs: [secondAccount], name: { _ in "L" }, hasCredentials: check)
+        users[firstAccount]?.removeAll()
+        let signedOut = QAStateExport.accounts(currentID: firstAccount, addedIDs: [], name: { _ in "L" }, hasCredentials: check)
+
+        XCTAssertEqual(signedIn.map(\.signedIn), [true, false])
+        XCTAssertEqual(signedOut.map(\.signedIn), [false])
+        let (_, entries) = try makeArchive(accounts: signedIn)
+        XCTAssertFalse(entries.keys.contains { $0.hasSuffix("registry.json") }, "no registry was written")
+        let file = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(entries["accounts.json"])) as? [[String: Any]])
+        XCTAssertEqual(file.first?["signed_in"] as? Bool, true)
+    }
+
+    /// After every library signs out, each entry says signed_in false; the QA
+    /// reader allows deleting the app only on such an export with no registry left.
+    func testAccounts_EveryLibrarySignedOut_AllSignedInFalse() throws {
+        let users = [firstAccount: TPPUserAccountMock(libraryUUID: firstAccount),
+                     secondAccount: TPPUserAccountMock(libraryUUID: secondAccount)]
+        for user in users.values {
+            user.setAuthToken("token", barcode: "barcode", pin: "pin", expirationDate: nil)
+        }
+        XCTAssertTrue(users.values.allSatisfy { $0.hasCredentials() }, "both libraries start signed in")
+        users.values.forEach { $0.removeAll() }
+        let check = { (id: String) in users[id]?.hasCredentials() ?? false }
+
+        let accounts = QAStateExport.accounts(currentID: firstAccount, addedIDs: [firstAccount, secondAccount],
+                                              name: { _ in "L" }, hasCredentials: check)
+        let (_, entries) = try makeArchive(accounts: accounts)
+
+        let file = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(entries["accounts.json"])) as? [[String: Any]])
+        XCTAssertEqual(file.map { $0["id"] as? String }, [firstAccount, secondAccount])
+        XCTAssertEqual(file.map { $0["signed_in"] as? Bool }, [false, false])
+    }
+
+    /// The file holds exactly id, name and signed_in per library. A name is
+    /// one line of at most 100 characters; an id that is not a library id is left out.
+    func testArchive_AccountsFile_HoldsIdNameAndSignedInOnly() throws {
+        let long = String(repeating: "n", count: 150)
+        let accounts = [
+            QAStateExportAccount(id: firstAccount, name: "Palace\n\tBookshelf\u{7F}", signedIn: true),
+            QAStateExportAccount(id: secondAccount, name: long, signedIn: false),
+            QAStateExportAccount(id: "https://cm.example.org/patrons/7", name: "x", signedIn: true),
+            QAStateExportAccount(id: firstAccount, name: "again", signedIn: false)
+        ]
+
+        let (_, entries) = try makeArchive(accounts: accounts)
+
+        let file = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(entries["accounts.json"])) as? [[String: Any]])
+        XCTAssertEqual(file.map { Set($0.keys) }, [["id", "name", "signed_in"], ["id", "name", "signed_in"]])
+        XCTAssertEqual(file.map { $0["id"] as? String }, [firstAccount, secondAccount])
+        XCTAssertEqual(file.map { $0["name"] as? String }, ["Palace Bookshelf", String(repeating: "n", count: 100)])
+        let combining = QAStateExportAccount(id: firstAccount, name: String(repeating: "e\u{301}", count: 80), signedIn: false)
+        let (_, combined) = try makeArchive(accounts: [combining])
+        let name = try XCTUnwrap((JSONSerialization.jsonObject(with: XCTUnwrap(combined["accounts.json"])) as? [[String: Any]])?.first?["name"] as? String)
+        XCTAssertEqual(name.unicodeScalars.count, 100, "the reader counts code points, not characters")
+        XCTAssertEqual(file.map { $0["signed_in"] as? Bool }, [true, false])
+    }
+
+    func testNameRules_LogAndAccountFolders_MatchOnlyTheAppsOwnNames() {
+        XCTAssertTrue(QAStateExport.isLogFileName("palace_error.log"))
+        XCTAssertTrue(QAStateExport.isLogFileName("palace_error.12.log"))
+        for name in ["palace_error..log", "palace_error.x.log", "palace_error1.log", "palace_error.log.bak", "other.log"] {
+            XCTAssertFalse(QAStateExport.isLogFileName(name), name)
+        }
+        XCTAssertTrue(QAStateExport.isAccountFolderName("urn:uuid:065c0c11-0d0f-42a3-82e4-277b18786949"))
+        for name in ["065c0c11-0d0f-42a3-82e4-277b18786949", "urn:uuid:not-a-uuid", "registry", "urn:uuid:"] {
+            XCTAssertFalse(QAStateExport.isAccountFolderName(name), name)
+        }
+    }
+
+    func testPreferenceKeyRule_Patterns_AcceptOnlyTheReadersNames() {
+        for key in ["RemoteFeatureFlags.sideLoadingLocalOverride", "RemoteFeatureFlags.oidcStubCallbackOverride",
+                    "TPPAppRatingBooksCompleted"] {
+            XCTAssertTrue(QAStateExport.isAllowedPreferenceKey(key), key)
+        }
+        for key in ["RemoteFeatureFlags.LocalOverride", "RemoteFeatureFlags.side.loadingLocalOverride",
+                    "RemoteFeatureFlags.sideLoadingOverride", "Other.sideLoadingLocalOverride",
+                    "RemoteFeatureFlags.SecretLocalOverride", "TPPDeviceIdentifier",
+                    "TPPAppRating", "TPPAppRating2", "TPPAppRatingTokenCount"] {
+            XCTAssertFalse(QAStateExport.isAllowedPreferenceKey(key), key)
+        }
     }
 
     // MARK: - Manifest and name

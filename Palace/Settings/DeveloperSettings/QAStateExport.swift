@@ -20,6 +20,7 @@ struct QAStateExportSources {
     var applicationSupportDirectory: URL
     var bundleIdentifier: String
     var preferences: [String: Any]
+    var accounts: [QAStateExportAccount] = []
     var appVersion: String
     var appBuild: String
     var now: Date
@@ -40,6 +41,14 @@ struct QAStateExportSources {
                                     appBuild: info["CFBundleVersion"] as? String ?? "0",
                                     now: now)
     }
+}
+
+/// One library the app lists, as `accounts.json` carries it. `signedIn` says
+/// only whether credentials are present; no credential value is read.
+struct QAStateExportAccount: Equatable {
+    let id: String
+    let name: String
+    let signedIn: Bool
 }
 
 struct QAStateArchive {
@@ -74,7 +83,10 @@ enum QAStateExport {
         "TPPCurrentAccountIdentifier", "NYPLSettingsLibraryAccountsKey", "NYPLUseBetaLibrariesKey",
         "NYPLSettingsUserAcceptedEULA", "NYPLSettingsVersionKey", "TPPSettingsDownloadOnlyOnWiFi",
         "TPPSettingsEnterLCPPassphraseManually", "showDeveloperSettings",
-        "RemoteFeatureFlags.carPlayEnabled", "debug.coverFormatAndDRMLabels"
+        "RemoteFeatureFlags.carPlayEnabled", "debug.coverFormatAndDRMLabels",
+        // Override keys that do not end in "LocalOverride", listed by name.
+        "RemoteFeatureFlags.appRatingForceEligibleOverride", "RemoteFeatureFlags.oidcStubCallbackOverride",
+        "RemoteFeatureFlags.chapterScrubberOverride"
     ]
     /// Never exported, even if a later key matched the override pattern.
     static let forbiddenPreferenceKeys: Set<String> = [
@@ -87,12 +99,19 @@ enum QAStateExport {
     ]
     private static let overridePrefix = "RemoteFeatureFlags."
     private static let overrideSuffix = "LocalOverride"
+    /// App-rating counters: session count, books completed, prompt counts, opt-out.
+    private static let appRatingPrefix = "TPPAppRating"
+    static let maxLibraryNameLength = 100
 
     static func isAllowedPreferenceKey(_ key: String) -> Bool {
         if forbiddenPreferenceKeys.contains(key) { return false }
         if allowedPreferenceKeys.contains(key) { return true }
         let lowercased = key.lowercased()
-        if forbiddenKeyWords.contains(where: lowercased.contains) { return false }
+        if forbiddenKeyWords.contains(where: { lowercased.contains($0) }) { return false }
+        if key.hasPrefix(appRatingPrefix) {
+            let rest = key.dropFirst(appRatingPrefix.count)
+            return !rest.isEmpty && rest.allSatisfy { $0.isASCII && $0.isLetter }
+        }
         guard key.hasPrefix(overridePrefix), key.hasSuffix(overrideSuffix),
               key.count > overridePrefix.count + overrideSuffix.count else { return false }
         let name = key.dropFirst(overridePrefix.count).dropLast(overrideSuffix.count)
@@ -112,6 +131,35 @@ enum QAStateExport {
         name.hasPrefix("urn:uuid:") && UUID(uuidString: String(name.dropFirst("urn:uuid:".count))) != nil
     }
 
+    // MARK: - Accounts
+
+    /// The current library first, then the added ones, each id once.
+    static func accounts(currentID: String?, addedIDs: [String],
+                         name: (String) -> String?, hasCredentials: (String) -> Bool) -> [QAStateExportAccount] {
+        var seen = Set<String>()
+        return ([currentID].compactMap { $0 } + addedIDs)
+            .filter { seen.insert($0).inserted }
+            .map { QAStateExportAccount(id: $0, name: name($0) ?? "", signedIn: hasCredentials($0)) }
+    }
+
+    /// The `accounts.json` rows: library ids only, each once, and a name of one
+    /// line cut at `maxLibraryNameLength` Unicode scalars (what the reader counts).
+    private static func accountRows(_ accounts: [QAStateExportAccount]) -> [[String: Any]] {
+        var seen = Set<String>()
+        return accounts
+            .filter { isAccountFolderName($0.id) && seen.insert($0.id).inserted }
+            .map { ["id": $0.id, "name": oneLineName($0.name), "signed_in": $0.signedIn] }
+    }
+
+    private static func oneLineName(_ name: String) -> String {
+        let scalars = name.unicodeScalars.map { scalar -> Unicode.Scalar in
+            scalar.value < 32 || scalar.value == 127 ? " " : scalar
+        }
+        let words = String(String.UnicodeScalarView(scalars)).split(separator: " ", omittingEmptySubsequences: true)
+        let line = words.joined(separator: " ")
+        return String(String.UnicodeScalarView(line.unicodeScalars.prefix(maxLibraryNameLength)))
+    }
+
     // MARK: - Archive
 
     static func makeArchive(from sources: QAStateExportSources) throws -> QAStateArchive {
@@ -120,6 +168,7 @@ enum QAStateExport {
             isAllowedPreferenceKey($0.key) && JSONSerialization.isValidJSONObject([$0.value])
         }
         files.append(.init(name: "preferences.json", data: try encode(preferences)))
+        files.append(.init(name: "accounts.json", data: try encode(accountRows(sources.accounts))))
         files += logFiles(in: sources.documentsDirectory)
         files += registryFiles(in: sources.applicationSupportDirectory.appendingPathComponent(sources.bundleIdentifier, isDirectory: true),
                                bundleIdentifier: sources.bundleIdentifier)
