@@ -741,6 +741,7 @@ extension TPPSignInBusinessLogic {
             // them and retried with the next fresh licensor.
             let pendingReleases = adobePendingReleases
             let libraryUUID = libraryAccountID
+            let libraryName = libraryAccountsProvider.account(libraryAccountID)?.name ?? "unknown"
             let recordNotReleased = { @Sendable in
                 pendingReleases.recordSignOutNotReleased(libraryUUID: libraryUUID,
                                                          userID: attempt.userID,
@@ -772,6 +773,10 @@ extension TPPSignInBusinessLogic {
                     // Also covers an answer that arrives after the timeout
                     // recorded the activation.
                     pendingReleases.apply(.released(userID: attempt.userID, deviceID: attempt.deviceID))
+                    // Error level so the line is kept in palace_error.log, which
+                    // the Testing menu's QA state export carries. It names the
+                    // library, so a tester's log proves the release per library.
+                    Log.error(#file, "Adobe activation released at sign-out for library \"\(libraryName)\"")
                 }
                 latch.fire(timedOut: false)
             }

@@ -7,6 +7,8 @@
 import XCTest
 @testable import Palace
 import PalaceBookModel
+import PalaceLogging
+import os
 
 @MainActor
 final class SignOutPendingAdobeReleaseTests: XCTestCase {
@@ -104,6 +106,45 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
 
         XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 1)
         XCTAssertEqual(ledger.records, [])
+    }
+
+    /// A released activation writes one line to the app's log file that names
+    /// the library, so a tester's exported log proves the release per library.
+    /// The line carries no Adobe or patron identifier.
+    func testSignOut_ReleaseSucceeds_LogsOneLineNamingTheLibrary() async {
+        let spy = SignOutLogLineSpy()
+        let original = Log.persistentSink
+        Log.persistentSink = spy
+        defer { Log.persistentSink = original }
+        seedSignedInWithActivation()
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        let lines = await spy.lines(startingWith: "Adobe activation released at sign-out")
+        XCTAssertEqual(lines.map(\.message),
+                       ["Adobe activation released at sign-out for library \"\(libraryAccountMock.tppAccount.name)\""])
+        XCTAssertEqual(lines.first?.level, .error, "error lines are the ones the app keeps in its log file")
+        for identifier in [adobeUserID, adobeDeviceID, "1234567890", library] {
+            XCTAssertFalse(lines.contains { $0.message.contains(identifier) }, "\(identifier) is in the line")
+        }
+    }
+
+    func testSignOut_ReleaseFails_LogsNoReleasedLine() async {
+        let spy = SignOutLogLineSpy()
+        let original = Log.persistentSink
+        Log.persistentSink = spy
+        defer { Log.persistentSink = original }
+        seedSignedInWithActivation()
+        drmAuthorizer.deauthorizeResult = (false, NSError(domain: "AdobeDRM", code: 1))
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        let failure = await spy.lines(startingWith: "Adobe deauthorization failed")
+        XCTAssertEqual(failure.count, 1, "the failure line is written, so the spy saw this sign-out")
+        let released = await spy.lines(startingWith: "Adobe activation released at sign-out")
+        XCTAssertEqual(released.count, 0)
     }
 
     func testSignOut_AdobeUnreachable_RecordsTheActivationAndStillSignsOut() async {
@@ -551,4 +592,31 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records.count, 1)
     }
     #endif
+}
+
+/// Collects the lines `Log` hands to the persisted log file.
+private actor SignOutLogLineSpy: PersistentLogging {
+    struct Line {
+        let level: OSLogType
+        let message: String
+    }
+
+    private var collected: [Line] = []
+
+    func log(level: OSLogType, tag: String, message: String) {
+        collected.append(Line(level: level, message: message))
+    }
+
+    func retrieveAllLogs() -> String { collected.map(\.message).joined(separator: "\n") }
+    func clearLogs() { collected.removeAll() }
+
+    /// `Log` writes from its own task; yield until a matching line arrives or
+    /// the other tasks have had their turn.
+    func lines(startingWith prefix: String) async -> [Line] {
+        for _ in 0..<200 where !collected.contains(where: { $0.message.hasPrefix(prefix) }) {
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+        return collected.filter { $0.message.hasPrefix(prefix) }
+    }
 }

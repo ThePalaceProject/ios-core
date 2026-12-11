@@ -1,0 +1,95 @@
+//
+//  StoredZipArchiveTests.swift
+//  PalaceTests
+//
+//  Copyright © 2026 The Palace Project. All rights reserved.
+//
+
+import XCTest
+@testable import Palace
+
+final class StoredZipArchiveTests: XCTestCase {
+
+    /// The check value every CRC-32 (IEEE) implementation must give.
+    func testCRC32_StandardCheckInput_GivesTheStandardCheckValue() {
+        XCTAssertEqual(StoredZipArchive.crc32(Data("123456789".utf8)), 0xCBF4_3926)
+    }
+
+    func testCRC32_EmptyInput_IsZero() {
+        XCTAssertEqual(StoredZipArchive.crc32(Data()), 0)
+    }
+
+    /// A reader that walks the central directory finds every entry, in order,
+    /// with its bytes and a CRC that matches them.
+    func testMake_ThreeEntries_ReadBackByTheirCentralDirectory() throws {
+        let entries = [
+            StoredZipArchive.Entry(name: "manifest.json", data: Data("{}".utf8)),
+            StoredZipArchive.Entry(name: "container/Documents/Logs/palace_error.log", data: Data("line\n".utf8)),
+            StoredZipArchive.Entry(name: "empty.json", data: Data())
+        ]
+
+        let zip = try StoredZipArchive.make(entries: entries, modified: Date(timeIntervalSince1970: 1_765_465_200))
+
+        let read = try StoredZipReader.entries(in: zip)
+        XCTAssertEqual(read.map(\.name), entries.map(\.name))
+        XCTAssertEqual(read.map(\.data), entries.map(\.data))
+        XCTAssertEqual(read.map(\.crc), entries.map { StoredZipArchive.crc32($0.data) })
+    }
+
+    func testMake_NoEntries_IsAnEmptyArchive() throws {
+        let zip = try StoredZipArchive.make(entries: [], modified: Date())
+
+        XCTAssertEqual(try StoredZipReader.entries(in: zip).count, 0)
+        XCTAssertEqual(zip.count, 22, "an empty zip is the end-of-central-directory record alone")
+    }
+}
+
+/// Reads a zip whose entries are stored (method 0) through its central
+/// directory, checking each local header on the way. Fails on anything else.
+enum StoredZipReader {
+    struct ReadEntry {
+        let name: String
+        let data: Data
+        let crc: UInt32
+    }
+
+    enum Failure: Error { case malformed(String) }
+
+    static func entries(in zip: Data) throws -> [ReadEntry] {
+        let bytes = [UInt8](zip)
+        guard bytes.count >= 22, u32(bytes, bytes.count - 22) == 0x0605_4b50 else {
+            throw Failure.malformed("no end-of-central-directory record at the end")
+        }
+        let eocd = bytes.count - 22
+        let count = Int(u16(bytes, eocd + 10))
+        var cursor = Int(u32(bytes, eocd + 16))
+        var result: [ReadEntry] = []
+        for _ in 0..<count {
+            guard u32(bytes, cursor) == 0x0201_4b50 else { throw Failure.malformed("central header") }
+            let method = u16(bytes, cursor + 10)
+            let crc = u32(bytes, cursor + 16)
+            let size = Int(u32(bytes, cursor + 20))
+            let nameLength = Int(u16(bytes, cursor + 28))
+            let extraLength = Int(u16(bytes, cursor + 30))
+            let commentLength = Int(u16(bytes, cursor + 32))
+            let localOffset = Int(u32(bytes, cursor + 42))
+            let name = String(decoding: bytes[(cursor + 46)..<(cursor + 46 + nameLength)], as: UTF8.self)
+            guard method == 0 else { throw Failure.malformed("\(name) is compressed") }
+            guard u32(bytes, localOffset) == 0x0403_4b50 else { throw Failure.malformed("local header of \(name)") }
+            let localName = Int(u16(bytes, localOffset + 26))
+            let localExtra = Int(u16(bytes, localOffset + 28))
+            let start = localOffset + 30 + localName + localExtra
+            result.append(ReadEntry(name: name, data: Data(bytes[start..<(start + size)]), crc: crc))
+            cursor += 46 + nameLength + extraLength + commentLength
+        }
+        return result
+    }
+
+    private static func u16(_ b: [UInt8], _ i: Int) -> UInt16 {
+        UInt16(b[i]) | UInt16(b[i + 1]) << 8
+    }
+
+    private static func u32(_ b: [UInt8], _ i: Int) -> UInt32 {
+        UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24
+    }
+}

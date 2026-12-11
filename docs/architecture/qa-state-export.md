@@ -1,0 +1,86 @@
+---
+purpose: The zip that the Testing menu's "Export QA State" writes, what it may hold, and why it holds no identifier.
+read_when: You add a file, a preference key or a registry field to the QA state export, or change where the log, the registry or the preferences are stored.
+related: [per-book-registry-storage.md, domain-model.md]
+---
+
+# QA state export
+
+The Testing menu (TestFlight, debug and simulator builds) has "Export QA State".
+It writes one zip with the app's log, each library's registry files and an
+allow-listed part of the preferences, and offers it in the share sheet. A QA
+tester sends it to a Mac by AirDrop, where the QA toolkit parses it to prove
+borrow, position, sign-out and upgrade rows on bytes.
+
+## Why an export, and not file sharing
+
+A tester's phone runs the TestFlight build, so the app's data container is not
+readable from a Mac without Xcode. Turning on `UIFileSharingEnabled` would
+expose the files of every patron's install, including book content. The export
+copies only the files below, on the tester's tap, with identifiers removed.
+
+## Contents
+
+| Path in the zip | Source |
+|---|---|
+| `manifest.json` | format `palace-qa-export`, version 1, `created` (UTC), app bundle id, version and build, every other file with its SHA-256 and size, the exported preference keys |
+| `preferences.json` | allow-listed `UserDefaults` keys only |
+| `container/Documents/Logs/palace_error[.N].log` | the persisted log (`PersistentLogger`), passed through `LogRedaction` again |
+| `container/Library/Application Support/<bundle id>[/<account id>]/registry/...` | `registry.json`, `registry.json.bak`, `books-state.json`, `books/*.json`, `books.migrating/*.json` |
+
+Paths under `container/` are the file's path in the data container. The first
+account in `AccountsManager.TPPAccountUUIDs` keeps its registry in the bundle
+folder; every other account in a folder named by its `urn:uuid:` id
+(`TPPBookContentMetadataFilesHelper.directory(for:)`). Nothing else is read:
+no book content, cookies, caches, keychain or Adobe files.
+
+The entries are stored, not compressed (`StoredZipArchive`): the app links no
+zip library, and the files are small text.
+
+## What is removed
+
+The reader of the zip refuses one that has a file, key or identifier outside
+these rules, so a change here needs the same change on the reader's side.
+
+- **Registry records** (`QAStateExport.sanitizeRecord`): `metadata` keeps only
+  `id` and `title` (links, which can name a loan, are dropped). `state` and
+  `location` are kept. `fulfillmentId` and each bookmark's `device` (an Adobe
+  or app device id) become `"redacted"` when present. Bookmarks keep their
+  position fields and lose `annotationId`. Any other record key is dropped.
+- **Per-book files**: `identifier`, `sequence` and `location` are kept; a
+  `record` is reduced as above.
+- **Preferences** (`QAStateExport.isAllowedPreferenceKey`): only
+  `QAStateExport.allowedPreferenceKeys` and keys of the form
+  `RemoteFeatureFlags.<name>LocalOverride`. A key in
+  `QAStateExport.forbiddenPreferenceKeys` (device identifier, custom feed and
+  registry URLs, the managed configuration) or one naming a token, password,
+  barcode, credential, cookie, patron, auth, secret, e-mail, UDID or serial is
+  never exported.
+- A registry or per-book file that is not a JSON object is left out, because
+  identifiers in it could not be removed.
+
+Credentials, tokens, barcodes, PINs and Adobe ids live in the keychain, which
+the export does not read. `QAStateExportTests` plants canary values in the
+places the app keeps identifiers and checks that none reaches the zip.
+
+## Sign-out evidence
+
+When sign-out releases an Adobe activation, the app writes the error-level
+line `Adobe activation released at sign-out for library "<name>"`, so the log
+in the export proves the release per library. It names the library and no
+patron or Adobe identifier.
+
+## Not covered
+
+- Log lines are exported as written. A line that logs a barcode or a token
+  in plain text (outside a URL query) would reach the zip; `LogRedaction`
+  covers URL query values only.
+- Feature-flag overrides whose key ends in `Override` without `Local`
+  (for example `RemoteFeatureFlags.chapterScrubberOverride`) are not
+  exported, because the reader's allow-list does not accept them yet.
+
+<!-- anchors
+type: QAStateExport QAStateExportSources StoredZipArchive PersistentLogger TPPBookContentMetadataFilesHelper
+member: QAStateExport.sanitizeRecord QAStateExport.isAllowedPreferenceKey QAStateExport.allowedPreferenceKeys QAStateExport.forbiddenPreferenceKeys
+test: QAStateExportTests StoredZipArchiveTests SignOutPendingAdobeReleaseTests
+-->
