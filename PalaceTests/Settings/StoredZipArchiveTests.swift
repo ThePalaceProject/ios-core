@@ -45,7 +45,8 @@ final class StoredZipArchiveTests: XCTestCase {
 }
 
 /// Reads a zip whose entries are stored (method 0) through its central
-/// directory, checking each local header on the way. Fails on anything else.
+/// directory, checking each local header on the way. Every read is bounds
+/// checked, so a malformed archive throws instead of trapping the test run.
 enum StoredZipReader {
     struct ReadEntry {
         let name: String
@@ -57,39 +58,46 @@ enum StoredZipReader {
 
     static func entries(in zip: Data) throws -> [ReadEntry] {
         let bytes = [UInt8](zip)
-        guard bytes.count >= 22, u32(bytes, bytes.count - 22) == 0x0605_4b50 else {
+        guard bytes.count >= 22, try u32(bytes, bytes.count - 22) == 0x0605_4b50 else {
             throw Failure.malformed("no end-of-central-directory record at the end")
         }
         let eocd = bytes.count - 22
-        let count = Int(u16(bytes, eocd + 10))
-        var cursor = Int(u32(bytes, eocd + 16))
+        let count = Int(try u16(bytes, eocd + 10))
+        var cursor = Int(try u32(bytes, eocd + 16))
         var result: [ReadEntry] = []
         for _ in 0..<count {
-            guard u32(bytes, cursor) == 0x0201_4b50 else { throw Failure.malformed("central header") }
-            let method = u16(bytes, cursor + 10)
-            let crc = u32(bytes, cursor + 16)
-            let size = Int(u32(bytes, cursor + 20))
-            let nameLength = Int(u16(bytes, cursor + 28))
-            let extraLength = Int(u16(bytes, cursor + 30))
-            let commentLength = Int(u16(bytes, cursor + 32))
-            let localOffset = Int(u32(bytes, cursor + 42))
-            let name = String(decoding: bytes[(cursor + 46)..<(cursor + 46 + nameLength)], as: UTF8.self)
+            guard try u32(bytes, cursor) == 0x0201_4b50 else { throw Failure.malformed("central header") }
+            let method = try u16(bytes, cursor + 10)
+            let crc = try u32(bytes, cursor + 16)
+            let size = Int(try u32(bytes, cursor + 20))
+            let nameLength = Int(try u16(bytes, cursor + 28))
+            let extraLength = Int(try u16(bytes, cursor + 30))
+            let commentLength = Int(try u16(bytes, cursor + 32))
+            let localOffset = Int(try u32(bytes, cursor + 42))
+            let name = String(decoding: try slice(bytes, cursor + 46, nameLength), as: UTF8.self)
             guard method == 0 else { throw Failure.malformed("\(name) is compressed") }
-            guard u32(bytes, localOffset) == 0x0403_4b50 else { throw Failure.malformed("local header of \(name)") }
-            let localName = Int(u16(bytes, localOffset + 26))
-            let localExtra = Int(u16(bytes, localOffset + 28))
+            guard try u32(bytes, localOffset) == 0x0403_4b50 else { throw Failure.malformed("local header of \(name)") }
+            let localName = Int(try u16(bytes, localOffset + 26))
+            let localExtra = Int(try u16(bytes, localOffset + 28))
             let start = localOffset + 30 + localName + localExtra
-            result.append(ReadEntry(name: name, data: Data(bytes[start..<(start + size)]), crc: crc))
+            result.append(ReadEntry(name: name, data: Data(try slice(bytes, start, size)), crc: crc))
             cursor += 46 + nameLength + extraLength + commentLength
         }
         return result
     }
 
-    private static func u16(_ b: [UInt8], _ i: Int) -> UInt16 {
-        UInt16(b[i]) | UInt16(b[i + 1]) << 8
+    private static func slice(_ b: [UInt8], _ start: Int, _ length: Int) throws -> ArraySlice<UInt8> {
+        guard start >= 0, length >= 0, start + length <= b.count else { throw Failure.malformed("read past the end") }
+        return b[start..<(start + length)]
     }
 
-    private static func u32(_ b: [UInt8], _ i: Int) -> UInt32 {
-        UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24
+    private static func u16(_ b: [UInt8], _ i: Int) throws -> UInt16 {
+        let s = try slice(b, i, 2)
+        return UInt16(s[i]) | UInt16(s[i + 1]) << 8
+    }
+
+    private static func u32(_ b: [UInt8], _ i: Int) throws -> UInt32 {
+        let s = try slice(b, i, 4)
+        return UInt32(s[i]) | UInt32(s[i + 1]) << 8 | UInt32(s[i + 2]) << 16 | UInt32(s[i + 3]) << 24
     }
 }
