@@ -80,6 +80,8 @@ enum EgressAuditAllowlist {
         Entry(.authorizationToThirdPartyHost, host: "cm.example.com",
               path: "/fulfill/book-[a-z0-9]+|/\(uuid)/(loans|broken)",
               reason: "PP-5639: MyBooksSimplifiedBearerTokenTests and UnifiedOPDSServiceRequestTests' fixture library"),
+        Entry(.authorizationToThirdPartyHost, host: "cm.example.invalid", path: "/LIB/oidc/logout",
+              reason: "PP-5809: PendingLibraryLogoutSenderTests sends a kept logout bearer to its fixture library"),
         Entry(.authorizationToThirdPartyHost, host: "example.com", path: "/manifest|/test",
               reason: "PP-5639: ManifestFetchTests and TPPCachingTests' fixture library"),
         Entry(.authorizationToThirdPartyHost, host: "analytics.circulation.test",
@@ -265,7 +267,8 @@ final class EgressAuditGateCase: XCTestCase {
     static func sendProbe() {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [NoNetworkURLProtocol.self]
-        var request = URLRequest(url: URL(string: "https://egress-gate-probe.invalid/")!)
+        guard let probeURL = URL(string: "https://egress-gate-probe.invalid/") else { return }
+        var request = URLRequest(url: probeURL)
         request.setValue("Palace/1.0 (iOS; 17.0)", forHTTPHeaderField: "User-Agent")
         let done = DispatchSemaphore(value: 0)
         URLSession(configuration: config).dataTask(with: request) { _, _, _ in done.signal() }.resume()

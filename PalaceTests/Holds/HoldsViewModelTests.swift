@@ -493,6 +493,41 @@ final class HoldsViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.visibleBooks.first?.identifier, "book-1")
     }
 
+    // MARK: - Hidden search
+
+    /// Holds hides the search bar each time it appears; the list must not
+    /// stay filtered by text the patron cannot see.
+    func testHideSearch_ClearsTextAndShowsEveryHold() async {
+        mockRegistry.addBook(TPPBookMocker.snapshotReservedBook(identifier: "book-1", title: "Swift Guide"), state: .holding)
+        mockRegistry.addBook(TPPBookMocker.snapshotReservedBook(identifier: "book-2", title: "Python Basics"), state: .holding)
+        let viewModel = createViewModel()
+        viewModel.showSearchSheet = true
+        viewModel.searchQuery = "Swift"
+        await viewModel.filterBooks(query: "Swift")
+        XCTAssertEqual(viewModel.visibleBooks.count, 1, "Precondition: the search narrows the list")
+
+        viewModel.showSearchSheet = false
+
+        XCTAssertEqual(viewModel.searchQuery, "")
+        XCTAssertEqual(Set(viewModel.visibleBooks.map(\.identifier)), ["book-1", "book-2"])
+    }
+
+    func testRegistryChange_AfterSearchHidden_ShowsNewHold() async {
+        mockRegistry.addBook(TPPBookMocker.snapshotReservedBook(identifier: "book-1", title: "Swift Guide"), state: .holding)
+        mockRegistry.addBook(TPPBookMocker.snapshotReservedBook(identifier: "book-2", title: "Python Basics"), state: .holding)
+        let viewModel = createViewModel()
+        viewModel.showSearchSheet = true
+        viewModel.searchQuery = "Swift"
+        await viewModel.filterBooks(query: "Swift")
+        viewModel.showSearchSheet = false
+
+        mockRegistry.addBook(TPPBookMocker.snapshotReservedBook(identifier: "book-3", title: "Rust Notes"), state: .holding)
+        viewModel.reloadData()
+
+        XCTAssertEqual(Set(viewModel.visibleBooks.map(\.identifier)), ["book-1", "book-2", "book-3"],
+            "a sync must not apply a search the patron cannot see")
+    }
+
     // MARK: - OpenSearchDescription Tests (Enhanced)
 
     func testOpenSearchDescription_IncludesAllBooks() {

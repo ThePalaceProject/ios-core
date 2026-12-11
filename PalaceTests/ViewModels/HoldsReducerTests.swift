@@ -255,6 +255,34 @@ final class HoldsReducerTests: XCTestCase {
                        "Clearing the query must restore the full reserved + held set synchronously")
     }
 
+    /// A filter that finishes after the search ended must not narrow the list again.
+    func testFilterCompleted_AfterSearchCleared_KeepsFullList() {
+        let a = TPPBookMocker.snapshotReservedBook(identifier: "a", title: "Alpha")
+        let b = TPPBookMocker.snapshotReadyBook(identifier: "b", title: "Beta")
+        var state = HoldsState(
+            reservedBooks: [a], heldBooks: [b], visibleBooks: [a],
+            isLoading: false, syncErrorMessage: nil, searchQuery: "Alpha"
+        )
+        _ = HoldsReducer.reduce(&state, .searchQueryChanged(""))
+
+        _ = HoldsReducer.reduce(&state, .filterCompleted([a]))
+
+        XCTAssertEqual(state.visibleBooks.map(\.identifier), ["a", "b"])
+    }
+
+    func testFilterCompleted_DuringSearch_ShowsFilteredList() {
+        let a = TPPBookMocker.snapshotReservedBook(identifier: "a", title: "Alpha")
+        let b = TPPBookMocker.snapshotReadyBook(identifier: "b", title: "Beta")
+        var state = HoldsState(
+            reservedBooks: [a], heldBooks: [b], visibleBooks: [a, b],
+            isLoading: false, syncErrorMessage: nil, searchQuery: "Beta"
+        )
+
+        _ = HoldsReducer.reduce(&state, .filterCompleted([b]))
+
+        XCTAssertEqual(state.visibleBooks.map(\.identifier), ["b"])
+    }
+
     // MARK: - Error dismissal
 
     func testDismissSyncError_clearsTheErrorMessage() {
