@@ -439,19 +439,8 @@ public final class AudiobookSessionManager: ObservableObject {
                 AudiobookSessionManager.lcpLicenceNeedsCheck(book, contentURL: downloadCenter.fileUrl(for: book.identifier))
             },
             openMonitor: openMonitor ?? AudiobookOpenMonitor(),
-            makeLoader: makeLoader ?? Self.productionLoaderFactory(reachabilityProvider: reachabilityProvider)
+            makeLoader: makeLoader ?? AudiobookLoader.productionFactory(reachabilityProvider: reachabilityProvider)
         )
-    }
-
-    /// Builds each open's loader with the device's reachability, so a
-    /// downloaded audiobook opens offline without a token refresh.
-    static func productionLoaderFactory(
-        reachabilityProvider: @escaping () -> Reachability
-    ) -> @MainActor (Bool) -> AudiobookLoader {
-        { forceRefulfill in
-            AudiobookLoader(forceRefulfill: forceRefulfill,
-                            isConnectedToNetwork: { reachabilityProvider().isConnectedToNetwork() })
-        }
     }
 
     /// Presents phone alerts for validation errors published to
