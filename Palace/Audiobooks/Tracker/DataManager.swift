@@ -29,4 +29,9 @@ public protocol DataManager {
     /// Save tracked time
     /// - Parameter time: Time entry.
     func save(time: TimeEntry)
+
+    /// Blocks until every earlier `save(time:)` is on disk, or `timeout` passes.
+    /// Returns false on timeout.
+    @discardableResult
+    func flushPendingWrites(timeout: TimeInterval) -> Bool
 }

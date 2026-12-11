@@ -27,6 +27,7 @@ final class LocalBookContentServiceTests: XCTestCase {
     private var registry: TPPBookRegistryMock!
     private var bookFileManager: SpyBookFileManager!
     private var service: LocalBookContentService!
+    private var downloadRecords: SpyAudiobookDownloadRecords!
     private var appContainer: AppContainer!
     /// Isolated UserDefaults suites created per test, removed in teardown so a
     /// preference cannot outlive the test that set it.
@@ -45,10 +46,12 @@ final class LocalBookContentServiceTests: XCTestCase {
             bookRegistry: registry,
             accountsManager: appContainer.accountsManager
         )
+        downloadRecords = SpyAudiobookDownloadRecords()
         service = LocalBookContentService(
             bookRegistry: registry,
             accountsManager: appContainer.accountsManager,
-            bookFileManager: bookFileManager
+            bookFileManager: bookFileManager,
+            audiobookDownloadRecords: downloadRecords
         )
     }
 
@@ -62,6 +65,7 @@ final class LocalBookContentServiceTests: XCTestCase {
         registry = nil
         bookFileManager = nil
         service = nil
+        downloadRecords = nil
         appContainer = nil
         try super.tearDownWithError()
     }
@@ -877,7 +881,8 @@ final class LocalBookContentServiceTests: XCTestCase {
             inflightIdleTimeout: idleTimeout,
             monotonicClock: clock.map { c in { c.now } },
             currentAccountIdProvider: currentAccountIdProvider,
-            playingBookIdentifierProvider: playingBookIdentifierProvider
+            playingBookIdentifierProvider: playingBookIdentifierProvider,
+            audiobookDownloadRecords: downloadRecords
         )
         service.contentDownloadReporter = reporter
         return service
@@ -1698,6 +1703,58 @@ final class LocalBookContentServiceTests: XCTestCase {
     }
 
 #endif
+
+    // MARK: - Track download records end with the loan
+
+    /// Deleting a returned audiobook removes its track download records, so a
+    /// relaunch does not reload them and a late completion cannot finalize audio.
+    func testDeleteForBook_audiobook_removesItsTrackDownloadRecords() throws {
+        let book = TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook)
+        let manifestURL = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: ManifestJSON.snowcrash.rawValue, withExtension: "json"))
+        try FileManager.default.copyItem(at: manifestURL, to: bookFileManager.fakeURLFor(book))
+        downloadRecords.record(bookID: book.identifier, sessions: ["s1", "s2", "s3"])
+
+        service.deleteLocalContent(forBook: book)
+
+        XCTAssertEqual(downloadRecords.sessions(forBookID: book.identifier), [])
+    }
+
+    /// The records go even when the manifest on disk cannot be decoded, which
+    /// ends the delete early.
+    func testDeleteForBook_audiobookWithUnreadableManifest_stillRemovesItsRecords() throws {
+        let book = TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook)
+        try writeFile(at: bookFileManager.fakeURLFor(book))
+        downloadRecords.record(bookID: book.identifier, sessions: ["s1", "s2"])
+
+        service.deleteLocalContent(forBook: book)
+
+        XCTAssertEqual(downloadRecords.sessions(forBookID: book.identifier), [])
+    }
+
+    /// Another book's in-progress download keeps its records.
+    func testDeleteForBook_audiobook_keepsAnotherBooksRecords() throws {
+        let returned = TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook)
+        let stillBorrowed = TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook)
+        XCTAssertNotEqual(returned.identifier, stillBorrowed.identifier, "precondition: two distinct books")
+        try writeFile(at: bookFileManager.fakeURLFor(returned))
+        downloadRecords.record(bookID: returned.identifier, sessions: ["r1"])
+        downloadRecords.record(bookID: stillBorrowed.identifier, sessions: ["b1", "b2"])
+
+        service.deleteLocalContent(forBook: returned)
+
+        XCTAssertEqual(downloadRecords.sessions(forBookID: stillBorrowed.identifier), ["b1", "b2"])
+    }
+
+    /// Deleting an EPUB does not touch audiobook download records.
+    func testDeleteForBook_epub_leavesDownloadRecordsAlone() throws {
+        let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+        try writeFile(at: bookFileManager.fakeURLFor(book))
+        downloadRecords.record(bookID: book.identifier, sessions: ["e1"])
+
+        service.deleteLocalContent(forBook: book)
+
+        XCTAssertEqual(downloadRecords.sessions(forBookID: book.identifier), ["e1"])
+    }
 }
 
 /// Deterministic monotonic clock for the claim-lifetime tests.
@@ -1709,6 +1766,23 @@ private final class FakeClock {
 }
 
 // MARK: - Test fakes
+
+/// In-memory stand-in for the toolkit's download records, keyed by book.
+private final class SpyAudiobookDownloadRecords: AudiobookDownloadRecordClearing {
+    private var sessionsByBook: [String: [String]] = [:]
+
+    func record(bookID: String, sessions: [String]) {
+        sessionsByBook[bookID, default: []].append(contentsOf: sessions)
+    }
+
+    func sessions(forBookID bookID: String) -> [String] {
+        sessionsByBook[bookID] ?? []
+    }
+
+    func removeDownloadRecords(forBookID bookID: String) {
+        sessionsByBook[bookID] = nil
+    }
+}
 
 #if LCP
 
