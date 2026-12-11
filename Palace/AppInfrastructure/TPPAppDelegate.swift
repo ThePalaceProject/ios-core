@@ -176,6 +176,10 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         TPPMigrationManager.migrate()
         AppContainer.production().networkQueue.addObserverForOfflineQueue()
         AppContainer.production().reachability.startMonitoring()
+        // After `validateKeychain`, which removes keychain items left by an
+        // earlier install.
+        PendingLibraryLogoutLedger.standard.startSending(
+            using: PendingLibraryLogoutLedger.sender(AppContainer.production().networkExecutor))
 
         logCredentialStateAtLaunch(isFreshInstall: isFreshInstall)
 

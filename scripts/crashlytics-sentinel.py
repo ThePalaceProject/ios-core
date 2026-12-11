@@ -74,8 +74,10 @@ def info(msg: str) -> None:
 
 
 def find_service_account() -> Optional[Path]:
+    # An unset FIREBASE_SERVICE_ACCOUNT becomes Path("."), which exists; only a
+    # file counts.
     for p in DEFAULT_SA_PATHS:
-        if p and p.exists():
+        if p.is_file():
             return p
     return None
 

@@ -1,6 +1,6 @@
 # Accessibility audit coverage
 
-**Status:** as built · **Updated:** 2026-12-04
+**Status:** as built · **Updated:** 2026-12-10
 
 This page lists which tool covers which accessibility check, and how the
 runtime audit and its baseline work.
@@ -22,6 +22,7 @@ runtime audit and its baseline work.
 | Contrast of the app's own named colors (default and Increase Contrast variants), the book detail header text color, the book detail description fade (only when the text overflows), the My Books loan line colors, and the checkmark shown on selected options with Differentiate Without Color | `PalaceTests/Accessibility/ContrastAndDifferentiateWithoutColorTests.swift` (unit tests on `WCAGContrast`, `BookDetailHeaderStyle`, `BookDetailView.descriptionOverflows`, `SelectionCue`; a render of `NormalBookCell.loanTermsRow`) | active |
 | Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | same gate; first screenful only |
 | VoiceOver reach, labels, double-tap activation and 44x44 pt touch targets, in process | `AccessibilityTraversalAudit` in `PalaceTests/Accessibility/Runtime/`: `CriticalScreensVoiceOverAuditTests` (catalog lane, book detail, EPUB reader chrome, audiobook full and mini player) and `ShelfAndLibraryListAccessibilityAuditTests` (sort and filter buttons, Add Library search field) | unit tests, fail on a violation |
+| Touch reaches a newly presented sheet. VoiceOver activates controls without hit testing, so a sheet that ignores touch can still pass the speech and traversal checks | `AccountListPresentationTouchTests` in `PalaceTests/Settings/AddLibrarySheetTests.swift` (Add Library sheet and the first-run library picker: a window hit test after the presentation ends) | active, unit tests |
 
 ## Runtime audit
 

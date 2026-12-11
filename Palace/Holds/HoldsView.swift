@@ -40,7 +40,6 @@ struct HoldsView: View {
                             Button(action: {
                                 withAnimation(UIAccessibility.isReduceMotionEnabled ? .none : .default) {
                                     model.showSearchSheet = false
-                                    model.searchQuery = ""
                                 }
                             }, label: {
                                 Text(Strings.Generic.cancel)
