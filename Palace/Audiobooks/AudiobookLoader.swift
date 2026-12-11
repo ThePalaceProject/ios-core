@@ -114,8 +114,10 @@ final class AudiobookLoader {
     /// the network. Read only when the token has expired.
     private let contentIsLocal: (String) -> Bool
 
-    /// Whether the device reports a network path.
-    private let isConnectedToNetwork: () -> Bool
+    /// Whether the device reports a network path. The default reports
+    /// connected, which keeps the refresh attempt; `AudiobookSessionManager`
+    /// passes the device's reachability.
+    let isConnectedToNetwork: () -> Bool
 
     init(
         adapters: [AudiobookVendorAdapter]? = nil,
@@ -130,8 +132,7 @@ final class AudiobookLoader {
         self.tokenReadyPolicy = tokenReadyPolicy
         self.contentIsLocal = contentIsLocal
             ?? { AudiobookSessionManager.audiobookContentIsLocal($0) }
-        self.isConnectedToNetwork = isConnectedToNetwork
-            ?? { AppContainer.production().reachability.isConnectedToNetwork() }
+        self.isConnectedToNetwork = isConnectedToNetwork ?? { true }
         self.adapters = adapters ?? Self.makeProductionAdapters()
         self.currentUserAccount = currentUserAccount
             ?? { AppContainer.production().accountsManager.currentUserAccount }
@@ -146,8 +147,9 @@ final class AudiobookLoader {
     /// Re-fulfill loader. Bypasses `LocalFileAdapter` so an already-
     /// downloaded book gets a fresh fulfillment (fresh signed URLs) instead of
     /// replaying the stale on-disk manifest.
-    convenience init(forceRefulfill: Bool) {
-        self.init(adapters: forceRefulfill ? Self.makeProductionAdapters(excludeLocalFile: true) : nil)
+    convenience init(forceRefulfill: Bool, isConnectedToNetwork: (() -> Bool)? = nil) {
+        self.init(adapters: forceRefulfill ? Self.makeProductionAdapters(excludeLocalFile: true) : nil,
+                  isConnectedToNetwork: isConnectedToNetwork)
     }
 
     // MARK: - Public API
