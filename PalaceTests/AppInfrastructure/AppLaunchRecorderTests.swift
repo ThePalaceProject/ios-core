@@ -94,7 +94,7 @@ final class AppLaunchRecorderTests: XCTestCase {
 
         recorder.recordLaunch(state: .background)
 
-        XCTAssertEqual(lines.count, 1)
+        XCTAssertEqual(lines, ["App launch: launched in foreground, previous launch none, previous session ended none"])
         XCTAssertEqual(store.values[AppLaunchRecorder.cleanExitKey] as? Bool, true)
         XCTAssertEqual(store.values[AppLaunchRecorder.lastLaunchDateKey] as? Date, now)
     }
@@ -106,6 +106,39 @@ final class AppLaunchRecorderTests: XCTestCase {
         makeRecorder(now: now.addingTimeInterval(60)).recordLaunch(state: .foreground)
 
         XCTAssertEqual(lines.last, "App launch: launched in foreground, previous launch 2026-12-11T10:00:00Z, previous session ended terminated normally")
+    }
+
+    func testBeginLaunch_StoresTheDateAndClearsTheFlagWithoutWriting() {
+        store.values[AppLaunchRecorder.lastLaunchDateKey] = previousLaunch
+        store.values[AppLaunchRecorder.cleanExitKey] = true
+
+        makeRecorder().beginLaunch()
+
+        XCTAssertEqual(lines, [])
+        XCTAssertEqual(store.values[AppLaunchRecorder.lastLaunchDateKey] as? Date, now)
+        XCTAssertNil(store.values[AppLaunchRecorder.cleanExitKey])
+    }
+
+    /// The line describes the previous session as it was at launch, even when
+    /// it is written after this session changed the store.
+    func testRecordLaunch_AfterBeginLaunch_UsesTheStateReadAtLaunch() {
+        store.values[AppLaunchRecorder.lastLaunchDateKey] = previousLaunch
+        let recorder = makeRecorder()
+        recorder.beginLaunch()
+        recorder.recordWillTerminate()
+
+        recorder.recordLaunch(state: .foreground)
+
+        XCTAssertEqual(lines, ["App launch: launched in foreground, previous launch 2026-12-11T08:00:00Z, previous session ended without willTerminate"])
+        XCTAssertEqual(store.values[AppLaunchRecorder.cleanExitKey] as? Bool, true)
+    }
+
+    /// Only `.background` counts as a background launch; a scene that is
+    /// coming forward is `.inactive`.
+    func testLaunchState_FromApplicationState() {
+        XCTAssertEqual(AppLaunchState(.background), .background)
+        XCTAssertEqual(AppLaunchState(.inactive), .foreground)
+        XCTAssertEqual(AppLaunchState(.active), .foreground)
     }
 
     func testRecordLaunch_CleanExitFlagWithoutADate_SaysTerminatedNormally() {

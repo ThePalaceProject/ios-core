@@ -92,9 +92,8 @@ final class AppExitDiagnostics: @unchecked Sendable {
             ]
             let nonZero = fields.filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }
             guard !nonZero.isEmpty else { continue }
-            let formatter = ISO8601DateFormatter()
-            write("App background exits \(formatter.string(from: payload.timeRangeStart)) to "
-                  + "\(formatter.string(from: payload.timeRangeEnd)): \(nonZero.joined(separator: ", "))")
+            write("App background exits \(payload.timeRangeStart.ISO8601Format()) to "
+                  + "\(payload.timeRangeEnd.ISO8601Format()): \(nonZero.joined(separator: ", "))")
         }
     }
 

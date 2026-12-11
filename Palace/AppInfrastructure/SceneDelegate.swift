@@ -50,6 +50,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ? nil
         : AppContainer.production().cleanExitMarker
 
+    /// Writes the launch line on the first foreground. Nil in the unit-test host.
+    lazy var appLaunchRecorder: AppLaunchRecorder? = Self.isRunningUnderXCTest
+        ? nil
+        : (UIApplication.shared.delegate as? TPPAppDelegate)?.appLaunchRecorder
+
     /// Work done each time the scene becomes active. Nil in the
     /// unit-test host, so a test launch does not fetch Remote Config.
     lazy var activationDuties: SceneActivationDuties? = Self.isRunningUnderXCTest
@@ -157,6 +162,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {
+        appLaunchRecorder?.recordLaunch(state: .foreground)
         activityPolicy.setScene(.inactive)
         foregroundShelfSync?.appWillEnterForeground()
         ratingSessionRecorder?()

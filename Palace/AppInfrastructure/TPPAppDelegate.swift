@@ -39,7 +39,7 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     private var managedLibraryCoordinator: ManagedLibraryLaunchCoordinator?
 
     /// The launch line and previous-exit lines in the device log.
-    private let appLaunchRecorder = AppLaunchRecorder(store: UserDefaults.standard)
+    let appLaunchRecorder = AppLaunchRecorder(store: UserDefaults.standard)
     private let appExitDiagnostics = AppExitDiagnostics()
 
     // MARK: - Application Lifecycle
@@ -84,14 +84,21 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
 
         let startupQueue = DispatchQueue.global(qos: .userInitiated)
 
-        // The state is read here, on the main thread, before a scene connects;
-        // the log write and the MetricKit registration run off the main thread.
-        let launchState: AppLaunchState = application.applicationState == .background ? .background : .foreground
+        // Off the main thread: the defaults read and write and the MetricKit
+        // registration.
         let launchRecorder = appLaunchRecorder
         let exitDiagnostics = appExitDiagnostics
         startupQueue.async {
-            launchRecorder.recordLaunch(state: launchState)
+            launchRecorder.beginLaunch()
             exitDiagnostics.startReceivingMetricKitPayloads()
+        }
+        // `applicationState` is `.background` here even for a foreground
+        // launch, because no scene has connected yet. SceneDelegate writes
+        // the launch line when a scene enters the foreground; this writes it
+        // for a launch that no scene brought forward.
+        Task { @MainActor in
+            try? await Task.sleep(for: AppLaunchRecorder.backgroundLaunchCheckDelay)
+            launchRecorder.recordLaunch(state: AppLaunchState(application.applicationState))
         }
 
         // Build identifier marker — logged on every app launch so a sysdiagnose

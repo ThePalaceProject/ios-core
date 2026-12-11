@@ -9,6 +9,7 @@
 
 import Foundation
 import PalaceLogging
+import UIKit
 
 /// The `UserDefaults` calls the launch recorder makes, so tests use a dictionary.
 protocol AppLaunchStateStore: AnyObject {
@@ -22,6 +23,10 @@ extension UserDefaults: AppLaunchStateStore {}
 enum AppLaunchState: String {
     case foreground
     case background
+
+    init(_ applicationState: UIApplication.State) {
+        self = applicationState == .background ? .background : .foreground
+    }
 }
 
 /// iOS calls `applicationWillTerminate` only when it ends a running app (for
@@ -38,7 +43,17 @@ final class AppLaunchRecorder: @unchecked Sendable {
     private let now: () -> Date
     private let write: (String) -> Void
     private let lock = NSLock()
-    private var hasRecordedLaunch = false
+    private var previousSession: PreviousSession?
+    private var hasWrittenLine = false
+
+    private struct PreviousSession {
+        let launch: Date?
+        let calledWillTerminate: Bool
+    }
+
+    /// How long after launch the app delegate reads the state for a launch
+    /// that no scene brought to the foreground.
+    static let backgroundLaunchCheckDelay: Duration = .seconds(5)
 
     init(store: AppLaunchStateStore,
          now: @escaping () -> Date = Date.init,
@@ -48,30 +63,45 @@ final class AppLaunchRecorder: @unchecked Sendable {
         self.write = write
     }
 
-    /// Writes the launch line once per process, then stores this launch's date
-    /// and clears the clean-exit flag for the next launch to read.
+    /// Reads the previous session's state, then stores this launch's date and
+    /// clears the clean-exit flag. Runs once per process; later calls do nothing.
+    func beginLaunch() {
+        _ = readPreviousSession()
+    }
+
+    /// Writes the launch line once per process, with the state read by
+    /// `beginLaunch` (which it runs first if it has not run).
     func recordLaunch(state: AppLaunchState) {
-        let isFirstCall = lock.withLock {
-            defer { hasRecordedLaunch = true }
-            return !hasRecordedLaunch
+        let previous = readPreviousSession()
+        let isFirstLine = lock.withLock {
+            defer { hasWrittenLine = true }
+            return !hasWrittenLine
         }
-        guard isFirstCall else { return }
+        guard isFirstLine else { return }
 
-        let previousLaunch = store.object(forKey: Self.lastLaunchDateKey) as? Date
-        let previousCalledWillTerminate = store.object(forKey: Self.cleanExitKey) as? Bool == true
-        store.removeObject(forKey: Self.cleanExitKey)
-        store.set(now(), forKey: Self.lastLaunchDateKey)
-
-        let previousSession: String
-        if previousCalledWillTerminate {
-            previousSession = "terminated normally"
-        } else if previousLaunch != nil {
-            previousSession = "without willTerminate"
+        let ending: String
+        if previous.calledWillTerminate {
+            ending = "terminated normally"
+        } else if previous.launch != nil {
+            ending = "without willTerminate"
         } else {
-            previousSession = "none"
+            ending = "none"
         }
-        let previousLaunchText = previousLaunch.map { ISO8601DateFormatter().string(from: $0) } ?? "none"
-        write("App launch: launched in \(state.rawValue), previous launch \(previousLaunchText), previous session ended \(previousSession)")
+        let previousLaunchText = previous.launch?.ISO8601Format() ?? "none"
+        write("App launch: launched in \(state.rawValue), previous launch \(previousLaunchText), previous session ended \(ending)")
+    }
+
+    private func readPreviousSession() -> PreviousSession {
+        lock.withLock {
+            if let previousSession { return previousSession }
+            let read = PreviousSession(
+                launch: store.object(forKey: Self.lastLaunchDateKey) as? Date,
+                calledWillTerminate: store.object(forKey: Self.cleanExitKey) as? Bool == true)
+            store.removeObject(forKey: Self.cleanExitKey)
+            store.set(now(), forKey: Self.lastLaunchDateKey)
+            previousSession = read
+            return read
+        }
     }
 
     func recordWillTerminate() {
