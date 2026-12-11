@@ -6,7 +6,6 @@
 //
 
 import PalaceLogging
-import PalacePreferences
 import UIKit
 
 /// Builds the QA state zip (docs/architecture/qa-state-export.md) off the main
@@ -14,9 +13,8 @@ import UIKit
 /// the Testing menu row itself does not change.
 @MainActor
 enum QAStateExportPresenter {
-    static func export(from presenter: UIViewController) {
-        // Read on the main actor, where the accounts manager lives.
-        let accounts = liveAccounts()
+    /// `accounts` is read by the caller on the main actor, where the accounts manager lives.
+    static func export(from presenter: UIViewController, accounts: [QAStateExportAccount]) {
         Task { [weak presenter] in
             let result = await Task.detached(priority: .userInitiated) { () -> Result<URL, any Error> in
                 Result {
@@ -50,17 +48,5 @@ enum QAStateExportPresenter {
                 presenter.present(alert, animated: true)
             }
         }
-    }
-
-    /// The current and added libraries, with a credential-presence check per
-    /// library. The added list is read from defaults directly: the
-    /// `settingsAccountIdsList` getter writes a default list when none is stored.
-    private static func liveAccounts() -> [QAStateExportAccount] {
-        let accountsManager = AppContainer.production().accountsManager
-        let added = UserDefaults.standard.array(forKey: TPPSettings.settingsLibraryAccountsKey) as? [String] ?? []
-        return QAStateExport.accounts(currentID: accountsManager.currentAccountId,
-                                      addedIDs: added,
-                                      name: { accountsManager.account($0)?.name },
-                                      hasCredentials: { TPPUserAccount.sharedAccount(libraryUUID: $0).hasCredentials() })
     }
 }
