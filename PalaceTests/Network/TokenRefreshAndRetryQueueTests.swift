@@ -1662,6 +1662,8 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
 
         let failure = await refreshOnce()
 
+        XCTAssertEqual(failure?.domain, TPPErrorLogger.clientDomain,
+                       "the wrapper keeps its domain for existing callers")
         XCTAssertEqual(failure?.code, TPPErrorCode.invalidCredentials.rawValue,
                        "the wrapper keeps its code for existing callers")
         let underlying = failure?.userInfo[NSUnderlyingErrorKey] as? NSError
@@ -1679,10 +1681,40 @@ final class TokenRefreshAndRetryQueueTests: XCTestCase {
 
         let held = await refreshOnce()
 
+        XCTAssertEqual(held?.domain, TPPErrorLogger.clientDomain)
         XCTAssertEqual(held?.code, TPPErrorCode.responseFail.rawValue, "the second refresh is held")
         let cause = held?.userInfo[NSUnderlyingErrorKey] as? NSError
         XCTAssertEqual(cause?.domain, TokenRequest.httpErrorDomain)
         XCTAssertEqual(cause?.code, 503)
+    }
+
+    /// A refresh held because the credentials were refused carries no cause:
+    /// only a pause after a failure has one, and the refusal keeps its code.
+    func testRefreshHeldAfterRefusal_CarriesNoCause() async throws {
+        executor.now = { Date(timeIntervalSince1970: 1_000_000) }
+        _ = stubTokenEndpoint(status: 401)
+        await refreshOnce()
+
+        let held = await refreshOnce()
+
+        XCTAssertEqual(held?.code, TPPErrorCode.invalidCredentials.rawValue)
+        XCTAssertNil(held?.userInfo[NSUnderlyingErrorKey])
+    }
+
+    /// The pause cause belongs to the pause: a success clears it with the pause.
+    func testCoordinator_PauseCause_IsKeptUntilASuccess() async {
+        let coordinator = TokenRefreshCoordinator()
+        let cause = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+
+        await coordinator.recordFailure(account: "lib", until: Date.distantFuture, cause: cause)
+        let kept = await coordinator.pauseCause(account: "lib")
+        let otherAccount = await coordinator.pauseCause(account: "other")
+        await coordinator.recordSuccess(account: "lib")
+        let afterSuccess = await coordinator.pauseCause(account: "lib")
+
+        XCTAssertEqual(kept?.code, NSURLErrorNotConnectedToInternet)
+        XCTAssertNil(otherAccount)
+        XCTAssertNil(afterSuccess)
     }
 
     /// Only a network error or a status the token request retries is waited out.
