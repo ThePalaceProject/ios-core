@@ -100,6 +100,12 @@ closes (`QAStateExportPresenter`).
 - A credential written in a log line with no key name and no recognizable
   shape (for example a 4-digit PIN after the word "PIN") stays in the
   exported log text. `QAStateExportTests` pins this.
+- A patron id inside JSON text in a log line, under a key that does not name
+  a credential (for example a patron object's `"identifier"`), is not
+  matched; no persisted line writes one today.
+- A UUID-shaped Adobe device id whose last group holds letters matches no
+  digit or UDID shape and is not removed from log text; no persisted line
+  writes one today.
 
 <!-- anchors
 type: QAStateExport QAStateExportSources QAStateExportPresenter QAStateLogFilter StoredZipArchive PersistentLogger TPPBookContentMetadataFilesHelper
