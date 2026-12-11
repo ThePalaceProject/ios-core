@@ -251,6 +251,19 @@ final class QAStateExportTests: XCTestCase {
         XCTAssertEqual(location["renderer"] as? String, "PalaceAudiobookToolkit")
     }
 
+    /// With per-book storage on, a position file is the main position store;
+    /// its location loses the annotation id like a registry record's.
+    func testArchive_PerBookPositionFile_DropsAnnotationId() throws {
+        let location: [String: Any] = ["locationString": audiobookPosition(annotation: "per-book-31"), "renderer": "PalaceAudiobookToolkit"]
+        try write(json(["identifier": "urn:book:4", "location": location, "sequence": 2]),
+                  to: registryFolder(nil).appendingPathComponent("books/ee55.json"))
+
+        let (archive, entries) = try makeArchive()
+
+        XCTAssertNotNil(entries["container/Library/Application Support/\(bundleID)/registry/books/ee55.json"])
+        XCTAssertNil(archive.data.range(of: Data("per-book-31".utf8)))
+    }
+
     /// Log lines leave the phone only after credential-shaped text is removed;
     /// the lines QA reads as evidence keep their exact text.
     func testArchive_LogText_RemovesCredentialShapesAndKeepsEvidenceLines() throws {
