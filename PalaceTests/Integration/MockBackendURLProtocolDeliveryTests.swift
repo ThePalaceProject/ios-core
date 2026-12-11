@@ -26,7 +26,9 @@ final class MockBackendURLProtocolDeliveryTests: XCTestCase {
                 MockRoute(pathPattern: "^https://delivery\\.mock-backend\\.test/delayed$",
                           fixtureName: "auth_document", delayMs: 50),
                 MockRoute(pathPattern: "^https://delivery\\.mock-backend\\.test/missing$",
-                          fixtureName: "no_such_fixture_for_delivery_tests")
+                          fixtureName: "no_such_fixture_for_delivery_tests"),
+                MockRoute(pathPattern: "^https://delivery\\.mock-backend\\.test/offline$",
+                          fixtureName: "auth_document", urlErrorCode: NSURLErrorNotConnectedToInternet)
             ]
         )
     }
@@ -84,6 +86,41 @@ final class MockBackendURLProtocolDeliveryTests: XCTestCase {
 
         XCTAssertEqual(run.events.map(\.name), ["fail", "startLoadingReturned"])
         XCTAssertTrue(run.events.allSatisfy { $0.thread === run.loadingThread })
+    }
+
+    // MARK: - Transport errors
+
+    /// A route with a URL error code fails the request with that error and no
+    /// response, even when it names a fixture that exists.
+    func testURLErrorRoute_FailsWithThatErrorAndNoResponse() throws {
+        let outcome = try fetchWhileBlockingMain(path: "offline")
+
+        let error = outcome.error as NSError?
+        XCTAssertEqual(error?.domain, NSURLErrorDomain)
+        XCTAssertEqual(error?.code, NSURLErrorNotConnectedToInternet)
+        XCTAssertNil(outcome.statusCode)
+    }
+
+    /// The URL error fails once on the startLoading thread, before any response.
+    func testURLErrorRoute_FailsOnStartLoadingThreadWithoutResponse() {
+        let run = startLoadingOnDedicatedThread(path: "offline")
+
+        XCTAssertEqual(run.events.map(\.name), ["fail", "startLoadingReturned"])
+    }
+
+    /// The "No Network (library)" scenario fails any request to the library
+    /// as offline, and its JSON copy decodes to the same route.
+    func testNoNetworkScenario_FailsAnyRequestAsOffline() throws {
+        let request = URLRequest(url: URL(string: "https://library.test/patrons/me/token/")!)
+        let route = try XCTUnwrap(MockScenario.noNetwork.routes.first { $0.matches(request) })
+        XCTAssertEqual(route.urlErrorCode, NSURLErrorNotConnectedToInternet)
+        XCTAssertTrue(MockScenario.embeddedScenarios.contains { $0.id == "no_network" })
+
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/API/Scenarios/no_network.json")
+        let decoded = try JSONDecoder().decode(MockScenario.self, from: Data(contentsOf: url))
+        XCTAssertEqual(decoded.routes.first?.urlErrorCode, NSURLErrorNotConnectedToInternet)
     }
 
     // MARK: - Helpers

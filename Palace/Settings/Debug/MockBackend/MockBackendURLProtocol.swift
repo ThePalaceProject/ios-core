@@ -218,6 +218,12 @@ final class MockBackendURLProtocol: URLProtocol, @unchecked Sendable {
             Self.config.raise(flag)
         }
 
+        if let code = route.urlErrorCode {
+            Log.info(#file, "MockBackend [\(requestNum)] Failing with URL error \(code)")
+            deliverError(NSError(domain: NSURLErrorDomain, code: code))
+            return
+        }
+
         // Load fixture data
         guard let fixtureData = loadFixture(route: route) else {
             deliverError(NSError(domain: "MockBackend", code: -2,
