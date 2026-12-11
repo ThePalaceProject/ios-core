@@ -21,6 +21,8 @@ enum SpokenText {
         static let libraries = "Libraries. Add, remove, or configure libraries Button"
         static let wifiOnlySwitchOff = "Download Only on Wi-Fi Switch button off Double tap to toggle setting."
         static let aboutApp = "About App Button"
+        static let skipForward30 = "Skip Forward , 30 seconds Button Pop up button Double tap to activate the picker"
+        static let skipBack30 = "Skip Back , 30 seconds Button Pop up button Double tap to activate the picker"
     }
 
     enum AddLibrary {

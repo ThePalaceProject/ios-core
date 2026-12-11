@@ -143,14 +143,12 @@ struct TPPSettingsView: View {
                 }
             }
             .accessibilityIdentifier("settings.skipForwardInterval")
-            .accessibilityLabel(DisplayStrings.skipForwardInterval)
             Picker(DisplayStrings.skipBackInterval, selection: $skipBackInterval) {
                 ForEach(AudiobookSkipIntervalSettings.options, id: \.self) { seconds in
                     Text(DisplayStrings.skipIntervalSeconds(seconds)).tag(seconds)
                 }
             }
             .accessibilityIdentifier("settings.skipBackInterval")
-            .accessibilityLabel(DisplayStrings.skipBackInterval)
             Text(DisplayStrings.skipIntervalDescription)
                 .font(.footnote)
                 .foregroundStyle(Color.palaceSecondaryLabel)
