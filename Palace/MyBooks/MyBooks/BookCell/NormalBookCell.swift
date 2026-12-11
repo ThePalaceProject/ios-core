@@ -163,6 +163,13 @@ struct NormalBookCell: View {
                 readButtonPulseActive = false
             }
         }
+        // Opens the hold sheet when the model asks for it outside this cell's
+        // own buttons (the row's VoiceOver Manage Hold action). Only opening is
+        // mirrored: the model also clears the flag after a return, and closing
+        // the sheet there would move the return's error alert to the cell.
+        .onChange(of: model.showHalfSheet) { _, isRequested in
+            if isRequested { showHalfSheet = true }
+        }
         .onDisappear { model.isLoading = false }
         .onReceive(downloadProgressPublisher) { progress in
             accessibleWithAnimation(.easeInOut(duration: 0.15)) {
@@ -282,7 +289,12 @@ struct NormalBookCell: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        BookButtonsView(provider: model, previewEnabled: previewEnabled, size: buttonSize) { type in
+        BookButtonsView(
+            provider: model,
+            previewEnabled: previewEnabled,
+            size: buttonSize,
+            hidesUnusableButtonsFromAccessibility: true
+        ) { type in
             // Exhaustive (no `default:`) — F-011 class-of-bug guard. Compiler
             // flags this site if BookButtonType gains a case, so a button
             // can't silently route to the callDelegate fallback.

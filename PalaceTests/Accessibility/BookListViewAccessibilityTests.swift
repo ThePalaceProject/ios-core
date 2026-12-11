@@ -1,12 +1,10 @@
 //
 //  BookListViewAccessibilityTests.swift
 //
-//  VoiceOver activation contract on the shared BookListView row
-//  (search, More…, MyBooks, Holds). An `.accessibilityElement(children:
-//  .ignore)` + `.accessibilityRemoveTraits(.isButton)` pair collapses each row
-//  into one element, so double-tap hit the inner Borrow/Read button and the inner
-//  buttons were hidden. Source-level sentinels, because SwiftUI accessibility
-//  trees are not materialized in unit tests.
+//  The book list cell keeps its layout, and `TPPBook.voiceOverLabel` keeps
+//  the "Title, by Author" form the row reads. What VoiceOver gets from the
+//  row itself (label, hint, button trait, actions) is checked on the hosted
+//  row in `BookListRowAccessibilityTests`.
 //
 
 import XCTest
@@ -15,65 +13,6 @@ import PalaceBookModel
 
 @MainActor
 final class BookListViewAccessibilityTests: XCTestCase {
-
-    // MARK: - Source-level sentinels (BookListView)
-
-    /// The row wrapper must NOT remove the .isButton trait — that breaks
-    /// VoiceOver activation of the row.
-    func testBookListView_doesNotRemoveButtonTrait() throws {
-        let source = try Self.source(for: "Palace/MyBooks/MyBooks/BookListView.swift")
-        XCTAssertFalse(
-            source.contains(".accessibilityRemoveTraits(.isButton)"),
-            "BookListView must not strip the .isButton trait — that breaks VoiceOver activation and routes the synthesized tap to the first inner action button (PP-4326)."
-        )
-    }
-
-    /// The row wrapper must NOT use .accessibilityElement(children: .ignore)
-    /// — that collapses the cell into a single VoiceOver element and hides
-    /// the inner action buttons from VoiceOver.
-    func testBookListView_doesNotIgnoreChildren() throws {
-        let source = try Self.source(for: "Palace/MyBooks/MyBooks/BookListView.swift")
-        XCTAssertFalse(
-            source.contains(".accessibilityElement(children: .ignore)"),
-            "BookListView must not use .accessibilityElement(children: .ignore) — that hides the inner BookButtonsView Buttons from VoiceOver. Just rely on SwiftUI's natural Button accessibility (PP-4326)."
-        )
-    }
-
-    /// The row must use the canonical voiceOverLabel from
-    /// TPPBook+Accessibility — VoiceOver announces the row as
-    /// "Title, by Author" rather than the raw concatenation of inner Text
-    /// labels.
-    func testBookListView_usesCanonicalVoiceOverLabel() throws {
-        let source = try Self.source(for: "Palace/MyBooks/MyBooks/BookListView.swift")
-        XCTAssertTrue(
-            source.contains("voiceOverLabel"),
-            "BookListView must apply TPPBook.voiceOverLabel as the row's .accessibilityLabel so VoiceOver announces the canonical 'Title, by Author' (PP-3968 + PP-4326)."
-        )
-    }
-
-    /// The row must announce what activation does via .accessibilityHint
-    /// — "Opens book details" — so VoiceOver users hear the activation
-    /// effect after the title is read.
-    func testBookListView_announcesOpenDetailsHint() throws {
-        let source = try Self.source(for: "Palace/MyBooks/MyBooks/BookListView.swift")
-        XCTAssertTrue(
-            source.contains("opensBookDetails") || source.contains("Opens book details"),
-            "BookListView must apply .accessibilityHint(opensBookDetails) so VoiceOver announces what activating the row does (PP-4326)."
-        )
-    }
-
-    /// The row wrapper IS a real SwiftUI Button — that's what gives the
-    /// row its accessibility-element status, default activation, and
-    /// .isButton trait, while letting the inner BookButtonsView Buttons
-    /// surface as separate accessibility elements via SwiftUI's natural
-    /// Button-inside-Button accessibility.
-    func testBookListView_rowWrapperIsSwiftUIButton() throws {
-        let source = try Self.source(for: "Palace/MyBooks/MyBooks/BookListView.swift")
-        XCTAssertTrue(
-            source.contains("Button(action: { onSelect(book) }"),
-            "BookListView must wrap the cell in a real SwiftUI Button(action: { onSelect(book) }) — that's the row-level accessibility element with double-tap → open detail. Inner BookButtonsView Buttons surface as separate accessibility elements automatically (PP-4326)."
-        )
-    }
 
     /// Product constraint: the cell's visual layout must be
     /// identical to 3.0.1. BookCell and NormalBookCell must therefore
