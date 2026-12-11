@@ -48,6 +48,21 @@ final class StoredZipArchiveTests: XCTestCase {
         }
     }
 
+    /// Header times are UTC whatever the device time zone, so two exports of
+    /// one moment carry the same bytes.
+    func testMake_HeaderTime_IsUTCInAnotherTimeZone() throws {
+        let original = NSTimeZone.default
+        NSTimeZone.default = TimeZone(identifier: "America/New_York") ?? original
+        defer { NSTimeZone.default = original }
+        let entries = [StoredZipArchive.Entry(name: "a", data: Data())]
+
+        let zip = try StoredZipArchive.make(entries: entries, modified: Date(timeIntervalSince1970: 1_765_465_200)) // 2025-12-11 15:00:00Z
+
+        let header = [UInt8](zip.prefix(14))
+        XCTAssertEqual(UInt16(header[10]) | UInt16(header[11]) << 8, 15 << 11, "15:00:00 as an MS-DOS time")
+        XCTAssertEqual(UInt16(header[12]) | UInt16(header[13]) << 8, (45 << 9) | (12 << 5) | 11, "2025-12-11 as an MS-DOS date")
+    }
+
     func testMake_NoEntries_IsAnEmptyArchive() throws {
         let zip = try StoredZipArchive.make(entries: [], modified: Date())
 

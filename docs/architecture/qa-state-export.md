@@ -26,7 +26,7 @@ copies only the files below, on the tester's tap, with identifiers removed.
 | `manifest.json` | format `palace-qa-export`, version 1, `created` (UTC), app bundle id, version and build, every other file with its SHA-256 and size, the exported preference keys |
 | `preferences.json` | allow-listed `UserDefaults` keys only |
 | `accounts.json` | one row per current and added library: `id` (`urn:uuid:`), `name` (one line, at most 100 code points, empty while the library's details are not loaded), `signed_in` |
-| `container/Documents/Logs/palace_error[.N].log` | the persisted log (`PersistentLogger`), passed through `LogRedaction` again |
+| `container/Documents/Logs/palace_error[.N].log` | the persisted log (`PersistentLogger`), passed through `LogRedaction` again and through `QAStateLogFilter` |
 | `container/Library/Application Support/<bundle id>[/<account id>]/registry/...` | `registry.json`, `registry.json.bak`, `books-state.json`, `books/*.json`, `books.migrating/*.json` |
 
 Paths under `container/` are the file's path in the data container. The first
@@ -48,8 +48,17 @@ these rules, so a change here needs the same change on the reader's side.
   `location` are kept. `fulfillmentId` and each bookmark's `device` (an Adobe
   or app device id) become `"redacted"` when present. Bookmarks keep their
   position fields and lose `annotationId`. Any other record key is dropped.
+- **Positions** (`QAStateExport.withoutPositionIdentifiers`): a position's
+  `locationString`, and a bookmark's `location`, is JSON text. An audiobook
+  position (`AudioBookmark`) holds the server annotation id there once it
+  syncs, so `annotationId` and `device` are removed from it at any depth.
 - **Per-book files**: `identifier`, `sequence` and `location` are kept; a
-  `record` is reduced as above.
+  `record` and a `location` are reduced as above.
+- **Logs** (`QAStateLogFilter`): authorization and cookie headers, bearer
+  tokens, JWTs, e-mail addresses, device identifiers (UDID forms), card and
+  barcode digit runs (12 to 19 digits, and grouped forms), and `key=value` or
+  `key: value` pairs whose key names a credential become `[redacted]`. A log
+  file is left out when the filter cannot be built.
 - **Preferences** (`QAStateExport.isAllowedPreferenceKey`): only
   `QAStateExport.allowedPreferenceKeys` (which names the three override keys
   that do not end in `LocalOverride`), keys of the form
@@ -74,19 +83,26 @@ places the app keeps identifiers and checks that none reaches the zip.
 
 ## Sign-out evidence
 
-When sign-out releases an Adobe activation, the app writes the error-level
-line `Adobe activation released at sign-out for library "<name>"`, so the log
-in the export proves the release per library. It names the library and no
+When sign-out releases an Adobe activation, the app writes the line
+`Adobe activation released at sign-out for library "<name>"` with `Log.record`
+(info level, kept in `palace_error.log`, not sent to crash reporting), so the
+log in the export proves the release per library. It names the library and no
 patron or Adobe identifier.
+
+## Sharing
+
+The zip is written with complete file protection into the app's temporary
+folder, replacing any earlier export, and is removed when the share sheet
+closes (`QAStateExportPresenter`).
 
 ## Not covered
 
-- Log lines are exported as written. A line that logs a barcode or a token
-  in plain text (outside a URL query) would reach the zip; `LogRedaction`
-  covers URL query values only.
+- A credential written in a log line with no key name and no recognizable
+  shape (for example a 4-digit PIN after the word "PIN") stays in the
+  exported log text. `QAStateExportTests` pins this.
 
 <!-- anchors
-type: QAStateExport QAStateExportSources QAStateExportPresenter StoredZipArchive PersistentLogger TPPBookContentMetadataFilesHelper
-member: QAStateExport.accounts QAStateExport.sanitizeRecord QAStateExport.isAllowedPreferenceKey QAStateExport.allowedPreferenceKeys QAStateExport.forbiddenPreferenceKeys
+type: QAStateExport QAStateExportSources QAStateExportPresenter QAStateLogFilter StoredZipArchive PersistentLogger TPPBookContentMetadataFilesHelper
+member: QAStateExport.accounts QAStateExport.sanitizeRecord QAStateExport.withoutPositionIdentifiers QAStateExport.isAllowedPreferenceKey QAStateExport.allowedPreferenceKeys QAStateExport.forbiddenPreferenceKeys
 test: QAStateExportTests StoredZipArchiveTests SignOutPendingAdobeReleaseTests
 -->

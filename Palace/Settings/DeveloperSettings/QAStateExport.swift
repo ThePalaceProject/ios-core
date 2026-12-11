@@ -196,22 +196,25 @@ enum QAStateExport {
             try? fileManager.removeItem(at: directory.appendingPathComponent(name))
         }
         let url = directory.appendingPathComponent(archive.fileName)
-        try archive.data.write(to: url, options: .atomic)
+        try archive.data.write(to: url, options: [.atomic, .completeFileProtection])
         return url
     }
 
     // MARK: - Logs
 
     /// The persisted log files, passed through the log redaction once more in
-    /// case a line was written before it covered that value.
+    /// case a line was written before it covered that value, then through
+    /// `QAStateLogFilter`. A file is left out when the filter is unavailable.
     private static func logFiles(in documents: URL) -> [StoredZipArchive.Entry] {
         let logs = documents.appendingPathComponent("Logs", isDirectory: true)
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: logs.path)) ?? [])
             .filter(isLogFileName)
             .sorted()
         return names.compactMap { name in
-            guard let data = try? Data(contentsOf: logs.appendingPathComponent(name)) else { return nil }
-            let text = LogRedaction.redact(String(decoding: data, as: UTF8.self))
+            guard let data = try? Data(contentsOf: logs.appendingPathComponent(name)),
+                  let text = QAStateLogFilter.filter(LogRedaction.redact(String(decoding: data, as: UTF8.self))) else {
+                return nil
+            }
             return .init(name: "container/Documents/Logs/\(name)", data: Data(text.utf8))
         }
     }
@@ -279,6 +282,9 @@ enum QAStateExport {
 
     private static func sanitizePerBookFile(_ file: [String: Any]) -> [String: Any] {
         var result = file.filter { perBookKeys.contains($0.key) }
+        if let location = file["location"] as? [String: Any] {
+            result["location"] = sanitizeLocation(location)
+        }
         if let record = file["record"] as? [String: Any] {
             result["record"] = sanitizeRecord(record)
         }
@@ -295,7 +301,7 @@ enum QAStateExport {
             result["metadata"] = metadata.filter { metadataKeys.contains($0.key) }
         }
         result["state"] = record["state"]
-        result["location"] = record["location"]
+        result["location"] = (record["location"] as? [String: Any]).map(sanitizeLocation)
         if let fulfillmentId = record["fulfillmentId"], !(fulfillmentId is NSNull) {
             result["fulfillmentId"] = redacted
         }
@@ -306,8 +312,48 @@ enum QAStateExport {
         return result
     }
 
+    /// Keys removed from inside a position's JSON string. An audiobook position
+    /// (`AudioBookmark`) carries the server annotation id there once it syncs.
+    private static let positionIdentifierKeys: Set<String> = ["annotationId", "device"]
+
+    /// A position dictionary (`TPPBookLocation`) with identifiers removed from
+    /// its JSON `locationString`.
+    private static func sanitizeLocation(_ location: [String: Any]) -> [String: Any] {
+        var result = location
+        if let string = location["locationString"] as? String {
+            result["locationString"] = withoutPositionIdentifiers(string)
+        }
+        return result
+    }
+
+    /// The JSON text without identifier keys at any depth. Text that is not a
+    /// JSON object or array is returned unchanged; a position string that is
+    /// not JSON holds no key to remove.
+    static func withoutPositionIdentifiers(_ json: String) -> String {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)),
+              let data = try? JSONSerialization.data(withJSONObject: removingPositionIdentifiers(object), options: [.sortedKeys]) else {
+            return json
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func removingPositionIdentifiers(_ value: Any) -> Any {
+        if let dictionary = value as? [String: Any] {
+            return dictionary.filter { !positionIdentifierKeys.contains($0.key) }.mapValues(removingPositionIdentifiers)
+        }
+        if let array = value as? [Any] {
+            return array.map(removingPositionIdentifiers)
+        }
+        return value
+    }
+
     private static func sanitizeBookmark(_ bookmark: [String: Any]) -> [String: Any] {
         var result = bookmark.filter { bookmarkKeys.contains($0.key) }
+        for key in ["location", "locationString"] {
+            if let string = result[key] as? String {
+                result[key] = withoutPositionIdentifiers(string)
+            }
+        }
         if let device = bookmark["device"] as? String {
             result["device"] = device.isEmpty ? "" : redacted
         }

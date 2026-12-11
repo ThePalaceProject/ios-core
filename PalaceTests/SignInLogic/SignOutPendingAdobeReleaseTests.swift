@@ -108,7 +108,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, [])
     }
 
-    /// A released activation writes one line to the app's log file that names
+    /// A released activation writes one info line to the app's log file that names
     /// the library, so a tester's exported log proves the release per library.
     /// The line carries no Adobe or patron identifier.
     func testSignOut_ReleaseSucceeds_LogsOneLineNamingTheLibrary() async {
@@ -124,7 +124,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         let lines = await spy.lines(startingWith: "Adobe activation released at sign-out")
         XCTAssertEqual(lines.map(\.message),
                        ["Adobe activation released at sign-out for library \"\(libraryAccountMock.tppAccount.name)\""])
-        XCTAssertEqual(lines.first?.level, .error, "error lines are the ones the app keeps in its log file")
+        XCTAssertEqual(lines.first?.level, .info, "a success is an info line, kept in the app's log file")
         for identifier in [adobeUserID, adobeDeviceID, "1234567890", library] {
             XCTAssertFalse(lines.contains { $0.message.contains(identifier) }, "\(identifier) is in the line")
         }

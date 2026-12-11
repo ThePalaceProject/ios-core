@@ -30,6 +30,10 @@ enum QAStateExportPresenter {
             switch result {
             case .success(let url):
                 let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                // The zip is only for this share; remove it once the sheet closes.
+                share.completionWithItemsHandler = { _, _, _, _ in
+                    try? FileManager.default.removeItem(at: url)
+                }
                 if let popover = share.popoverPresentationController {
                     popover.sourceView = presenter.view
                     popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY,

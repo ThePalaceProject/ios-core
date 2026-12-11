@@ -773,10 +773,10 @@ extension TPPSignInBusinessLogic {
                     // Also covers an answer that arrives after the timeout
                     // recorded the activation.
                     pendingReleases.apply(.released(userID: attempt.userID, deviceID: attempt.deviceID))
-                    // Error level so the line is kept in palace_error.log, which
-                    // the Testing menu's QA state export carries. It names the
-                    // library, so a tester's log proves the release per library.
-                    Log.error(#file, "Adobe activation released at sign-out for library \"\(libraryName)\"")
+                    // Kept in palace_error.log, which the Testing menu's QA state
+                    // export carries; it names the library, so a tester's log
+                    // proves the release per library.
+                    Log.record(#file, "Adobe activation released at sign-out for library \"\(libraryName)\"")
                 }
                 latch.fire(timedOut: false)
             }

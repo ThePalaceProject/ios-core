@@ -166,7 +166,7 @@ final class QAStateExportTests: XCTestCase {
             "canary-barcode-31", "canary-pin-31", "canary-auth-token-31", "canary-patron-id-31",
             "canary-adobe-user-31", "canary-adobe-device-31", "canary-fulfillment-31",
             "canary-annotation-31", "canary-loan-link-31", "canary-link-token-31", "canary-device-identifier-31",
-            "canary-feed-31", "canary-managed-31"
+            "canary-feed-31", "canary-managed-31", "canary-audio-annotation-31", "canary-reader-annotation-31"
         ]
         let account = TPPUserAccountMock.sharedAccount(libraryUUID: firstAccount) as! TPPUserAccountMock
         account.setAuthToken("canary-auth-token-31", barcode: "canary-barcode-31", pin: "canary-pin-31", expirationDate: nil)
@@ -180,6 +180,13 @@ final class QAStateExportTests: XCTestCase {
         planted["bookmarks"] = [["annotationId": "https://cm.example.org/annotations/canary-annotation-31",
                                  "href": "ch1", "location": "{}", "time": "t", "device": "canary-adobe-user-31"]]
         planted["patron"] = ["barcode": "canary-barcode-31", "pin": "canary-pin-31"]
+        planted["location"] = ["locationString": audiobookPosition(annotation: "canary-audio-annotation-31"), "renderer": "PalaceAudiobookToolkit"]
+        planted["genericBookmarks"] = [["locationString": audiobookPosition(annotation: "canary-audio-annotation-31"),
+                                        "renderer": "PalaceAudiobookToolkit"]]
+        planted["bookmarks"] = [["href": "ch1", "time": "t", "device": "canary-adobe-user-31",
+                                 "annotationId": "https://cm.example.org/annotations/canary-annotation-31",
+                                 "location": json(["annotationId": "https://cm.example.org/annotations/canary-reader-annotation-31",
+                                                   "href": "ch1"])]]
         let registry = json(["records": [planted]])
         try write(registry, to: registryFolder(nil).appendingPathComponent("registry.json"))
         try write(registry, to: registryFolder(secondAccount).appendingPathComponent("registry.json.bak"))
@@ -213,9 +220,71 @@ final class QAStateExportTests: XCTestCase {
         for canary in canaries {
             XCTAssertNil(archive.data.range(of: Data(canary.utf8)), "\(canary) reached the zip")
         }
-        // Saved for the toolkit's parser check (docs/architecture/qa-state-export.md).
-        let fixtureFolder = FileManager.default.temporaryDirectory.appendingPathComponent("qa-state-export-fixture", isDirectory: true)
-        _ = try? QAStateExport.writeArchive(archive, to: fixtureFolder)
+        // Set QA_STATE_EXPORT_FIXTURE_DIR to keep this zip for a run of the QA toolkit's parser.
+        if let folder = ProcessInfo.processInfo.environment["QA_STATE_EXPORT_FIXTURE_DIR"] {
+            _ = try? QAStateExport.writeArchive(archive, to: URL(fileURLWithPath: folder, isDirectory: true))
+        }
+    }
+
+    /// An audiobook position as the app stores it (`AudioBookmark`): a JSON
+    /// string that carries the server annotation id once the bookmark syncs.
+    private func audiobookPosition(annotation: String) -> String {
+        json(["@type": "LocatorAudioBookTime2", "@version": 2, "annotationId": "https://cm.example.org/annotations/\(annotation)",
+              "readingOrderItem": "urn:track:1", "readingOrderItemOffsetMilliseconds": 61000, "chapter": 1,
+              "title": "Chapter 1", "timeStamp": "2026-12-11T10:00:00Z"])
+    }
+
+    /// A position keeps every field a QA row compares; only the annotation id goes.
+    func testArchive_AudiobookPosition_DropsAnnotationIdAndKeepsTheRest() throws {
+        var book = record(id: "urn:book:3")
+        book["location"] = ["locationString": audiobookPosition(annotation: "a-31"), "renderer": "PalaceAudiobookToolkit"]
+        try write(json(["records": [book]]), to: registryFolder(nil).appendingPathComponent("registry.json"))
+
+        let (_, entries) = try makeArchive()
+
+        let registry = try object(entries["container/Library/Application Support/\(bundleID)/registry/registry.json"])
+        let location = try XCTUnwrap(((registry["records"] as? [[String: Any]])?.first?["location"]) as? [String: Any])
+        let position = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try XCTUnwrap(location["locationString"] as? String).utf8)) as? [String: Any])
+        XCTAssertNil(position["annotationId"])
+        XCTAssertEqual(position["readingOrderItemOffsetMilliseconds"] as? Int, 61000)
+        XCTAssertEqual(position["readingOrderItem"] as? String, "urn:track:1")
+        XCTAssertEqual(location["renderer"] as? String, "PalaceAudiobookToolkit")
+    }
+
+    /// Log lines leave the phone only after credential-shaped text is removed;
+    /// the lines QA reads as evidence keep their exact text.
+    func testArchive_LogText_RemovesCredentialShapesAndKeepsEvidenceLines() throws {
+        let evidence = [
+            "[2026-12-11T18:20:55Z] [INFO] Palace/TPPSignInBusinessLogic+SignOut.swift: Adobe activation released at sign-out for library \"A1QA Test Library\"",
+            "[2026-12-11T18:21:00Z] [ERROR] Palace/TokenRequest.swift: Token request status: 401"
+        ]
+        let secrets = [
+            "Barcode scanned 23333099990031 ok": "23333099990031",
+            "Card 4111 1111 1111 1111 entered": "4111 1111 1111 1111",
+            "Request Authorization: Bearer canarybearer31token": "canarybearer31token",
+            "Cookie: session=canarycookie31; path=/": "canarycookie31",
+            "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIzMSJ9.c2lnMzE": "eyJhbGciOiJIUzI1NiJ9",
+            "contact canary31@example.org": "canary31@example.org",
+            "device 00008030-001a2b3c4d5e6f31 attached": "00008030-001a2b3c4d5e6f31",
+            "legacy udid 0123456789abcdef0123456789abcdef01234567": "0123456789abcdef0123456789abcdef01234567",
+            "sign-in with pin=4321 and password: hunter31": "hunter31",
+            "ecid: 0x1A2B3C4D5E6F31": "0x1A2B3C4D5E6F31"
+        ]
+        let text = (evidence + secrets.keys.sorted()).joined(separator: "\n") + "\nbare PIN 4321 typed\n"
+        try write(text, to: documents.appendingPathComponent("Logs/palace_error.log"))
+
+        let (archive, entries) = try makeArchive()
+
+        let exported = String(decoding: try XCTUnwrap(entries["container/Documents/Logs/palace_error.log"]), as: UTF8.self)
+        for (line, secret) in secrets {
+            XCTAssertNil(archive.data.range(of: Data(secret.utf8)), "\(secret) reached the zip from: \(line)")
+        }
+        XCTAssertFalse(exported.contains("pin=4321"))
+        for line in evidence {
+            XCTAssertTrue(exported.contains(line), "evidence line changed: \(line)")
+        }
+        // Known: PP-5852 a PIN written with no key name ("PIN 4321") has no shape to match, so it stays in the exported log text.
+        XCTAssertTrue(exported.contains("bare PIN 4321 typed"))
     }
 
     func testArchive_RegistryRecord_RedactsIdentifiersAndKeepsStateAndPosition() throws {
