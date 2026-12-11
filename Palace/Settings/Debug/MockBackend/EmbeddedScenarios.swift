@@ -19,7 +19,19 @@ extension MockScenario {
         serverDown,
         slowNetwork,
         holdsReserved,
+        noNetwork,
     ]
+
+    /// Every request to the current library fails as if the device were
+    /// offline, while the device still reports a connection.
+    static let noNetwork = MockScenario(
+        id: "no_network",
+        displayName: "No Network (library)",
+        description: "Every request to the current library fails with 'not connected to the internet' (-1009). Other hosts and files on the device are unaffected.",
+        routes: [
+            MockRoute(pathPattern: ".*", fixtureName: "none", urlErrorCode: NSURLErrorNotConnectedToInternet),
+        ]
+    )
 
     static let happyPath = MockScenario(
         id: "happy_path",

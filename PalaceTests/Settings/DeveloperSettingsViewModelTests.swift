@@ -301,3 +301,39 @@ final class DeveloperSettingsViewModelOverrideTests: XCTestCase {
                        "Toggling OFF must win over a remote-config true, not merely fall through to it")
     }
 }
+
+#if DEBUG
+@MainActor
+final class DeveloperSettingsExpireSessionTokenTests: XCTestCase {
+
+    /// The debug action lapses the token and keeps everything else, so the
+    /// account looks like a patron whose token ran out while signed in.
+    func testExpireSessionToken_KeepsTokenCardAndSignedInState() {
+        let account = TPPUserAccountMock()
+        let now = Date()
+        account.setAuthToken("live-token", barcode: "card", pin: "pin",
+                             expirationDate: now.addingTimeInterval(3600))
+        XCTAssertFalse(account.authTokenHasExpired)
+
+        let expired = DeveloperSettingsViewModel.expireSessionToken(of: account, now: now)
+
+        XCTAssertTrue(expired)
+        XCTAssertTrue(account.authTokenHasExpired)
+        XCTAssertEqual(account.authToken, "live-token")
+        XCTAssertEqual(account.barcode, "card")
+        XCTAssertEqual(account.PIN, "pin")
+        XCTAssertEqual(account.authState, .loggedIn)
+    }
+
+    /// An account with no token has nothing to expire and is left as it was.
+    func testExpireSessionToken_WithoutToken_ChangesNothing() {
+        let account = TPPUserAccountMock()
+
+        let expired = DeveloperSettingsViewModel.expireSessionToken(of: account)
+
+        XCTAssertFalse(expired)
+        XCTAssertNil(account.authToken)
+        XCTAssertFalse(account.authTokenHasExpired)
+    }
+}
+#endif

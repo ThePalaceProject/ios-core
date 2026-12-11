@@ -412,7 +412,7 @@ public final class AudiobookSessionManager: ObservableObject {
         awaitContentLocal: ContentLandingWait? = nil,
         lcpLicenceNeedsCheck: (@MainActor (TPPBook) -> Bool)? = nil,
         openMonitor: AudiobookOpenMonitor? = nil,
-        makeLoader: @escaping @MainActor (Bool) -> AudiobookLoader = { AudiobookLoader(forceRefulfill: $0) }
+        makeLoader: (@MainActor (Bool) -> AudiobookLoader)? = nil
     ) {
         self.init(
             bookRegistry: appContainer.bookRegistry,
@@ -439,7 +439,7 @@ public final class AudiobookSessionManager: ObservableObject {
                 AudiobookSessionManager.lcpLicenceNeedsCheck(book, contentURL: downloadCenter.fileUrl(for: book.identifier))
             },
             openMonitor: openMonitor ?? AudiobookOpenMonitor(),
-            makeLoader: makeLoader
+            makeLoader: makeLoader ?? AudiobookLoader.productionFactory(reachabilityProvider: reachabilityProvider)
         )
     }
 
