@@ -190,6 +190,16 @@ class AudiobookDataManager: @unchecked Sendable {
         }
     }
 
+    /// Waits for the writes already queued on `syncQueue`. A barrier work item
+    /// rather than a semaphore, so the waiting thread's priority is donated to
+    /// the queue. Never call it from `syncQueue`.
+    @discardableResult
+    func flushPendingWrites(timeout: TimeInterval) -> Bool {
+        let drained = DispatchWorkItem(flags: .barrier) {}
+        syncQueue.async(execute: drained)
+        return drained.wait(timeout: .now() + timeout) == .success
+    }
+
     private func reachabilityStatusChanged(_ notification: Notification) {
         if let isConnected = notification.object as? Bool, isConnected {
             syncValues()
