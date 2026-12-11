@@ -6,6 +6,7 @@
 //  which say why iOS ended the app when no crash report exists.
 //
 
+import MetricKit
 import XCTest
 @testable import Palace
 
@@ -111,6 +112,19 @@ final class AppExitDiagnosticsTests: XCTestCase {
             "App background exits 2026-12-11T00:00:00Z to 2026-12-12T00:00:00Z: memory pressure 1",
             "App background exits 2026-12-11T00:00:00Z to 2026-12-12T00:00:00Z: background task assertion timeout 4"
         ])
+    }
+
+    // MARK: - Registration
+
+    /// A second registration would deliver every payload twice.
+    func testStartReceiving_CalledTwice_AddsOneSubscriber() {
+        let added = Lines()
+        let diagnostics = AppExitDiagnostics(write: { _ in }, addSubscriber: { added.append(String(describing: type(of: $0))) })
+
+        diagnostics.startReceivingMetricKitPayloads()
+        diagnostics.startReceivingMetricKitPayloads()
+
+        XCTAssertEqual(added.all.count, 1)
     }
 
     // MARK: - Diagnostics

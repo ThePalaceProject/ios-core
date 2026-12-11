@@ -53,15 +53,18 @@ protocol AppDiagnosticsProviding {
 final class AppExitDiagnostics: @unchecked Sendable {
 
     private let write: @Sendable (String) -> Void
+    private let addSubscriber: @Sendable (any MXMetricManagerSubscriber) -> Void
     private let lock = NSLock()
     private var subscriber: MetricKitSubscriber?
 
-    init(write: @escaping @Sendable (String) -> Void = { Log.error("AppExitDiagnostics", $0) }) {
+    init(write: @escaping @Sendable (String) -> Void = { Log.error("AppExitDiagnostics", $0) },
+         addSubscriber: @escaping @Sendable (any MXMetricManagerSubscriber) -> Void = { MXMetricManager.shared.add($0) }) {
         self.write = write
+        self.addSubscriber = addSubscriber
     }
 
-    /// Adds a MetricKit subscriber that forwards payloads to this recorder.
-    /// MetricKit delivers pending payloads soon after, on a background queue.
+    /// Adds one MetricKit subscriber, however often it is called, that forwards
+    /// payloads to this recorder. MetricKit delivers them on a background queue.
     func startReceivingMetricKitPayloads() {
         let added: MetricKitSubscriber? = lock.withLock {
             guard subscriber == nil else { return nil }
@@ -70,7 +73,7 @@ final class AppExitDiagnostics: @unchecked Sendable {
             return new
         }
         if let added {
-            MXMetricManager.shared.add(added)
+            addSubscriber(added)
         }
     }
 
