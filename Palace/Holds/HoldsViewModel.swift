@@ -41,7 +41,16 @@ final class HoldsViewModel: ObservableObject {
     @Published var syncError: SyncError? = nil
     @Published var showLibraryAccountView: Bool = false
     @Published var selectNewLibrary: Bool = false
-    @Published var showSearchSheet: Bool = false
+    /// Hiding the search bar also ends the search, so the holds list is never
+    /// filtered by text the patron cannot see. Sent to the store directly:
+    /// the field's `onChange` goes away with the bar.
+    @Published var showSearchSheet: Bool = false {
+        didSet {
+            guard oldValue, !showSearchSheet else { return }
+            searchQuery = ""
+            store.send(.searchQueryChanged(""))
+        }
+    }
     @Published var searchQuery: String = ""
     @Published var visibleBooks: [TPPBook] = []
     var isVisible: Bool = false
