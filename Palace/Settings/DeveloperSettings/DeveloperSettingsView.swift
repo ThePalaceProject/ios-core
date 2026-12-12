@@ -42,6 +42,7 @@ struct DeveloperSettingsView: View {
                 errorSimulationSection
                 #if DEBUG
                 mockBackendSection
+                sessionTokenTestingSection
                 resetAccountTestingSection
                 #endif
             }
@@ -122,7 +123,7 @@ struct DeveloperSettingsView: View {
 
     // MARK: - Developer Tools (engineering)
 
-    /// Engineering-tier Developer Tools ("Email Audiobook Logs"); the patron-facing
+    /// Engineering-tier Developer Tools ("Email Audiobook Logs", "Export QA State"); the patron-facing
     /// "Send Error Logs" is on the Advanced screen.
     @ViewBuilder private var developerToolsSection: some View {
         Section(header: Text("Developer Tools")) {
@@ -131,6 +132,13 @@ struct DeveloperSettingsView: View {
             DevDisclosureValueRow(title: "Email Audiobook Logs", value: "") {
                 present { viewModel.emailAudiobookLogs(from: $0) }
             }
+            DevSubtitleDisclosureRow(
+                title: "Export QA State",
+                subtitle: "Log, book registry and test settings as a zip for QA. No sign-in details or patron identifiers."
+            ) {
+                present { viewModel.exportQAState(from: $0) }
+            }
+            .accessibilityHint("Opens the share sheet with the zip file.")
         }
     }
 
@@ -246,6 +254,18 @@ struct DeveloperSettingsView: View {
     // MARK: - Reset Account Testing (DEBUG)
 
     #if DEBUG
+    // MARK: - Session Token Testing (DEBUG)
+
+    @ViewBuilder private var sessionTokenTestingSection: some View {
+        Section(header: Text("Session Token Testing")) {
+            DevSubtitleDisclosureRow(
+                title: "Expire Session Token",
+                subtitle: "Dates the current library's token an hour in the past. Keeps the token, card and signed-in state, as when a patron's token lapses."
+            ) {
+                present { viewModel.expireSessionToken(from: $0) }
+            }
+        }
+    }
     @ViewBuilder private var resetAccountTestingSection: some View {
         Section(header: Text("Reset Account Testing (PP-4282)")) {
             DevSubtitleDisclosureRow(

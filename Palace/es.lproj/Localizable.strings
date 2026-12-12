@@ -34,9 +34,11 @@
 
 "%@ theme" = "Tema %@";
 
+/* A concise string that expresses progress through the whole book, where %@ is the percentage */
+"%@ through book" = "%@ del libro";
+
 /* A concise string that expreses the percent progress, where %@ is the percentage */
 "%@ through chapter" = "%@ del capítulo";
-"%@ through book" = "%@ del libro";
 
 /* localized time until playback pauses, for voice over */
 "%@ until playback pauses" = "%@ hasta que la reproducción se detenga";
@@ -133,6 +135,9 @@
 
 "Alignment" = "Alineación";
 
+/* Catalog format selector: every format */
+"All" = "Todos";
+
 "Also available as an audiobook." = "También disponible como audiolibro.";
 
 /* Generic error message while handling sign-in redirection during authentication */
@@ -192,6 +197,9 @@
 
 /* Title when a cold-load playback failure dismisses the player */
 "Audiobook Unavailable" = "Audiolibro no disponible";
+
+/* Catalog format selector: audiobooks only */
+"Audiobooks" = "Audiolibros";
 
 "Authenticate to reveal your PIN." = "Autentícate para revelar tu PIN.";
 
@@ -394,6 +402,7 @@
 /* Title above the Catalog hero row that resumes the most-recent in-progress ebook. */
 "Continue Reading" = "Seguir leyendo";
 
+/* Button that copies the support address and report details when no Mail account is set up. */
 "Copy details" = "Copiar los detalles";
 
 "Copy the ticket details to email support yourself" = "Copiar los detalles de la solicitud para enviar por su cuenta un correo al servicio de asistencia";
@@ -498,14 +507,19 @@
 "Downloads are restricted to Wi-Fi in Settings. Connect to a Wi-Fi network or change your download settings to continue." = "Las descargas están restringidas a Wi-Fi en los Ajustes. Conéctese a una red Wi-Fi o cambie sus ajustes de descarga para continuar.";
 
 "Due" = "Vence el";
-"Due today" = "Vence hoy";
 
 "Due %@" = "Vence el %@";
+
+/* Loan countdown on the day the loan is due */
+"Due today" = "Vence hoy";
 
 "Duration" = "Duración";
 
 /* VoiceOver: Indicates the book is an ebook (used by polish-phase Continue row). */
 "Ebook" = "Libro electrónico";
+
+/* Catalog format selector: ebooks only */
+"Ebooks" = "Libros electrónicos";
 
 "Edit your ticket description" = "Editar la descripción de su solicitud";
 
@@ -942,9 +956,6 @@
 
 "Please check your username and password and try again." = "Compruebe su nombre de usuario y su contraseña e inténtelo de nuevo.";
 
-/* Alert message */
-"Please contact %@ to report an issue." = "Contacta con %@ para informar de un problema.";
-
 /* Caption for asking user to enter their birth year */
 "Please enter your birth year" = "Introduce tu año de nacimiento";
 
@@ -1199,7 +1210,7 @@
 
 "Sign up for a library card" = "Solicitar una tarjeta de la biblioteca";
 
-"Signing In" = "Iniciando sesión";
+"Signing In" = "Iniciando sesión...";
 
 "Signing out" = "Cerrando sesión";
 
@@ -1418,6 +1429,9 @@
 /* Sign in prompt */
 "To download books, please sign in to %@." = "Para descargar libros, inicie sesión en %@.";
 
+/* Alert message when no Mail account is set up. %@ is the support email address. 'Copy details' is the name of the button in the same alert. */
+"To report an issue, send an email to %@. Tap Copy details to copy the address and the report details, then paste them into any email app." = "Para informar de un problema, envíe un correo electrónico a %@. Toque Copiar los detalles para copiar la dirección y los detalles del informe y, después, péguelos en cualquier aplicación de correo.";
+
 /* Instructional text under Sync Bookmarks in Settings */
 "Toggle on sync bookmarks to save your reading position and bookmarks across all of your devices. This must be done on all devices where you are accessing Palace to synchronize reading position." = "Active la sincronización de marcadores para guardar su posición de lectura y sus marcadores en todos sus dispositivos. Este ajuste debe activarse en todos los dispositivos en los que utilice Palace para que la posición de lectura se sincronice.";
 
@@ -1505,7 +1519,7 @@
 "We're sorry to hear that. Would you like to share feedback?" = "Lamentamos saberlo. ¿Desea enviarnos sus comentarios?";
 
 /* Message describing the fact that new patron sign up is not supported by the current selected library */
-"We're sorry. Currently we do not support signups for new patrons via the app." = "Sentimos decirte que, en estos momentos, no admitimos el registro de nuevos mecenas a través de la aplicación.";
+"We're sorry. Currently we do not support signups for new patrons via the app." = "Sentimos decirte que, en estos momentos, no admitimos el registro de nuevos usuarios a través de la aplicación.";
 
 /* Message for error loading the web-based card creator */
 "We're sorry. Our sign up system is currently down. Please try again later." = "Sentimos decirte que nuestro sistema de registro sufre problemas en este momento. Vuelve a intentarlo en otro momento.";
@@ -1616,10 +1630,3 @@
 
 /* Abbreviations for seconds */
 "sec" = "seg";
-
-/* Catalog format selector */
-"All" = "Todos";
-/* Catalog format selector */
-"Ebooks" = "Libros electrónicos";
-/* Catalog format selector */
-"Audiobooks" = "Audiolibros";

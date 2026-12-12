@@ -212,4 +212,66 @@ final class ProblemReportEmailTests: XCTestCase {
             "A whitespace-only name is not a name"
         )
     }
+
+    // MARK: - No Mail account
+
+    private final class PresentingSpy: UIViewController {
+        private(set) var presented: [UIViewController] = []
+        override func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
+            presented.append(viewControllerToPresent)
+        }
+    }
+
+    private func composerWithoutMail(copied: @escaping (String) -> Void = { _ in }) -> ProblemReportEmail {
+        ProblemReportEmail(canSendMail: { false }, copyToPasteboard: copied)
+    }
+
+    /// With no Mail account the patron gets the full support address and a
+    /// Copy details button, not a dead end with only OK.
+    func testBeginComposing_WhenNoMailAccount_PresentsAlertWithAddressAndCopyDetails() {
+        let spy = PresentingSpy()
+
+        composerWithoutMail().beginComposing(to: "help@library.example", presentingViewController: spy, body: "\n\n---\nOS: 26")
+
+        guard let alert = spy.presented.first as? UIAlertController else {
+            return XCTFail("expected an alert, got \(spy.presented)")
+        }
+        XCTAssertEqual(spy.presented.count, 1)
+        XCTAssertEqual(alert.preferredStyle, .alert)
+        XCTAssertEqual(alert.title, Strings.ProblemReportEmail.noAccountSetupTitle)
+        XCTAssertEqual(alert.message, String(format: Strings.ProblemReportEmail.noAccountSetupMessage, "help@library.example"))
+        XCTAssertTrue(alert.message?.contains("help@library.example") ?? false)
+        XCTAssertEqual(alert.actions.map(\.title), [Strings.ProblemReportEmail.copyDetails, Strings.Generic.ok])
+        XCTAssertEqual(alert.actions.map(\.style), [.default, .cancel])
+    }
+
+    /// Copy details puts exactly what the email would carry on the pasteboard:
+    /// recipient, subject and the report body, with the hashed patron reference
+    /// and never the raw barcode.
+    func testNoMailFallback_CopyDetails_CopiesAddressSubjectAndReportBody() {
+        var copied: [String] = []
+        let composer = composerWithoutMail { copied.append($0) }
+        let body = composer.generateBody(book: nil, context: context(patron: "23333098765432", libraryName: "Park Ridge Public Library"))
+
+        let fallback = composer.noMailFallback(to: "help@library.example", body: body)
+        fallback.actions.first { $0.title == Strings.ProblemReportEmail.copyDetails }?.run()
+
+        XCTAssertEqual(copied.count, 1)
+        let text = copied.first ?? ""
+        XCTAssertTrue(text.hasPrefix("To: help@library.example\nSubject: Problem Report\n\n---\n"), text)
+        XCTAssertTrue(text.contains("Library: Park Ridge Public Library"))
+        XCTAssertTrue(text.contains("Patron reference: \(ContextRedactor().hashIdentifier("23333098765432"))"))
+        XCTAssertFalse(text.contains("23333098765432"), "the raw barcode must not reach the pasteboard")
+        XCTAssertTrue(text.hasSuffix(body.trimmingCharacters(in: .newlines) + "\n"))
+    }
+
+    /// OK only closes the alert; it must not overwrite the pasteboard.
+    func testNoMailFallback_OK_LeavesPasteboardUntouched() {
+        var copied: [String] = []
+        let fallback = composerWithoutMail { copied.append($0) }.noMailFallback(to: "help@library.example", body: "x")
+
+        fallback.actions.first { $0.title == Strings.Generic.ok }?.run()
+
+        XCTAssertEqual(copied, [])
+    }
 }

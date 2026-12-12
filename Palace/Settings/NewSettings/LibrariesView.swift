@@ -12,6 +12,7 @@
 import SwiftUI
 import PalaceUIKit
 import PalaceUtilities
+import PalaceFeatureFlags
 
 // MARK: - LibrariesView
 
@@ -74,26 +75,24 @@ struct LibrariesView: View {
             viewModel.refresh()
         }
         .sheet(isPresented: $viewModel.showAddLibrarySheet) {
-            UIViewControllerWrapper(
-                TPPAccountList(
-                    addedAccountUUIDs: viewModel.addedLibraryUUIDs(),
-                    accountsManager: appContainer.accountsManager,
-                    featureFlags: appContainer.featureFlags
-                ) { account in
-                    DispatchQueue.main.async {
-                        // Adding a library goes through the same switch chain
-                        // as the selection control: dismiss the picker, show
-                        // the loading overlay while the auth doc loads, then
-                        // jump to the Catalog tab so the patron lands in the
-                        // new library instead of being parked here.
-                        viewModel.showAddLibrarySheet = false
-                        viewModel.switchToAccount(account) {
-                            appContainer.navigateToTabRoot(.catalog)
-                        }
+            AddLibrarySheet(
+                addedAccountUUIDs: viewModel.addedLibraryUUIDs(),
+                accountsManager: appContainer.accountsManager,
+                featureFlags: appContainer.featureFlags,
+                onClose: { viewModel.showAddLibrarySheet = false }
+            ) { account in
+                DispatchQueue.main.async {
+                    // Adding a library goes through the same switch chain
+                    // as the selection control: dismiss the picker, show
+                    // the loading overlay while the auth doc loads, then
+                    // jump to the Catalog tab so the patron lands in the
+                    // new library instead of being parked here.
+                    viewModel.showAddLibrarySheet = false
+                    viewModel.switchToAccount(account) {
+                        appContainer.navigateToTabRoot(.catalog)
                     }
-                },
-                updater: { _ in }
-            )
+                }
+            }
         }
     }
 
@@ -416,5 +415,30 @@ private final class LogoProxyHolder: @unchecked Sendable {
     func release(_ uuid: String) {
         lock.lock(); defer { lock.unlock() }
         proxies.removeValue(forKey: uuid)
+    }
+}
+
+// MARK: - AddLibrarySheet
+
+/// The content of the Add Library sheet: the library list with its title and
+/// Close button, as `LibrariesView` presents it.
+struct AddLibrarySheet: View {
+    let addedAccountUUIDs: Set<String>
+    let accountsManager: AccountsManager
+    let featureFlags: FeatureFlagProviding
+    let onClose: () -> Void
+    let onSelect: (Account) -> Void
+
+    var body: some View {
+        UIViewControllerWrapper(
+            TPPAccountList.makeAddLibrarySheet(
+                addedAccountUUIDs: addedAccountUUIDs,
+                accountsManager: accountsManager,
+                featureFlags: featureFlags,
+                onClose: onClose,
+                onSelect: onSelect
+            ),
+            updater: { _ in }
+        )
     }
 }

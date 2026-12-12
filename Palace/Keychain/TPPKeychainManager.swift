@@ -151,6 +151,27 @@ import PalaceKeychain
         Log.info(#file, "Keychain cleanup completed")
     }
 
+    /// The account names of every generic-password item in the app's keychain.
+    /// `TPPKeychain` archives its keys; the newer Codable format stores them as
+    /// plain strings. Both are returned as strings.
+    static func genericPasswordAccountNames() -> [String] {
+        let query: [String: AnyObject] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecReturnAttributes as String: kCFBooleanTrue,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [[String: Any]] else { return [] }
+        return items.compactMap { item in
+            switch item[kSecAttrAccount as String] {
+            case let name as String: return name
+            case let data as Data: return decodeKeychainKey(data)
+            default: return nil
+            }
+        }
+    }
+
     /// Credentials need to be accessed while the phone is locked during a
     /// background fetch, so those keychain items need their default accessible
     /// level lowered one notch, if not already, to allow access any time after

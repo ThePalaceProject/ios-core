@@ -1,6 +1,7 @@
 import Foundation
 import PalaceFeatureFlags
 import Combine
+import PalaceUtilities
 
 /// List of available Libraries/Accounts to select as patron's primary
 /// when going through Welcome Screen flow.
@@ -47,6 +48,42 @@ import Combine
         )
     }
 
+    /// The Add Library sheet: the list in a navigation controller, so its
+    /// title shows and a Close button closes it without adding a library.
+    /// A swipe alone is hard to find and to perform with VoiceOver or Switch
+    /// Control.
+    static func makeAddLibrarySheet(
+        addedAccountUUIDs: Set<String>,
+        accountsManager: AccountsManager,
+        featureFlags: FeatureFlagProviding,
+        onClose: @escaping () -> Void,
+        onSelect: @escaping (Account) -> Void
+    ) -> UINavigationController {
+        let list = TPPAccountList(
+            addedAccountUUIDs: addedAccountUUIDs,
+            accountsManager: accountsManager,
+            featureFlags: featureFlags,
+            completion: onSelect
+        )
+        list.onClose = onClose
+        let closeButton = UIBarButtonItem(
+            title: Strings.Generic.close,
+            style: .plain,
+            target: list,
+            action: #selector(TPPAccountList.closeTapped)
+        )
+        closeButton.accessibilityLabel = Strings.Generic.close
+        closeButton.accessibilityIdentifier = AccessibilityID.Libraries.addLibraryCloseButton
+        list.navigationItem.leftBarButtonItem = closeButton
+        return UINavigationController(rootViewController: list)
+    }
+
+    private var onClose: (() -> Void)?
+
+    @objc private func closeTapped() {
+        onClose?()
+    }
+
     @available(*, unavailable)
     required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
@@ -80,6 +117,23 @@ import Combine
                 self.tableView.reloadData()
             }
         }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        attachPullToRefreshIfNeeded()
+    }
+
+    /// Attaching a refresh control starts a UIKit reveal animation. When the
+    /// view loads inside a sheet's presentation (a navigation controller in a
+    /// SwiftUI sheet loads it while sizing), that animation also takes the
+    /// sheet's own transition animation, and the sheet ignores touches until it
+    /// ends. After the list has appeared no transition is in flight.
+    private func attachPullToRefreshIfNeeded() {
+        guard tableView.refreshControl == nil else { return }
+        let refreshControl = UIRefreshControl()
+        refreshControl.addTarget(self, action: #selector(pullToRefresh), for: .valueChanged)
+        tableView.refreshControl = refreshControl
     }
 
     private func catalogDidLoad() {
@@ -119,10 +173,6 @@ import Combine
         tableView.estimatedRowHeight = estimatedRowHeight
         tableView.backgroundColor = TPPConfiguration.backgroundColor()
         tableView.register(TPPAccountListCell.self, forCellReuseIdentifier: TPPAccountListCell.reuseIdentifier)
-
-        let refreshControl = UIRefreshControl()
-        refreshControl.addTarget(self, action: #selector(pullToRefresh), for: .valueChanged)
-        tableView.refreshControl = refreshControl
 
         stackView.addArrangedSubview(searchBar)
         stackView.addArrangedSubview(tableView)

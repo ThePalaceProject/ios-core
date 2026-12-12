@@ -206,6 +206,12 @@ class PalaceTestSetup: NSObject {
             UserDefaults.standard.removeObject(forKey: AdobePendingReleaseLedger.defaultsKey)
         }
 
+        // Sign-out tests that do not inject a ledger may keep an offline
+        // library logout in the standard store; a later test would send it.
+        registry.register("PendingLibraryLogoutLedger.standard") {
+            KeychainPendingLibraryLogoutStore().save(nil)
+        }
+
         registry.register("AppContainer._resetForTesting") {
             #if DEBUG
             // `AppContainer._resetForTesting()` is `@MainActor`-isolated, so

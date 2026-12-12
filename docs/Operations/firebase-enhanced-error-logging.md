@@ -83,8 +83,19 @@ A login-error report keeps only the headers in
 `Authorization`). `scripts/check-opaque-blob-egress.py` fails a change that
 interpolates one of these identifiers into a `Log`, Crashlytics or Analytics
 call, sets one as a Crashlytics key or Analytics user property, or hands raw
-response headers to a report. It does not see an identifier passed as a
-dictionary value; review those by hand.
+response headers to a report. It also fails a request body decoded to text
+next to a report sink. It does not see an identifier passed as a dictionary
+value; review those by hand.
+
+URLs in reports and log lines keep their scheme, host, path and query
+parameter names; every query value reads `REDACTED`, because a query can carry
+the FCM push token or a signed download token. `LogRedaction` (in the
+PalaceLogging package) applies this to every `Log` line before it reaches the
+device log, Crashlytics breadcrumbs or `palace_error.log`, and to the text,
+URLs, responses and errors in each report `TPPErrorLogger` builds and
+`FirebaseManager.logError` sends. Audiobook toolkit warnings and errors reach
+Crashlytics through `Log`, so they are covered; toolkit lines printed only to
+the device console are not. The request sent to the server keeps every value.
 
 The device ID is a random UUID that Palace creates on first launch and keeps
 in the app's UserDefaults. It is not the patron's name, card number or library
@@ -102,4 +113,8 @@ test: RemoteFeatureFlagsTests.testEnhancedErrorLogging_deviceOverrideOn_flagRead
 member: TPPErrorLogger.loginErrorReportableHeaders FirebaseManager.loadOrCreateDeviceID
 test: LoginErrorResponseMetadataTests.testLoginErrorResponseMetadata_DropsCookiesAndCredentials
 test: AdobeIdentifierLoggingTests.testDRMActivationCompletionLogMessage_WithBothIDs_ReportsPresenceNotTheIDs
+test: TokenQueryReportRedactionTests.testTokenExistsCheck_WhenProxyReturnsHTML502_ReportOmitsToken
+test: URLRequestExtensionsTests.testLoggableString_RedactsEveryQueryValueAndKeepsNames
+test: LogLineRedactionTests.testLogError_URLWithQuery_PersistsNamesWithoutValues
+member: Log.persistentSink
 -->

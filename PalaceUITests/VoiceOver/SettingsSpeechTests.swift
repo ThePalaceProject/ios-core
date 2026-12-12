@@ -28,4 +28,20 @@ final class SettingsSpeechTests: VoiceOverSpeechTestCase {
             try expectSpoken(SpokenText.TabBar.selectedSettings)
         }
     }
+
+    /// Each skip-interval picker speaks its name once and the chosen interval,
+    /// so a patron hears which interval is set without opening the picker.
+    func testSettings_SkipIntervalPickers_SpeakNameOnceAndTheInterval() throws {
+        launch(scenario: FixtureLibrary.scenario, resetState: true)
+        step("Open Settings") {
+            openTab(AccessibilityID.TabBar.settingsTab)
+            waitFor(app.descendants(matching: .any)["settings.skipForwardInterval"],
+                    "Settings has no Skip Forward picker")
+        }
+        try step("VoiceOver reads both pickers with their values") {
+            try startVoiceOver()
+            try expectSpoken(SpokenText.Settings.skipForward30)
+            XCTAssertEqual(try speech.next(), SpokenText.Settings.skipBack30)
+        }
+    }
 }

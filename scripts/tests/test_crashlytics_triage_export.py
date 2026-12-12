@@ -103,14 +103,48 @@ def test_snapshot_export_feeds_the_gate(tmp_path: Path):
     assert "8afb1c66" in gate.stderr
 
 
-def test_missing_snapshot_is_empty_export(tmp_path: Path):
-    """A nonexistent snapshot (mirrors a Firebase outage → empty fetch) yields
-    an empty export, so the gate has nothing to block on (soft-fail contract)."""
+def test_missing_snapshot_is_marked_unavailable(tmp_path: Path):
+    """An unreadable snapshot (the same path a Firebase outage takes) is not an
+    empty board: the export says the data could not be read."""
     export = subprocess.run(
         [sys.executable, str(EXPORT), "--snapshot", str(tmp_path / "nope.json")],
         capture_output=True, text=True)
     assert export.returncode == 0, export.stderr
-    assert json.loads(export.stdout) == {"issues": []}
+    payload = json.loads(export.stdout)
+    assert payload["issues"] == []
+    assert payload["fetch"]["status"] == "unavailable"
+    assert "nope.json" in payload["fetch"]["reason"]
+
+
+def test_live_fetch_without_service_account_is_unavailable(tmp_path: Path):
+    """No service account: the export marks the fetch unavailable, and the gate
+    reports NOT VERIFIED (exit 3) instead of passing on an empty list."""
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    export = subprocess.run([sys.executable, str(EXPORT)],
+                            capture_output=True, text=True, env=env)
+    assert export.returncode == 0, export.stderr
+    payload = json.loads(export.stdout)
+    assert payload["fetch"]["status"] == "unavailable"
+    assert "service account" in payload["fetch"]["reason"]
+    export_file = tmp_path / "export.json"
+    export_file.write_text(export.stdout)
+    gate = subprocess.run(
+        [sys.executable, str(GATE),
+         "--release-version", "3.2.0", "--issues-json", str(export_file)],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert gate.returncode == 3, gate.stderr + gate.stdout
+    assert "NOT VERIFIED" in gate.stderr
+
+
+def test_clean_snapshot_is_marked_ok(tmp_path: Path):
+    """A board that was read and is empty stays a pass: status ok."""
+    snap = tmp_path / "raw.json"
+    snap.write_text(json.dumps({"issues": []}))
+    export = subprocess.run(
+        [sys.executable, str(EXPORT), "--snapshot", str(snap)],
+        capture_output=True, text=True)
+    assert export.returncode == 0, export.stderr
+    assert json.loads(export.stdout)["fetch"] == {"status": "ok"}
 
 
 if __name__ == "__main__":

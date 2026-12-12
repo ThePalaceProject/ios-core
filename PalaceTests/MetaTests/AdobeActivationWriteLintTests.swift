@@ -263,29 +263,28 @@ final class AdobeActivationWriteLintTests: XCTestCase {
     ///
     /// So the sites are named. A rename moves this test; a deletion fails it.
     func testEveryKnownDecisionSiteStillAsksThePredicate() throws {
+        // File -> decision sites in it. `TPPSignInBusinessLogic+DRM` holds two:
+        // `logInIfUserAuthorized` and `shouldSkipAdobeActivation`.
         let expected = [
-            "TPPSignInBusinessLogic.swift",
-            "TPPSignInBusinessLogic+DRM.swift",
-            "BookDetailViewModel.swift"
+            "TPPSignInBusinessLogic+DRM.swift": 2,
+            "BookDetailViewModel.swift": 1
         ]
         let files = try productionSwiftFiles()
         XCTAssertGreaterThan(files.count, 100,
                              "expected to walk the production sources, found \(files.count)")
 
-        var asking: Set<String> = []
+        var asking: [String: Int] = [:]
         for url in files {
-            guard expected.contains(url.lastPathComponent) else { continue }
+            guard expected[url.lastPathComponent] != nil else { continue }
             guard let src = try? String(contentsOf: url, encoding: .utf8) else { continue }
-            if src.contains("canUseRecordedActivation(") {
-                asking.insert(url.lastPathComponent)
-            }
+            asking[url.lastPathComponent] = src.components(separatedBy: "canUseRecordedActivation(").count - 1
         }
 
-        for site in expected {
-            XCTAssertTrue(asking.contains(site),
-                          "\(site) decides whether to skip Adobe activation and must ask "
-                          + "canUseRecordedActivation; dropping the call restores PP-5026 "
-                          + "with every other guard still green")
+        for (site, count) in expected {
+            XCTAssertGreaterThanOrEqual(asking[site] ?? 0, count,
+                                        "\(site) decides whether to skip Adobe activation and must ask "
+                                        + "canUseRecordedActivation; dropping the call restores PP-5026 "
+                                        + "with every other guard still green")
         }
     }
 

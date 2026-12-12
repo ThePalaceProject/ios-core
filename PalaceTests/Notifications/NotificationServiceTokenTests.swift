@@ -8,6 +8,7 @@
 //  Copyright (c) 2026 The Palace Project. All rights reserved.
 //
 
+import Combine
 import XCTest
 @testable import Palace
 
@@ -253,5 +254,101 @@ final class NotificationServiceTokenTests: XCTestCase {
         XCTAssertTrue(claims.claim("A"))
         claims.release("A")
         XCTAssertTrue(claims.claim("A"), "a released slot must be reclaimable, or one failed attempt disables registration for the process")
+    }
+
+    // MARK: - Device-registration error reports
+
+    private let secretToken = "fcm-token-7f3a9c1e-must-stay-on-device"
+    private let registrationURL = URL(string: "https://cm.example.org/patrons/me/devices")!
+
+    private func makeService(executor: TokenRequestExecutorStub, logger: ErrorLoggerSpy) -> NotificationService {
+        NotificationService(
+            authStatePublisher: PassthroughSubject<TPPAccountAuthState, Never>().eraseToAnyPublisher(),
+            onAuthStateRetryRequested: {},
+            accountsManager: TPPLibraryAccountMock(),
+            currentLibraryChanges: PassthroughSubject<CurrentLibraryChange, Never>().eraseToAnyPublisher(),
+            signInProgress: PassthroughSubject<SignInProgress, Never>().eraseToAnyPublisher(),
+            errorLogger: logger,
+            networkExecutor: executor
+        )
+    }
+
+    private func assertNoValueContainsToken(_ metadata: [String: Any], file: StaticString = #filePath, line: UInt = #line) {
+        for (key, value) in metadata {
+            XCTAssertFalse(String(describing: value).contains(secretToken),
+                           "metadata[\(key)] carries the FCM token off the device", file: file, line: line)
+        }
+    }
+
+    /// A failed upload is reported without the FCM token, which identifies the
+    /// device; the request to the circulation manager still carries it.
+    func testSaveToken_WhenRequestFails_ReportOmitsTokenAndRequestKeepsIt() throws {
+        let executor = TokenRequestExecutorStub(cachingStrategy: .ephemeral)
+        executor.reply = (HTTPURLResponse(url: registrationURL, statusCode: 503, httpVersion: nil, headerFields: nil),
+                          NSError(domain: NSURLErrorDomain, code: NSURLErrorBadServerResponse))
+        let logger = ErrorLoggerSpy()
+        var saved: Bool?
+
+        makeService(executor: executor, logger: logger).saveToken(secretToken, endpointUrl: registrationURL) { saved = $0 }
+
+        XCTAssertEqual(saved, false)
+        XCTAssertEqual(logger.loggedSummaries, ["Couldn't upload token data"])
+        let metadata = try XCTUnwrap(logger.loggedMetadata.first)
+        assertNoValueContainsToken(metadata)
+        XCTAssertEqual(metadata["statusCode"] as? Int, 503)
+        XCTAssertEqual(metadata["tokenPresent"] as? Bool, true)
+        let request = try XCTUnwrap(executor.requests.first)
+        XCTAssertEqual(request.httpMethod, "PUT")
+        let sent = try JSONDecoder().decode(NotificationService.TokenData.self, from: XCTUnwrap(request.httpBody))
+        XCTAssertEqual(sent.device_token, secretToken)
+    }
+
+    func testDeleteToken_WhenRequestFails_ReportOmitsTokenAndRequestKeepsIt() throws {
+        let executor = TokenRequestExecutorStub(cachingStrategy: .ephemeral)
+        executor.reply = (nil, NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet))
+        let logger = ErrorLoggerSpy()
+
+        makeService(executor: executor, logger: logger).deleteToken(secretToken, endpointUrl: registrationURL)
+
+        XCTAssertEqual(logger.loggedSummaries, ["Couldn't delete token data"])
+        let metadata = try XCTUnwrap(logger.loggedMetadata.first)
+        assertNoValueContainsToken(metadata)
+        XCTAssertEqual(metadata["statusCode"] as? Int, 0)
+        let request = try XCTUnwrap(executor.requests.first)
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        let sent = try JSONDecoder().decode(NotificationService.TokenData.self, from: XCTUnwrap(request.httpBody))
+        XCTAssertEqual(sent.device_token, secretToken)
+    }
+
+    func testSaveToken_WhenRequestSucceeds_ReportsNothing() {
+        let executor = TokenRequestExecutorStub(cachingStrategy: .ephemeral)
+        executor.reply = (HTTPURLResponse(url: registrationURL, statusCode: 204, httpVersion: nil, headerFields: nil), nil)
+        let logger = ErrorLoggerSpy()
+        var saved: Bool?
+
+        makeService(executor: executor, logger: logger).saveToken(secretToken, endpointUrl: registrationURL) { saved = $0 }
+
+        XCTAssertEqual(saved, true)
+        XCTAssertTrue(logger.loggedSummaries.isEmpty)
+    }
+
+    func testTokenRequestErrorMetadata_EmptyToken_ReportsTokenAbsent() {
+        let metadata = NotificationService.tokenRequestErrorMetadata(endpointUrl: registrationURL, token: "", response: nil)
+
+        XCTAssertEqual(metadata["tokenPresent"] as? Bool, false)
+    }
+}
+
+/// Answers `addBearerAndExecute` synchronously with a fixed reply and records
+/// each request, so a test sees the report the completion files.
+private final class TokenRequestExecutorStub: TPPNetworkExecutor, @unchecked Sendable {
+    var reply: (URLResponse?, Error?) = (nil, nil)
+    private(set) var requests: [URLRequest] = []
+
+    override func addBearerAndExecute(_ request: URLRequest,
+                                      completion: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask? {
+        requests.append(request)
+        completion(nil, reply.0, reply.1)
+        return nil
     }
 }

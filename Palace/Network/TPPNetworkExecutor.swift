@@ -1015,9 +1015,16 @@ extension TPPNetworkExecutor {
                 // refusal or failure this repeats already did that once.
                 Log.info(#file, "Token refresh not sent for account \(capturedAccountId ?? "current"): \(hold == .refused ? "these credentials were refused" : "waiting after a failed request")")
                 await self.tokenCoordinator.releaseSlot(ownedBy: refreshGeneration)
+                // A held refresh carries the failure that started the pause, so a
+                // caller can tell a pause after no network from one after a
+                // server error.
+                var userInfo: [String: Any] = [NSLocalizedDescriptionKey: "Token refresh not sent"]
+                if hold == .paused {
+                    userInfo[NSUnderlyingErrorKey] = await self.tokenCoordinator.pauseCause(account: accountKey)
+                }
                 let error = NSError(domain: TPPErrorLogger.clientDomain,
                                     code: hold == .refused ? TPPErrorCode.invalidCredentials.rawValue : TPPErrorCode.responseFail.rawValue,
-                                    userInfo: [NSLocalizedDescriptionKey: "Token refresh not sent"])
+                                    userInfo: userInfo)
                 if let ownTask {
                     self.failQueuedRetry(ownTask, error: error)
                 } else {
@@ -1141,7 +1148,8 @@ extension TPPNetworkExecutor {
                                 until: self.now().addingTimeInterval(Self.tokenRefusalExpiry))
                         } else if Self.isServerOrNetworkFailure(error as NSError) {
                             await self.tokenCoordinator.recordFailure(
-                                account: accountKey, until: self.now().addingTimeInterval(Self.tokenRefreshPauseAfterFailure))
+                                account: accountKey, until: self.now().addingTimeInterval(Self.tokenRefreshPauseAfterFailure),
+                                cause: error as NSError)
                         }
 
                         if refused {
@@ -1163,8 +1171,12 @@ extension TPPNetworkExecutor {
                         // already embedded (e.g. "Expired Card") so the sign-in UI
                         // can show the server-supplied reason instead of falling
                         // back to "Invalid Credentials" on token refresh failure.
+                        // The token request's own error stays underneath, so a
+                        // caller can tell a refusal from a request that never
+                        // reached the server.
                         let userInfo: [String: Any] = [
-                            NSLocalizedDescriptionKey: "Token refresh failed: \(error.localizedDescription)"
+                            NSLocalizedDescriptionKey: "Token refresh failed: \(error.localizedDescription)",
+                            NSUnderlyingErrorKey: error
                         ]
                         let nsError: NSError
                         if let upstreamProblemDoc = (error as NSError).problemDocument {

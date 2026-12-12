@@ -116,8 +116,15 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
     /// sign-in. Tests replace it with a ledger on their own defaults.
     var adobePendingReleases: AdobePendingReleaseLedger = .standard
 
+    /// Library logouts that sign-out could not send while offline. Tests
+    /// replace it with a ledger on an in-memory store.
+    var pendingLibraryLogouts: PendingLibraryLogoutLedger = .standard
+
     /// The pending-release retry the last sign-in started, if any.
     var adobePendingReleaseRetry: Task<Void, Never>?
+
+    /// Sign-out and Reset Account state for an activation with no stored record.
+    var adobeUnrecordedRelease = AdobeUnrecordedReleaseState()
 
     /// Makes a business logic object with a network request executor that
     /// performs no persistent storage for caching.
@@ -681,7 +688,9 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
         case .token:
             guard let username = self.uiDelegate?.username,
                   let password = self.uiDelegate?.pin,
-                  let tokenURL = tokenURL ?? userAccount.authDefinition?.tokenURL
+                  // The method being signed in with names its own token URL;
+                  // the stored definition is gone after a sign-out.
+                  let tokenURL = tokenURL ?? wrapped.tokenURL ?? userAccount.authDefinition?.tokenURL
             else {
                 await validateCredentials()
                 return
@@ -959,6 +968,9 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
             account.markLoggedIn()
         }
+        // The new credentials use the library session again; a logout kept
+        // from an earlier offline sign-out would end it.
+        pendingLibraryLogouts.remove(libraryUUID: libraryAccountID)
 
         if libraryAccountID == libraryAccountsProvider.currentAccountId {
             bookRegistry.sync()
@@ -973,14 +985,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
 
     // MARK: - Available Features Checks
 
-    @objc func librarySupportsBarcodeDisplay() -> Bool {
-        // For now, only supports libraries granted access in Accounts.json,
-        // is signed in, and has an authorization ID returned from the loans feed.
-        return userAccount.hasBarcodeAndPIN() &&
-            userAccount.authorizationIdentifier != nil &&
-            (selectedAuthentication?.supportsBarcodeDisplay ?? false)
-    }
-
     func isSignedIn() -> Bool {
         // Phase 4: Use auth state instead of boolean flag.
         // credentialsStale means we have credentials but the session expired
@@ -992,59 +996,6 @@ class TPPSignInBusinessLogic: NSObject, @preconcurrency TPPSignedInStateProvider
             return false
         }
         return userAccount.hasCredentials()
-    }
-
-    @objc func shouldShowEULALink() -> Bool {
-        // BUG-002 — Account screen leaked "By signing in, you agree to the End
-        // User License Agreement." copy post-auth, directly under the Sign-out
-        // button. The agreement-acceptance footer is contextually a sign-in
-        // affordance; once the patron is signed in they have already agreed,
-        // and the standalone EULA entry is reachable via Settings → User
-        // Agreement and the Software Licenses sheet. Gate visibility on the
-        // sign-in form being the active surface.
-        guard loadedAccountDetails?.getLicenseURL(.eula) != nil else {
-            return false
-        }
-        return !isSignedIn()
-    }
-
-    // MARK: - Adobe DRM Activation Skip Logic
-
-    /// Determines whether Adobe DRM activation should be skipped during sign-in.
-    ///
-    /// Adobe device activation should be skipped when:
-    /// 1. The account is in `.credentialsStale` state (session expired but Adobe still valid)
-    /// 2. The DRM authorizer confirms the device is already authorized
-    /// 3. We have existing Adobe credentials (userID and deviceID)
-    ///
-    /// This prevents burning through device activations when users simply need to
-    /// refresh their session (e.g., SAML cookie expiration).
-    ///
-    /// - Returns: `true` if Adobe activation should be skipped, `false` otherwise.
-    func shouldSkipAdobeActivation() -> Bool {
-        // Only skip if we're in the credentialsStale state
-        guard userAccount.authState == .credentialsStale else {
-            return false
-        }
-
-        // Check if we have existing Adobe credentials
-        guard let userID = userAccount.userID,
-              let deviceID = userAccount.deviceID else {
-            Log.info(#file, "No existing Adobe credentials - cannot skip activation")
-            return false
-        }
-
-        // Verify the device is actually still authorized with Adobe
-        #if FEATURE_DRM_CONNECTOR
-        guard let drmAuthorizer = drmAuthorizer,
-              drmAuthorizer.canUseRecordedActivation(userAccount) else {
-            Log.info(#file, "Device not usable by this connector - cannot skip activation")
-            return false
-        }
-        #endif
-
-        Log.info(#file, "Stale credentials with valid Adobe authorization - will skip activation")
-        return true
     }
 }
 

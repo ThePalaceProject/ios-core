@@ -16,4 +16,3 @@ Palace/MyBooks/TokenRefreshInterceptor.swift signInModalSheetPresenter
 Palace/Holds/HoldsViewModel.swift signInModalSheetPresenter
 Palace/MyBooks/MyBooks/MyBooksViewModel.swift signInModalSheetPresenter
 Palace/MyBooks/MyBooks/BookCell/BookCellModel.swift signInModalSheetPresenter
-Palace/MyBooks/MyBooks/BookCell/BookCellModel.swift signInModalSheetPresenter

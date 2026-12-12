@@ -64,6 +64,9 @@ final class EgressConformanceTests: XCTestCase {
         let book = Self.book(analyticsURL: url("analytics/book-1"), acquisitionURL: url("borrow"))
 
         analytics.postEvent("open_book", for: book, libraryAccountID: libraryAccount.tppAccountUUID)
+        // postEvent returns before the send starts; join the send so a slow
+        // detached task is waited for, not raced against the recorder's deadline.
+        await analytics._awaitPendingSendsForTesting()
 
         let sent = try await EgressRecorder.waitForRequest(to: url("analytics/book-1/open_book"))
         assertConforms(sent, operation: "open_book", authenticated: true)

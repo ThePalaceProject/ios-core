@@ -640,6 +640,23 @@ final class DeveloperSettingsViewModel: ObservableObject {
         presenter.present(mailComposer, animated: true, completion: nil)
     }
 
+    // MARK: - Developer Tools: Export QA State (engineering)
+
+    func exportQAState(from presenter: UIViewController) {
+        QAStateExportPresenter.export(from: presenter, accounts: qaExportAccounts())
+    }
+
+    /// The current and added libraries with a credential-presence check each.
+    /// The added list is read from defaults directly: the `settingsAccountIdsList`
+    /// getter writes a default list when none is stored.
+    func qaExportAccounts(defaults: UserDefaults = .standard) -> [QAStateExportAccount] {
+        let scope = AccountsManagerAccountScopeAdapter(accountsManager: accountsManager)
+        return QAStateExport.accounts(currentID: accountsManager.currentAccountId,
+                                      addedIDs: defaults.array(forKey: TPPSettings.settingsLibraryAccountsKey) as? [String] ?? [],
+                                      name: { [accountsManager] in accountsManager.account($0)?.name },
+                                      hasCredentials: { scope.hasCredentials(forAccount: $0) })
+    }
+
     // MARK: - Push Notification Testing (engineering)
 
     /// Copies the current FCM token to the pasteboard with confirmation.
@@ -929,6 +946,31 @@ final class DeveloperSettingsViewModel: ObservableObject {
                 presenter.present(nav, animated: true)
             }
         }
+    }
+
+    // MARK: - Session Token Testing (DEBUG)
+
+    /// Dates the current library's session token an hour in the past, keeping
+    /// the token, card, PIN and sign-in state. `setAuthToken` leaves the sign-in
+    /// state alone for an expired token, so the account stays signed in.
+    /// Returns false when the account holds no token to expire.
+    static func expireSessionToken(of user: TPPUserAccount, now: Date = Date()) -> Bool {
+        guard let token = user.authToken else { return false }
+        user.setAuthToken(token, barcode: user.barcode, pin: user.PIN,
+                          expirationDate: now.addingTimeInterval(-3600))
+        Log.info(#file, "Developer settings: session token expired for the current library")
+        return true
+    }
+
+    func expireSessionToken(from presenter: UIViewController) {
+        let expired = Self.expireSessionToken(of: accountsManager.currentUserAccount)
+        presentResetAccountAlert(
+            title: expired ? "Session Token Expired" : "No Session Token",
+            message: expired
+                ? "The token now expired an hour ago. The next request or audiobook open refreshes it."
+                : "The current library has no token. Sign in to a library that uses token sign-in first.",
+            from: presenter
+        )
     }
 
     // MARK: - Reset Account Testing (DEBUG)

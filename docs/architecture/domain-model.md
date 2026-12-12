@@ -272,8 +272,22 @@ The connector's deauthorize releases only the activation whose user ID and
 device ID both match (`NYPLADEPT.indexOfActivation`). When none matches, or
 either identifier is nil, it releases nothing and its completion reports
 failure with `NYPLADEPTErrorUserNotActivated`; it calls its completion once.
-Sign-out and Reset Account do not call it when the account has no stored user
-ID and device ID. Authorization stores the activation that the sign-in created
+Sign-out and Reset Account release the account's stored user ID and device ID
+(`AdobeDeauthorization.releaseDecision`). An account with none stored can still
+hold an activation: one left by an earlier session (sign-out deletes the
+identifiers whatever Adobe answers, and 3.4.2 reported success for a release
+it skipped), or one whose identifiers were not written. Then they release the
+device's only activation (`TPPDRMAuthorizing.soleActivationIdentifiers`, read
+off the main actor and not while a connector workflow runs), and only when the
+account holds an Adobe licensor, no other library account on the device stores
+that activation or has a pending release of it, and no other signed-in library
+holds an Adobe licensor without stored identifiers. The other libraries are the
+library list, the current library and every library whose licensor is in the
+keychain. Each reason for not releasing logs its own line
+(`AdobeDeauthorization.DeclineReason`). Adobe makes the final check: a release
+sent with one patron's credentials for another patron's activation fails on
+the user mismatch and RMSDK keeps the activation, so the declines prevent
+that call rather than being the only guard. Authorization stores the activation that the sign-in created
 (`NYPLADEPT.indexOfAuthorizedActivation`): the one pair not on the device
 before it. When none or several are new (RMSDK may reuse an activation), it
 keeps the last in RMSDK's list, so sign-in does not fail. A retry is still sent only while the
@@ -291,6 +305,23 @@ stateDiagram-v2
     pending --> pending : retry failed or skipped (count below the limit)
     pending --> none : retry failed for the last time
 ```
+
+### Library logout after an offline sign-out
+
+For an OIDC library, and a SAML library that advertises a logout link,
+sign-out also asks the library to end the session, with the patron's bearer
+token. The token leaves the account before that request, so when the request
+fails with a connection error (`PendingLibraryLogoutLedger.needsRetry`),
+`PendingLibraryLogoutLedger` keeps the logout URL and its `Authorization`
+value, one record per library, in the keychain: the record is a credential, so
+it is not in `UserDefaults` and is never logged. The app sends kept logouts at
+launch and each time the device comes back online
+(`PendingLibraryLogoutLedger.startSending`). Any answer from the library, a
+401 or 404 included, ends the record; another connection error keeps it, up
+to `PendingLibraryLogoutLedger.maxFailedSends` sends. Saving new credentials for
+the same library (`TPPSignInBusinessLogic.updateUserAccount`) drops the record,
+so the old logout cannot end the new session. Pinned by `PendingLibraryLogoutLedgerTests` and
+`PendingLibraryLogoutSignOutTests`.
 
 ### Audiobook session
 
@@ -339,6 +370,10 @@ focuses the book title. A waiting sheet that never shows Read or Listen
 no focus. Every phase and event pair is pinned by
 `BorrowSheetFocusSequencerTests`; the spoken result by
 `BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`.
+The sheet's content scrolls at every text size (`ScrollsWhenTallerThanSheet`):
+on a 375 by 667 point phone the medium sheet is shorter than the content even
+at the default size, so the focused title or button may sit below the fold.
+Pinned by `LoanSheetSmallPhoneLayoutTests`.
 
 ### Reader footnote focus and way back
 
@@ -355,6 +390,13 @@ touch can reach it).
 Following that link is a normal internal link, so focus returns to the
 reference, and the reader then announces "Back to text". A link with no page
 message offers nothing. Notes with a backlink are unchanged.
+About a second after a jump VoiceOver can move to the back button while the
+page keeps focus on the target. `TPPReaderFootnoteAccessibility.FocusHold`
+focuses the target again, once, if VoiceOver leaves the reader's content
+within two seconds of the jump (a patron who moves to the top bar in that
+time is brought back once too). Focusing a note again replaces its label, and
+on that repeat any other target is blurred first, so VoiceOver sees a focus
+change.
 The VoiceOver rotor is not used: a container's custom rotors cannot be
 reached while VoiceOver is in web content. Each state and event pair is
 pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by
@@ -390,7 +432,7 @@ pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by
 type: BookRegistrySync Account AccountsManager AccountDetails AccountStateStore TPPUserAccount TPPBook TPPBookRegistry TPPBookRegistryRecord
 type: BorrowOperation BorrowReducerCore BorrowReducer DownloadStartCoordinator DownloadStartDispatcher DownloadStartReducer MyBooksDownloadCenter
 type: RightsManagementDispatcher LCPFulfillmentHandler BookReturnService ReturnReducer HoldsReducer HoldsState AuthReducer AuthState TPPSignInBusinessLogic
-type: AdobePendingReleaseLedger AdobePendingReleases AdobePendingRelease
+type: AdobePendingReleaseLedger AdobePendingReleases AdobePendingRelease PendingLibraryLogoutLedger PendingLibraryLogout
 type: BorrowAction AuthAction AudiobookSessionManager AudiobookPlaybackOutcome AudiobookPlaybackRecoveryReducer MediaServicesResetRecoveryReducer PlaybackReadinessGate CatalogState ConversationReducer
 member: AccountsManager.currentAccount AccountsManager.userAccount Account.awaitReady AccountDetails.supportsReservations TPPBookRegistry.setState
 member: BorrowOperation.borrowAsync BorrowReducerCore.responseState BorrowReducerCore.postResponseEffects BorrowReducerCore.failureEffects
@@ -414,18 +456,21 @@ cases: ReturnReducer.StartRoute = cleanupWithoutNetwork revokeOverNetwork
 cases: AdobePendingReleaseEvent = signOutNotReleased released retryFailed activationIsCurrent
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
-test: AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
-member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries
+test: AdobeReleaseTargetTests AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
+member: AdobePendingReleases.reduce AdobePendingReleases.maxFailedRetries AdobeDeauthorization.releaseDecision
+member: PendingLibraryLogoutLedger.needsRetry PendingLibraryLogoutLedger.startSending PendingLibraryLogoutLedger.maxFailedSends TPPSignInBusinessLogic.updateUserAccount
+test: PendingLibraryLogoutLedgerTests PendingLibraryLogoutSignOutTests
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
 test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests HoldsReducerTests AuthReducerTests
 test: TPPAccountAuthStateEnumTests TPPUserAccountAuthStateTests DownloadAccountContextAdapterTests.testDownloadAuthStateMapping_coversEveryState
 test: TPPBookRegistryStateConcurrencyTests AudiobookSessionStateTests
 test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTableTests CatalogStateTests CatalogViewModelStateMachineTests
-test: BorrowSheetFocusSequencerTests
+test: BorrowSheetFocusSequencerTests LoanSheetSmallPhoneLayoutTests
+type: ScrollsWhenTallerThanSheet
 type: BorrowSheetFocusSequencer.Phase
 cases: BorrowSheetFocusSequencer.Phase = notShown waitingForBook waitingForAnnouncements finished
-type: TPPReaderFootnoteAccessibility.LinkFocus TPPReaderFootnoteAccessibility.NoteReturn
+type: TPPReaderFootnoteAccessibility.LinkFocus TPPReaderFootnoteAccessibility.NoteReturn TPPReaderFootnoteAccessibility.FocusHold
 member: TPPReaderFootnoteAccessibility.NoteReturn.linkActivated TPPReaderFootnoteAccessibility.NoteReturn.jumpLanded TPPReaderFootnoteAccessibility.focusTargetJavaScript
 test: TPPReaderFootnoteAccessibilityTests TPPReaderFootnoteAccessibilityDOMTests
 type: ManagedLibraryLaunchCoordinator ManagedLibraryPreconfigurator

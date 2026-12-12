@@ -21,6 +21,13 @@ enum SpokenText {
         static let libraries = "Libraries. Add, remove, or configure libraries Button"
         static let wifiOnlySwitchOff = "Download Only on Wi-Fi Switch button off Double tap to toggle setting."
         static let aboutApp = "About App Button"
+        static let skipForward30 = "Skip Forward , 30 seconds Button Pop up button Double tap to activate the picker"
+        static let skipBack30 = "Skip Back , 30 seconds Button Pop up button Double tap to activate the picker"
+    }
+
+    enum AddLibrary {
+        static let heading = "Add Library Heading"
+        static let closeButton = "Close Button"
     }
 
     enum SignIn {
@@ -61,9 +68,19 @@ enum SpokenText {
         static let read = "Read Button"
     }
 
+    /// The sheet that opens from Return on a borrowed book's detail page.
+    enum ReturnSheet {
+        static let title = "A Field Guide to Quiet Harbors"
+        static let author = "June Calloway"
+        static let returnLoan = "Return Loan Button"
+    }
+
     enum MyBooks {
         static let search = "Search Books Button"
         static let sort = "Sort by Title Button"
+        /// Names spoken by a swipe down on a borrowed book's row (Actions rotor).
+        static let readAction = "Read"
+        static let returnAction = "Return"
     }
 
     /// The footnote in Chapter Three of the fixture EPUB, marked up like the
