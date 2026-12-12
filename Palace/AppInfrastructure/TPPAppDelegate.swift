@@ -38,6 +38,10 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     /// registry change. Built at launch, before the first Remote Config fetch.
     private var managedLibraryCoordinator: ManagedLibraryLaunchCoordinator?
 
+    /// The launch line and previous-exit lines in the device log.
+    let appLaunchRecorder = AppLaunchRecorder(store: UserDefaults.standard)
+    private let appExitDiagnostics = AppExitDiagnostics()
+
     // MARK: - Application Lifecycle
 
     func applicationDidFinishLaunching(_ application: UIApplication) {
@@ -79,6 +83,27 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         let startupQueue = DispatchQueue.global(qos: .userInitiated)
+
+        // Off the main thread: the defaults read and write and the MetricKit
+        // registration.
+        // Not in the unit-test host, like the scene delegate's recorder.
+        if !TPPProcessInfo.isRunningTests {
+            let launchRecorder = appLaunchRecorder
+            let exitDiagnostics = appExitDiagnostics
+            startupQueue.async {
+                launchRecorder.beginLaunch()
+                exitDiagnostics.startReceivingMetricKitPayloads()
+            }
+            // `applicationState` is `.background` here even for a foreground
+            // launch, because no scene has connected yet. SceneDelegate and the
+            // background entry points write the launch line; this writes it for
+            // a launch that none of them reached.
+            Task { @MainActor in
+                await launchRecorder.recordLaunchIfNoSceneCameForward(
+                    after: { try? await Task.sleep(for: AppLaunchRecorder.backgroundLaunchCheckDelay) },
+                    applicationState: { application.applicationState })
+            }
+        }
 
         // Build identifier marker — logged on every app launch so a sysdiagnose
         // unambiguously identifies which 3.0.2 build is running.
@@ -306,6 +331,7 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     private func registerBackgroundTasks() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: "org.thepalaceproject.palace.refresh", using: nil) { task in
             guard let refreshTask = task as? BGAppRefreshTask else { return }
+            self.appLaunchRecorder.recordLaunch(state: .background)
             self.handleAppRefresh(task: refreshTask)
         }
     }
@@ -346,6 +372,7 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationWillTerminate(_ application: UIApplication) {
         AppTerminationSequence.run(
+            recordCleanExit: { appLaunchRecorder.recordWillTerminate() },
             clearCleanExitMarker: { AppContainer.production().cleanExitMarker.markInactive() },
             cleanUp: terminationCleanUp,
             exitIfNeeded: {
@@ -382,6 +409,9 @@ class TPPAppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     internal func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        // A launch for these events is a background launch; a running app has
+        // already written its launch line, so this then writes nothing.
+        appLaunchRecorder.recordLaunch(state: .background)
         // Route the book download center's background
         // session wake to MyBooksDownloadCenter — store its system completion
         // handler (invoked once, then cleared, in urlSessionDidFinishEvents) and,

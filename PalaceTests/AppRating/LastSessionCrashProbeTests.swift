@@ -127,13 +127,14 @@ final class AppTerminationSequenceTests: XCTestCase {
 
   /// On iPad-on-Mac the termination path ends in `_exit(0)`; the marker must be
   /// clear before that, or a normal Cmd-Q reads as a crash.
-  func testRun_clearsTheMarkerBeforeCleanupAndExit() {
+  func testRun_recordsTheCleanExitAndClearsTheMarkerBeforeCleanupAndExit() {
     var calls: [String] = []
     AppTerminationSequence.run(
+      recordCleanExit: { calls.append("record") },
       clearCleanExitMarker: { calls.append("clear") },
       cleanUp: { calls.append("cleanUp") },
       exitIfNeeded: { calls.append("exit") })
-    XCTAssertEqual(calls, ["clear", "cleanUp", "exit"])
+    XCTAssertEqual(calls, ["record", "clear", "cleanUp", "exit"])
   }
 }
 
