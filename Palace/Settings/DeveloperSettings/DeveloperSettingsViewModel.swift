@@ -640,6 +640,23 @@ final class DeveloperSettingsViewModel: ObservableObject {
         presenter.present(mailComposer, animated: true, completion: nil)
     }
 
+    // MARK: - Developer Tools: Export QA State (engineering)
+
+    func exportQAState(from presenter: UIViewController) {
+        QAStateExportPresenter.export(from: presenter, accounts: qaExportAccounts())
+    }
+
+    /// The current and added libraries with a credential-presence check each.
+    /// The added list is read from defaults directly: the `settingsAccountIdsList`
+    /// getter writes a default list when none is stored.
+    func qaExportAccounts(defaults: UserDefaults = .standard) -> [QAStateExportAccount] {
+        let scope = AccountsManagerAccountScopeAdapter(accountsManager: accountsManager)
+        return QAStateExport.accounts(currentID: accountsManager.currentAccountId,
+                                      addedIDs: defaults.array(forKey: TPPSettings.settingsLibraryAccountsKey) as? [String] ?? [],
+                                      name: { [accountsManager] in accountsManager.account($0)?.name },
+                                      hasCredentials: { scope.hasCredentials(forAccount: $0) })
+    }
+
     // MARK: - Push Notification Testing (engineering)
 
     /// Copies the current FCM token to the pasteboard with confirmation.

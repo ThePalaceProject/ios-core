@@ -123,7 +123,7 @@ struct DeveloperSettingsView: View {
 
     // MARK: - Developer Tools (engineering)
 
-    /// Engineering-tier Developer Tools ("Email Audiobook Logs"); the patron-facing
+    /// Engineering-tier Developer Tools ("Email Audiobook Logs", "Export QA State"); the patron-facing
     /// "Send Error Logs" is on the Advanced screen.
     @ViewBuilder private var developerToolsSection: some View {
         Section(header: Text("Developer Tools")) {
@@ -132,6 +132,13 @@ struct DeveloperSettingsView: View {
             DevDisclosureValueRow(title: "Email Audiobook Logs", value: "") {
                 present { viewModel.emailAudiobookLogs(from: $0) }
             }
+            DevSubtitleDisclosureRow(
+                title: "Export QA State",
+                subtitle: "Log, book registry and test settings as a zip for QA. No sign-in details or patron identifiers."
+            ) {
+                present { viewModel.exportQAState(from: $0) }
+            }
+            .accessibilityHint("Opens the share sheet with the zip file.")
         }
     }
 
