@@ -24,6 +24,21 @@ extension BookDetailView {
         showsCollapsedHeader ? max(headerHeight, collapsedHeaderHeight) : headerHeight
     }
 
+    /// Height of the cover while the header is expanded.
+    static let expandedCoverHeight: CGFloat = 280
+
+    /// Top padding of the scrolling content, which puts the title under the cover.
+    ///
+    /// The cover is laid out below the navigation bar, but the content scrolls
+    /// under it from the top of the screen. Where the bar is tall enough to push
+    /// the cover's bottom past `imageBottomPosition` (a Pro Max on iOS 27), the
+    /// title starts 10 points below the cover instead. `coverTopInScreen` is 0
+    /// until the cover is laid out.
+    static func titleTopPadding(imageBottomPosition: CGFloat, coverTopInScreen: CGFloat, coverHeight: CGFloat) -> CGFloat {
+        let gap: CGFloat = 10
+        return max(imageBottomPosition, coverTopInScreen + coverHeight) + gap
+    }
+
     /// The web URL an INFORMATION value should link to, or `nil` when the value
     /// is ordinary metadata and must render as text.
     ///
