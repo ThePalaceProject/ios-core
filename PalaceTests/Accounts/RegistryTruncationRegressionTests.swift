@@ -127,7 +127,18 @@ final class RegistryTruncationRegressionTests: PalaceWiringTestCase {
         )
         loader.snapshotResourceResolver = StubBundleResolver(url: bundledURL)
         loader.crawlerFetcher = fetcher
+        loader.crawlStateDirectory = tempDir
         return loader
+    }
+
+    private func readCrawlState(hash: String) throws -> CrawlState {
+        let url = tempDir.appendingPathComponent("crawl_state_\(hash).json")
+        return try JSONDecoder().decode(CrawlState.self, from: Data(contentsOf: url))
+    }
+
+    private func writeCrawlState(_ state: CrawlState, hash: String) throws {
+        let url = tempDir.appendingPathComponent("crawl_state_\(hash).json")
+        try JSONEncoder().encode(state).write(to: url)
     }
 
     // MARK: - The regression
@@ -193,6 +204,75 @@ final class RegistryTruncationRegressionTests: PalaceWiringTestCase {
         XCTAssertNotNil(store.account("bundled-b"))
         XCTAssertNotNil(store.account("freshly-modified"),
                         "the page's own library must still be merged IN — the fix must not discard the fresh data either")
+    }
+
+    // MARK: - Which registry the bundled snapshot may seed
+
+    /// The bundled snapshot is a copy of the public registry. Seeding it under the
+    /// hidden-libraries registry replaced that list with the public one, so hidden
+    /// libraries vanished until a full crawl ran.
+    func testHiddenLibrariesOn_coldLoad_doesNotSeedTheBundledPublicSnapshot() async throws {
+        UserDefaults(suiteName: suiteName)!.set(true, forKey: "NYPLUseBetaLibrariesKey")
+        let hash = registryHashForCurrentConfiguration()
+        XCTAssertEqual(hash, TPPConfiguration.betaUrlHash, "premise: the hidden-libraries registry is selected")
+
+        let bundled = try feedData(uuids: ["public-a", "public-b"], declaring: 2)
+        let bundledURL = tempDir.appendingPathComponent("bundled_registry.json")
+        try bundled.write(to: bundledURL)
+        let hiddenRegistry = try feedData(uuids: ["hidden-test-library", "public-a"], declaring: 2)
+        try assertFixtureDecodes(hiddenRegistry, expected: 2)
+
+        let store = AccountRegistryStore<Account>(currentHash: hash)
+        let cache = InMemoryRegistryCache()
+        let loader = makeLoader(store: store, cache: cache, bundledURL: bundledURL,
+                                fetcher: SequencedFetcher(pages: [hiddenRegistry], emptyPage: hiddenRegistry))
+
+        let done = expectation(description: "loadCatalogs completed")
+        loader.loadCatalogs { _ in done.fulfill() }
+        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line
+        await loader._awaitCatalogLoadForTesting()
+
+        XCTAssertNotNil(store.account("hidden-test-library"),
+                        "premise: the hidden-libraries registry loaded from the network")
+        XCTAssertFalse(cache.writes.contains { $0.isBundled },
+                       "the public snapshot must not be written under the hidden-libraries registry")
+        XCTAssertNil(store.account("public-b"),
+                     "a library only the bundled public snapshot carries must not enter the hidden-libraries list")
+    }
+
+    /// Seeding the snapshot replaces the cached registry, so the crawl record must stop
+    /// claiming the cache is current. Otherwise the next refresh is incremental and
+    /// libraries missing from the snapshot stay missing for up to seven days.
+    func testBundledSeed_whenTheNetworkFails_requiresAFullCrawlNext() async throws {
+        let hash = registryHashForCurrentConfiguration()
+        XCTAssertEqual(hash, TPPConfiguration.prodUrlHash, "premise: the public registry is selected")
+        let now = Date()
+        try writeCrawlState(CrawlState(
+            lastSuccessfulCrawlDate: now,
+            orderModifiedFacetURL: URL(string: "https://registry.palaceproject.io/libraries/crawlable?order=modified"),
+            lastFullCrawlDate: now,
+            lastCrawlAppVersion: LibraryRegistryCrawler.defaultAppVersion
+        ), hash: hash)
+        XCTAssertFalse(try readCrawlState(hash: hash).needsFullCrawl(currentAppVersion: LibraryRegistryCrawler.defaultAppVersion, now: now),
+                       "premise: before the seed, the next crawl would be incremental")
+
+        let bundled = try feedData(uuids: ["public-a"], declaring: 1)
+        let bundledURL = tempDir.appendingPathComponent("bundled_registry.json")
+        try bundled.write(to: bundledURL)
+
+        let store = AccountRegistryStore<Account>(currentHash: hash)
+        let cache = InMemoryRegistryCache()
+        let loader = makeLoader(store: store, cache: cache, bundledURL: bundledURL,
+                                fetcher: ScriptedFetcher(firstPage: Data()))
+
+        let done = expectation(description: "loadCatalogs completed")
+        loader.loadCatalogs { _ in done.fulfill() }
+        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line
+        await loader._awaitCatalogLoadForTesting()
+
+        XCTAssertEqual(cache.writes.first?.isBundled, true, "premise: the bundled snapshot was seeded")
+        XCTAssertTrue(try readCrawlState(hash: hash).needsFullCrawl(currentAppVersion: LibraryRegistryCrawler.defaultAppVersion, now: now),
+                      "after the seed the next crawl must be a full one")
     }
 
     // MARK: - S-1: what the disk gate is, and what it is NOT

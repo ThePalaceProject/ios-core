@@ -33,9 +33,10 @@ public struct CrawlState: Codable, Sendable {
     // PUBLIC_INTENT: LibraryRegistryCrawler (app target) reads and writes the crawl state.
     public var lastFullCrawlDate: Date?
 
-    /// App version (`CFBundleShortVersionString`) recorded at the last
-    /// successful crawl. When the app upgrades, a full crawl is forced
-    /// once so deletions accumulated over the prior version reconcile.
+    /// App version and build (`LibraryRegistryCrawler.appVersion(from:)`)
+    /// recorded at the last successful crawl. When the app upgrades, even to
+    /// a new build of the same version, a full crawl is forced once so
+    /// deletions accumulated over the prior build reconcile.
     // PUBLIC_INTENT: LibraryRegistryCrawler (app target) reads and writes the crawl state.
     public var lastCrawlAppVersion: String?
 
