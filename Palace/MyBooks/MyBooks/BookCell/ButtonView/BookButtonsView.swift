@@ -61,10 +61,10 @@ struct BookButtonsView<T: BookButtonProvider>: View {
                     onButtonTapped: onButtonTapped
                 )
                 .modifier(PrimaryActionFocus(binding: buttonType == primaryActionType ? primaryActionFocus : nil))
-                .accessibilityHidden(
-                    hidesUnusableButtonsFromAccessibility
-                        && !BookButtonType.isUsable(buttonType, isProcessing: provider.isProcessing(for: buttonType))
-                )
+                .modifier(UnusableButtonHiding(
+                    isEnabled: hidesUnusableButtonsFromAccessibility,
+                    isUsable: BookButtonType.isUsable(buttonType, isProcessing: provider.isProcessing(for: buttonType))
+                ))
                 .transition(.asymmetric(
                     insertion: .scale(scale: 0.8).combined(with: .opacity),
                     removal: .opacity
@@ -138,6 +138,24 @@ private struct PrimaryActionFocus: ViewModifier {
     func body(content: Content) -> some View {
         if let binding {
             content.accessibilityFocused(binding)
+        } else {
+            content
+        }
+    }
+}
+
+/// Hides an unusable button only where the caller asks for it. Elsewhere no
+/// accessibility-hidden value is set at all: an explicit `false` keeps a button
+/// in the accessibility tree after a parent fades it to zero opacity, and book
+/// detail hides its expanded title block that way when the header collapses.
+private struct UnusableButtonHiding: ViewModifier {
+    let isEnabled: Bool
+    let isUsable: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.accessibilityHidden(!isUsable)
         } else {
             content
         }
