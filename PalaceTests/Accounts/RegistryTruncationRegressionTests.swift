@@ -275,6 +275,71 @@ final class RegistryTruncationRegressionTests: PalaceWiringTestCase {
                       "after the seed the next crawl must be a full one")
     }
 
+    /// An expired hidden-libraries cache and a failed network load must leave the hidden
+    /// list in place. The public snapshot replaced it here before, and the patron's hidden
+    /// library disappeared.
+    func testHiddenLibrariesOn_expiredCacheAndNetworkFails_keepsTheHiddenList() async throws {
+        UserDefaults(suiteName: suiteName)!.set(true, forKey: "NYPLUseBetaLibrariesKey")
+        let hash = registryHashForCurrentConfiguration()
+        XCTAssertEqual(hash, TPPConfiguration.betaUrlHash, "premise: the hidden-libraries registry is selected")
+
+        let bundled = try feedData(uuids: ["public-a", "public-b"], declaring: 2)
+        let bundledURL = tempDir.appendingPathComponent("bundled_registry.json")
+        try bundled.write(to: bundledURL)
+        let cachedHidden = try feedData(uuids: ["hidden-test-library", "public-a"], declaring: 2)
+        try assertFixtureDecodes(cachedHidden, expected: 2)
+
+        let store = AccountRegistryStore<Account>(currentHash: hash)
+        let cache = InMemoryRegistryCache()
+        cache.seed(cachedHidden, hash: hash)
+        let loader = makeLoader(store: store, cache: cache, bundledURL: bundledURL,
+                                fetcher: ScriptedFetcher(firstPage: Data()))
+
+        let done = expectation(description: "loadCatalogs completed")
+        loader.loadCatalogs { _ in done.fulfill() }
+        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line // FLAKE-003-OK: the ceiling only bounds a hang; the completion fires within milliseconds against in-memory doubles
+        await loader._awaitCatalogLoadForTesting()
+
+        XCTAssertNotNil(store.account("hidden-test-library"),
+                        "the cached hidden library must still be listed after the network failure")
+        XCTAssertNil(store.account("public-b"),
+                     "the bundled public snapshot must not replace the cached hidden-libraries list")
+        XCTAssertFalse(cache.writes.contains { $0.isBundled })
+    }
+
+    /// A custom registry is a different list from the public one, so the bundled public
+    /// snapshot must not stand in for it.
+    func testCustomRegistry_coldLoad_doesNotSeedTheBundledPublicSnapshot() async throws {
+        let standard = UserDefaults.standard
+        let savedCustom = standard.object(forKey: TPPSettings.customLibraryRegistryKey)
+        standard.set("registry.example.test", forKey: TPPSettings.customLibraryRegistryKey)
+        defer {
+            if let savedCustom { standard.set(savedCustom, forKey: TPPSettings.customLibraryRegistryKey) }
+            else { standard.removeObject(forKey: TPPSettings.customLibraryRegistryKey) }
+        }
+        let hash = registryHashForCurrentConfiguration()
+        XCTAssertNotEqual(hash, TPPConfiguration.prodUrlHash, "premise: a custom registry is selected")
+        XCTAssertNotEqual(hash, TPPConfiguration.betaUrlHash, "premise: a custom registry is selected")
+
+        let bundled = try feedData(uuids: ["public-a"], declaring: 1)
+        let bundledURL = tempDir.appendingPathComponent("bundled_registry.json")
+        try bundled.write(to: bundledURL)
+
+        let store = AccountRegistryStore<Account>(currentHash: hash)
+        let cache = InMemoryRegistryCache()
+        let loader = makeLoader(store: store, cache: cache, bundledURL: bundledURL,
+                                fetcher: ScriptedFetcher(firstPage: Data()))
+
+        let done = expectation(description: "loadCatalogs completed")
+        loader.loadCatalogs { _ in done.fulfill() }
+        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line // FLAKE-003-OK: the ceiling only bounds a hang; the completion fires within milliseconds against in-memory doubles
+        await loader._awaitCatalogLoadForTesting()
+
+        XCTAssertFalse(cache.writes.contains { $0.isBundled },
+                       "the public snapshot must not be written under a custom registry")
+        XCTAssertNil(store.account("public-a"))
+    }
+
     // MARK: - S-1: what the disk gate is, and what it is NOT
     //
     // There is deliberately no test here asserting "a refused first-page write leaves
