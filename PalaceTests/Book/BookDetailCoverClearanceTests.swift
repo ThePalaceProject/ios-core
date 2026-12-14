@@ -7,11 +7,27 @@
 //  so the title's padding has to follow the cover when the bar is taller.
 //
 
-import CoreGraphics
+import SwiftUI
+import UIKit
 import XCTest
 @testable import Palace
+import PalaceBookModel
 
+@MainActor
 final class BookDetailCoverClearanceTests: XCTestCase {
+
+    private var host: AccessibilityAuditHost?
+
+    override class func tearDown() {
+        MainActor.assumeIsolated { AccessibilityRuntime.restore() }
+        super.tearDown()
+    }
+
+    override func tearDown() {
+        host?.tearDown()
+        host = nil
+        super.tearDown()
+    }
 
     /// The bottom position the screen computes for the cover, as `updateImageBottomPosition` does.
     private func imageBottomPosition(scale: CGFloat) -> CGFloat {
@@ -59,5 +75,26 @@ final class BookDetailCoverClearanceTests: XCTestCase {
             imageBottomPosition: imageBottomPosition(scale: 1), coverTopInScreen: 0, imageScale: 1)
 
         XCTAssertEqual(padding, 440)
+    }
+
+    /// The screen itself, under a top bar tall enough to push the cover past the fixed title
+    /// offset: the title still starts below the cover, so the cover never covers it.
+    func testBookDetail_UnderATallTopBar_StartsTheTitleBelowTheCover() throws {
+        let book = TPPBookMocker.snapshotEPUB()
+        let root = NavigationStack { BookDetailView(book: book) }
+            .environment(\.appContainer, makeTestAppContainer())
+        let controller = UIHostingController(rootView: root)
+        controller.additionalSafeAreaInsets.top = 100
+        let host = AccessibilityAuditHost(controller)
+        self.host = host
+        host.settle(0.6)
+
+        let coverBottom = controller.view.safeAreaInsets.top + 50 + BookDetailView.expandedCoverHeight
+        XCTAssertGreaterThan(coverBottom, 440, "the top bar is not tall enough for the cover to reach the fixed title offset")
+        let titles = AccessibilityTraversalAudit.traverse(host.window).filter { $0.label == book.title }
+        let expandedTitle = try XCTUnwrap(titles.max { $0.frame.minY < $1.frame.minY }, "no title in the tree")
+
+        XCTAssertGreaterThanOrEqual(expandedTitle.frame.minY, coverBottom,
+                                    "the title starts at \(expandedTitle.frame.minY), above the cover's bottom at \(coverBottom)")
     }
 }
