@@ -177,7 +177,7 @@ final class RegistryTruncationRegressionTests: PalaceWiringTestCase {
         // so a run where pagination had not finished would have passed vacuously.
         let done = expectation(description: "loadCatalogs completed")
         loader.loadCatalogs { _ in done.fulfill() }
-        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line
+        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line // FLAKE-003-OK: the ceiling only bounds a hang; the completion fires within milliseconds against in-memory doubles
         await loader._awaitCatalogLoadForTesting()
 
         // Diagnostic trace — makes a setup failure legible instead of looking
@@ -229,7 +229,7 @@ final class RegistryTruncationRegressionTests: PalaceWiringTestCase {
 
         let done = expectation(description: "loadCatalogs completed")
         loader.loadCatalogs { _ in done.fulfill() }
-        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line
+        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line // FLAKE-003-OK: the ceiling only bounds a hang; the completion fires within milliseconds against in-memory doubles
         await loader._awaitCatalogLoadForTesting()
 
         XCTAssertNotNil(store.account("hidden-test-library"),
@@ -267,7 +267,7 @@ final class RegistryTruncationRegressionTests: PalaceWiringTestCase {
 
         let done = expectation(description: "loadCatalogs completed")
         loader.loadCatalogs { _ in done.fulfill() }
-        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line
+        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line // FLAKE-003-OK: the ceiling only bounds a hang; the completion fires within milliseconds against in-memory doubles
         await loader._awaitCatalogLoadForTesting()
 
         XCTAssertEqual(cache.writes.first?.isBundled, true, "premise: the bundled snapshot was seeded")
@@ -344,7 +344,7 @@ final class RegistryTruncationRegressionTests: PalaceWiringTestCase {
         // so a run where pagination had not finished would have passed vacuously.
         let done = expectation(description: "loadCatalogs completed")
         loader.loadCatalogs { _ in done.fulfill() }
-        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line
+        await fulfillment(of: [done], timeout: 20)  // STARVE-001-OK: primary synchronizer for a completion invoked inside an owned task, drained on the next line // FLAKE-003-OK: the ceiling only bounds a hang; the completion fires within milliseconds against in-memory doubles
         await loader._awaitCatalogLoadForTesting()
 
         XCTAssertNotNil(store.account("fresh-2"),
