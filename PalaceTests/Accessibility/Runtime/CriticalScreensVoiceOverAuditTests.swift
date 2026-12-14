@@ -176,6 +176,27 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
                                     "the collapsed header's content runs below its background: \(headerContent.map(\.displayName))")
     }
 
+    /// Under a top bar tall enough to push the cover past the fixed title offset, the
+    /// expanded title still starts below the cover, so the cover never covers the title.
+    func testBookDetail_underATallTopBar_titleStartsBelowTheCover() throws {
+        let (container, _) = makeDetailContainer()
+        let book = TPPBookMocker.snapshotEPUB()
+        let root = NavigationStack { BookDetailView(book: book) }
+            .environment(\.appContainer, container)
+        let controller = UIHostingController(rootView: root)
+        controller.additionalSafeAreaInsets.top = 100
+        let host = mount(controller)
+        host.settle(0.6)
+
+        let coverBottom = controller.view.safeAreaInsets.top + 50 + BookDetailView.expandedCoverHeight
+        XCTAssertGreaterThan(coverBottom, 440, "the top bar is not tall enough for the cover to reach the fixed title offset")
+        let titles = AccessibilityTraversalAudit.traverse(host.window).filter { $0.label == book.title }
+        let expandedTitle = try XCTUnwrap(titles.max { $0.frame.minY < $1.frame.minY }, "no title in the tree")
+
+        XCTAssertGreaterThanOrEqual(expandedTitle.frame.minY, coverBottom,
+                                    "the title starts at \(expandedTitle.frame.minY), above the cover's bottom at \(coverBottom)")
+    }
+
     private func mountLargestTextDetail(book: TPPBook) -> AccessibilityAuditHost {
         let (container, _) = makeDetailContainer()
         let root = NavigationStack { BookDetailView(book: book) }
