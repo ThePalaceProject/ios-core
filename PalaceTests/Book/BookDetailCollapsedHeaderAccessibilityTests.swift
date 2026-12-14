@@ -37,20 +37,27 @@ final class BookDetailCollapsedHeaderAccessibilityTests: XCTestCase {
             .environment(\.dynamicTypeSize, .accessibility5)
         let host = AccessibilityAuditHost(UIHostingController(rootView: root))
         self.host = host
-        host.settle(0.6)
-        let borrow = Strings.BookButton.borrow
-        let atRest = AccessibilityTraversalAudit.traverse(host.window).filter { $0.label == borrow }
+        // The expanded title block sits below this line and the collapsed header above it.
+        let headerBottom: CGFloat = 200
+        awaitCondition { self.borrowButtons(in: host).contains { $0.frame.minY >= headerBottom } }
+        let atRest = borrowButtons(in: host)
         let scrollView = try XCTUnwrap(firstScrollView(in: host.window))
 
         for offset in stride(from: CGFloat(100), through: 1200, by: 100) {
             scrollView.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
             host.settle(0.1)
         }
-        host.settle(0.6)
-        let collapsed = AccessibilityTraversalAudit.traverse(host.window).filter { $0.label == borrow }
+        awaitCondition { self.borrowButtons(in: host).contains { (0..<headerBottom).contains($0.frame.minY) } }
+        let collapsed = borrowButtons(in: host)
 
         XCTAssertEqual(atRest.count, 1, "Borrow buttons in the tree at rest: \(atRest.map(\.frame))")
         XCTAssertEqual(collapsed.count, 1, "Borrow buttons in the tree once collapsed: \(collapsed.map(\.frame))")
+        XCTAssertEqual(collapsed.first.map { (0..<headerBottom).contains($0.frame.minY) }, true,
+                       "the Borrow button left is not the collapsed header's: \(collapsed.map(\.frame))")
+    }
+
+    private func borrowButtons(in host: AccessibilityAuditHost) -> [AXAuditElement] {
+        AccessibilityTraversalAudit.traverse(host.window).filter { $0.label == Strings.BookButton.borrow }
     }
 
     private func firstScrollView(in view: UIView) -> UIScrollView? {
