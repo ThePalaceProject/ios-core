@@ -32,11 +32,14 @@ extension BookDetailView {
     /// The cover is laid out below the navigation bar, but the content scrolls
     /// under it from the top of the screen. Where the bar is tall enough to push
     /// the cover's bottom past `imageBottomPosition` (a Pro Max on iOS 27), the
-    /// title starts 10 points below the cover instead. `coverTopInScreen` is 0
-    /// until the cover is laid out.
-    static func titleTopPadding(imageBottomPosition: CGFloat, coverTopInScreen: CGFloat, coverHeight: CGFloat) -> CGFloat {
+    /// title starts 10 points below the cover instead. The cover's top stays put
+    /// while the header collapses and only its height scales, so the cover's
+    /// bottom follows `imageScale`. `coverTopInScreen` is 0 until the cover is
+    /// laid out.
+    static func titleTopPadding(imageBottomPosition: CGFloat, coverTopInScreen: CGFloat, imageScale: CGFloat) -> CGFloat {
         let gap: CGFloat = 10
-        return max(imageBottomPosition, coverTopInScreen + coverHeight) + gap
+        let coverBottom = coverTopInScreen + expandedCoverHeight * imageScale
+        return max(imageBottomPosition, coverBottom) + gap
     }
 
     /// The web URL an INFORMATION value should link to, or `nil` when the value

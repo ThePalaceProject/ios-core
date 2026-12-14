@@ -202,6 +202,7 @@ struct BookDetailView: View {
                     .accessibleAnimation(scaleAnimation, value: showCompactHeader)
 
                 imageView
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { coverTopInScreen = $0 }
                     .padding(.top, 50)
             }
 
@@ -336,7 +337,7 @@ struct BookDetailView: View {
         .padding(.top, Self.titleTopPadding(
             imageBottomPosition: imageBottomPosition,
             coverTopInScreen: coverTopInScreen,
-            coverHeight: Self.expandedCoverHeight
+            imageScale: imageScale
         ))
         .accessibleAnimation(scaleAnimation, value: imageBottomPosition)
     }
@@ -344,7 +345,6 @@ struct BookDetailView: View {
     private var imageView: some View {
         BookImageView(book: viewModel.book, height: Self.expandedCoverHeight * imageScale)
             .accessibilityIdentifier(AccessibilityID.BookDetail.coverImage)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { coverTopInScreen = $0 }
             .opacity(imageOpacity)
             .adaptiveShadow()
             .accessibleAnimation(scaleAnimation, value: imageScale)
