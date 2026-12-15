@@ -213,6 +213,20 @@ final class AdobePendingReleaseTests: XCTestCase {
         return workDone
     }
 
+    /// Waits for the work of `interruptNextRead`. The release has already
+    /// returned, so a read that has not come by now never comes: this fails
+    /// instead of waiting for it.
+    private func finish(_ workDone: AsyncStream<Void>, startedBy defaults: InterruptedDefaults,
+                        file: StaticString = #filePath, line: UInt = #line) async {
+        guard defaults.onNextRead == nil else {
+            defaults.onNextRead = nil
+            XCTFail("the release did not read the records, so the other thread never started",
+                    file: file, line: line)
+            return
+        }
+        for await _ in workDone {}
+    }
+
     func testRelease_TimeoutFiresWhileTheAnswerIsApplied_RecordsNothing() async {
         let interrupted = InterruptedDefaults(suiteName: suiteName)!
         let ledger = AdobePendingReleaseLedger(defaults: interrupted)
@@ -220,7 +234,7 @@ final class AdobePendingReleaseTests: XCTestCase {
         let workDone = interruptNextRead(of: interrupted, with: timeout)
 
         adept.completeDeferredDeauthorize(success: true)
-        for await _ in workDone {}
+        await finish(workDone, startedBy: interrupted)
 
         XCTAssertEqual(ledger.records, [])
     }
@@ -235,7 +249,7 @@ final class AdobePendingReleaseTests: XCTestCase {
         })
 
         timeout()
-        for await _ in workDone {}
+        await finish(workDone, startedBy: interrupted)
 
         XCTAssertEqual(ledger.records, [])
     }
