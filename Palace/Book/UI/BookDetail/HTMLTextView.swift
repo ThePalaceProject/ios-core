@@ -1,239 +1,217 @@
 import SwiftUI
 import UIKit
-import PalaceLogging
+import PalaceCatalog
 
-/// A view that renders HTML content as styled text.
-/// Note: NSAttributedString HTML parsing uses WebKit internally and MUST run on the main thread.
+/// A view that shows a book description written in HTML as text.
 struct HTMLTextView: View {
     let htmlContent: String
 
     @State private var attributedString = AttributedString("")
-    @State private var isLoading = true
 
     var body: some View {
         Text(attributedString)
             .font(.palaceFont(size: 17))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .opacity(isLoading ? 0.5 : 1.0)
             .onAppear {
-                parseHTML()
+                attributedString = Self.makeAttributedString(from: htmlContent)
             }
-            .onChange(of: htmlContent) { _, _ in
-                parseHTML()
+            .onChange(of: htmlContent) { _, newContent in
+                attributedString = Self.makeAttributedString(from: newContent)
             }
     }
 
-    /// Parse HTML on the main thread to avoid WebKit threading crashes.
-    /// NSAttributedString with .html documentType uses WebKit internally
-    /// and will crash with EXC_BAD_ACCESS if called from a background thread.
+    /// Converts a description to text with line breaks and links.
     ///
-    /// We also guard against app-backgrounded state: SwiftUI can trigger
-    /// onAppear/onChange during state restoration while the app is in the
-    /// background, causing NSInternalInconsistencyException "unexpected start
-    /// state" inside WebKit's HTML state machine.
-    @MainActor
-    private func parseHTML() {
-        guard UIApplication.shared.applicationState != .background else { return }
-        isLoading = true
-        attributedString = Self.makeAttributedString(from: htmlContent)
-        isLoading = false
+    /// Does not use `NSAttributedString`'s HTML document type: that starts a
+    /// WebKit web view for each call, and WebKit ends the process when it cannot
+    /// allocate one on a device that is low on memory. No font is set, so the
+    /// view's scalable font applies to every run.
+    nonisolated static func makeAttributedString(from html: String) -> AttributedString {
+        guard html.contains("<") else { return AttributedString(html.stringByDecodingHTMLEntities) }
+        var parser = DescriptionHTMLParser()
+        return parser.parse(html)
+    }
+}
+
+/// Reads the HTML that book descriptions use. Unknown tags are dropped and
+/// their text is kept, so a malformed description still shows its words.
+private struct DescriptionHTMLParser {
+    private static let blockTags: Set<String> = [
+        "address", "article", "aside", "blockquote", "body", "dd", "div", "dl", "dt", "figcaption", "figure",
+        "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre",
+        "section", "table", "td", "th", "tr", "ul"
+    ]
+    /// Elements whose content is not text for the reader.
+    private static let hiddenTags: Set<String> = ["head", "script", "style", "title"]
+    private static let linkSchemes: Set<String> = ["http", "https", "mailto", "tel"]
+    private static let whitespace: Set<Character> = [" ", "\t", "\n", "\r", "\r\n", "\u{0C}"]
+
+    private var output = AttributedString()
+    /// Text not yet in `output`; all of it has the current `link`.
+    private var buffer = ""
+    /// The last character written; `nil` at the start.
+    private var lastCharacter: Character?
+    /// Whitespace between words is written as one space when the next word arrives.
+    private var hasPendingSpace = false
+    private var link: URL?
+    /// The last ">" in the input. No tag can end after it, so a "<" there is
+    /// text and is not searched for an end again.
+    private var lastTagEnd: String.Index?
+    /// Hidden elements already found to have no closing tag further on.
+    private var unclosedHiddenTags: Set<String> = []
+
+    mutating func parse(_ html: String) -> AttributedString {
+        lastTagEnd = html.lastIndex(of: ">")
+        var rest = html[...]
+        while let tagStart = rest.firstIndex(of: "<") {
+            append(text: rest[..<tagStart])
+            rest = consumeMarkup(in: rest[tagStart...])
+        }
+        append(text: rest)
+        flush()
+        while output.characters.last == "\n" {
+            output.characters.removeLast()
+        }
+        return output
     }
 
-    /// Thread-safe HTML to AttributedString conversion.
-    /// CRITICAL: This method must be called on the main thread when using .html document type.
-    ///
-    /// This method includes defensive measures against malformed HTML that could cause
-    /// NSInternalInconsistencyException "unexpected start state" crashes in WebKit's HTML parser.
-    @MainActor
-    static func makeAttributedString(from html: String) -> AttributedString {
-        // Fast path: empty string
-        guard !html.isEmpty else {
-            return AttributedString("")
+    /// `rest` starts at a "<". Returns what follows the markup.
+    private mutating func consumeMarkup(in rest: Substring) -> Substring {
+        if rest.hasPrefix("<!--") {
+            guard let end = rest.range(of: "-->") else { return "" }
+            return rest[end.upperBound...]
         }
-
-        // Fast path: no HTML tags or content too long
-        guard html.contains("<"), html.count < 10_000 else {
-            return AttributedString(html)
+        let afterBracket = rest.dropFirst()
+        guard let lastTagEnd, rest.startIndex < lastTagEnd,
+              let first = afterBracket.first,
+              first.isASCII && first.isLetter || "/!?".contains(first),
+              let end = Self.tagEnd(in: afterBracket) else {
+            // A "<" that starts no tag is text, as in "5 < 6".
+            append(text: "<")
+            return afterBracket
         }
+        let tag = afterBracket[..<end]
+        let remainder = afterBracket[afterBracket.index(after: end)...]
+        let isClosing = first == "/"
+        let name = tag.drop { $0 == "/" }.prefix { $0.isLetter || $0.isNumber }.lowercased()
 
-        // Log the original HTML for crash diagnostics (truncated for performance)
-        // This helps identify problematic content when crashes occur
-        logHTMLForDiagnostics(html)
-
-        // Sanitize input to prevent parser crashes
-        let sanitizedHTML = sanitizeHTML(html)
-
-        // Wrap in proper HTML structure to ensure valid start state
-        let wrappedHTML = wrapInHTMLDocument(sanitizedHTML)
-
-        guard let data = wrappedHTML.data(using: .utf8) else {
-            Log.warn(#file, "Failed to encode HTML to UTF-8, falling back to plain text")
-            return AttributedString(stripHTMLTags(from: html))
+        if Self.hiddenTags.contains(name), !isClosing {
+            guard !unclosedHiddenTags.contains(name) else { return remainder }
+            guard let close = remainder.range(of: "</\(name)", options: .caseInsensitive),
+                  let closeEnd = remainder[close.upperBound...].firstIndex(of: ">") else {
+                // The closing tag is missing: keep what follows readable.
+                unclosedHiddenTags.insert(name)
+                return remainder
+            }
+            return remainder[remainder.index(after: closeEnd)...]
         }
-
-        let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
-            .documentType: NSAttributedString.DocumentType.html,
-            .characterEncoding: String.Encoding.utf8.rawValue
-        ]
-
-        // NSAttributedString with .html uses WebKit internally and can throw
-        // ObjC NSExceptions (e.g. "unexpected start state") that Swift's
-        // do/catch cannot intercept. Wrap in ObjC @try/@catch to recover.
-        var nsAttr: NSAttributedString?
-        let exception = TPPObjCExceptionCatcher.catchException {
-            nsAttr = try? NSAttributedString(data: data, options: options, documentAttributes: nil)
-        }
-
-        if let exception = exception {
-            Log.error(#file, "ObjC exception parsing HTML: \(exception.name.rawValue) — \(exception.reason ?? "unknown")")
-            return AttributedString(stripHTMLTags(from: html))
-        }
-
-        guard let parsed = nsAttr else {
-            Log.warn(#file, "NSAttributedString returned nil for HTML input")
-            return AttributedString(stripHTMLTags(from: html))
-        }
-
-        let mutable = NSMutableAttributedString(attributedString: parsed)
-        let fullRange = NSRange(location: 0, length: mutable.length)
-        guard fullRange.length > 0 else {
-            return AttributedString(stripHTMLTags(from: html))
-        }
-
-        // The parsed HTML carries fixed point sizes. Drop them so the view's
-        // scalable font applies and the text follows the text-size setting.
-        mutable.removeAttribute(.font, range: fullRange)
-
-        mutable.addAttribute(.foregroundColor, value: UIColor.label, range: fullRange)
-
-        return AttributedString(mutable)
+        handle(name, isClosing: isClosing, tag: tag)
+        return remainder
     }
 
-    /// Logs HTML content for crash diagnostics.
-    /// If the app crashes during HTML parsing, this log entry will appear in Crashlytics
-    /// and help identify the problematic content.
-    private static func logHTMLForDiagnostics(_ html: String) {
-        // Only log in debug builds or if the content looks suspicious
-        let suspicious = html.hasPrefix("<?") ||
-            html.hasPrefix("<!") && !html.lowercased().hasPrefix("<!doctype") ||
-            html.contains("\u{FEFF}") ||
-            html.first?.isWhitespace == true
+    /// The ">" that ends a tag, ignoring one inside a quoted attribute. With an
+    /// unclosed quote the first ">" ends the tag, so the text after it is kept.
+    private static func tagEnd(in tag: Substring) -> Substring.Index? {
+        var quote: Character?
+        for index in tag.indices {
+            let character = tag[index]
+            if let open = quote {
+                if character == open { quote = nil }
+            } else if character == "\"" || character == "'" {
+                quote = character
+            } else if character == ">" {
+                return index
+            }
+        }
+        return tag.firstIndex(of: ">")
+    }
 
-        if suspicious {
-            // Log the first 500 chars of suspicious content for debugging
-            let preview = String(html.prefix(500))
-            let hexStart = html.prefix(20).unicodeScalars.map { String(format: "%02X", $0.value) }.joined(separator: " ")
-            Log.info(#file, "Parsing potentially problematic HTML (len=\(html.count), hexStart=\(hexStart)): \(preview)")
+    private mutating func handle(_ name: String, isClosing: Bool, tag: Substring) {
+        switch name {
+        case "br":
+            appendLineBreak()
+        case "a":
+            setLink(isClosing ? nil : Self.linkTarget(in: tag))
+        default:
+            guard Self.blockTags.contains(name) else { return }
+            startNewLine()
         }
     }
 
-    // MARK: - Testing Support
-
-    /// Parses HTML WITHOUT any defensive sanitization or wrapping.
-    /// This method is exposed for testing purposes only to verify that our defensive
-    /// measures actually prevent crashes that would occur with raw parsing.
-    ///
-    /// - Warning: This method may crash with malformed input! Only use in tests
-    ///   wrapped with ObjC exception handling.
-    @MainActor
-    static func makeAttributedStringUnsafe(from html: String) -> AttributedString {
-        guard !html.isEmpty, html.contains("<"), html.count < 10_000 else {
-            return AttributedString(html)
+    private mutating func append(text: Substring) {
+        // Decoded after the markup is split, so "&lt;b&gt;" stays text.
+        for character in String(text).stringByDecodingHTMLEntities {
+            if Self.whitespace.contains(character) {
+                hasPendingSpace = true
+            } else if !Self.isControl(character) {
+                write(character)
+            }
         }
-
-        guard let data = html.data(using: .utf8) else {
-            return AttributedString(html)
-        }
-
-        let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [
-            .documentType: NSAttributedString.DocumentType.html,
-            .characterEncoding: String.Encoding.utf8.rawValue
-        ]
-
-        guard let nsAttr = try? NSAttributedString(data: data, options: options, documentAttributes: nil) else {
-            return AttributedString(html)
-        }
-        return AttributedString(nsAttr)
     }
 
-    // MARK: - Private Helpers
-
-    /// Sanitizes HTML input by removing problematic characters that can cause parser crashes.
-    ///
-    /// The WebKit HTML parser can throw NSInternalInconsistencyException "unexpected start state"
-    /// when encountering certain malformed input patterns including:
-    /// - BOM (Byte Order Mark) characters
-    /// - Null bytes and control characters
-    /// - Invalid UTF-8 sequences
-    private static func sanitizeHTML(_ html: String) -> String {
-        var sanitized = html
-
-        // Remove BOM (Byte Order Mark) if present at start
-        if sanitized.hasPrefix("\u{FEFF}") {
-            sanitized = String(sanitized.dropFirst())
-        }
-
-        // Remove null bytes and most control characters (keep tab, newline, carriage return)
-        sanitized = sanitized.unicodeScalars.filter { scalar in
-            // Allow printable characters, tab (0x09), newline (0x0A), carriage return (0x0D)
-            scalar.value >= 0x20 || scalar.value == 0x09 || scalar.value == 0x0A || scalar.value == 0x0D
-        }.map { String($0) }.joined()
-
-        // Trim leading whitespace that might confuse the parser
-        sanitized = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return sanitized
+    private static func isControl(_ character: Character) -> Bool {
+        character == "\u{FEFF}" || character.unicodeScalars.allSatisfy { $0.properties.generalCategory == .control }
     }
 
-    /// Wraps HTML content in a proper document structure to ensure valid parser start state.
-    ///
-    /// This prevents "unexpected start state" errors by ensuring the parser always
-    /// begins with a well-formed HTML document.
-    private static func wrapInHTMLDocument(_ html: String) -> String {
-        // If already has doctype or html tag, don't double-wrap
-        let lowercased = html.lowercased()
-        if lowercased.hasPrefix("<!doctype") || lowercased.hasPrefix("<html") {
-            return html
-        }
-
-        // Wrap content in minimal HTML structure with UTF-8 encoding specified
-        return """
-      <!DOCTYPE html>
-      <html>
-      <head><meta charset="UTF-8"></head>
-      <body>\(html)</body>
-      </html>
-      """
+    private mutating func write(_ character: Character) {
+        writePendingSpace()
+        write(String(character))
     }
 
-    /// Strips HTML tags from a string as a fallback when parsing fails.
-    ///
-    /// This provides readable plain text when HTML parsing is not possible,
-    /// rather than showing raw HTML tags to the user.
-    private static func stripHTMLTags(from html: String) -> String {
-        // Use regex to remove HTML tags
-        guard let regex = try? NSRegularExpression(pattern: "<[^>]+>", options: .caseInsensitive) else {
-            return html
+    private mutating func writePendingSpace() {
+        if hasPendingSpace, let lastCharacter, lastCharacter != "\n", lastCharacter != " " {
+            write(" " as String)
         }
+        hasPendingSpace = false
+    }
 
-        let range = NSRange(html.startIndex..., in: html)
-        var result = regex.stringByReplacingMatches(in: html, options: [], range: range, withTemplate: "")
+    private mutating func write(_ string: String) {
+        buffer += string
+        lastCharacter = string.last
+    }
 
-        // Decode common HTML entities
-        result = result
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&apos;", with: "'")
-            .replacingOccurrences(of: "&nbsp;", with: " ")
-            .replacingOccurrences(of: "&#39;", with: "'")
+    /// The space before a link is written first, so it is not part of the link.
+    private mutating func setLink(_ newLink: URL?) {
+        if newLink != nil {
+            writePendingSpace()
+        }
+        flush()
+        link = newLink
+    }
 
-        // Collapse multiple whitespace into single space
-        result = result.components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+    private mutating func flush() {
+        guard !buffer.isEmpty else { return }
+        var run = AttributedString(buffer)
+        if let link {
+            run.link = link
+            run.uiKit.foregroundColor = .label
+            run.uiKit.underlineStyle = .single
+        }
+        output.append(run)
+        buffer = ""
+    }
 
-        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Starts a line unless one was just started.
+    private mutating func startNewLine() {
+        if let lastCharacter, lastCharacter != "\n" {
+            appendLineBreak()
+        }
+        hasPendingSpace = false
+    }
+
+    private mutating func appendLineBreak() {
+        hasPendingSpace = false
+        write("\n" as String)
+    }
+
+    /// The `href` of an anchor, for addresses that can open outside the app.
+    private static func linkTarget(in tag: Substring) -> URL? {
+        guard let attribute = tag.range(of: #"\shref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#, options: [.regularExpression, .caseInsensitive]),
+              let equals = tag[attribute].firstIndex(of: "=") else { return nil }
+        let value = tag[attribute][tag.index(after: equals)...]
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\"'").union(.whitespacesAndNewlines))
+        guard let url = URL(string: value.stringByDecodingHTMLEntities),
+              let scheme = url.scheme?.lowercased(), linkSchemes.contains(scheme) else { return nil }
+        return url
     }
 }

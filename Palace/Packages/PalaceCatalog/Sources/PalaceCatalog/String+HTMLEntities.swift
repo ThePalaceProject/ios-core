@@ -274,6 +274,8 @@ private let characterEntities: [Substring: Character] = [
 // Discussion: https://stackoverflow.com/questions/25607247/how-do-i-decode-html-entities-in-swift
 public extension String {
 
+    private static let entityScalars = Set("#0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".unicodeScalars)
+
     /// Returns a new string made by replacing in the `String`
     /// all HTML character entity references with the corresponding
     /// character.
@@ -286,8 +288,13 @@ public extension String {
         //    decodeNumeric("64", 10)   --> "@"
         //    decodeNumeric("20ac", 16) --> "€"
         func decodeNumeric(_ string: Substring, base: Int) -> Character? {
-            guard let code = UInt32(string, radix: base),
-                  let uniScalar = UnicodeScalar(code) else { return nil }
+            guard let code = UInt32(string, radix: base) else { return nil }
+            // HTML reads 128 to 159 as Windows-1252, where 146 is an apostrophe.
+            if (0x80...0x9F).contains(code),
+               let character = String(bytes: [UInt8(code)], encoding: .windowsCP1252)?.first {
+                return character
+            }
+            guard let uniScalar = UnicodeScalar(code) else { return nil }
             return Character(uniScalar)
         }
 
@@ -314,24 +321,19 @@ public extension String {
         var position = startIndex
 
         // Find the next '&' and copy the characters preceding it to `result`:
-        while let ampRange = self[position...].range(of: "&") {
-            result.append(contentsOf: self[position ..< ampRange.lowerBound])
-            position = ampRange.lowerBound
+        while let ampersand = unicodeScalars[position...].firstIndex(of: "&") {
+            result.append(contentsOf: self[position ..< ampersand])
+            position = unicodeScalars.index(after: ampersand)
 
-            // Find the next ';' and copy everything from '&' to ';' into `entity`
-            guard let semiRange = self[position...].range(of: ";") else {
-                // No matching ';'.
-                break
-            }
-            let entity = self[position ..< semiRange.upperBound]
-            position = semiRange.upperBound
-
-            if let decoded = decode(entity) {
-                // Replace by decoded character:
+            // Only letters, digits and '#' can stand between '&' and ';', so a
+            // plain '&' does not hide an entity that comes after it.
+            let end = unicodeScalars[position...].firstIndex { !Self.entityScalars.contains($0) }
+            if let end, unicodeScalars[end] == ";",
+               let decoded = decode(self[ampersand ... end]) {
                 result.append(decoded)
+                position = unicodeScalars.index(after: end)
             } else {
-                // Invalid entity, copy verbatim:
-                result.append(contentsOf: entity)
+                result.append("&")
             }
         }
         // Copy remaining characters to `result`:
