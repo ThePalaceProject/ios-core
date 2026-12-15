@@ -1037,7 +1037,9 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
                         run.service.returnBook(withIdentifier: run.bookID) { done.resume() }
                     }
                 case .sync:
-                    registry.removeBook(forIdentifier: run.bookID)
+                    // As a real sync: the record goes, and only the sync is announced.
+                    await coordinator._awaitTriggeredDrainsForTesting()
+                    registry.registry.removeValue(forKey: run.bookID)
                     registry.state = .synced
                 }
                 await coordinator._awaitTriggeredDrainsForTesting()
@@ -1082,10 +1084,18 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         borrow.state = .failed
         UserDefaults(suiteName: Self.suiteName)!.set(
             try JSONEncoder().encode([failed, cancelled, borrow]), forKey: Self.storageKey)
+        let onShelf = ["ended", "ended-hold"].map {
+            TPPBookMocker.mockBook(identifier: $0, title: $0, distributorType: .EpubZip)
+        }
+        onShelf.forEach { registry.addBook($0, state: .downloadNeeded) }
         queue = makeQueue()
         await queue.networkStatusChanged(isAvailable: false)
         await makeCoordinator().registerExecutor()
+        await coordinator._awaitTriggeredDrainsForTesting()
+        let before = await queue.currentStatus()
+        XCTAssertEqual(before.pendingCount + before.failedCount, 3, "precondition: nothing dropped yet")
 
+        onShelf.forEach { registry.registry.removeValue(forKey: $0.identifier) }
         registry.state = .synced
         await coordinator._awaitTriggeredDrainsForTesting()
 

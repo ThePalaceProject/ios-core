@@ -142,12 +142,11 @@ final class TPPBookRegistryLoadedAccountTests: XCTestCase {
             currentLibraryID: { scope.currentAccountID })
         await coordinator.registerExecutor()
         // Subscribed after the queue, so the queue has seen both states first.
-        var states: AnyCancellable?
-        await withCheckedContinuation { (bothAnnounced: CheckedContinuation<Void, Never>) in
-            states = registry.bookStatePublisher.collect(2).first().sink { _ in bothAnnounced.resume() }
-            registry.load()
-        }
-        states?.cancel()
+        let announced = expectation(description: "the load announced the states of both stored books")
+        let states = registry.bookStatePublisher.collect(2).first().sink { _ in announced.fulfill() }
+        registry.load()
+        await fulfillment(of: [announced], timeout: 10) // STARVE-001-OK: one read of a two-book local file, no network
+        states.cancel()
         await coordinator._awaitTriggeredDrainsForTesting()
 
         XCTAssertEqual(registry.state(for: returned.identifier), .unregistered, "precondition: the record is kept")

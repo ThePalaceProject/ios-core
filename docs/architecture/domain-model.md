@@ -251,9 +251,13 @@ send it earlier, under the open alert. A return run by the offline queue
 completes at once.
 
 A queued return belongs to one loan and one patron session. It leaves the queue
-when a sync removes the book or another return marks it `.unregistered`
-(`OfflineQueueCoordinator`) and when the patron signs out; a return that fails
-after the sign-out is not saved (`OfflineQueueService`). Book
+unsent when a sync removes the book, for example after the loan expired, and when
+the book becomes `.unregistered` (`OfflineQueueCoordinator`): after another
+return, or when a download has to borrow the book again. The download sets
+the state before the borrow request, so the entry goes even if the borrow fails; a loan
+that is still there can be returned again. The entry also goes when the patron
+signs out, and a return that fails after the sign-out is not saved
+(`OfflineQueueService`). Book
 detail then shows the registry's state (`BorrowAction.returnFinished`), so a
 failed or queued return shows the loan again.
 Pinned by `ReturnReducerContractTests`, `BookReturnServiceContractTests`,
