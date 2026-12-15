@@ -300,7 +300,7 @@ final class ScopedResetTests: XCTestCase {
 /// Records web-data wipes. When `completesImmediately` is false it holds each
 /// completion until `finishPendingRemovals()` runs.
 @MainActor
-private final class WebsiteDataClearingSpy: WebsiteDataClearing {
+final class WebsiteDataClearingSpy: WebsiteDataClearing {
     private let completesImmediately: Bool
     private(set) var removeAllCallCount = 0
     private var pending: [@Sendable () -> Void] = []
