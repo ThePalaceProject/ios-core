@@ -256,7 +256,9 @@ the book becomes `.unregistered` (`OfflineQueueCoordinator`): after another
 return, or when a download finds the loan over and borrows the book again. A
 cancelled hold is queued as `.cancelHold`. It leaves the queue also when the book
 is no longer `.holding`, because the patron has borrowed it and the same request
-would return the loan; a hold that becomes ready is still `.holding`. Every entry
+would return the loan; a hold that becomes ready is still `.holding`. It leaves
+earlier when the patron taps Borrow: `BorrowOperation` drops it before the loan
+request, also when that borrow then fails, and the hold stays. Every entry
 also goes when the patron signs out, and a return that fails after the sign-out
 is not saved (`OfflineQueueService`). Book detail then shows the registry's state
 (`BorrowAction.returnFinished`), so a failed or queued return shows the loan

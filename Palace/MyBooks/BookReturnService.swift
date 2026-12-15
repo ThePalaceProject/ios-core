@@ -684,8 +684,8 @@ final class BookReturnService: @unchecked Sendable {
                                            libraryID: libraryID, startedAt: startedAt)
                 launchTrackedTask { [weak self, offlineQueueDrainer] in
                     guard await enqueuer(action) else {
-                        // The patron signed out while the return was waiting for
-                        // its answer. Nothing was saved, so nothing is announced.
+                        // While the request waited for its answer, the patron signed
+                        // out or borrowed the held book. Nothing was saved to announce.
                         runOnMainAsync { completion?() }
                         return
                     }

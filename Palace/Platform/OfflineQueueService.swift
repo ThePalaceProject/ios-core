@@ -34,6 +34,9 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     /// an unfinished action does not outlive the process either.
     private var signedOutAt: [String: ContinuousClock.Instant] = [:]
 
+    /// When a borrow last started, keyed by library and book.
+    private var borrowStartedAt: [[String]: ContinuousClock.Instant] = [:]
+
     /// Injected retry-backoff sleep. The backoff is an inline `await` inside
     /// `processQueue()`, which every caller awaits to full drain, so tests
     /// inject `{ _ in }` to run the retry state machine with no wall-clock
@@ -52,6 +55,9 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     }
     static let productionDrain: @Sendable () async -> Void = {
         await appQueue.drainIfOnline()
+    }
+    static let productionBorrowStarts: @Sendable (String, String) async -> Void = { bookID, libraryID in
+        await appQueue.borrowStarts(bookID: bookID, libraryID: libraryID)
     }
     static let productionRemoveActions: @Sendable (String) -> Void = { libraryID in
         Task { await appQueue.removeActions(forLibrary: libraryID) }
@@ -176,13 +182,15 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     /// Stores an action without sending it, for a caller that has something to
     /// tell the patron first and then calls `drainIfOnline()`. Returns whether
     /// the action is in the queue: false when the patron who started it has
-    /// signed out since.
+    /// signed out since, or has borrowed the book whose hold it cancels.
     @discardableResult
     func save(_ action: OfflineAction) -> Bool {
-        if let libraryID = action.libraryID, let signedOut = signedOutAt[libraryID],
-           let started = action.startedAt, started < signedOut {
-            Log.info(#file, "Offline \(action.type.rawValue) started before sign-out — not queued")
-            return false
+        if let libraryID = action.libraryID, let started = action.startedAt {
+            let borrowed = action.type == .cancelHold ? borrowStartedAt[[libraryID, action.bookID]] : nil
+            if let ended = [signedOutAt[libraryID], borrowed].compactMap({ $0 }).max(), started < ended {
+                Log.info(#file, "Offline \(action.type.rawValue) started before a sign-out or a borrow — not queued")
+                return false
+            }
         }
         guard !holdsCopy(of: action) else {
             Log.info(#file, "Offline \(action.type.rawValue) for a book already queued — not adding a copy")
@@ -229,6 +237,19 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
 
     func cancel(_ actionID: UUID) async {
         queue.removeAll { $0.id == actionID && ($0.state == .pending || $0.state == .failed) }
+        persist()
+        publishStatus()
+    }
+
+    /// The patron's Borrow replaces an earlier Cancel Hold of the same book, also
+    /// one that is being sent or that is saved later. The two requests would
+    /// otherwise race, and a cancel that comes second returns the new loan.
+    func borrowStarts(bookID: String, libraryID: String) {
+        borrowStartedAt[[libraryID, bookID]] = .now
+        let before = queue.count
+        queue.removeAll { $0.type == .cancelHold && $0.bookID == bookID && $0.libraryID == libraryID }
+        guard queue.count != before else { return }
+        Log.info(#file, "Removed a queued hold cancel because its book is being borrowed")
         persist()
         publishStatus()
     }

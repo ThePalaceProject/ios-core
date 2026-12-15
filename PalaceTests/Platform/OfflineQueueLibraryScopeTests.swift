@@ -1077,7 +1077,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
     /// Cancelling a hold and returning a loan send the same request. Once the
     /// patron has borrowed the held book, that request would return the loan.
     func testSavedCancelHold_whenTheHoldBecameALoan_isNotSent() async {
-        for loan in [TPPBookState.downloadNeeded, .downloadFailed, .downloadSuccessful] {
+        for loan in [TPPBookState.downloadNeeded, .downloading, .downloadFailed, .downloadSuccessful, .used] {
             for borrowedWhileWaiting in [true, false] {
                 let label = "\(loan.stringValue()), borrowed while the cancel waited: \(borrowedWhileWaiting)"
                 let registry = self.registry!
@@ -1118,6 +1118,117 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
 
         XCTAssertEqual(run.fetcher.fetchCount, 2)
         XCTAssertNil(registry.book(forIdentifier: run.bookID))
+    }
+
+    /// The book stays on hold until the borrow's answer is saved. A cancel sent
+    /// meanwhile could return the new loan, so it is gone before the loan request.
+    func testBorrow_ofAHeldBookWithASavedCancel_dropsTheCancelBeforeTheRequest() async throws {
+        let run = await startOnlineReturn(
+            thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid), of: .holding, drains: false)
+        let book = registry.book(forIdentifier: run.bookID)!
+        let queue = self.queue!
+        let savedAtRequest = LockIsolated<[OfflineAction]?>(nil)
+        let operation = makeBorrowOperation {
+            let saved = await queue.actions(withState: .pending)
+            savedAtRequest.withValue { $0 = saved }
+            await queue.drainIfOnline()
+            return book
+        }
+
+        _ = try await operation.borrowAsync(book)
+        await queue.drainIfOnline()
+        await joinReturnTasks(run.service)
+
+        XCTAssertEqual(savedAtRequest.value?.count, 0)
+        XCTAssertEqual(run.fetcher.fetchCount, 1)
+        XCTAssertEqual(registry.state(for: run.bookID), .downloadNeeded)
+    }
+
+    /// The patron asked for the book last, so a failed borrow keeps the hold.
+    func testBorrow_thatFails_keepsTheHoldAndDropsItsSavedCancel() async {
+        let run = await startOnlineReturn(
+            thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid), of: .holding, drains: false)
+        let book = registry.book(forIdentifier: run.bookID)!
+
+        _ = try? await makeBorrowOperation { throw Self.timedOut }.borrowAsync(book)
+        await queue.networkStatusChanged(isAvailable: true)
+        await joinReturnTasks(run.service)
+
+        XCTAssertEqual(run.fetcher.fetchCount, 1)
+        XCTAssertEqual(registry.state(for: run.bookID), .holding)
+        let status = await queue.currentStatus()
+        XCTAssertEqual(status.pendingCount + status.failedCount, 0)
+    }
+
+    /// The queue may be sending the cancel when the patron borrows. Without an
+    /// answer it must not go back to waiting, where a later drain would send it.
+    func testBorrow_whileTheQueueSendsTheCancel_doesNotLetItBeSentAgain() async {
+        let run = await startOnlineReturn(thenServerAnswers: Self.timedOut, of: .holding, drains: false)
+        let book = registry.book(forIdentifier: run.bookID)!
+        let operation = makeBorrowOperation { throw Self.timedOut }
+        run.fetcher.beforeAnswering = { _ = try? await operation.borrowAsync(book) }
+
+        await queue.drainIfOnline()
+        await queue.drainIfOnline()
+        await joinReturnTasks(run.service)
+
+        XCTAssertEqual(run.fetcher.fetchCount, 2)
+        let status = await queue.currentStatus()
+        XCTAssertEqual(status.pendingCount + status.processingCount + status.failedCount, 0)
+    }
+
+    /// The patron's own cancel can still wait for its answer when they borrow. It
+    /// is older than the borrow, so it is not saved; a cancel made later is.
+    func testCancelHold_thatTimesOutAfterABorrowStarted_isNotSaved() async {
+        let queue = self.queue!
+        let book = makeBookWithRevokeURL()
+        registry.addBook(book, state: .holding)
+        let alerts = AlertSpy()
+        let fetcher = SequencedFeedFetcher(errors: [Self.timedOut])
+        let operation = makeBorrowOperation { throw Self.timedOut }
+        fetcher.beforeAnswering = { _ = try? await operation.borrowAsync(book) }
+        let service = makeReturnService(
+            userAccountProvider: { TPPUserAccountMock(libraryUUID: Self.libraryA) },
+            feedFetcher: fetcher, enqueuer: { await queue.save($0) }, alerts: alerts)
+
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            service.returnBook(withIdentifier: book.identifier) { done.resume() }
+        }
+        let afterTheBorrow = await queue.actions(withState: .pending)
+        XCTAssertTrue(afterTheBorrow.isEmpty)
+        XCTAssertEqual(alerts.titles, [])
+
+        fetcher.beforeAnswering = nil
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            service.returnBook(withIdentifier: book.identifier) { done.resume() }
+        }
+        let madeLater = await queue.actions(withState: .pending)
+        XCTAssertEqual(madeLater.map(\.type), [.cancelHold])
+        XCTAssertEqual(alerts.titles, [AlertSpy.returnQueued])
+    }
+
+    /// A borrow replaces only the cancel of its own book in its own library, also
+    /// one that used up its tries. An older return of a loan is a different wish.
+    func testBorrow_dropsOnlyItsOwnBooksCancel() async {
+        let book = makeBookWithRevokeURL()
+        registry.addBook(book, state: .holding)
+        let saved: [(type: OfflineActionType, bookID: String, library: String)] = [
+            (.cancelHold, book.identifier, Self.libraryA), (.cancelHold, "other", Self.libraryA),
+            (.cancelHold, book.identifier, Self.libraryB), (.return, book.identifier, Self.libraryA)
+        ]
+        await queue.setExecutor { _ in false }   // each of library A's uses up its tries
+        for entry in saved { await queue.enqueue(action(entry.type, entry.bookID, in: entry.library)) }
+        let returnStartedEarlier = action(.return, book.identifier, in: Self.libraryA)
+
+        _ = try? await makeBorrowOperation { throw Self.timedOut }.borrowAsync(book)
+
+        let failed = await queue.actions(withState: .failed)
+        XCTAssertEqual(failed.map { [$0.type.rawValue, $0.bookID] },
+                       [["cancelHold", "other"], ["return", book.identifier]])
+        let pending = await queue.actions(withState: .pending)
+        XCTAssertEqual(pending.map { [$0.type.rawValue, $0.libraryID] }, [["cancelHold", Self.libraryB]])
+        let savesTheReturn = await queue.save(returnStartedEarlier)
+        XCTAssertTrue(savesTheReturn)
     }
 
     /// The hold has to be gone before the patron can place it again, and that
@@ -1320,7 +1431,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         XCTAssertNil(registry.book(forIdentifier: run.bookID))
     }
 
-    private static let timedOut = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+    private nonisolated static let timedOut = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
 
     /// A patron's return that timed out while online, with its alert just shown.
     @MainActor
@@ -1548,6 +1659,25 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             for task in pending { await task.value }
         }
         XCTFail("return tasks did not settle")
+    }
+
+    /// A borrow in library A whose loan request gets `answer`.
+    private func makeBorrowOperation(answer: @escaping @Sendable () async throws -> TPPBook) -> BorrowOperation {
+        let queue = self.queue!
+        return BorrowOperation(
+            bookRegistry: registry,
+            downloadAnnouncementService: DownloadAnnouncementService(),
+            errorActivityTracker: .shared,
+            debugSettings: DebugSettings(),
+            userRetryTracker: UserRetryTracker(),
+            userAccountProvider: { TPPUserAccountMock(libraryUUID: Self.libraryA) },
+            adobeDRMService: AdobeDRMService.shared,
+            fetchBook: { _, _, _ in try await answer() },
+            presentBorrowErrorAlert: { _, _, _, _, _, _ in },
+            publishBorrowError: { _ in },
+            presentSignInModal: { _ in },
+            attemptOIDCReauth: { false },
+            borrowStarts: { await queue.borrowStarts(bookID: $0, libraryID: $1) })
     }
 
     private func makeBookWithRevokeURL() -> TPPBook {
