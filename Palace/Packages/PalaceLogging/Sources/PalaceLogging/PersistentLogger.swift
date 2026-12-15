@@ -99,7 +99,15 @@ public actor PersistentLogger: PersistentLogging {
                 setupLogFile()
             }
 
-            logFileHandle?.write(data)
+            // `write(contentsOf:)` throws on a full disk; the older `write(_:)`
+            // raises an Objective-C exception there, which Swift cannot catch.
+            do {
+                try logFileHandle?.write(contentsOf: data)
+            } catch {
+                try? logFileHandle?.close()
+                logFileHandle = nil
+                return
+            }
 
             // Check if rotation needed
             if let currentFile = currentLogFile {
