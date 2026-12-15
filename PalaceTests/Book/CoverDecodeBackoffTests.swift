@@ -345,6 +345,26 @@ final class CoverDecodeBackoffTests: XCTestCase {
         XCTAssertEqual(waits.value.count, 1)
     }
 
+    /// Without the wait, the view still got a cover from the fallback, decoded
+    /// larger than it needs.
+    func testSizedCoverAskedForDuringAPause_isDecodedAtItsOwnSizeAfterIt() async throws {
+        let book = try makeBook()
+        try await failCovers(CoverDecodeGate.failureThreshold)
+        failsToDecode.withValue { $0 = false }
+        let clock = clock!
+        onWait.value = { _ in clock.advance(CoverDecodeGate.pauseInterval) }
+        let height = TPPBookCoverRegistry.smallDisplayThreshold + 100
+        let scale = await MainActor.run { UIScreen.main.scale }
+        let pixels = TPPBookCoverRegistry.decodePixels(displayPoints: height, scale: scale)
+
+        let cover = await registry.coverImage(for: book, displayPoints: height)
+
+        XCTAssertNotNil(cover)
+        let key = TPPBookCoverRegistry.sizedCoverKey(identifier: book.identifier, pixels: pixels)
+        XCTAssertIdentical(imageCache.get(for: key), cover)
+        XCTAssertEqual(waits.value.count, 1)
+    }
+
     func testThumbnailAskedForDuringAPause_doesNotWait() async throws {
         try await failCovers(CoverDecodeGate.failureThreshold)
         let thumbnail = try scriptedCover("thumbnail")
