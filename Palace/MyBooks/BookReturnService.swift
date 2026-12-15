@@ -516,8 +516,8 @@ final class BookReturnService: @unchecked Sendable {
     }
 
     /// Failure path branches: parsing-error-as-success, no-active-loan +
-    /// loan-term-limit cleanup, invalid-credentials re-auth retry, or
-    /// generic alert with retry / remove-from-device / cancel.
+    /// loan-term-limit cleanup, invalid-credentials re-auth retry, quiet end
+    /// when the app cancelled the request, offline queue, or generic alert with retry / remove-from-device / cancel.
     private func handleRevokeError(_ error: Error, book: TPPBook, identifier: String, libraryID: String?,
                                    downloaded: Bool, origin: ReturnOrigin,
                                    completion: (@Sendable () -> Void)?) {
@@ -545,6 +545,7 @@ final class BookReturnService: @unchecked Sendable {
             isLoanTermLimitReached: problemDoc?.detail?.contains(TPPProblemDocument.DetailLoanTermLimitReached) == true,
             isAuthError: isAuthError,
             isOffline: Self.isOfflineNSURLError(error),
+            isCancelled: nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled,
             hasOfflineEnqueuer: offlineReturnEnqueuer != nil
         ))
 
@@ -614,6 +615,14 @@ final class BookReturnService: @unchecked Sendable {
                     }
                 }
             }
+
+        case .endQuietly:
+            // After a library switch the registry holds the other library's
+            // books, so the failure alert's Remove from Device would act on the
+            // wrong shelf. A queued return stays queued for a later drain.
+            Log.info(#file, "Return for '\(book.title)' was cancelled — keeping the loan")
+            if case .offlineQueue(let unreachable) = origin { unreachable() }
+            runOnMainAsync { completion?() }
 
         case .enqueueOffline:
             // Offline is not a return failure: the loan is still held. Enqueue

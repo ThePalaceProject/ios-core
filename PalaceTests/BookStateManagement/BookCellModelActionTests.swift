@@ -10,6 +10,7 @@ import XCTest
 import Combine
 @testable import Palace
 import PalaceBookModel
+import PalacePreferences
 
 @MainActor
 final class BookCellModelActionTests: XCTestCase {
@@ -123,6 +124,37 @@ final class BookCellModelActionTests: XCTestCase {
         // We separately verify the alert was an interstitial, not a persistent one.
         XCTAssertEqual(model.bookState, .returning,
             "After confirming, the return must have been initiated")
+    }
+
+    // MARK: - Return that leaves the book on the shelf
+
+    /// A queued or failed return completes with the loan still in the registry.
+    /// The row must offer the loan's own buttons again, not only Return.
+    func testReturn_CompletedWithBookStillOnLoan_RestoresTheRowButtons() {
+        for state in [TPPBookState.downloadNeeded, .downloadSuccessful, .holding] {
+            let container = makeTestAppContainer()
+            let downloadCenter = HeldReturnDownloadCenter(
+                bookRegistry: mockRegistry, accountsManager: container.accountsManager,
+                networkExecutor: container.networkExecutor, reachability: container.reachability,
+                settings: TPPSettings())
+            let book = TPPBookMocker.mockBook(distributorType: .EpubZip)
+            mockRegistry.addBook(book, state: state)
+            let model = BookCellModel(
+                book: book, imageCache: mockImageCache, bookRegistry: mockRegistry,
+                downloadCenter: downloadCenter, accountsManager: container.accountsManager,
+                samplePreviewManager: container.samplePreviewManager,
+                readerService: container.readerService, bookOpenDependencies: .testDouble())
+            let buttonsBefore = model.buttonTypes
+            model.callDelegate(for: .return)
+            model.showAlert?.primaryAction()
+            XCTAssertEqual(model.bookState, .returning, "\(state)")
+
+            downloadCenter.heldCompletion?()
+
+            awaitCondition { model.bookState == state }
+            awaitCondition { model.buttonTypes == buttonsBefore }
+            XCTAssertFalse(model.isLoading, "\(state)")
+        }
     }
 
     // MARK: - Return: cancelling the alert leaves the book untouched
@@ -283,5 +315,14 @@ final class BookCellModelActionTests: XCTestCase {
 
         XCTAssertTrue(model.acquireReaderPresentationLock(),
             "After the debounce window expires, a fresh tap must be able to re-acquire")
+    }
+}
+
+/// Holds the return completion, so a test decides when the return ends.
+private final class HeldReturnDownloadCenter: MyBooksDownloadCenter, @unchecked Sendable {
+    private(set) var heldCompletion: (@Sendable () -> Void)?
+
+    override func returnBook(withIdentifier identifier: String, completion: (@Sendable () -> Void)? = nil) {
+        heldCompletion = completion
     }
 }

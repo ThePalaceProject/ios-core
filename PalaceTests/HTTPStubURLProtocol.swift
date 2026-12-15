@@ -5,6 +5,8 @@ final class HTTPStubURLProtocol: URLProtocol {
         let statusCode: Int
         let headers: [String: String]?
         let body: Data?
+        /// When set, the request fails with this error and gets no response.
+        var transportError: URLError?
     }
 
     private static let handlerQueue = DispatchQueue(label: "HTTPStubURLProtocol.handlerQueue")
@@ -30,6 +32,11 @@ final class HTTPStubURLProtocol: URLProtocol {
             let notFound = HTTPURLResponse(url: request.url!, statusCode: 501, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: notFound, cacheStoragePolicy: .notAllowed)
             client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+
+        if let transportError = stub.transportError {
+            client?.urlProtocol(self, didFailWithError: transportError)
             return
         }
 

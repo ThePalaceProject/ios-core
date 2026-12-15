@@ -44,12 +44,18 @@ final class DownloadErrorRecoveryPolicyTests: XCTestCase {
                       "bookNotFound stays retryable; no-active-loan now maps to loanEnded (PP-5397)")
         XCTAssertTrue(policy.shouldRetry(PalaceError.network(.timeout)),
                       "retry on PalaceError timeout")
-        XCTAssertTrue(policy.shouldRetry(PalaceError.network(.noConnection)),
-                      "retry on no-connection")
         XCTAssertTrue(policy.shouldRetry(NSError(domain: NSURLErrorDomain,
                                                   code: NSURLErrorTimedOut,
                                                   userInfo: nil)),
                       "retry on raw NSURLError timeout (untyped error path)")
+    }
+
+    /// With no connection a retry only delays the message the patron needs.
+    func testBorrowPolicy_WhenOffline_DoesNotRetry() {
+        let policy = DownloadErrorRecovery.RetryPolicy.borrowOperation
+
+        XCTAssertFalse(policy.shouldRetry(URLError(.notConnectedToInternet)))
+        XCTAssertFalse(policy.shouldRetry(PalaceError.network(.noConnection)))
     }
 
     func testBorrowPolicy_doesNotRetryOnFatalErrors() {
