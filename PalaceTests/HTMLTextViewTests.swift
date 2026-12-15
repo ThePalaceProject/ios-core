@@ -79,8 +79,8 @@ final class HTMLTextViewTests: XCTestCase {
         XCTAssertEqual(text("<ol><li>A<ul><li>B</li></ul></li><li>C</li></ol>"), "A\nB\nC")
     }
 
-    /// Searching to the end of the text for each of these would take minutes on
-    /// the main thread, so this test would run out of its time allowance.
+    /// Guards the text kept from a very long run of tags that never end. It has no
+    /// time limit: searching to the end for each tag would pass, but take minutes.
     func testManyTagsThatNeverEnd_areReadInOnePass() {
         XCTAssertEqual(text(String(repeating: "<a ", count: 100_000)).count, 299_999)
         XCTAssertEqual(text(String(repeating: "<title>a", count: 100_000)).count, 100_000)
