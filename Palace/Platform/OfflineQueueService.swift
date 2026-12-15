@@ -32,7 +32,7 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     /// When each library's patron session last ended, so an action started in
     /// that session cannot be saved after its queue was cleared. In memory only:
     /// an unfinished action does not outlive the process either.
-    private var signedOutAt: [String: Date] = [:]
+    private var signedOutAt: [String: ContinuousClock.Instant] = [:]
 
     /// Injected retry-backoff sleep. The backoff is an inline `await` inside
     /// `processQueue()`, which every caller awaits to full drain, so tests
@@ -179,7 +179,8 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     /// signed out since.
     @discardableResult
     func save(_ action: OfflineAction) -> Bool {
-        if let libraryID = action.libraryID, let signedOut = signedOutAt[libraryID], action.createdAt < signedOut {
+        if let libraryID = action.libraryID, let signedOut = signedOutAt[libraryID],
+           let started = action.startedAt, started < signedOut {
             Log.info(#file, "Offline \(action.type.rawValue) started before sign-out — not queued")
             return false
         }
@@ -236,7 +237,7 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     /// that library's patron session ends, since its actions were made with
     /// that patron's loans and credentials.
     func removeActions(forLibrary libraryID: String) async {
-        signedOutAt[libraryID] = Date()
+        signedOutAt[libraryID] = .now
         let before = queue.count
         queue.removeAll { $0.libraryID == libraryID }
         guard queue.count != before else { return }

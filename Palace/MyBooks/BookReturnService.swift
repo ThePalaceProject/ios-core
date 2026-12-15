@@ -394,7 +394,7 @@ final class BookReturnService: @unchecked Sendable {
         // The library this return is made under, read alongside the registry
         // lookup above. A queued offline return must run against this library.
         let libraryID = userAccountProvider().libraryUUID
-        let startedAt = Date()
+        let startedAt = ContinuousClock.now
 
         // Cancel any pending remote listening-position write before cleanup, so
         // a queued snapshot cannot flush after `deleteAllBookmarks` and restore
@@ -559,7 +559,7 @@ final class BookReturnService: @unchecked Sendable {
     /// loan-term-limit cleanup, invalid-credentials re-auth retry, quiet end
     /// when the app cancelled the request, offline queue, or generic alert with retry / remove-from-device / cancel.
     private func handleRevokeError(_ error: Error, book: TPPBook, identifier: String, libraryID: String?,
-                                   startedAt: Date, downloaded: Bool, origin: ReturnOrigin,
+                                   startedAt: ContinuousClock.Instant, downloaded: Bool, origin: ReturnOrigin,
                                    completion: (@Sendable () -> Void)?) {
         // Pure classification facts. Parse-fail wraps a `PalaceError` (not an
         // NSError), so it is detected before the problem-doc extraction.
@@ -677,7 +677,7 @@ final class BookReturnService: @unchecked Sendable {
             } else if let enqueuer = self.offlineReturnEnqueuer, let libraryID {
                 Log.info(#file, "Offline return for '\(book.title)' — enqueuing for later; no local cleanup")
                 let action = OfflineAction(type: .return, bookID: identifier, bookTitle: book.title,
-                                           libraryID: libraryID, createdAt: startedAt)
+                                           libraryID: libraryID, startedAt: startedAt)
                 launchTrackedTask { [weak self, offlineQueueDrainer] in
                     guard await enqueuer(action) else {
                         // The patron signed out while the return was waiting for

@@ -142,7 +142,7 @@ final class OfflineQueueCoordinator: @unchecked Sendable {
         // Collapse a duplicate (same bookID+type) that already
         // succeeded or is in-flight. Treat it as already-done so
         // the queue removes it without re-applying the side effect.
-        guard await dedupe.begin(key, startedAt: action.createdAt) else {
+        guard await dedupe.begin(key, startedAt: action.startedAt) else {
             return .confirmed
         }
 
@@ -234,7 +234,7 @@ private actor DedupeBox {
     /// Completed keys with the timestamp of completion. A key blocks an action
     /// only within `ttl` of its completion, and only one started before it: an
     /// action started later is for a new loan of the same book.
-    private var completed: [String: Date] = [:]
+    private var completed: [String: (date: Date, instant: ContinuousClock.Instant)] = [:]
     private let ttl: TimeInterval
     private let now: @Sendable () -> Date
 
@@ -243,12 +243,14 @@ private actor DedupeBox {
         self.now = now
     }
 
-    func begin(_ key: String, startedAt: Date) -> Bool {
+    /// - Parameter startedAt: nil for an action from an earlier launch.
+    func begin(_ key: String, startedAt: ContinuousClock.Instant?) -> Bool {
         // In-flight is always a hard block (no concurrent double-apply).
         if inFlight.contains(key) { return false }
         // Completed blocks only within the TTL window; prune stale entries.
-        if let completedAt = completed[key] {
-            if startedAt < completedAt, now().timeIntervalSince(completedAt) < ttl {
+        if let completion = completed[key] {
+            let startedBefore = startedAt.map { $0 < completion.instant } ?? true
+            if startedBefore, now().timeIntervalSince(completion.date) < ttl {
                 return false
             }
             completed[key] = nil
@@ -259,7 +261,7 @@ private actor DedupeBox {
 
     func complete(_ key: String) {
         inFlight.remove(key)
-        completed[key] = now()
+        completed[key] = (now(), .now)
     }
 
     func rollback(_ key: String) {
@@ -311,14 +313,15 @@ extension OfflineQueueCoordinator {
             .map { _ in () }
             .merge(with: bookRegistry.registryStatePublisher.filter { $0 == .synced }.map { _ in () })
             .eraseToAnyPublisher()
-        // Reads the shelf between two checks of whose shelf it is. The state
-        // alone does not count: a book still on loan can pass through
-        // `.unregistered` before it is borrowed again.
+        // Reads the shelf between two checks of whose shelf it is. A returned
+        // book stays in the registry as `.unregistered`; a sync removes it.
         let loanEnded: @Sendable (OfflineAction) -> Bool = { action in
             guard action.type == .return || action.type == .cancelHold,
                   action.belongs(toLibrary: runnableLibraryID()) else { return false }
-            let isGone = bookRegistry.book(forIdentifier: action.bookID) == nil
-            return isGone && action.belongs(toLibrary: runnableLibraryID())
+            let isReturned = Self.isReturnConfirmed(
+                state: bookRegistry.state(for: action.bookID),
+                bookPresent: bookRegistry.book(forIdentifier: action.bookID) != nil)
+            return isReturned && action.belongs(toLibrary: runnableLibraryID())
         }
 
         let performReturn: @Sendable (OfflineAction) async -> OfflineActionOutcome = { action in
