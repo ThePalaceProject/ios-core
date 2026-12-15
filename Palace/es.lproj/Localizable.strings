@@ -940,11 +940,6 @@
 /* VoiceOver: Label for the audiobook seek slider */
 "Playback position" = "Posición de reproducción";
 
-/* Playback slider value description for VoiceOver */
-"Playback progress %.2f percent" = "Progreso de reproducción %.2f por ciento";
-
-"Playback slider value: %@" = "Valor del control de reproducción: %@";
-
 /* VoiceOver: Label for the audiobook playback-speed control */
 "Playback speed" = "Velocidad de reproducción";
 
