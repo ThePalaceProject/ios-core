@@ -140,8 +140,8 @@ final class TPPBookCoverCacheLookupTests: XCTestCase {
         let cache = CountingCache(hits: [:])
         let book = Self.makeBook(identifier: "book-42", imageCache: cache)
 
-        // The initializer already calls fetchCoverImage() (unsized). Reset so
-        // the assertion below measures only the sized call we make explicitly.
+        // The initializer reads the cache for the thumbnail. Reset so the
+        // assertion below measures only the sized call we make explicitly.
         cache.resetCounts()
         book.fetchCoverImage(forDisplayHeight: 44)
 

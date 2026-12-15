@@ -59,8 +59,9 @@ final class CarPlayImageProvider {
             return
         }
 
-        // Check if book already has a loaded image
-        if let existingImage = book.coverImage ?? book.thumbnailImage {
+        // A thumbnail is not used here: the artwork is cached, so it would stay
+        // at thumbnail quality after the cover loads.
+        if let existingImage = book.coverImage {
             let processed = processForCarPlay(existingImage)
             if !existingImage.isGeneratedCoverPlaceholder {
                 imageLoader.set(processed, for: cacheKey)
@@ -78,9 +79,9 @@ final class CarPlayImageProvider {
             let finalImage = image ?? generatePlaceholder(for: book)
             let processed = processForCarPlay(finalImage)
 
-            // Artwork drawn from a placeholder is not cached, so the real cover
-            // is fetched once the network is back.
-            if let image, !image.isGeneratedCoverPlaceholder {
+            // Artwork drawn from a placeholder or the thumbnail is not cached, so
+            // the real cover is fetched once the network is back.
+            if let image, image !== book.thumbnailImage, !image.isGeneratedCoverPlaceholder {
                 imageLoader.set(processed, for: cacheKey)
             }
 
@@ -107,22 +108,26 @@ final class CarPlayImageProvider {
 
     private func loadArtwork(for book: TPPBook) async -> UIImage? {
         // First check if cover is already available
-        if let cover = book.coverImage ?? book.thumbnailImage {
+        if let cover = book.coverImage {
             return cover
         }
 
         // The loader reads the decoded and downloaded-bytes disk caches before
         // the network, so a cover released from memory still shows offline.
         guard book.imageURL != nil || book.imageThumbnailURL != nil else {
-            return nil
+            return book.thumbnailImage
         }
         // The completion form is called here on the main actor; the async form
         // would send the non-Sendable loader off it.
-        return await withCheckedContinuation { continuation in
+        let loaded: UIImage? = await withCheckedContinuation { continuation in
             imageLoader.coverImage(for: book) { image in
                 continuation.resume(returning: image)
             }
         }
+        guard let loaded, !loaded.isGeneratedCoverPlaceholder else {
+            return book.thumbnailImage ?? loaded
+        }
+        return loaded
     }
 
     private func processForCarPlay(_ image: UIImage) -> UIImage {

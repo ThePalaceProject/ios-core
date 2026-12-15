@@ -135,6 +135,49 @@ class CarPlayTests: XCTestCase {
         withExtendedLifetime(placeholder) {}
     }
 
+    /// A book that holds only its thumbnail gets artwork from the full cover. The
+    /// artwork is cached, so one drawn from the thumbnail would stay blurred.
+    func testCarPlayArtwork_withOnlyAThumbnailInMemory_usesTheLoadedCover() async throws {
+        let result = await artwork(thumbnail: Self.solid(.blue), loaderReturns: Self.solid(.red))
+        XCTAssertGreaterThan(try XCTUnwrap(result.image).centerPixel.red, 0.9)
+        XCTAssertTrue(result.isCached)
+    }
+
+    /// With no cover to load, the thumbnail is still better than a placeholder. It
+    /// is not cached, so the cover is asked for again the next time.
+    func testCarPlayArtwork_whenTheCoverCannotLoad_usesTheThumbnail() async throws {
+        let placeholder = Self.solid(.green)
+        placeholder.isGeneratedCoverPlaceholder = true
+        let result = await artwork(thumbnail: Self.solid(.red), loaderReturns: placeholder)
+        XCTAssertGreaterThan(try XCTUnwrap(result.image).centerPixel.red, 0.9)
+        XCTAssertFalse(result.isCached)
+    }
+
+    func testCarPlayArtwork_withTheCoverInMemory_isCachedWithoutTheLoader() async throws {
+        let result = await artwork(cover: Self.solid(.red), thumbnail: Self.solid(.blue), loaderReturns: Self.solid(.green))
+        XCTAssertGreaterThan(try XCTUnwrap(result.image).centerPixel.red, 0.9)
+        XCTAssertTrue(result.isCached)
+    }
+
+    private func artwork(cover: UIImage? = nil, thumbnail: UIImage, loaderReturns loaded: UIImage) async -> (image: UIImage?, isCached: Bool) {
+        let previousLoader = TPPBookImageContext.imageLoaderProvider
+        defer { TPPBookImageContext.imageLoaderProvider = previousLoader }
+        let silent = MockImageLoader()
+        TPPBookImageContext.imageLoaderProvider = { silent }
+        let book = Self.makeBookWithoutCover(thumbnailURL: true)
+        await drainMainQueueAsync()
+        book.thumbnailImage = thumbnail
+        book.coverImage = cover
+        let loader = MockImageLoader()
+        loader.stubbedCoverImage = loaded
+        let provider = CarPlayImageProvider(imageLoader: loader)
+
+        let image: UIImage? = await withCheckedContinuation { continuation in
+            provider.artwork(for: book) { continuation.resume(returning: $0) }
+        }
+        return (image, loader.setKeys.contains("carplay_\(book.identifier)"))
+    }
+
     private static func solid(_ color: UIColor) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
