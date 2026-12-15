@@ -372,8 +372,11 @@ no focus. Every phase and event pair is pinned by
 `BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`.
 The medium sheet is shorter than the content on a 375 by 667 point phone even
 at the default size, so `HalfSheetView.detents` then takes the content's height,
-and the focused title or button is on screen when the sheet opens. The content
-still scrolls (`ScrollsWhenTallerThanSheet`) when it is taller than the screen.
+and the focused title or button is on screen when the sheet opens. Once the
+content has been too tall, the sheet follows the content's height for as long as
+it is open. At accessibility text sizes it always opens at full height. The
+content still scrolls (`ScrollsWhenTallerThanSheet`) when it is taller than the
+screen.
 Pinned by `LoanSheetSmallPhoneLayoutTests`.
 
 ### Reader footnote focus and way back
