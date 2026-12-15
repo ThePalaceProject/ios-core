@@ -409,10 +409,17 @@ struct AccountDetailView: View {
             }
 
             if canConfirmDeviceOwner() {
+                // A list row's default-style button takes taps on the whole
+                // row; borderless keeps them on the button, so a tap near the
+                // PIN field does not start the device-owner check. The frame
+                // keeps the button at the 44-point minimum tap target.
                 Button(action: { viewModel.togglePINVisibility() }, label: {
                     Text(viewModel.isPINHidden ? DisplayStrings.show : DisplayStrings.hide)
                         .foregroundStyle(Color(TPPConfiguration.mainColor()))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 })
+                .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, Layout.verticalPaddingInput)
