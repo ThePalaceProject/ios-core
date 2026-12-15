@@ -318,6 +318,26 @@ final class OfflineQueueServiceTests: XCTestCase {
         await fulfillment(of: [expectation], timeout: 2.0)
     }
 
+    /// The queue can change while a failed action waits to run again, so the
+    /// event after the wait is looked up by action, not by place in the queue.
+    func testActionPublisher_whenAnActionUsedUpItsTries_sendsThatActionAsFailed() async {
+        let other = OfflineAction(type: .return, bookID: "other", bookTitle: "Other",
+                                  libraryID: "another-library")
+        let failing = OfflineAction(type: .return, bookID: "failing", bookTitle: "Failing")
+        await service.setExecutor { _ in false }
+        await service.enqueue(other)
+        let published = LockIsolated<[OfflineAction]>([])
+        // The queue publishes from its own executor, so the closure cannot be main-actor isolated.
+        let reader = service.actionPublisher.sink { @Sendable action in published.withValue { $0.append(action) } }
+        defer { reader.cancel() }
+
+        await service.enqueue(failing)
+
+        XCTAssertEqual(published.value.last?.bookID, "failing")
+        XCTAssertEqual(published.value.last?.state, .failed)
+        XCTAssertFalse(published.value.contains { $0.bookID == "other" })
+    }
+
     // MARK: - Persistence
 
     func testQueuePersistsAcrossInstances() async {

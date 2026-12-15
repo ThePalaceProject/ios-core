@@ -188,12 +188,12 @@ final class BookReturnTransportErrorTests: XCTestCase {
             alertPresenter: { alert in alertTitles.withValue { $0.append(alert.title) } }
         )
 
-        await withCheckedContinuation { (finished: CheckedContinuation<Void, Never>) in
-            service.returnBook(
-                withIdentifier: book.identifier,
-                origin: fromQueue ? .offlineQueue(unreachable: { unreachableCalls.withValue { $0 += 1 } }) : .patron
-            ) { finished.resume() }
-        }
+        let finished = expectation(description: "the return completed")
+        service.returnBook(
+            withIdentifier: book.identifier,
+            origin: fromQueue ? .offlineQueue(unreachable: { unreachableCalls.withValue { $0 += 1 } }) : .patron
+        ) { finished.fulfill() }
+        await fulfillment(of: [finished], timeout: 15)  // FLAKE-003-OK: ends at the event; the limit is for one that never comes
 
         return ReturnResult(
             bookID: book.identifier,

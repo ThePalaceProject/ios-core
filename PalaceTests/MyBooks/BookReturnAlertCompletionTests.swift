@@ -24,8 +24,8 @@ final class BookReturnAlertCompletionTests: XCTestCase {
     private var book: TPPBook!
     /// Alerts on screen. Emptying it releases them, as UIKit does.
     private var alerts: [UIAlertController] = []
-    /// Resumed when an alert is shown or a return completes, whichever `waitForEvent` waits on.
-    private let event = LockIsolated<CheckedContinuation<Void, Never>?>(nil)
+    /// Fulfilled when an alert is shown or a return completes, whichever `waitForEvent` waits on.
+    private let event = LockIsolated<XCTestExpectation?>(nil)
     private let completions = LockIsolated(0)
     private var window: UIWindow?
 
@@ -87,7 +87,7 @@ final class BookReturnAlertCompletionTests: XCTestCase {
     func testFailedReturn_RetriedByThePatron_CompletesOnceAfterTheNewAttempt() async {
         let service = makeService(errors: [Self.serverError, Self.offline])
         await startReturn(service)
-        var failureAlert: UIAlertController? = alerts.removeFirst()
+        var failureAlert = alerts.popLast()
 
         await waitForEvent { tap(Strings.MyDownloadCenter.retry, in: failureAlert) }
         XCTAssertEqual(alerts.count, 1, "the new attempt shows its own alert")
@@ -108,7 +108,7 @@ final class BookReturnAlertCompletionTests: XCTestCase {
         let root = makeRoot()
         let service = makeService(errors: [Self.serverError, Self.offline])
         await startReturn(service)
-        let failureAlert = alerts.removeFirst()
+        guard let failureAlert = alerts.popLast() else { return XCTFail("the return shows no alert") }
         await present(failureAlert, on: root)
         await dismissAlert(from: root)
         await settle()
@@ -234,17 +234,19 @@ final class BookReturnAlertCompletionTests: XCTestCase {
         }
     }
 
-    /// Runs `start` and waits for the event it leads to, with no deadline to starve under load.
+    /// Runs `start` and waits for the event it leads to. An event that never
+    /// comes fails the test instead of holding the run until its time limit.
     private func waitForEvent(after start: () -> Void) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            event.value = continuation
-            start()
-        }
+        let happened = expectation(description: "an alert was shown or the return completed")
+        event.value = happened
+        start()
+        await fulfillment(of: [happened], timeout: 15)  // FLAKE-003-OK: ends at the event; the limit is for one that never comes
+        event.value = nil
     }
 
-    nonisolated private static func signal(_ event: LockIsolated<CheckedContinuation<Void, Never>?>) {
+    nonisolated private static func signal(_ event: LockIsolated<XCTestExpectation?>) {
         event.withValue { waiting in
-            waiting?.resume()
+            waiting?.fulfill()
             waiting = nil
         }
     }

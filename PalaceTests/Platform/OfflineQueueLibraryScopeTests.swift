@@ -1144,6 +1144,20 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         XCTAssertEqual(registry.state(for: run.bookID), .downloadNeeded)
     }
 
+    /// The app can close while the borrow runs. A cancel read from storage at the
+    /// next start would return the new loan, so it has to be gone there too.
+    func testBorrow_dropsTheSavedCancelAlsoFromStorage() async {
+        let run = await startOnlineReturn(
+            thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid), of: .holding, drains: false)
+        let storedBefore = await makeQueue().actions(withState: .pending)
+        XCTAssertEqual(storedBefore.map(\.type), [.cancelHold])
+
+        await queue.borrowStarts(bookID: run.bookID, libraryID: Self.libraryA)
+
+        let storedAfter = await makeQueue().currentStatus()
+        XCTAssertEqual(storedAfter.pendingCount + storedAfter.processingCount + storedAfter.failedCount, 0)
+    }
+
     /// The patron asked for the book last, so a failed borrow keeps the hold.
     func testBorrow_thatFails_keepsTheHoldAndDropsItsSavedCancel() async {
         let run = await startOnlineReturn(
