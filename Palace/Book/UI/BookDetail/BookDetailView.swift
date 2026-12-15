@@ -78,7 +78,7 @@ struct BookDetailView: View {
                         }
 
                         mainView
-                            .padding(.bottom, 100)
+                            .padding(.bottom, 20)
                             .background(GeometryReader { proxy in
                                 Color.clear
                                     .onChange(of: proxy.frame(in: .global).minY) { _, newValue in
@@ -87,7 +87,7 @@ struct BookDetailView: View {
                             })
                     }
                 }
-                .ignoresSafeArea(.container, edges: [.top, .bottom])
+                .ignoresSafeArea(.container, edges: .top)
                 .onChange(of: viewModel.book.identifier) { _, newIdentifier in
                     if lastBookIdentifier != newIdentifier {
                         lastBookIdentifier = newIdentifier
@@ -128,6 +128,11 @@ struct BookDetailView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
                 handleOrientationChange()
+            }
+            // A phone keeps its header, open or collapsed, through a rotation.
+            // An iPad changes layout, and the new layout starts with an open header.
+            .onChange(of: viewModel.isFullSize) { _, _ in
+                accessibleWithAnimation(.easeInOut(duration: 0.3)) { expandHeader() }
             }
             .onReceive(viewModel.book.dominantUIColorPublisher) { newColor in
                 // Don't update while half sheet is showing to prevent unnecessary re-renders
@@ -755,15 +760,6 @@ struct BookDetailView: View {
 
         currentOrientation = newOrientation
         viewModel.orientationChanged.toggle()
-
-        accessibleWithAnimation(.easeInOut(duration: 0.3)) {
-            headerHeight = viewModel.isFullSize ? 300 : 225
-            imageScale = viewModel.isFullSize ? 1.0 : imageScale
-            imageOpacity = viewModel.isFullSize ? 1.0 : imageOpacity
-            titleOpacity = viewModel.isFullSize ? 1.0 : titleOpacity
-            showCompactHeader = false
-            lastOffset = 0
-        }
     }
 
     private func resetSampleToolbar() {

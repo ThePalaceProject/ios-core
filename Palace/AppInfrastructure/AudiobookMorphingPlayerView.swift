@@ -161,7 +161,6 @@ struct AudiobookMorphingPlayerView: View {
 
     // MARK: - Layout constants
 
-    private static let miniBarHeight: CGFloat = 74
     /// Horizontal inset of the minimized card from the screen edges.
     private static let miniMargin: CGFloat = 8
     // The tab-bar-height component of the mini card's BOTTOM inset now comes
@@ -281,7 +280,7 @@ struct AudiobookMorphingPlayerView: View {
                 miniContent
             }
         }
-        .frame(height: expanded ? size.height : Self.miniBarHeight)
+        .frame(height: expanded ? size.height : TabBarModern.miniBarHeight)
         .clipShape(RoundedRectangle(cornerRadius: expanded ? 0 : 16, style: .continuous))
         .overlay {
             if !expanded {

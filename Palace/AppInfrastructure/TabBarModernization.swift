@@ -25,6 +25,17 @@ enum TabBarModern {
     /// Breathing room between the minimized mini-player card and the tab bar.
     static let miniMargin: CGFloat = 8
 
+    /// Height of the minimized mini-player card.
+    static let miniBarHeight: CGFloat = 74
+
+    /// Extra bottom room for a tab's content, so its last row scrolls clear of
+    /// the minimized card drawn over it. `contentSafeAreaBottom` is the room the
+    /// content already has: the tab bar on iPhone, only the home indicator on
+    /// iPad, where the card floats higher than the content's own safe area.
+    static func contentBottomRoom(miniPlayerBottomInset: CGFloat, contentSafeAreaBottom: CGFloat) -> CGFloat {
+        max(0, miniPlayerBottomInset + miniBarHeight - contentSafeAreaBottom)
+    }
+
     /// The bottom inset the floating audiobook mini-player must apply to sit
     /// exactly above the tab bar (and clear of the home-indicator safe area).
     ///
@@ -154,5 +165,69 @@ final class TabBarHeightObserver: ObservableObject {
             if let found = firstTabBar(in: subview) { return found }
         }
         return nil
+    }
+}
+
+// MARK: - Room for the mini player
+
+/// Gives a tab's content bottom room while the mini player is drawn over it.
+/// Applied per tab: an inset on the `TabView` itself takes the tab bar's taps
+/// before iOS 18.
+struct MiniPlayerContentRoom: ViewModifier {
+    /// The card's distance from the bottom of the window; `nil` while no card shows.
+    let miniPlayerBottomInset: CGFloat?
+    @State private var contentSafeAreaBottom: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .background(NavigationBottomRoom(height: miniPlayerBottomInset.map {
+                TabBarModern.contentBottomRoom(miniPlayerBottomInset: $0, contentSafeAreaBottom: contentSafeAreaBottom)
+            } ?? 0))
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { contentSafeAreaBottom = $0 }
+    }
+}
+
+/// Adds bottom safe area to the navigation controller behind a `NavigationStack`,
+/// which reaches its root and every pushed screen. SwiftUI's `safeAreaPadding` and
+/// `safeAreaInset` around a `NavigationStack` do not reach the screens inside it.
+private struct NavigationBottomRoom: UIViewControllerRepresentable {
+    let height: CGFloat
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.view.isUserInteractionEnabled = false
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.height = height
+    }
+
+    // a11y-check: screen-title: an empty helper behind the tab's content, never shown as a screen
+    final class Controller: UIViewController {
+        var height: CGFloat = 0 {
+            didSet { apply() }
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            apply()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            apply()
+        }
+
+        private func apply() {
+            guard let navigation = parent.flatMap(Self.navigationController(in:)),
+                  navigation.additionalSafeAreaInsets.bottom != height else { return }
+            navigation.additionalSafeAreaInsets.bottom = height
+        }
+
+        private static func navigationController(in controller: UIViewController) -> UINavigationController? {
+            (controller as? UINavigationController)
+                ?? controller.children.lazy.compactMap(navigationController(in:)).first
+        }
     }
 }
