@@ -235,3 +235,47 @@ final class DownloadErrorRecoveryPolicyTests: XCTestCase {
     }
 
 }
+
+/// How many requests a borrow sends when its request fails, through the real
+/// feed service and network executor. A borrow creates a loan on the server, so
+/// a retry after a lost answer is not free.
+@MainActor
+final class BorrowRequestCountTests: XCTestCase {
+
+    override func tearDown() {
+        HTTPStubURLProtocol.reset()
+        super.tearDown()
+    }
+
+    func testBorrow_WhenTheRequestFails_IsSentOnceAndReportsThatError() async {
+        let library = TPPLibraryAccountMock()
+        let account = TPPUserAccountMock()
+        library.userAccountResolver = { _ in account }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HTTPStubURLProtocol.self]
+        let executor = TPPNetworkExecutor(cachingStrategy: .ephemeral, sessionConfiguration: config,
+                                          accountsManager: library, delegateQueue: nil)
+        let feedService = OPDSFeedService(executorProvider: { executor })
+
+        for code in [URLError.Code.timedOut, .cancelled, .notConnectedToInternet, .networkConnectionLost] {
+            let url = URL(string: "https://cm.example.com/\(UUID().uuidString)/borrow")!
+            let requests = LockIsolated(0)
+            HTTPStubURLProtocol.register { request in
+                guard request.url == url else { return nil }
+                requests.withValue { $0 += 1 }
+                return .init(statusCode: 0, headers: nil, body: nil, transportError: URLError(code))
+            }
+
+            do {
+                _ = try await DownloadErrorRecovery().executeWithRetry(policy: .borrowOperation) {
+                    try await feedService.fetchBook(from: url, resetCache: true, useToken: true)
+                }
+                XCTFail("\(code): expected the borrow to fail")
+            } catch {
+                XCTAssertEqual((error as NSError).domain, NSURLErrorDomain, "\(code)")
+                XCTAssertEqual((error as NSError).code, code.rawValue, "\(code)")
+            }
+            XCTAssertEqual(requests.value, 1, "\(code)")
+        }
+    }
+}

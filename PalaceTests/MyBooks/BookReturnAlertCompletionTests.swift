@@ -55,10 +55,13 @@ final class BookReturnAlertCompletionTests: XCTestCase {
         XCTAssertEqual(completions.value, 0, "completing now closes the sheet, and the alert with it")
 
         tap(Strings.Generic.ok)
+        await settle()
+        // `alerts` still holds the alert, so the tap itself completed the return.
+        XCTAssertEqual(completions.value, 1)
+
         alerts = []
         await settle()
-
-        XCTAssertEqual(completions.value, 1)
+        XCTAssertEqual(completions.value, 1, "releasing the alert completes nothing more")
     }
 
     func testFailedReturn_CompletesOnceWhenThePatronChoosesCancelOrRemove() async {
@@ -71,10 +74,12 @@ final class BookReturnAlertCompletionTests: XCTestCase {
             XCTAssertEqual(completions.value, 0, "\(button): the alert is still shown")
 
             tap(button)
+            await settle()
+            XCTAssertEqual(completions.value, 1, button)
+
             alerts = []
             await settle()
-
-            XCTAssertEqual(completions.value, 1, button)
+            XCTAssertEqual(completions.value, 1, "\(button): releasing the alert completes nothing more")
         }
     }
 
@@ -98,6 +103,26 @@ final class BookReturnAlertCompletionTests: XCTestCase {
         XCTAssertEqual(completions.value, 1)
     }
 
+    /// UIKit runs a button's handler after its alert has left the screen.
+    func testFailedReturn_WhenTheAlertIsGoneBeforeRetryRuns_LeavesTheCompletionToTheNewAttempt() async {
+        let root = makeRoot()
+        let service = makeService(errors: [Self.serverError, Self.offline])
+        await startReturn(service)
+        let failureAlert = alerts.removeFirst()
+        await present(failureAlert, on: root)
+        await dismissAlert(from: root)
+        await settle()
+        XCTAssertEqual(completions.value, 0, "Retry can still run")
+
+        await waitForEvent { tap(Strings.MyDownloadCenter.retry, in: failureAlert) }
+        await settle()
+        XCTAssertEqual(completions.value, 0, "the new attempt's alert is still shown")
+
+        tap(Strings.Generic.ok)
+        await settle()
+        XCTAssertEqual(completions.value, 1)
+    }
+
     // MARK: - Alert gone without a tap
 
     /// The sheet or tab under the alert can be closed by a sync or a deep link.
@@ -105,25 +130,34 @@ final class BookReturnAlertCompletionTests: XCTestCase {
         for error in [Self.offline, Self.serverError] {
             completions.value = 0
             let root = makeRoot()
-            let service = makeService(errors: [error])
-            await startReturn(service)
-            let alert = alerts[0]
-            await withCheckedContinuation { (shown: CheckedContinuation<Void, Never>) in
-                root.present(alert, animated: false) { shown.resume() }
+            // Only UIKit holds the alert, as in the app.
+            let service = makeService(errors: [error]) { [event] alert in
+                root.present(alert, animated: false) { Self.signal(event) }
+            }
+            await waitForEvent {
+                service.returnBook(withIdentifier: book.identifier) { [completions, event] in
+                    completions.withValue { $0 += 1 }
+                    Self.signal(event)
+                }
             }
             await settle()
             XCTAssertEqual(completions.value, 0, "\(error.code): the alert is still shown")
 
-            // `alerts` keeps the alert alive, so only its dismissal can complete the return.
-            await withCheckedContinuation { (gone: CheckedContinuation<Void, Never>) in
-                root.dismiss(animated: false) { gone.resume() }
-            }
+            await waitForEvent { root.dismiss(animated: false) }
             await settle()
             XCTAssertEqual(completions.value, 1, "\(error.code)")
+        }
+    }
 
-            alerts = []
-            await settle()
-            XCTAssertEqual(completions.value, 1, "\(error.code): releasing the alert completes nothing more")
+    private func present(_ alert: UIAlertController, on root: UIViewController) async {
+        await withCheckedContinuation { (shown: CheckedContinuation<Void, Never>) in
+            root.present(alert, animated: false) { shown.resume() }
+        }
+    }
+
+    private func dismissAlert(from root: UIViewController) async {
+        await withCheckedContinuation { (gone: CheckedContinuation<Void, Never>) in
+            root.dismiss(animated: false) { gone.resume() }
         }
     }
 

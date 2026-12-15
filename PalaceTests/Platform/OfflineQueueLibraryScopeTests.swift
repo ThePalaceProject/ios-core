@@ -907,6 +907,67 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         XCTAssertEqual(alerts.count(titled: AlertSpy.returnQueued), 1)
     }
 
+    // MARK: - A return that fails while the network path is up
+
+    /// A server can time out while the device is online. The queue could send the
+    /// return again at once, so the patron must read "will be returned" first.
+    func testPatronReturn_whenServerTimesOutOnline_isSavedAndNotSentAgainBeforeTheAlert() async {
+        let secondAnswers: [Error] = [
+            PalaceError.parsing(.opdsFeedInvalid), // read as a finished return
+            NSError(domain: "test", code: 500),
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+        ]
+        for second in secondAnswers {
+            let run = await returnWhileOnline(thenServerAnswers: second)
+
+            XCTAssertEqual(run.requestsBeforeAlert, 1, "\(second)")
+            XCTAssertEqual(run.titlesUpToAlert, [AlertSpy.returnQueued], "\(second)")
+            XCTAssertEqual(run.savedAtAlert, [run.bookID], "a relaunch right after the alert keeps the return")
+            XCTAssertEqual(run.completionsAtAlert, 0, "\(second)")
+        }
+    }
+
+    private struct OnlineReturn {
+        let bookID: String
+        let requestsBeforeAlert: Int
+        let titlesUpToAlert: [String?]
+        let savedAtAlert: [String]
+        let completionsAtAlert: Int
+    }
+
+    /// Returns a book whose first revoke times out with the queue ready to send,
+    /// and reads everything at the moment the queued alert is shown.
+    private func returnWhileOnline(thenServerAnswers second: Error) async -> OnlineReturn {
+        UserDefaults(suiteName: Self.suiteName)!.removePersistentDomain(forName: Self.suiteName)
+        queue = makeQueue()
+        let book = makeBookWithRevokeURL()
+        registry.addBook(book, state: .downloadSuccessful)
+        let queue = self.queue!
+        let fetcher = SequencedFeedFetcher(errors: [
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut), second])
+        let alerts = AlertSpy()
+        alerts.closesQueuedAlert = false
+        let service = makeReturnService(
+            userAccountProvider: { TPPUserAccountMock(libraryUUID: Self.libraryA) },
+            feedFetcher: fetcher,
+            enqueuer: { await queue.enqueue($0) },
+            alerts: alerts)
+        circulation.returnService = service
+        await makeCoordinator().registerExecutor()
+        let completions = LockIsolated(0)
+
+        await withCheckedContinuation { (shown: CheckedContinuation<Void, Never>) in
+            alerts.onQueuedAlert = { shown.resume() }
+            service.returnBook(withIdentifier: book.identifier) { completions.withValue { $0 += 1 } }
+        }
+        return OnlineReturn(
+            bookID: book.identifier,
+            requestsBeforeAlert: fetcher.fetchCount,
+            titlesUpToAlert: alerts.titles,
+            savedAtAlert: await makeQueue().actions(withState: .pending).map(\.bookID),
+            completionsAtAlert: completions.value)
+    }
+
     // MARK: - Queued return through the download center and its retry paths
 
     /// The download center's queued-return entry point marks the return as
@@ -1170,11 +1231,16 @@ private final class FakeCirculation: OfflineCirculationPerforming, @unchecked Se
 private final class AlertSpy {
     static let returnQueued = "Return Queued"
     private var alerts: [UIAlertController] = []
-
+    var titles: [String?] { alerts.map(\.title) }
     /// The patron's return ends when its queued alert is closed, so this closes it.
+    var closesQueuedAlert = true
+    var onQueuedAlert: (() -> Void)?
+
     func record(_ alert: UIAlertController) {
         alerts.append(alert)
-        if alert.title == Self.returnQueued { tap(Strings.Generic.ok, inAlertTitled: Self.returnQueued) }
+        guard alert.title == Self.returnQueued else { return }
+        onQueuedAlert?()
+        if closesQueuedAlert { tap(Strings.Generic.ok, inAlertTitled: Self.returnQueued) }
     }
 
     func count(titled title: String) -> Int { alerts.filter { $0.title == title }.count }
@@ -1211,10 +1277,15 @@ private final class CountingDefaults: UserDefaults, @unchecked Sendable {
 private final class SequencedFeedFetcher: OPDSFeedFetching, @unchecked Sendable {
     private let lock = NSLock()
     private var errors: [Error]
+    private var _fetchCount = 0
+    var fetchCount: Int { lock.withLock { _fetchCount } }
     init(errors: [Error]) { self.errors = errors }
 
     func fetchFeed(from url: URL) async throws -> TPPOPDSFeed {
-        throw lock.withLock { errors.count > 1 ? errors.removeFirst() : errors[0] }
+        throw lock.withLock {
+            _fetchCount += 1
+            return errors.count > 1 ? errors.removeFirst() : errors[0]
+        }
     }
 }
 
