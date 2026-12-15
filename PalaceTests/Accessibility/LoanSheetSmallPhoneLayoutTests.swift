@@ -89,7 +89,9 @@ final class LoanSheetSmallPhoneLayoutTests: XCTestCase {
 
             try XCTUnwrap(model).bookState = .returning
 
-            try assertVisible(labels, in: settledSheet(of: presenter, showing: labels), "\(loan)")
+            let returnSheet = try settledSheet(of: presenter, showing: labels)
+            XCTAssertGreaterThan(sheetFrame(returnSheet).height, mediumHeight + 1, "after the tap: \(loan)")
+            try assertVisible(labels, in: returnSheet, "\(loan)")
         }
     }
 
