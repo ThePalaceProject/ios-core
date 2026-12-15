@@ -1,6 +1,6 @@
 //  AdobePendingReleaseTests.swift
 //
-//  The record of Adobe activations that sign-out could not release: every
+//  The record of Adobe activations that could not be released: every
 //  (state, event) cell of the reducer, persistence across a relaunch, and the
 //  retry run (released, failed, timed out, in use, other library, coalesced).
 
@@ -156,6 +156,146 @@ final class AdobePendingReleaseTests: XCTestCase {
         defaults.set(Data("not json".utf8), forKey: AdobePendingReleaseLedger.defaultsKey)
 
         XCTAssertEqual(ledger.records, [])
+    }
+
+    // MARK: - First release
+
+    /// Runs a block during the next read, while the ledger holds its lock.
+    private final class InterruptedDefaults: UserDefaults, @unchecked Sendable {
+        var onNextRead: (() -> Void)?
+
+        override func data(forKey defaultName: String) -> Data? {
+            let work = onNextRead
+            onNextRead = nil
+            work?()
+            return super.data(forKey: defaultName)
+        }
+    }
+
+    private var expectedRecord: [AdobePendingRelease] {
+        [AdobePendingRelease(libraryUUID: library, userID: userID, deviceID: deviceID, failedRetries: 0)]
+    }
+
+    /// Sends a release whose answer waits for `completeDeferredDeauthorize`.
+    /// - Returns: the timeout it armed.
+    private func startRelease(
+        _ ledger: AdobePendingReleaseLedger,
+        onAnswer: @escaping @Sendable (AdobeDeauthorization.Outcome) -> Void = { _ in }
+    ) -> @Sendable () -> Void {
+        adept.shouldDeferDeauthorize = true
+        var timeout: (@Sendable () -> Void)?
+        ledger.release(AdobeDeauthorization.Attempt(username: "user", password: "password", userID: userID,
+                                                    deviceID: deviceID, canReleaseServerSlot: true),
+                       libraryUUID: library, authorizer: adept, timeout: 1,
+                       schedule: { _, work in timeout = work }, onAnswer: onAnswer)
+        return timeout!
+    }
+
+    /// Starts `work` on another thread during the ledger's next read, and gives
+    /// it time to reach the lock. Too little time makes the test pass, not fail.
+    private func interruptNextRead(of defaults: InterruptedDefaults,
+                                   with work: @escaping @Sendable () -> Void) -> Task<Void, Never> {
+        let (interrupts, interrupt) = AsyncStream.makeStream(of: Void.self)
+        defaults.onNextRead = {
+            interrupt.finish()
+            Thread.sleep(forTimeInterval: 0.2) // FLAKE-001-OK: nothing signals that a thread waits for a lock
+        }
+        return Task.detached {
+            for await _ in interrupts {}
+            work()
+        }
+    }
+
+    func testRelease_TimeoutFiresWhileTheAnswerIsApplied_RecordsNothing() async {
+        let interrupted = InterruptedDefaults(suiteName: suiteName)!
+        let ledger = AdobePendingReleaseLedger(defaults: interrupted)
+        let timeout = startRelease(ledger)
+        let otherThread = interruptNextRead(of: interrupted, with: timeout)
+
+        adept.completeDeferredDeauthorize(success: true)
+        await otherThread.value
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testRelease_AnswerArrivesWhileTheTimeoutIsApplied_ClearsTheRecord() async {
+        let interrupted = InterruptedDefaults(suiteName: suiteName)!
+        let ledger = AdobePendingReleaseLedger(defaults: interrupted)
+        let timeout = startRelease(ledger)
+        let otherThread = interruptNextRead(of: interrupted, with: { [adept] in
+            adept!.completeDeferredDeauthorize(success: true)
+        })
+
+        timeout()
+        await otherThread.value
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    /// The connector's answer when the activation is not on the device, so
+    /// nothing can release it later either.
+    private var notOnDevice: NSError {
+        NSError(domain: "org.nypl.labs.ADEPTErrorDomain", code: 3)
+    }
+
+    func testRelease_ActivationIsNotOnTheDevice_RecordsNothing() {
+        _ = startRelease(ledger)
+
+        adept.completeDeferredDeauthorize(success: false, error: notOnDevice)
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testRelease_ActivationIsNotOnTheDeviceAfterTheTimeout_ClearsTheRecord() {
+        let timeout = startRelease(ledger)
+        timeout()
+        XCTAssertEqual(ledger.records, expectedRecord, "the timeout must record the activation first")
+
+        adept.completeDeferredDeauthorize(success: false, error: notOnDevice)
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testRelease_AnyOtherFailure_RecordsTheActivation() {
+        let failures: [NSError?] = [
+            nil,
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet),
+            NSError(domain: NSURLErrorDomain, code: 3),
+            NSError(domain: "org.nypl.labs.ADEPTErrorDomain", code: 0)
+        ]
+        for failure in failures {
+            ledger.apply(.released(userID: userID, deviceID: deviceID))
+            _ = startRelease(ledger)
+
+            adept.completeDeferredDeauthorize(success: false, error: failure)
+
+            XCTAssertEqual(ledger.records, expectedRecord, "\(String(describing: failure))")
+        }
+    }
+
+    func testRelease_AdobeAnswers_ReportsTheOutcomeToTheCaller() async {
+        let (answers, answer) = AsyncStream.makeStream(of: AdobeDeauthorization.Outcome.self)
+        _ = startRelease(ledger, onAnswer: { answer.yield($0) })
+
+        adept.completeDeferredDeauthorize(success: true)
+        answer.finish()
+
+        var reported: [AdobeDeauthorization.Outcome] = []
+        for await outcome in answers { reported.append(outcome) }
+        XCTAssertEqual(reported, [.freed])
+    }
+
+    /// An error that carries Adobe's own code came from Adobe, not from the
+    /// connector's check of the device.
+    func testRelease_AdobeRefusesWithTheSameErrorCode_RecordsTheActivation() {
+        _ = startRelease(ledger)
+
+        adept.completeDeferredDeauthorize(
+            success: false,
+            error: NSError(domain: "org.nypl.labs.ADEPTErrorDomain", code: 3,
+                           userInfo: ["originalCode": "E_ACT_NOT_READY"]))
+
+        XCTAssertEqual(ledger.records, expectedRecord)
     }
 
     // MARK: - Ledger: retry

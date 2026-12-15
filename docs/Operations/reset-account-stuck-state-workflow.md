@@ -148,7 +148,7 @@ For reference when escalating to engineering — implementation in `TPPSignInBus
 
 1. FCM device token DELETE on the Circulation Manager (best-effort, never gates)
 2. `bookDownloadsCenter` + `bookRegistry` state for the selected library
-3. Adobe DRM device deauthorize (fire-and-forget; when Adobe cannot be reached the release fails and RMSDK keeps the activation on the device)
+3. Adobe DRM device deauthorize (the reset does not wait for it). When Adobe refuses, cannot be reached or does not answer in time, RMSDK keeps the activation on the device and the app records it; the release is tried again at the next sign-in to that library or before the next Adobe activation
 4. Keychain credentials (`userAccount.removeAll`), `selectedIDP`, `samlHelper.clearState`
 5. `NetworkExecutor` cache + `URLCache.shared.removeAllCachedResponses()` — **this is the step that addresses CFNetwork-cached stale fulfillment URLs surviving uninstall**
 6. One-shot flag for next OIDC sign-in to force `prefersEphemeralWebBrowserSession = true` (defeats Safari shared-cookie reuse)

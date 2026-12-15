@@ -36,7 +36,7 @@ enum AdobePendingReleaseEvent: Equatable, Sendable {
     /// token, an Adobe error (offline included), or no answer before the timeout.
     case signOutNotReleased(libraryUUID: String, userID: String, deviceID: String)
     /// Adobe released the activation, at a retry or in an answer to sign-out or
-    /// Full Reset, however late.
+    /// Full Reset, however late; or the activation is no longer on the device.
     case released(userID: String, deviceID: String)
     /// A retry ran and did not release the activation.
     case retryFailed(userID: String, deviceID: String)
@@ -156,7 +156,9 @@ final class AdobePendingReleaseLedger: @unchecked Sendable {
     /// Asks Adobe to release the activation, and records it when Adobe refuses
     /// or does not answer before the timeout. The first of the two decides, so a
     /// timeout after a release records nothing; a release that answers after the
-    /// timeout still clears the record.
+    /// timeout still clears the record. An activation that is no longer on the
+    /// device has nothing left to release: sign-out and Full Reset can each send
+    /// a release of the same one, and the second finds it gone.
     ///
     /// - Parameters:
     ///   - schedule: arms the timeout. RMSDK gives no bound on when, or whether,
@@ -178,16 +180,18 @@ final class AdobePendingReleaseLedger: @unchecked Sendable {
                                userID: userID,
                                deviceID: deviceID) { success, error in
             let outcome = AdobeDeauthorization.outcome(success: success, error: error)
+            let nothingLeftToRelease = outcome == .freed || AdobeDeauthorization.isNotOnDevice(error)
             onAnswer(outcome)
-            if outcome == .freed {
-                self.apply(.released(userID: userID, deviceID: deviceID))
-            } else {
-                self.recordSignOutNotReleased(libraryUUID: libraryUUID, userID: userID, deviceID: deviceID)
+            latch.fire(evenIfLate: true) {
+                if nothingLeftToRelease {
+                    self.apply(.released(userID: userID, deviceID: deviceID))
+                } else {
+                    self.recordSignOutNotReleased(libraryUUID: libraryUUID, userID: userID, deviceID: deviceID)
+                }
             }
-            latch.fire()
         }
         schedule(timeout) {
-            latch.fire {
+            latch.fire(evenIfLate: false) {
                 Log.error(#file, "Adobe deauthorization did not answer in time — going on without it")
                 self.recordSignOutNotReleased(libraryUUID: libraryUUID, userID: userID, deviceID: deviceID)
             }
@@ -259,7 +263,7 @@ final class AdobePendingReleaseLedger: @unchecked Sendable {
                 continue
             }
 
-            Log.info(#file, "Retrying the release of an Adobe activation that sign-out could not release")
+            Log.info(#file, "Retrying the release of a recorded Adobe activation")
             let outcome = await release(record, username: username, password: password,
                                         authorizer: adept, timeout: timeout)
             switch outcome {
@@ -329,15 +333,18 @@ private final class FirstReleaseLatch: @unchecked Sendable {
     init(_ action: @escaping @MainActor () -> Void) { self.action = action }
 
     /// Runs the action on the first call only.
-    /// - Parameter onFirst: runs before the action, and only if this call is first.
-    func fire(onFirst: () -> Void = {}) {
+    /// - Parameters:
+    ///   - evenIfLate: whether `change` also runs when this call is not first.
+    ///   - change: the change to the records. It runs under the lock, so the
+    ///     answer and the timeout cannot interleave theirs.
+    func fire(evenIfLate: Bool, _ change: () -> Void) {
         let first = lock.withLock { () -> Bool in
-            guard !fired else { return false }
+            let first = !fired
             fired = true
-            return true
+            if first || evenIfLate { change() }
+            return first
         }
         guard first else { return }
-        onFirst()
         Task { @MainActor in self.action() }
     }
 }

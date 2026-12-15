@@ -75,6 +75,21 @@ enum AdobeDeauthorization {
     /// `#if FEATURE_DRM_CONNECTOR`) that the two strings are equal.
     static let adobeOriginalCodeKey = "originalCode"
 
+    /// `NYPLADEPTErrorDomain` and `NYPLADEPTErrorUserNotActivated`, spelled out
+    /// and compared in the same way.
+    static let adobeErrorDomain = "org.nypl.labs.ADEPTErrorDomain"
+    static let adobeUserNotActivatedCode = 3
+
+    /// Whether the connector found no such activation on the device, so there
+    /// is nothing to release now or later. An error that carries Adobe's own
+    /// code came from Adobe instead, and the activation may still be there.
+    static func isNotOnDevice(_ error: Error?) -> Bool {
+        guard let error = error as NSError? else { return false }
+        return error.domain == adobeErrorDomain
+            && error.code == adobeUserNotActivatedCode
+            && error.userInfo[adobeOriginalCodeKey] == nil
+    }
+
     static func outcome(success: Bool, error: Error?) -> Outcome {
         guard !success else { return .freed }
 

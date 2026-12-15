@@ -257,7 +257,7 @@ extension TPPSignInBusinessLogic {
             case .freed:
                 Log.info(#file, "[RESET_ACCOUNT] step 2.5 — Adobe activation released")
             case .notFreed(let reason):
-                Log.error(#file, "[RESET_ACCOUNT] step 2.5 — Adobe activation NOT released: \(reason). The server-side slot stays in use until a retry releases it.")
+                Log.error(#file, "[RESET_ACCOUNT] step 2.5 — Adobe activation NOT released: \(reason)")
             }
         }
         adobePendingReleases.release(attempt,

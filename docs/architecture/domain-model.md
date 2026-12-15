@@ -272,8 +272,8 @@ sign-out goes on with the licensor stored on the account
 Full Reset (Settings, Advanced) sends and records a release through the same step
 (`AdobePendingReleaseLedger.release`), with two differences: it uses the stored
 licensor without asking for a fresh token, and it completes without waiting for
-Adobe. An app closed before the answer or the timeout leaves no record
-(`FullResetPendingAdobeReleaseTests.testFullReset_AdobeRefuses_RecordsTheActivationAndClearsTheAccount`).
+Adobe. `FullResetPendingAdobeReleaseTests` covers its outcomes. An app closed
+before the answer or the timeout leaves no record; no test covers that case.
 `AdobePendingReleases.reduce` applies `AdobePendingReleaseEvent`
 (`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
 record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.
@@ -281,6 +281,8 @@ The connector's deauthorize releases only the activation whose user ID and
 device ID both match (`NYPLADEPT.indexOfActivation`). When none matches, or
 either identifier is nil, it releases nothing and its completion reports
 failure with `NYPLADEPTErrorUserNotActivated`; it calls its completion once.
+Nothing is left to release then, so sign-out and Full Reset record nothing and
+clear an earlier record of that activation (`AdobeDeauthorization.isNotOnDevice`).
 Sign-out and Full Reset release the account's stored user ID and device ID
 (`AdobeDeauthorization.releaseDecision`). An account with none stored can still
 hold an activation: one left by an earlier session (sign-out deletes the

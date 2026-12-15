@@ -147,6 +147,11 @@ final class AdobeDeauthorizationTests: XCTestCase {
                        "the ungated literal has drifted from the ADEPT header it mirrors")
     }
 
+    func test_adobeUserNotActivated_matchesTheADEPTHeaderConstants() {
+        XCTAssertEqual(AdobeDeauthorization.adobeErrorDomain, NYPLADEPTErrorDomain)
+        XCTAssertEqual(AdobeDeauthorization.adobeUserNotActivatedCode, NYPLADEPTError.userNotActivated.rawValue)
+    }
+
     // MARK: - The condition that made the leak predictable
 
     func test_expiredLicensor_isRecognisedBeforeTheAttemptIsSpent() {

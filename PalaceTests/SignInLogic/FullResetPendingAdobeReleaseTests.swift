@@ -37,7 +37,7 @@ final class FullResetPendingAdobeReleaseTests: XCTestCase {
     private var ledger: AdobePendingReleaseLedger!
     private var savedResetDefaults: UserDefaults!
     /// The timeouts armed so far; a test fires them on demand.
-    private var armedTimeouts: [@Sendable () -> Void] = []
+    private var armedTimeouts: [(delay: TimeInterval, work: @Sendable () -> Void)] = []
 
     override func setUp() async throws {
         try await super.setUp()
@@ -84,7 +84,7 @@ final class FullResetPendingAdobeReleaseTests: XCTestCase {
             websiteDataClearing: WebsiteDataClearingSpy(completesImmediately: true))
         logic.adobePendingReleases = ledger
         logic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
-        logic.deauthorizationTimeoutScheduler = { [weak self] _, work in self?.armedTimeouts.append(work) }
+        logic.deauthorizationTimeoutScheduler = { [weak self] in self?.armedTimeouts.append(($0, $1)) }
         return logic
     }
 
@@ -112,7 +112,7 @@ final class FullResetPendingAdobeReleaseTests: XCTestCase {
     }
 
     private func fireTimeouts() {
-        armedTimeouts.forEach { $0() }
+        armedTimeouts.forEach { $0.work() }
     }
 
     // MARK: - Adobe answers
@@ -225,6 +225,17 @@ final class FullResetPendingAdobeReleaseTests: XCTestCase {
         fireTimeouts()
 
         XCTAssertEqual(ledger.records, [])
+    }
+
+    func testFullReset_ArmsTheTimeoutThatSignOutUses() async {
+        seedActivated()
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+
+        await fullReset()
+        businessLogic.adobeDeauthorizationTimeout = 12
+        await fullReset()
+
+        XCTAssertEqual(armedTimeouts.map(\.delay), [30, 12])
     }
 
     // MARK: - Nothing can be sent
@@ -377,6 +388,31 @@ final class FullResetPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, expectedRecord)
     }
 
+    func testFullReset_TwiceAndAdobeRefusesBoth_KeepsOneRecord() async {
+        seedActivated()
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+        drmAuthorizer.deauthorizeResult = (false, offline)
+
+        await fullReset()
+        await fullReset()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 2)
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    func testFullReset_TwiceAndAdobeReleasesTheSecond_ClearsTheRecord() async {
+        seedActivated()
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+        drmAuthorizer.deauthorizeResult = (false, offline)
+        await fullReset()
+        XCTAssertEqual(ledger.records, expectedRecord, "the first reset must record the activation")
+        drmAuthorizer.deauthorizeResult = (true, nil)
+
+        await fullReset()
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
     func testScopedReset_ActivatedAccount_NeitherReleasesNorRecordsTheActivation() async {
         seedActivated()
 
@@ -386,9 +422,45 @@ final class FullResetPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, [])
     }
 
-    // MARK: - Next sign-in
+    // MARK: - Sign-out still waiting for Adobe
 
     #if FEATURE_DRM_CONNECTOR
+    /// Starts a sign-out and then a Full Reset, each with a release that has no
+    /// answer yet.
+    private func resetDuringSignOut() async -> (signOut: (Bool, Error?) -> Void, reset: (Bool, Error?) -> Void) {
+        seedActivated()
+        drmAuthorizer.shouldDeferDeauthorize = true
+        await businessLogic.performLogOut()
+        let signOut = drmAuthorizer.deferredDeauthCompletion
+        await fullReset()
+        let reset = drmAuthorizer.deferredDeauthCompletion
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 2, "both flows must ask for a release")
+        return (signOut!, reset!)
+    }
+
+    /// The connector runs the releases one at a time, so after the first one
+    /// succeeds the second finds no activation on the device.
+    func testFullReset_DuringASignOutThatAdobeReleases_RecordsNothing() async {
+        let answers = await resetDuringSignOut()
+
+        answers.signOut(true, nil)
+        answers.reset(false, NSError(domain: NYPLADEPTErrorDomain,
+                                     code: NYPLADEPTError.userNotActivated.rawValue))
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testFullReset_DuringASignOutAndAdobeRefusesBoth_KeepsOneRecord() async {
+        let answers = await resetDuringSignOut()
+
+        answers.signOut(false, offline)
+        answers.reset(false, offline)
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    // MARK: - Next sign-in
+
     func testSignInAfterFullReset_AdobeRefusedTheRelease_ReleasesTheActivation() async {
         seedActivated()
         drmAuthorizer.deauthorizeResult = (false, offline)
