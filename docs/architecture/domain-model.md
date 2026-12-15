@@ -227,7 +227,23 @@ sequenceDiagram
 `ReturnReducer.startRoute` picks a network revoke or a local clean-up,
 `ReturnReducer.classifyError` routes a failed revoke, and
 `ReturnReducer.cleanupEffects` plans the clean-up. `BookReturnService` runs it.
-Pinned by `ReturnReducerContractTests` and `BookReturnServiceContractTests`.
+
+A failed revoke takes the first route that applies:
+
+| Failure | Route | Loan on the device |
+| --- | --- | --- |
+| The answer is not a feed, or the server says the loan is gone | `treatAsSuccessCleanup` | Removed |
+| The server asks for a new sign-in | `reauthAndRetry` | Kept until the retry |
+| The app cancelled the request, as a library switch does | `endQuietly` | Kept, no alert |
+| No connection to the server (`NSError.isConnectivityError`) | `enqueueOffline` | Kept; the return is queued and the patron is told |
+| Anything else | `genericFailureAlert` | Kept, with a failure alert |
+
+`OPDSFeedService` throws the `NSURLErrorDomain` error when a request got no
+usable response, and `PalaceError.parsing(.opdsFeedInvalid)` when the server's
+answer is neither a feed nor a problem document. Only the second one can mean a
+finished return.
+Pinned by `ReturnReducerContractTests`, `BookReturnServiceContractTests` and
+`BookReturnTransportErrorTests`.
 
 ### Holds
 
@@ -453,6 +469,7 @@ cases: TPPBookRegistry.RegistryState = unloaded loading loaded syncing synced
 cases: AudiobookSessionState = idle loading playing paused error
 cases: CatalogState = loading loaded applyingFacet switchingEntryPoint error offline
 cases: ReturnReducer.StartRoute = cleanupWithoutNetwork revokeOverNetwork
+cases: ReturnReducer.ErrorRoute = treatAsSuccessCleanup reauthAndRetry endQuietly enqueueOffline genericFailureAlert
 cases: AdobePendingReleaseEvent = signOutNotReleased released retryFailed activationIsCurrent
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
@@ -462,7 +479,7 @@ member: PendingLibraryLogoutLedger.needsRetry PendingLibraryLogoutLedger.startSe
 test: PendingLibraryLogoutLedgerTests PendingLibraryLogoutSignOutTests
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
-test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests HoldsReducerTests AuthReducerTests
+test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests BookReturnTransportErrorTests HoldsReducerTests AuthReducerTests
 test: TPPAccountAuthStateEnumTests TPPUserAccountAuthStateTests DownloadAccountContextAdapterTests.testDownloadAuthStateMapping_coversEveryState
 test: TPPBookRegistryStateConcurrencyTests AudiobookSessionStateTests
 test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTableTests CatalogStateTests CatalogViewModelStateMachineTests

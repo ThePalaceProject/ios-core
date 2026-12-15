@@ -127,7 +127,8 @@ actor DownloadErrorRecovery {
         )
 
         /// Retry policy for borrow operations — tolerant of slow servers (hold notifications
-        /// can fire before the loan is fully ready on the CM side).
+        /// can fire before the loan is fully ready on the CM side). With no
+        /// connection it does not retry, so the patron gets the message at once.
         static let borrowOperation = RetryPolicy(
             maxAttempts: 3,
             baseDelay: 2.0,
@@ -136,7 +137,7 @@ actor DownloadErrorRecovery {
             shouldRetry: { error in
                 if let palaceError = error as? PalaceError {
                     switch palaceError {
-                    case .network(.timeout), .network(.noConnection):
+                    case .network(.timeout):
                         return true
                     case .bookRegistry(.bookNotFound):
                         return true  // Book may not be ready yet on slow servers
@@ -151,9 +152,7 @@ actor DownloadErrorRecovery {
                 }
 
                 let nsError = error as NSError
-                return nsError.domain == NSURLErrorDomain &&
-                    (nsError.code == NSURLErrorTimedOut ||
-                        nsError.code == NSURLErrorNotConnectedToInternet)
+                return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorTimedOut
             }
         )
     }

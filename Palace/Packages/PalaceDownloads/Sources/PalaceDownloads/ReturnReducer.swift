@@ -101,7 +101,7 @@ public enum ReturnReducer {
     }
 
     /// Mirrors the `handleRevokeError` ladder order: parse-fail → loan-gone →
-    /// auth-error → offline → generic. Parse-fail and loan-gone collapse to the
+    /// auth-error → cancelled → offline → generic. Parse-fail and loan-gone collapse to the
     /// same cleanup outcome (both mean "the server no longer holds this loan").
     // PUBLIC_INTENT: BookReturnService (app target) runs this plan.
     public static func classifyError(_ facts: ErrorFacts) -> ErrorRoute {
@@ -110,6 +110,9 @@ public enum ReturnReducer {
         }
         if facts.isAuthError {
             return .reauthAndRetry
+        }
+        if facts.isCancelled {
+            return .endQuietly
         }
         if facts.isOffline && facts.hasOfflineEnqueuer {
             return .enqueueOffline
