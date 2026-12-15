@@ -68,11 +68,14 @@ final class AudiobookPlayerSpeechTests: VoiceOverSpeechTestCase {
 
             let beforeBack = elapsedSeconds(bar)
             swipeToAdjust(.down)
+            let shownBack = elapsedSeconds(bar)
             let spokenBack = try speech.current()
             let backSeconds = Self.seconds(in: spokenBack) ?? -1
             XCTAssertTrue((Self.step - 1...Self.step + 1).contains(beforeBack - backSeconds),
                           "a swipe down from \(Self.timecode(beforeBack)) read \"\(spokenBack)\"")
-            print("Paused after the steps: \(app.buttons[SpokenText.AudiobookPlayer.playLabel].exists)")
+            XCTAssertGreaterThanOrEqual(beforeBack - shownBack, Self.step - 10,
+                                        "a swipe down moved the position from \(beforeBack) s to \(shownBack) s")
+            XCTAssertTrue(app.buttons[SpokenText.AudiobookPlayer.playLabel].exists, "the steps resumed playback")
         }
     }
 
