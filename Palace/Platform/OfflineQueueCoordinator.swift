@@ -314,14 +314,16 @@ extension OfflineQueueCoordinator {
             .merge(with: bookRegistry.registryStatePublisher.filter { $0 == .synced }.map { _ in () })
             .eraseToAnyPublisher()
         // Reads the shelf between two checks of whose shelf it is. A returned
-        // book stays in the registry as `.unregistered`; a sync removes it.
+        // book stays in the registry as `.unregistered`; a sync removes it. A hold
+        // that became a loan has ended too, and the same request would return it.
         let loanEnded: @Sendable (OfflineAction) -> Bool = { action in
             guard action.type == .return || action.type == .cancelHold,
                   action.belongs(toLibrary: runnableLibraryID()) else { return false }
-            let isReturned = Self.isReturnConfirmed(
-                state: bookRegistry.state(for: action.bookID),
-                bookPresent: bookRegistry.book(forIdentifier: action.bookID) != nil)
-            return isReturned && action.belongs(toLibrary: runnableLibraryID())
+            let state = bookRegistry.state(for: action.bookID)
+            let hasEnded = Self.isReturnConfirmed(
+                state: state, bookPresent: bookRegistry.book(forIdentifier: action.bookID) != nil)
+                || (action.type == .cancelHold && state != .holding)
+            return hasEnded && action.belongs(toLibrary: runnableLibraryID())
         }
 
         let performReturn: @Sendable (OfflineAction) async -> OfflineActionOutcome = { action in
@@ -331,6 +333,10 @@ extension OfflineQueueCoordinator {
                 Task { @MainActor in
                     guard action.belongs(toLibrary: runnableLibraryID()) else {
                         continuation.resume(returning: .failed)
+                        return
+                    }
+                    guard !loanEnded(action) else {
+                        continuation.resume(returning: .confirmed)
                         return
                     }
                     downloadCenter.returnQueuedBook(withIdentifier: bookID, unreachable: {

@@ -1074,6 +1074,81 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         XCTAssertEqual(pending.map(\.bookID), [run.bookID])
     }
 
+    /// Cancelling a hold and returning a loan send the same request. Once the
+    /// patron has borrowed the held book, that request would return the loan.
+    func testSavedCancelHold_whenTheHoldBecameALoan_isNotSent() async {
+        for loan in [TPPBookState.downloadNeeded, .downloadFailed, .downloadSuccessful] {
+            for borrowedWhileWaiting in [true, false] {
+                let label = "\(loan.stringValue()), borrowed while the cancel waited: \(borrowedWhileWaiting)"
+                let registry = self.registry!
+                let run = await startOnlineReturn(
+                    thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid), of: .holding, drains: false,
+                    whileWaiting: { if borrowedWhileWaiting { registry.addBook($0, state: loan) } })
+                let saved = await queue.actions(withState: .pending)
+                XCTAssertEqual(saved.map(\.type), [.cancelHold], label)
+                if !borrowedWhileWaiting {
+                    registry.addBook(registry.book(forIdentifier: run.bookID)!, state: loan)
+                }
+
+                await queue.drainIfOnline()
+                await joinReturnTasks(run.service)
+
+                XCTAssertEqual(run.fetcher.fetchCount, 1, label)
+                XCTAssertEqual(registry.state(for: run.bookID), loan, label)
+                let status = await queue.currentStatus()
+                XCTAssertEqual(status.pendingCount + status.failedCount, 0, label)
+            }
+        }
+    }
+
+    /// A hold that becomes ready is still a hold, so its cancel is still sent.
+    func testSavedCancelHold_whenTheHoldBecomesReady_isSent() async {
+        let run = await startOnlineReturn(
+            thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid), of: .holding, drains: false)
+        let book = registry.book(forIdentifier: run.bookID)!
+        book.acquisitions = [TPPOPDSAcquisition(
+            relation: .borrow, type: "application/epub+zip", hrefURL: URL(string: "http://example.com/borrow")!,
+            indirectAcquisitions: [], availability: TPPOPDSAcquisitionAvailabilityReady(since: nil, until: nil))]
+        registry.addBook(book, state: TPPBookRegistryRecord.stateAfterServerUpdate(current: .holding, book: book))
+        registry.state = .synced
+        await coordinator._awaitTriggeredDrainsForTesting()
+
+        await queue.drainIfOnline()
+        await joinReturnTasks(run.service)
+
+        XCTAssertEqual(run.fetcher.fetchCount, 2)
+        XCTAssertNil(registry.book(forIdentifier: run.bookID))
+    }
+
+    /// The hold has to be gone before the patron can place it again, and that
+    /// drops the cancel that was saved for it.
+    func testSavedCancelHold_whenTheHoldIsPlacedAgain_leavesTheNewHold() async {
+        for cancelledDirectly in [true, false] {
+            let label = "cancelled directly: \(cancelledDirectly)"
+            let run = await startOnlineReturn(
+                thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid), of: .holding, drains: false)
+            let book = registry.book(forIdentifier: run.bookID)!
+            if cancelledDirectly {
+                run.fetcher.answerNext(with: [RevokeConfirmed(bookID: run.bookID)])
+                await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                    run.service.returnBook(withIdentifier: run.bookID) { done.resume() }
+                }
+            } else {
+                registry.registry.removeValue(forKey: run.bookID)
+                registry.state = .synced
+            }
+            await coordinator._awaitTriggeredDrainsForTesting()
+            let requestsForTheFirstHold = run.fetcher.fetchCount
+
+            registry.addBook(book, state: .holding)
+            await queue.drainIfOnline()
+            await joinReturnTasks(run.service)
+
+            XCTAssertEqual(run.fetcher.fetchCount, requestsForTheFirstHold, label)
+            XCTAssertEqual(registry.state(for: run.bookID), .holding, label)
+        }
+    }
+
     /// A return that used up its tries can be tried again by hand, so it goes
     /// with its loan too. A borrow names a book that is not on the shelf yet.
     func testLoanEnd_dropsFailedReturns_andKeepsBorrows() async throws {
@@ -1087,7 +1162,8 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         let onShelf = ["ended", "ended-hold"].map {
             TPPBookMocker.mockBook(identifier: $0, title: $0, distributorType: .EpubZip)
         }
-        onShelf.forEach { registry.addBook($0, state: .downloadNeeded) }
+        registry.addBook(onShelf[0], state: .downloadNeeded)
+        registry.addBook(onShelf[1], state: .holding)
         queue = makeQueue()
         await queue.networkStatusChanged(isAvailable: false)
         await makeCoordinator().registerExecutor()
@@ -1268,14 +1344,16 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
     }
 
     /// The queue is ready to send before the return fails, as it is in the app.
-    private func startOnlineReturn(thenServerAnswers second: Error, dropsAlert: Bool = false,
-                                   drains: Bool = true) async -> OnlineReturn {
+    private func startOnlineReturn(thenServerAnswers second: Error, of state: TPPBookState = .downloadSuccessful,
+                                   dropsAlert: Bool = false, drains: Bool = true,
+                                   whileWaiting: (@Sendable (TPPBook) -> Void)? = nil) async -> OnlineReturn {
         UserDefaults(suiteName: Self.suiteName)!.removePersistentDomain(forName: Self.suiteName)
         let queue = makeQueue()
         self.queue = queue
         let book = makeBookWithRevokeURL()
-        registry.addBook(book, state: .downloadSuccessful)
+        registry.addBook(book, state: state)
         let fetcher = SequencedFeedFetcher(errors: [Self.timedOut, second])
+        fetcher.beforeAnswering = { whileWaiting?(book) }
         let alerts = AlertSpy()
         alerts.closesQueuedAlert = false
         alerts.dropsQueuedAlert = dropsAlert
@@ -1297,6 +1375,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             alerts.onQueuedAlert = { shown.resume() }
             service.returnBook(withIdentifier: book.identifier) { completions.withValue { $0 += 1 } }
         }
+        fetcher.beforeAnswering = nil
         return OnlineReturn(bookID: book.identifier, service: service, fetcher: fetcher, alerts: alerts,
                             completions: completions, drains: drained)
     }

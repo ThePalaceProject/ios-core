@@ -253,13 +253,14 @@ completes at once.
 A queued return belongs to one loan and one patron session. It leaves the queue
 unsent when a sync removes the book, for example after the loan expired, and when
 the book becomes `.unregistered` (`OfflineQueueCoordinator`): after another
-return, or when a download has to borrow the book again. The download sets
-the state before the borrow request, so the entry goes even if the borrow fails; a loan
-that is still there can be returned again. The entry also goes when the patron
-signs out, and a return that fails after the sign-out is not saved
-(`OfflineQueueService`). Book
-detail then shows the registry's state (`BorrowAction.returnFinished`), so a
-failed or queued return shows the loan again.
+return, or when a download finds the loan over and borrows the book again. A
+cancelled hold is queued as `.cancelHold`. It leaves the queue also when the book
+is no longer `.holding`, because the patron has borrowed it and the same request
+would return the loan; a hold that becomes ready is still `.holding`. Every entry
+also goes when the patron signs out, and a return that fails after the sign-out
+is not saved (`OfflineQueueService`). Book detail then shows the registry's state
+(`BorrowAction.returnFinished`), so a failed or queued return shows the loan
+again.
 Pinned by `ReturnReducerContractTests`, `BookReturnServiceContractTests`,
 `BookReturnTransportErrorTests`, `BookReturnAlertCompletionTests` and
 `OfflineQueueLibraryScopeTests`.

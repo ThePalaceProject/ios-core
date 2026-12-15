@@ -405,6 +405,9 @@ final class BookReturnService: @unchecked Sendable {
 
         let state = bookRegistry.state(for: identifier)
         let downloaded = (state == .downloadSuccessful) || (state == .used)
+        // Both send the same request. Queued, they end differently: a cancel is
+        // over once the patron has borrowed the held book.
+        let queuedAs: OfflineActionType = state == .holding ? .cancelHold : .return
 
         // Process Adobe Return
         #if FEATURE_DRM_CONNECTOR
@@ -482,8 +485,8 @@ final class BookReturnService: @unchecked Sendable {
                 }
 
                 self.handleRevokeError(error, book: book, identifier: identifier, libraryID: libraryID,
-                                       startedAt: startedAt, downloaded: downloaded, origin: origin,
-                                       completion: completion)
+                                       queuedAs: queuedAs, startedAt: startedAt, downloaded: downloaded,
+                                       origin: origin, completion: completion)
             }
         }
     }
@@ -559,7 +562,8 @@ final class BookReturnService: @unchecked Sendable {
     /// loan-term-limit cleanup, invalid-credentials re-auth retry, quiet end
     /// when the app cancelled the request, offline queue, or generic alert with retry / remove-from-device / cancel.
     private func handleRevokeError(_ error: Error, book: TPPBook, identifier: String, libraryID: String?,
-                                   startedAt: ContinuousClock.Instant, downloaded: Bool, origin: ReturnOrigin,
+                                   queuedAs: OfflineActionType, startedAt: ContinuousClock.Instant,
+                                   downloaded: Bool, origin: ReturnOrigin,
                                    completion: (@Sendable () -> Void)?) {
         // Pure classification facts. Parse-fail wraps a `PalaceError` (not an
         // NSError), so it is detected before the problem-doc extraction.
@@ -676,7 +680,7 @@ final class BookReturnService: @unchecked Sendable {
                 runOnMainAsync { completion?() }
             } else if let enqueuer = self.offlineReturnEnqueuer, let libraryID {
                 Log.info(#file, "Offline return for '\(book.title)' — enqueuing for later; no local cleanup")
-                let action = OfflineAction(type: .return, bookID: identifier, bookTitle: book.title,
+                let action = OfflineAction(type: queuedAs, bookID: identifier, bookTitle: book.title,
                                            libraryID: libraryID, startedAt: startedAt)
                 launchTrackedTask { [weak self, offlineQueueDrainer] in
                     guard await enqueuer(action) else {
