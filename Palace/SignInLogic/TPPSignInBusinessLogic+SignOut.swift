@@ -197,9 +197,12 @@ extension TPPSignInBusinessLogic {
         uiDelegate?.businessLogicWillSignOut(self)
 
         guard var request = self.makeRequest(for: .signOut, context: "Sign Out") else {
-            Log.error(#file, "Unable to create sign-out request — completing with local cleanup")
-            isSignOutInProgress = false
-            completeLogOutProcess()
+            // Without the library's details (an offline launch) there is no
+            // profile URL. The request only refreshes the Adobe client token;
+            // the release reads the licensor and identifiers stored on the
+            // account, and records the activation when it cannot complete.
+            Log.error(#file, "Unable to create sign-out request — signing out without asking the library for a new token")
+            deauthorizeDevice()
             return
         }
 
@@ -787,6 +790,12 @@ extension TPPSignInBusinessLogic {
                 latch.fire(timedOut: true, onFirst: recordNotReleased)
             }
         } else {
+            // No connector, for example an expired certificate. The cleanup
+            // deletes the identifiers, so record them first; a retry waits
+            // until there is a connector.
+            adobePendingReleases.recordSignOutNotReleased(libraryUUID: libraryAccountID,
+                                                          userID: userID,
+                                                          deviceID: deviceID)
             self.completeLogOutProcess()
         }
     }
