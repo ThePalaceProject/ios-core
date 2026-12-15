@@ -183,6 +183,24 @@ final class TPPBookLargeCoverUpgradeTests: XCTestCase {
         XCTAssertEqual(fullFetches(of: book.identifier), 2)
     }
 
+    /// The loader answers with the thumbnail while the cover cannot load.
+    func testSmallDisplay_afterAThumbnailFallback_asksForTheFullCoverAgain() async {
+        let thumbnail = Self.image(side: 10)
+        thumbnail.isThumbnailFallback = true
+        loader.stubbedCoverImage = thumbnail
+        let book = makeBook(identifier: "book-15", hasCoverURLs: true)
+        book.fetchCoverImage(forDisplayHeight: 150)
+        await waitForCover(of: book, toBe: thumbnail)
+        XCTAssertNil(book.fullCoverImage)
+        let full = Self.image(side: 40)
+        loader.stubbedCoverImage = full
+
+        book.fetchCoverImage(forDisplayHeight: 150)
+
+        await waitForCover(of: book, toBe: full)
+        XCTAssertIdentical(book.fullCoverImage, full)
+    }
+
     /// The header's own fetch already reads the full-size URL.
     func testLargeDisplay_doesNotLoadTheFullCoverTwice() async {
         loader.stubbedCoverImage = sized

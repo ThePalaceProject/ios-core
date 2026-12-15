@@ -6,6 +6,7 @@
 
 import XCTest
 @testable import Palace
+import PalaceBookModel
 
 final class CoverDecodeBackoffTests: XCTestCase {
 
@@ -14,6 +15,11 @@ final class CoverDecodeBackoffTests: XCTestCase {
     /// Set to make well-formed images fail, as they do when memory runs out.
     private var failsToDecode: LockIsolated<Bool>!
     private var decodeCount: LockIsolated<Int>!
+    private var mostDecodesAtOnce: LockIsolated<Int>!
+    private var imageCache: MockImageCache!
+    private var waits: LockIsolated<[TimeInterval]>!
+    /// What a request's wait does. By default it returns with the pause still on.
+    private var onWait: LockIsolated<@Sendable (TimeInterval) async -> Void>!
 
     override func setUp() {
         super.setUp()
@@ -21,15 +27,30 @@ final class CoverDecodeBackoffTests: XCTestCase {
         let clock = TestClock()
         let failsToDecode = LockIsolated(false)
         let decodeCount = LockIsolated(0)
+        let waits = LockIsolated<[TimeInterval]>([])
+        let onWait = LockIsolated<@Sendable (TimeInterval) async -> Void>({ _ in })
+        let decodesNow = LockIsolated(0)
+        let mostDecodesAtOnce = LockIsolated(0)
+        self.mostDecodesAtOnce = mostDecodesAtOnce
+        imageCache = MockImageCache()
+        self.waits = waits
+        self.onWait = onWait
         self.clock = clock
         self.failsToDecode = failsToDecode
         self.decodeCount = decodeCount
         registry = TPPBookCoverRegistry(
-            imageCache: MockImageCache(),
+            imageCache: imageCache,
             urlSession: ScriptedCoverURLProtocol.makeSession(),
             now: { clock.now() },
+            sleep: { seconds in
+                waits.withValue { $0.append(seconds) }
+                await onWait.value(seconds)
+            },
             downsample: { data, maxDimension in
                 decodeCount.withValue { $0 += 1 }
+                let running = decodesNow.withValue { $0 += 1; return $0 }
+                mostDecodesAtOnce.withValue { $0 = max($0, running) }
+                defer { decodesNow.withValue { $0 -= 1 } }
                 return failsToDecode.value ? nil : TPPBookCoverRegistry.downsampleImage(data: data, maxDimension: maxDimension)
             }
         )
@@ -41,6 +62,10 @@ final class CoverDecodeBackoffTests: XCTestCase {
         clock = nil
         failsToDecode = nil
         decodeCount = nil
+        imageCache = nil
+        waits = nil
+        onWait = nil
+        mostDecodesAtOnce = nil
         super.tearDown()
     }
 
@@ -164,6 +189,56 @@ final class CoverDecodeBackoffTests: XCTestCase {
         XCTAssertNotNil(next)
     }
 
+    func testCoversFailingTogether_stopAtTheLimit() async throws {
+        let covers = try (0..<12).map { try scriptedCover("together-\($0)") }
+        failsToDecode.withValue { $0 = true }
+        let registry = registry!
+
+        let requests = covers.map { url in
+            Task { await registry.fetchImageByURL(url, identifier: url.lastPathComponent, isCover: true) != nil }
+        }
+
+        for request in requests {
+            let loaded = await request.value
+            XCTAssertFalse(loaded)
+        }
+        XCTAssertEqual(decodeCount.value, CoverDecodeGate.failureThreshold)
+    }
+
+    // MARK: - Book detail and player covers
+
+    func testBookDetailCover_waitsForItsRetryInterval_thenIsStored() async throws {
+        let book = try makeBook()
+        try await assertRetriesAndStores(book, keySuffix: "px") { await $0.coverImage(for: $1, displayPoints: 280) }
+    }
+
+    func testPlayerCover_waitsForItsRetryInterval_thenIsStored() async throws {
+        let book = try makeBook()
+        try await assertRetriesAndStores(book, keySuffix: "_player") { await $0.playerCoverImage(for: $1) }
+    }
+
+    /// The first request decodes the cover and then the thumbnail; later ones
+    /// decode neither until the retry interval has passed.
+    private func assertRetriesAndStores(
+        _ book: TPPBook, keySuffix: String,
+        load: (TPPBookCoverRegistry, TPPBook) async -> UIImage?
+    ) async throws {
+        failsToDecode.withValue { $0 = true }
+        for _ in 0..<4 {
+            let image = await load(registry, book)
+            XCTAssertEqual(image?.isGeneratedCoverPlaceholder, true)
+        }
+        XCTAssertEqual(decodeCount.value, 2)
+        XCTAssertFalse(imageCache.setKeys.contains { $0.hasSuffix(keySuffix) })
+
+        failsToDecode.withValue { $0 = false }
+        clock.advance(TPPBookCoverRegistry.badResponseRetryInterval + 1)
+        let recovered = await load(registry, book)
+        XCTAssertEqual(recovered?.isGeneratedCoverPlaceholder, false)
+        XCTAssertTrue(imageCache.setKeys.contains { $0.hasSuffix(keySuffix) })
+        XCTAssertTrue(imageCache.setKeys.contains(book.identifier), "other sizes use it while they load")
+    }
+
     /// A library whose image host sends error pages must not hold back covers that can decode.
     func testUnreadableBodies_doNotPauseOtherCovers() async throws {
         for index in 0...CoverDecodeGate.failureThreshold {
@@ -176,11 +251,151 @@ final class CoverDecodeBackoffTests: XCTestCase {
         XCTAssertNotNil(next)
     }
 
+    // MARK: - Requests made during a pause
+
+    /// A view asks for its cover only when it appears, so a cover on screen
+    /// during a pause must load without being asked for again.
+    func testCoverAskedForDuringAPause_loadsWhenThePauseEnds() async throws {
+        try await failCovers(CoverDecodeGate.failureThreshold)
+        failsToDecode.withValue { $0 = false }
+        let clock = clock!
+        onWait.value = { clock.advance($0) }
+        clock.advance(4)
+
+        let cover = await fetch(try scriptedCover("on-screen"))
+
+        XCTAssertNotNil(cover)
+        XCTAssertEqual(waits.value.count, 1)
+        XCTAssertEqual(try XCTUnwrap(waits.value.first), CoverDecodeGate.pauseInterval - 4, accuracy: 0.2)
+    }
+
+    /// A screen of covers can be waiting when a pause ends. They decode one at a
+    /// time, so when memory is still short only the first one is tried.
+    func testManyCoversWaiting_whenMemoryIsStillShort_onlyOneIsDecoded() async throws {
+        let covers = try (0..<12).map { try scriptedCover("waiting-\($0)") }
+        try await failCovers(CoverDecodeGate.failureThreshold)
+
+        let loaded = await fetchAfterWaitingTogether(covers)
+
+        XCTAssertEqual(loaded, 0)
+        XCTAssertEqual(decodeCount.value, CoverDecodeGate.failureThreshold + 1)
+    }
+
+    func testManyCoversWaiting_whenMemoryIsBack_allLoadOneAtATime() async throws {
+        let covers = try (0..<12).map { try scriptedCover("waiting-\($0)") }
+        try await failCovers(CoverDecodeGate.failureThreshold)
+        failsToDecode.withValue { $0 = false }
+
+        let loaded = await fetchAfterWaitingTogether(covers)
+
+        XCTAssertEqual(loaded, covers.count)
+        XCTAssertEqual(mostDecodesAtOnce.value, 1)
+    }
+
+    /// When memory is still short after a pause, a view gets its fallback at once.
+    func testCoverAskedForDuringASecondPause_doesNotWait() async throws {
+        try await failCovers(CoverDecodeGate.failureThreshold)
+        clock.advance(CoverDecodeGate.pauseInterval)
+        try await failCovers(1, prefix: "after")
+
+        let cover = await fetch(try scriptedCover("next"))
+
+        XCTAssertNil(cover)
+        XCTAssertEqual(waits.value, [])
+    }
+
+    func testCoverThatJustFailed_doesNotWaitForThePause() async throws {
+        try await failCovers(CoverDecodeGate.failureThreshold)
+
+        let cover = await fetch(try scriptedCover("failing-0"))
+
+        XCTAssertNil(cover)
+        XCTAssertEqual(waits.value, [])
+    }
+
+    func testClockSetBack_endsThePauseAndTheRetryInterval() async throws {
+        try await failCovers(CoverDecodeGate.failureThreshold)
+        failsToDecode.withValue { $0 = false }
+
+        clock.advance(-3600)
+
+        let next = await fetch(try scriptedCover("next"))
+        XCTAssertNotNil(next)
+        let failedBefore = await fetch(try scriptedCover("failing-0"))
+        XCTAssertNotNil(failedBefore)
+    }
+
+    /// The thumbnail shown while covers cannot decode was stored as the cover, so
+    /// the sharp one did not load until the stored copy expired.
+    func testThumbnailShownDuringAPause_isReplacedByTheCoverAfterIt() async throws {
+        let book = try makeBook()
+        let thumbnail = UIImage()
+        imageCache.set(thumbnail, for: "\(book.identifier)_thumbnail", expiresIn: nil)
+        let loader = ImageLoader(registry: registry)
+        try await failCovers(CoverDecodeGate.failureThreshold)
+        failsToDecode.withValue { $0 = false }
+
+        let duringPause = await loadCover(of: book, with: loader)
+        XCTAssertIdentical(duringPause, thumbnail)
+        XCTAssertEqual(duringPause?.isThumbnailFallback, true)
+
+        clock.advance(CoverDecodeGate.pauseInterval)
+        let afterPause = await loadCover(of: book, with: loader)
+        XCTAssertNotNil(afterPause?.cgImage, "the stored thumbnail has no bitmap; a decoded cover does")
+        XCTAssertEqual(afterPause?.isGeneratedCoverPlaceholder, false)
+        XCTAssertEqual(afterPause?.isThumbnailFallback, false)
+    }
+
     // MARK: - Helpers
+
+    private func loadCover(of book: TPPBook, with loader: ImageLoader) async -> UIImage? {
+        await withCheckedContinuation { continuation in
+            loader.coverImage(for: book) { continuation.resume(returning: $0) }
+        }
+    }
+
+    private func makeBook() throws -> TPPBook {
+        TPPBook(
+            acquisitions: [], authors: [], categoryStrings: [], distributor: "",
+            identifier: "paused-\(UUID().uuidString)",
+            imageURL: try scriptedCover("full"),
+            imageThumbnailURL: try scriptedCover("thumbnail"),
+            published: nil, publisher: "", subtitle: "", summary: "", title: "Paused",
+            updated: Date(), annotationsURL: nil, analyticsURL: nil, alternateURL: nil,
+            relatedWorksURL: nil, previewLink: nil, seriesURL: nil, revokeURL: nil,
+            reportURL: nil, timeTrackingURL: nil, contributors: [:], bookDuration: nil,
+            imageCache: imageCache
+        )
+    }
 
     /// Decoded covers are cached by identifier, so another identifier decodes the same URL again.
     private func fetch(_ url: URL, identifier: String? = nil) async -> UIImage? {
         await registry.fetchImageByURL(url, identifier: identifier ?? url.lastPathComponent, isCover: true)
+    }
+
+    /// Asks for every cover during a pause, ends the pause once all of them are
+    /// waiting, and returns how many load.
+    private func fetchAfterWaitingTogether(_ urls: [URL]) async -> Int {
+        let parked = LockIsolated<[CheckedContinuation<Void, Never>]>([])
+        let clock = clock!
+        onWait.value = { _ in
+            await withCheckedContinuation { waiter in
+                let waiters = parked.withValue { $0.append(waiter); return $0 }
+                guard waiters.count == urls.count else { return }
+                clock.advance(CoverDecodeGate.pauseInterval)
+                waiters.forEach { $0.resume() }
+            }
+        }
+        let registry = registry!
+        let requests = urls.map { url in
+            Task { await registry.fetchImageByURL(url, identifier: url.lastPathComponent, isCover: true) != nil }
+        }
+
+        var loaded = 0
+        for request in requests where await request.value {
+            loaded += 1
+        }
+        return loaded
     }
 
     private func failCovers(_ count: Int, prefix: String = "failing") async throws {

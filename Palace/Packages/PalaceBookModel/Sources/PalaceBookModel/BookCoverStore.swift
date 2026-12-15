@@ -267,12 +267,13 @@ public final class BookCoverStore: @unchecked Sendable {
         }
     }
 
-    /// A generated placeholder is offered but not remembered as the full cover,
-    /// so the real one is asked for again.
+    /// A generated placeholder or a thumbnail is offered but not remembered as
+    /// the full cover, so the real one is asked for again.
     func endFullCoverLoad(with image: UIImage?, for identifier: String) {
         lock.withLock {
             entries[identifier]?.state.isFullCoverLoading = false
-            entries[identifier]?.state.fullCover = image?.isGeneratedCoverPlaceholder == true ? nil : image
+            let isFullCover = image.map { !$0.isGeneratedCoverPlaceholder && !$0.isThumbnailFallback } ?? false
+            entries[identifier]?.state.fullCover = isFullCover ? image : nil
         }
         offerCover(image, for: identifier)
     }

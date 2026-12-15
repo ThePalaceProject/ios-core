@@ -237,6 +237,13 @@ extension TPPBook {
 // MARK: - Display Helpers
 
 extension TPPBook {
+    /// The cover loaded from the full-size image URL, while it is in memory.
+    /// `coverImage` can hold a lane-sized thumbnail instead.
+    // PUBLIC_INTENT: CarPlay caches artwork only from the full cover.
+    public var fullCoverImage: UIImage? {
+        coverStore.state(for: coverStoreKey).fullCover
+    }
+
     public var wrappedCoverImage: UIImage? {
         coverImage
     }

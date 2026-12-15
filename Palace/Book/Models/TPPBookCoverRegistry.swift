@@ -87,9 +87,18 @@ struct CoverDecodeGate {
     private var consecutiveFailures = 0
     private var lastFailure = Date.distantPast
 
+    /// The interval is negative after the clock is set back; that is not a pause.
     func isPaused(at date: Date) -> Bool {
         consecutiveFailures >= Self.failureThreshold
-            && date.timeIntervalSince(lastFailure) < Self.pauseInterval
+            && (0..<Self.pauseInterval).contains(date.timeIntervalSince(lastFailure))
+    }
+
+    /// Time left in a first pause, for a request that can wait for its end.
+    /// `nil` in a pause that follows another: memory is still short, and a view
+    /// must not wait through one pause after another.
+    func firstPauseRemaining(at date: Date) -> TimeInterval? {
+        guard consecutiveFailures == Self.failureThreshold, isPaused(at: date) else { return nil }
+        return Self.pauseInterval - date.timeIntervalSince(lastFailure)
     }
 
     mutating func noteSuccess() {
@@ -221,6 +230,9 @@ actor TPPBookCoverRegistry {
     /// Injected so a test can cross `badResponseRetryInterval` without sleeping.
     private let now: @Sendable () -> Date
 
+    /// Injected so a test can end a decode pause without waiting.
+    private let sleep: @Sendable (TimeInterval) async -> Void
+
     /// Reachability observer: a Wi-Fi↔cellular handoff briefly fails in-flight
     /// requests, so any reachability change clears the circuit breaker.
     private let reachabilitySubscription: AnyCancellable
@@ -258,6 +270,7 @@ actor TPPBookCoverRegistry {
         urlSession: URLSession = TPPBookCoverRegistry.imageSession,
         clientIdentity: ClientIdentity = .app,
         now: @escaping @Sendable () -> Date = Date.init,
+        sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) },
         downsample: @escaping @Sendable (Data, CGFloat) -> UIImage? = { TPPBookCoverRegistry.downsampleImage(data: $0, maxDimension: $1) },
         sourceCache: GeneralCache<String, Data> = TPPBookCoverRegistry.makeInstanceSourceCache(),
         sourcePrunePolicy: SourcePrunePolicy = .production
@@ -269,6 +282,7 @@ actor TPPBookCoverRegistry {
         self.urlSession = urlSession
         self.clientIdentity = clientIdentity
         self.now = now
+        self.sleep = sleep
         self.downsample = downsample
 
         let deviceMemoryMB = ProcessInfo.processInfo.physicalMemory / (1024 * 1024)
@@ -430,7 +444,7 @@ actor TPPBookCoverRegistry {
             return await sizedFallback(for: book, displayPoints: displayPoints)
         }
 
-        guard let image = decode(data, from: url, maxDimension: neededPixels) else {
+        guard let image = await decode(data, from: url, maxDimension: neededPixels) else {
             return await sizedFallback(for: book, displayPoints: displayPoints)
         }
         storeDecoded(image, for: key, identifier: book.identifier)
@@ -468,7 +482,7 @@ actor TPPBookCoverRegistry {
             return await coverImage(for: book)
         }
 
-        guard let image = decode(data, from: url, maxDimension: playerDimension) else {
+        guard let image = await decode(data, from: url, maxDimension: playerDimension) else {
             return await coverImage(for: book)
         }
         storeDecoded(image, for: key, identifier: book.identifier)
@@ -492,7 +506,7 @@ actor TPPBookCoverRegistry {
 
         guard let data = await sourceData(for: url) else { return nil }
 
-        guard let image = decode(data, from: url, maxDimension: maxDecodeDimension) else { return nil }
+        guard let image = await decode(data, from: url, maxDimension: maxDecodeDimension) else { return nil }
 
         storeDecoded(image, for: key as String, identifier: book.identifier)
         return image
@@ -524,7 +538,7 @@ actor TPPBookCoverRegistry {
     private func isWithinBadResponseInterval(_ url: URL) -> Bool {
         guard let record = badResponses[url] else { return false }
         let window = Self.retryInterval(forStrikes: record.strikes)
-        return now().timeIntervalSince(record.seenAt) < window
+        return (0..<window).contains(now().timeIntervalSince(record.seenAt))
     }
 
     private func noteBadResponse(for url: URL) {
@@ -541,7 +555,8 @@ actor TPPBookCoverRegistry {
     /// Decodes a cover, and remembers a failure so the same cover is not decoded
     /// again on every appearance. Returns `nil` without decoding while the cover
     /// is inside its retry interval or the gate is paused.
-    private func decode(_ data: Data, from url: URL, maxDimension: CGFloat) -> UIImage? {
+    private func decode(_ data: Data, from url: URL, maxDimension: CGFloat) async -> UIImage? {
+        await waitForFirstPause(before: url)
         guard !decodeGate.isPaused(at: now()), !isWithinBadResponseInterval(url) else { return nil }
 
         if let image = downsample(data, maxDimension) {
@@ -563,6 +578,16 @@ actor TPPBookCoverRegistry {
         return nil
     }
 
+    /// Holds a request made during a first pause until the pause ends. A view asks
+    /// for its cover only when it appears, so a request answered with nothing
+    /// would leave a cover on screen blurred.
+    private func waitForFirstPause(before url: URL) async {
+        guard !isWithinBadResponseInterval(url),
+              let remaining = decodeGate.firstPauseRemaining(at: now()) else { return }
+        // A little longer, so the pause is over by the wall clock too.
+        await sleep(remaining + 0.1)
+    }
+
     /// True when the bytes start as an image with a size, so a failed decode is
     /// not explained by the server sending something else.
     nonisolated static func hasImageHeader(_ data: Data) -> Bool {
@@ -572,6 +597,7 @@ actor TPPBookCoverRegistry {
     }
 
     private func sourceData(for url: URL) async -> Data? {
+        await waitForFirstPause(before: url)
         // A download would only feed a decode that is not going to run.
         guard !decodeGate.isPaused(at: now()) else { return nil }
 
@@ -818,7 +844,7 @@ actor TPPBookCoverRegistry {
 
         guard let data = await sourceData(for: url) else { return nil }
 
-        guard let image = decode(data, from: url, maxDimension: maxDecodeDimension) else { return nil }
+        guard let image = await decode(data, from: url, maxDimension: maxDecodeDimension) else { return nil }
 
         storeDecoded(image, for: key, identifier: identifier)
         return image
