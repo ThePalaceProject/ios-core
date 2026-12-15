@@ -52,7 +52,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
 
     override func tearDownWithError() throws {
         networkExecutor.reset()
-        drmAuthorizer.reset()
+        drmAuthorizer?.reset()
         businessLogic.userAccount.removeAll()
         defaults.removePersistentDomain(forName: suiteName)
         businessLogic = nil
@@ -511,6 +511,264 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         await awaitSignOutFinished()
 
         XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.deviceID), [adobeDeviceID])
+    }
+
+    // MARK: - Library details not loaded
+
+    private let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+
+    /// Puts the library in `state` until the test ends.
+    private func setLibraryState(_ state: Account.LoadState) {
+        let account = libraryAccountMock.tppAccount
+        let original = account.loadState
+        addTeardownBlock { @MainActor in account._setState(original) }
+        account._setState(state)
+    }
+
+    /// The state an offline launch leaves the library in.
+    private func failToLoadLibraryDetails() {
+        setLibraryState(.detailsFailed(.authDocumentFetchFailed(underlyingDescription: "offline")))
+    }
+
+    /// A launch without a connection leaves the library's details unloaded, and
+    /// the patron can still sign out; the activation must not be lost with the
+    /// identifiers sign-out deletes.
+    func testSignOut_LibraryDetailsNotLoadedOffline_RecordsTheActivation() async {
+        seedSignedInWithActivation()
+        failToLoadLibraryDetails()
+        drmAuthorizer.deauthorizeResult = (false, offline)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(ledger.records, expectedRecord,
+                       "the activation is neither released nor recorded for a retry")
+        XCTAssertNil(businessLogic.userAccount.userID, "sign-out removes the account's identifiers")
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+        XCTAssertEqual(uiDelegate.signOutErrorCallCount, 0)
+    }
+
+    /// Every state without a usable document takes the same path.
+    func testSignOut_EachStateWithoutLibraryDetails_RecordsTheActivation() async {
+        let states: [(String, Account.LoadState)] = [
+            ("notLoaded", .notLoaded),
+            ("basicInfoLoaded", .basicInfoLoaded),
+            ("detailsLoading", .detailsLoading),
+            ("detailsEvicted", .detailsEvicted(.libraryDeselected(uuid: library)))
+        ]
+        let account = libraryAccountMock.tppAccount
+        let details = account.details
+        drmAuthorizer.deauthorizeResult = (false, offline)
+
+        for (name, state) in states {
+            account.details = details
+            seedSignedInWithActivation()
+            // A deselected library keeps a document it already loaded; here it
+            // never loaded one.
+            account.details = nil
+            setLibraryState(state)
+            uiDelegate.didCallDidFinishDeauthorizing = false
+
+            await businessLogic.performLogOut()
+            await awaitSignOutFinished()
+
+            XCTAssertEqual(ledger.records, expectedRecord, name)
+            XCTAssertFalse(businessLogic.userAccount.hasCredentials(), name)
+            ledger.apply(.released(userID: adobeUserID, deviceID: adobeDeviceID))
+        }
+        XCTAssertEqual(networkExecutor.executedRequestURLs, [], "no state had a profile URL to request")
+    }
+
+    func testSignOut_LoadedDetailsWithoutAProfileURL_RecordsTheActivation() async throws {
+        seedSignedInWithActivation()
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: libraryAccountMock.nyplAuthDocURL))
+        var document = try XCTUnwrap(json as? [String: Any])
+        let links = try XCTUnwrap(document["links"] as? [[String: Any]])
+        document["links"] = links.filter { $0["rel"] as? String != "http://librarysimplified.org/terms/rel/user-profile" }
+        let details = AccountDetails(
+            authenticationDocument: try .fromData(JSONSerialization.data(withJSONObject: document)),
+            uuid: library)
+        setLibraryState(.detailsLoaded(details))
+        drmAuthorizer.deauthorizeResult = (false, offline)
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(networkExecutor.executedRequestURLs, [])
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    /// The release needs only what the account stores, so it goes out when
+    /// Adobe can be reached.
+    func testSignOut_LibraryDetailsNotLoadedAndAdobeReachable_ReleasesWithTheStoredToken() async {
+        seedSignedInWithActivation()
+        failToLoadLibraryDetails()
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs,
+                       [.init(username: "Token|user", password: "password",
+                              userID: adobeUserID, deviceID: adobeDeviceID)])
+        XCTAssertEqual(ledger.records, [])
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+    }
+
+    func testSignOut_LibraryDetailsNotLoadedAndNeverActivated_SignsOutWithoutARecord() async {
+        seedSignedInWithActivation(activated: false)
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
+        failToLoadLibraryDetails()
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 0)
+        XCTAssertEqual(ledger.records, [])
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+    }
+
+    func testSignOut_LibraryDetailsNotLoadedAndNoAnswer_RecordsAtTheTimeout() async {
+        seedSignedInWithActivation()
+        failToLoadLibraryDetails()
+        drmAuthorizer.shouldDeferDeauthorize = true
+        businessLogic.deauthorizationTimeoutScheduler = { _, work in work() }
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+    }
+
+    /// Sign-out stays in progress until Adobe answers, so a second tap must not
+    /// send a second release.
+    func testSignOut_LibraryDetailsNotLoadedAndSecondTap_ReleasesOnce() async {
+        seedSignedInWithActivation()
+        failToLoadLibraryDetails()
+        drmAuthorizer.shouldDeferDeauthorize = true
+        businessLogic.deauthorizationTimeoutScheduler = { _, _ in }
+
+        await businessLogic.performLogOut()
+        await businessLogic.performLogOut()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 1)
+        XCTAssertFalse(uiDelegate.didCallDidFinishDeauthorizing, "sign-out waits for Adobe's answer")
+
+        drmAuthorizer.completeDeferredDeauthorize(success: true)
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeCallCount, 1)
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+    }
+
+    func testSignOut_LibraryDetailsNotLoadedAndNewSignInBeforeTheAnswer_KeepsTheNewCredentials() async {
+        seedSignedInWithActivation()
+        failToLoadLibraryDetails()
+        drmAuthorizer.shouldDeferDeauthorize = true
+        businessLogic.deauthorizationTimeoutScheduler = { _, _ in }
+        await businessLogic.performLogOut()
+
+        businessLogic.cancelPendingSignOut()
+        drmAuthorizer.completeDeferredDeauthorize(success: true)
+        await awaitSignOutFinished()
+
+        XCTAssertTrue(businessLogic.userAccount.hasCredentials())
+    }
+
+    /// Settings signs out of any library, and only the selected one has its
+    /// details loaded.
+    func testSignOut_AnotherLibraryWithoutDetails_RecordsThatLibraryOnly() async {
+        let own = TPPUserAccountMock(libraryUUID: "signing-out-library")
+        own.setAuthToken("token", barcode: "111", pin: "1111", expirationDate: nil)
+        own.setLicensor(["vendor": "NYPL", "clientToken": "Token|user|password"])
+        own.setUserID(adobeUserID)
+        own.setDeviceID(adobeDeviceID)
+        let selected = TPPUserAccountMock(libraryUUID: library)
+        selected.setAuthToken("selected-token", barcode: "222", pin: "2222", expirationDate: nil)
+        selected.setUserID("selected-user")
+        selected.setDeviceID("selected-device")
+        libraryAccountMock.userAccountResolver = { $0 == "signing-out-library" ? own : selected }
+        let logic = makeBusinessLogic(libraryID: "signing-out-library", authorizer: drmAuthorizer)
+        drmAuthorizer.deauthorizeResult = (false, offline)
+
+        await logic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(networkExecutor.executedRequestURLs, [], "the library has no profile URL")
+        XCTAssertEqual(ledger.records, [AdobePendingRelease(libraryUUID: "signing-out-library", userID: adobeUserID,
+                                                            deviceID: adobeDeviceID, failedRetries: 0)])
+        XCTAssertFalse(own.hasCredentials())
+        XCTAssertTrue(selected.hasCredentials())
+        XCTAssertEqual(selected.userID, "selected-user")
+    }
+
+    // MARK: - No connector
+
+    private func makeBusinessLogic(libraryID: String, authorizer: TPPDRMAuthorizing?) -> TPPSignInBusinessLogic {
+        let logic = TPPSignInBusinessLogic(
+            libraryAccountID: libraryID,
+            libraryAccountsProvider: libraryAccountMock,
+            urlSettingsProvider: TPPURLSettingsProviderMock(),
+            bookRegistry: TPPBookRegistryMock(),
+            bookDownloadsCenter: TPPMyBooksDownloadsCenterMock(),
+            userAccountProvider: TPPUserAccountMock.self,
+            networkExecutor: networkExecutor,
+            uiDelegate: uiDelegate,
+            drmAuthorizer: authorizer,
+            appNetwork: SignInAppNetworkSpy())
+        logic.adobePendingReleases = ledger
+        return logic
+    }
+
+    /// Reports each `removeAll()` before it clears the account.
+    private final class RemovalReportingAccount: TPPUserAccountMock, @unchecked Sendable {
+        var willRemoveAll: (() -> Void)?
+        override func removeAll() {
+            willRemoveAll?()
+            super.removeAll()
+        }
+    }
+
+    /// The connector can be missing while an activation is stored, for example
+    /// after its certificate expires. The record is written before the
+    /// identifiers are deleted, and the release waits for a connector.
+    func testSignOut_RecordedActivationAndNoConnector_RecordsItBeforeClearingTheAccount() async {
+        let account = RemovalReportingAccount(libraryUUID: library)
+        account.setAuthToken("token", barcode: "111", pin: "1111", expirationDate: nil)
+        account.setLicensor(["vendor": "NYPL", "clientToken": "Token|user|password"])
+        account.setUserID(adobeUserID)
+        account.setDeviceID(adobeDeviceID)
+        libraryAccountMock.userAccountResolver = { _ in account }
+        var recordsAtRemoval: [[AdobePendingRelease]] = []
+        account.willRemoveAll = { [ledger] in recordsAtRemoval.append(ledger!.records) }
+        let logic = makeBusinessLogic(libraryID: library, authorizer: nil)
+
+        await logic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(recordsAtRemoval, [expectedRecord])
+        XCTAssertEqual(ledger.records, expectedRecord)
+        XCTAssertNil(account.userID, "sign-out removes the account's identifiers")
+        XCTAssertNil(account.deviceID)
+        XCTAssertFalse(account.hasCredentials())
+    }
+
+    /// The connector is held weakly and can go away after the device was read.
+    /// The read already showed that the activation is this account's.
+    func testSignOut_ConnectorGoneAfterTheDeviceIsRead_RecordsTheActivation() async {
+        seedSignedInWithActivation(activated: false)
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+        businessLogic.adobeUnrecordedRelease.libraryIDsOnDevice = { [weak self] in
+            self?.drmAuthorizer = nil
+            return []
+        }
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertNil(businessLogic.drmAuthorizer, "the test must run without a connector")
+        XCTAssertEqual(ledger.records, expectedRecord)
+        XCTAssertFalse(businessLogic.userAccount.hasCredentials())
     }
 
     // MARK: - Next sign-in
