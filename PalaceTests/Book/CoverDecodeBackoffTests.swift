@@ -303,7 +303,7 @@ final class CoverDecodeBackoffTests: XCTestCase {
         onWait.value = { _ in
             await withCheckedContinuation { waiter in parked.withValue { $0.append(waiter) } }
         }
-        downloading.forEach(ScriptedCoverURLProtocol.release)
+        downloading.forEach { ScriptedCoverURLProtocol.release($0) }
         await poll("all nine covers wait") { parked.value.count == 9 }
         XCTAssertEqual(ScriptedCoverURLProtocol.requestCount(for: queued), 0)
 
@@ -316,6 +316,33 @@ final class CoverDecodeBackoffTests: XCTestCase {
         for url in downloading + [queued] {
             XCTAssertEqual(ScriptedCoverURLProtocol.requestCount(for: url), 1, "a finished download is read from disk")
         }
+    }
+
+    /// Pauses can follow one another, and a view must not wait through all of them.
+    func testCoverCaughtByTwoPauses_isNotTriedAThirdTime() async throws {
+        let cover = try scriptedCover("cover")
+        let clock = clock!
+        let waits = waits!
+        onWait.value = { _ in
+            if waits.value.count == 1 { ScriptedCoverURLProtocol.hold(cover) }
+            clock.advance(CoverDecodeGate.pauseInterval)
+        }
+        ScriptedCoverURLProtocol.hold(cover)
+        let registry = registry!
+        let request = Task { await registry.fetchImageByURL(cover, identifier: "cover", isCover: true) != nil }
+
+        for attempt in 1...2 {
+            await poll("download \(attempt) runs") { ScriptedCoverURLProtocol.requestCount(for: cover) == attempt }
+            failsToDecode.withValue { $0 = false }
+            _ = await fetch(try scriptedCover("good-\(attempt)"))
+            try await failCovers(CoverDecodeGate.failureThreshold, prefix: "pause-\(attempt)")
+            ScriptedCoverURLProtocol.release(cover, failingWith: URLError(.unknown))
+        }
+
+        let loaded = await request.value
+        XCTAssertFalse(loaded)
+        XCTAssertEqual(ScriptedCoverURLProtocol.requestCount(for: cover), 2)
+        XCTAssertEqual(waits.value.count, 1)
     }
 
     func testThumbnailAskedForDuringAPause_doesNotWait() async throws {
@@ -503,7 +530,20 @@ final class CoverPauseMyBooksRowTests: XCTestCase {
         }
     }
 
+    /// A new book loads its thumbnail through this loader, and the app's own one
+    /// would use the network.
+    private var previousLoader: (() -> ImageLoading)?
+
+    override func setUp() {
+        super.setUp()
+        previousLoader = TPPBookImageContext.imageLoaderProvider
+        let silent = MockImageLoader()
+        TPPBookImageContext.imageLoaderProvider = { silent }
+    }
+
     override func tearDown() {
+        TPPBookImageContext.imageLoaderProvider = previousLoader
+        previousLoader = nil
         ScriptedCoverURLProtocol.reset()
         super.tearDown()
     }
@@ -517,9 +557,12 @@ final class CoverPauseMyBooksRowTests: XCTestCase {
         let body = try XCTUnwrap(image.jpegData(compressionQuality: 0.8))
         urls.forEach { ScriptedCoverURLProtocol.script($0, status: 200, body: body) }
         let parked = LockIsolated<[CheckedContinuation<Void, Never>]>([])
+        // The clock stands still, so the pause lasts as long as the test.
+        let clock = TestClock()
         let covers = TPPBookCoverRegistry(
             imageCache: MockImageCache(),
             urlSession: ScriptedCoverURLProtocol.makeSession(),
+            now: { clock.now() },
             sleep: { _ in await withCheckedContinuation { waiter in parked.withValue { $0.append(waiter) } } },
             downsample: { _, _ in nil }
         )
