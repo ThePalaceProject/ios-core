@@ -98,9 +98,17 @@ final class MockBackendByteRangeTests: XCTestCase {
         XCTAssertEqual(data, fixture)
     }
 
+    /// The range unit is matched without regard to case, as HTTP requires.
+    func testRangeUnitInAnotherCase_IsStillRanged() async throws {
+        let (data, response) = try await fetch("track", range: "Bytes=0-1")
+
+        XCTAssertEqual(response.statusCode, 206)
+        XCTAssertEqual(data, fixture.prefix(2))
+    }
+
     /// A header that is not one `bytes=` range is ignored, as HTTP allows.
     func testUnreadableRange_ReturnsTheWholeFixture() async throws {
-        for header in ["items=0-1", "bytes=0-1,4-5", "bytes=abc", "bytes=5-2"] {
+        for header in ["items=0-1", "bytes=0-1,4-5", "bytes=abc", "bytes=5-2", "bytes=--5", "bytes=+1-2", "bytes=1--2"] {
             let (data, response) = try await fetch("track", range: header)
 
             XCTAssertEqual(response.statusCode, 200, header)

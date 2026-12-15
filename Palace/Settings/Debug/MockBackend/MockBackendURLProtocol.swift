@@ -301,10 +301,13 @@ final class MockBackendURLProtocol: URLProtocol, @unchecked Sendable {
     /// The bounds of a single `bytes=first-last` range. `first` is nil for a
     /// suffix range and `last` is nil for an open-ended one; nil for anything else.
     private nonisolated static func requestedRange(_ header: String) -> (Int?, Int?)? {
-        guard header.hasPrefix("bytes=") else { return nil }
+        // The unit is case-insensitive; a bound is digits only, so a sign makes
+        // the header unreadable rather than a negative offset.
+        guard header.lowercased().hasPrefix("bytes=") else { return nil }
         let spec = header.dropFirst("bytes=".count)
         let bounds = spec.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
-        guard bounds.count == 2 else { return nil }
+        guard bounds.count == 2,
+              bounds.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return nil }
         let first = bounds[0].isEmpty ? nil : Int(bounds[0])
         let last = bounds[1].isEmpty ? nil : Int(bounds[1])
         if !bounds[0].isEmpty && first == nil { return nil }
