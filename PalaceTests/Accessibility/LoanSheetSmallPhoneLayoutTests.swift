@@ -202,6 +202,7 @@ final class LoanSheetSmallPhoneLayoutTests: XCTestCase {
             guard found.count == labels.count else { continue }
             let frames = [sheetFrame(sheet)] + found
             unchanged = frames == lastFrames ? unchanged + 1 : 0
+            if unchanged == 3 { return sheet }
             lastFrames = frames
         }
         throw SheetDidNotSettle("the sheet did not settle showing \(labels); last frames \(lastFrames)")
