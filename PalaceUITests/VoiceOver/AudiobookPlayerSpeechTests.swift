@@ -13,7 +13,7 @@ final class AudiobookPlayerSpeechTests: VoiceOverSpeechTestCase {
     /// While the book plays, VoiceOver stays on the seek bar, and a swipe up
     /// moves the position forward by the 30 second skip interval.
     func testSeekBar_WhilePlaying_KeepsFocusAndSwipeUpSkipsForward() throws {
-        let bar = try openPlayingAudiobook()
+        let bar = openPlayingAudiobook()
         try step("VoiceOver stays on the seek bar while the book plays") {
             try startVoiceOver()
             continueAfterFailure = true
@@ -42,7 +42,7 @@ final class AudiobookPlayerSpeechTests: VoiceOverSpeechTestCase {
     /// With the book paused, a swipe up moves the position forward 30 s and a
     /// swipe down moves it back 30 s, and VoiceOver reads each new time.
     func testSeekBar_WhilePaused_SwipeUpAndDownMoveThePosition() throws {
-        let bar = try openPlayingAudiobook()
+        let bar = openPlayingAudiobook()
         step("Pause the book") {
             tapWhenHittable(app.buttons[SpokenText.AudiobookPlayer.pauseLabel], "the player offers no Pause button")
             waitFor(app.buttons[SpokenText.AudiobookPlayer.playLabel], "the player did not pause")
@@ -82,18 +82,20 @@ final class AudiobookPlayerSpeechTests: VoiceOverSpeechTestCase {
     /// After VoiceOver is turned off with the player open, a press on the bar
     /// seeks again: the drag gesture comes back when VoiceOver stops.
     func testSeekBar_AfterVoiceOverIsTurnedOff_PressSeeks() throws {
-        let bar = try openPlayingAudiobook()
+        let bar = openPlayingAudiobook()
         try step("VoiceOver reads the bar, then is turned off") {
             try startVoiceOver()
             bar.tap()
             let focused = try speech.current()
             XCTAssertTrue(focused.hasPrefix(SpokenText.AudiobookPlayer.seekBarPrefix), "VoiceOver said \"\(focused)\"")
             try speech.disable()
+            // The app learns that VoiceOver stopped a moment later, and shows no sign of it.
             wait(seconds: 2)
         }
         step("A press on the bar seeks there") {
-            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(forDuration: 0.8)
-            assertSeeks(bar, to: 0.75)
+            assertSeeks(bar, to: 0.75) {
+                bar.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(forDuration: 0.8)
+            }
         }
     }
 
@@ -114,29 +116,6 @@ final class AudiobookPlayerSpeechTests: VoiceOverSpeechTestCase {
         }
         wait(seconds: 1)
     }
-
-    /// Borrows the audiobook, opens it in the in-app player from My Books and
-    /// waits until playback has moved the position.
-    private func openPlayingAudiobook() throws -> XCUIElement {
-        launch(scenario: Self.scenario, resetState: true, arguments: FixtureLibraryAudiobook.inAppPlayerArguments)
-        signInWithLibraryCard()
-        borrowAudiobookFromDetailPage()
-        let bar = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@", SpokenText.AudiobookPlayer.seekBarLabel)).firstMatch
-        step("Open the audiobook from My Books and let it play") {
-            openTab(AccessibilityID.TabBar.myBooksTab)
-            waitUntil(NSPredicate(format: "enabled == true"), on: shelfListenButton(), "the shelf's Listen button is not ready")
-            shelfListenButton().tap()
-            waitFor(bar, "the player shows no seek bar", timeout: 60)
-            waitFor(app.buttons[SpokenText.AudiobookPlayer.pauseLabel], "the player never started playing", timeout: 60)
-            let started = elapsedSeconds(bar)
-            wait(seconds: 3)
-            XCTAssertGreaterThan(elapsedSeconds(bar), started, "the position did not advance, so the track is not playing")
-        }
-        return bar
-    }
-
-    private static let scenario = "journey_audiobook_playback"
 
     /// The chapter seconds of the first "m:ss" time in an utterance.
     private static func seconds(in utterance: String) -> Int? {

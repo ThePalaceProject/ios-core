@@ -23,6 +23,8 @@ enum FixtureLibrary {
 enum FixtureLibraryAudiobook {
     static let bookID = "urn:palace-fixtures:book:still-water"
     static let title = "Still Water"
+    /// Serves the track, so the book plays.
+    static let playbackScenario = "journey_audiobook_playback"
     /// The scenarios' track, and so the chapter, is 600 s long.
     static let chapterSeconds: TimeInterval = 600
     /// Read as `as? Bool`, so it must arrive as a plist boolean, not the string
@@ -32,15 +34,52 @@ enum FixtureLibraryAudiobook {
 
 extension JourneyTestCase {
 
-    /// The position lands near `fraction` of the chapter, then keeps advancing.
-    func assertSeeks(_ bar: XCUIElement, to fraction: Double) {
+    /// Borrows the audiobook, opens it in the in-app player from My Books and
+    /// waits until playback has moved the position.
+    func openPlayingAudiobook() -> XCUIElement {
+        launch(scenario: FixtureLibraryAudiobook.playbackScenario, resetState: true,
+               arguments: FixtureLibraryAudiobook.inAppPlayerArguments)
+        signInWithLibraryCard()
+        borrowAudiobookFromDetailPage()
+        let bar = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", SpokenText.AudiobookPlayer.seekBarLabel)).firstMatch
+        step("Open the audiobook from My Books and let it play") {
+            openTab(AccessibilityID.TabBar.myBooksTab)
+            waitUntil(NSPredicate(format: "enabled == true"), on: shelfListenButton(), "the shelf's Listen button is not ready")
+            shelfListenButton().tap()
+            waitFor(bar, "the player shows no seek bar", timeout: 60)
+            waitFor(app.buttons[SpokenText.AudiobookPlayer.pauseLabel], "the player never started playing", timeout: 60)
+            let started = elapsedSeconds(bar)
+            let advanced = NSPredicate { _, _ in self.elapsedSeconds(bar) > started }
+            // The fixture track can take a while to start on a loaded machine.
+            waitUntil(advanced, on: bar, "the position did not advance, so the track is not playing", timeout: 30)
+        }
+        return bar
+    }
+
+    /// `gesture` moves the position near `fraction` of the chapter, and the bar
+    /// then keeps advancing.
+    func assertSeeks(_ bar: XCUIElement, to fraction: Double, by gesture: () -> Void) {
         let target = Int(fraction * FixtureLibraryAudiobook.chapterSeconds)
-        // Playback keeps running while the seek lands, so allow a few seconds past it.
-        let landed = NSPredicate { _, _ in (target - 5...target + 15).contains(self.elapsedSeconds(bar)) }
-        waitUntil(landed, on: bar, "the bar did not seek near \(target) s; it shows \(elapsedSeconds(bar)) s", timeout: 10)
+        let timeout: TimeInterval = 30
+        // Playback alone must not be able to carry the position into the window.
+        let start = elapsedSeconds(bar)
+        XCTAssertFalse((target - 2 * Int(timeout)...target + 2 * Int(timeout)).contains(start),
+                       "the position is already near \(target) s, at \(start) s")
+        let began = Date()
+        gesture()
+        // The track plays on after the seek, so the position may lead the target
+        // by the time that has passed, however slow the machine is.
+        let landed = NSPredicate { _, _ in
+            let played = Int(Date().timeIntervalSince(began))
+            return (target - 5...target + played + 5).contains(self.elapsedSeconds(bar))
+        }
+        guard XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: landed, object: bar)], timeout: timeout) == .completed else {
+            return XCTFail("the bar did not seek near \(target) s; it went from \(start) s to \(elapsedSeconds(bar)) s")
+        }
         let afterSeek = elapsedSeconds(bar)
         let advanced = NSPredicate { _, _ in self.elapsedSeconds(bar) > afterSeek }
-        waitUntil(advanced, on: bar, "the bar stopped following playback at \(afterSeek) s", timeout: 10)
+        waitUntil(advanced, on: bar, "the bar stopped following playback at \(afterSeek) s", timeout: timeout)
     }
 
     /// Chapter seconds from the seek bar's value, "15%, 1:30".
