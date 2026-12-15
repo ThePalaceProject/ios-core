@@ -266,12 +266,16 @@ sequenceDiagram
 
 Sign-out asks Adobe to release the device's activation, then deletes the
 activation identifiers from the keychain whatever Adobe answers. When the
-release does not complete (no licensor, an Adobe error, offline, or no answer
-before the timeout), `AdobePendingReleaseLedger` keeps a record of the
+release does not complete (no licensor, no DRM connector, an Adobe error,
+offline, or no answer before the timeout), `AdobePendingReleaseLedger` keeps a record of the
 activation (library, Adobe user ID, device ID, failed retries) in
 `UserDefaults`. RMSDK keeps the activation on the device after a failed
 release, so the release can be retried: at the next sign-in to that library,
 and before the next device activation, with the newly fetched client token.
+Sign-out first asks the library for a fresh client token. Without the library's
+details (an offline launch leaves them unloaded) there is no address to ask, and
+sign-out goes on with the licensor stored on the account
+(`SignOutPendingAdobeReleaseTests.testSignOut_LibraryDetailsNotLoadedOffline_RecordsTheActivation`).
 `AdobePendingReleases.reduce` applies `AdobePendingReleaseEvent`
 (`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
 record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.

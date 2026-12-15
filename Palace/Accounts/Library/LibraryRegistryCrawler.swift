@@ -110,11 +110,24 @@ final class LibraryRegistryCrawler: @unchecked Sendable {
 
     weak var delegate: LibraryRegistryCrawlerDelegate?
 
+    /// The app version a crawl is recorded under; a change forces one full crawl.
+    static var defaultAppVersion: String? {
+        appVersion(from: Bundle.main.infoDictionary)
+    }
+
+    /// Version and build, so a new build of the same version also crawls in full
+    /// once and rebuilds a registry cache an earlier build left short.
+    static func appVersion(from info: [String: Any]?) -> String? {
+        guard let version = info?["CFBundleShortVersionString"] as? String else { return nil }
+        guard let build = info?["CFBundleVersion"] as? String else { return version }
+        return "\(version) (\(build))"
+    }
+
     init(
         fetcher: CrawlerNetworkFetching,
         hash: String,
         stateDirectory: URL? = nil,
-        currentAppVersion: String? = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+        currentAppVersion: String? = LibraryRegistryCrawler.defaultAppVersion,
         now: @escaping @Sendable () -> Date = Date.init,
         maxPages: Int = CrawlPaginationGuard.defaultMaxPages
     ) {

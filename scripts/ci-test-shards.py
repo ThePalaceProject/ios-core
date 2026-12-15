@@ -344,8 +344,8 @@ def check_plan(plan: dict, classes: list[str], extras_run: tuple[str, ...] = EXT
 MAX_SELECTED_SHARE = 0.60
 # Shard count for a selection: one shard per this many estimated seconds of
 # tests. The estimate is suite wall time, so with about 420 s of set-up a
-# selected shard lands near the ~80% of the 2,100 s budget a full-run shard
-# uses, without starting more macOS jobs than a full run.
+# selected shard lands near the ~1,700 s a full-run shard uses (about 70% of
+# the 2,400 s budget), without starting more macOS jobs than a full run.
 SHARD_TARGET_SECONDS = 1200.0
 # Wall time per test on top of its own duration in the main pass (0.21 to
 # 0.26 s measured over 4 shards in 2 runs, 2026-12). It sizes a selected run,
