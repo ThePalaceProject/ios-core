@@ -32,6 +32,24 @@ enum FixtureLibraryAudiobook {
 
 extension JourneyTestCase {
 
+    /// The position lands near `fraction` of the chapter, then keeps advancing.
+    func assertSeeks(_ bar: XCUIElement, to fraction: Double) {
+        let target = Int(fraction * FixtureLibraryAudiobook.chapterSeconds)
+        // Playback keeps running while the seek lands, so allow a few seconds past it.
+        let landed = NSPredicate { _, _ in (target - 5...target + 15).contains(self.elapsedSeconds(bar)) }
+        waitUntil(landed, on: bar, "the bar did not seek near \(target) s; it shows \(elapsedSeconds(bar)) s", timeout: 10)
+        let afterSeek = elapsedSeconds(bar)
+        let advanced = NSPredicate { _, _ in self.elapsedSeconds(bar) > afterSeek }
+        waitUntil(advanced, on: bar, "the bar stopped following playback at \(afterSeek) s", timeout: 10)
+    }
+
+    /// Chapter seconds from the seek bar's value, "15%, 1:30".
+    func elapsedSeconds(_ bar: XCUIElement) -> Int {
+        let value = (bar.value as? String) ?? ""
+        let time = value.split(separator: ",").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return time.split(separator: ":").compactMap { Int($0) }.reduce(0) { $0 * 60 + $1 }
+    }
+
     /// Signs in from Settings and waits until the account shows as signed in.
     func signInWithLibraryCard() {
         step("Sign in with a library card") {

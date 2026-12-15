@@ -79,6 +79,24 @@ final class AudiobookPlayerSpeechTests: VoiceOverSpeechTestCase {
         }
     }
 
+    /// After VoiceOver is turned off with the player open, a press on the bar
+    /// seeks again: the drag gesture comes back when VoiceOver stops.
+    func testSeekBar_AfterVoiceOverIsTurnedOff_PressSeeks() throws {
+        let bar = try openPlayingAudiobook()
+        try step("VoiceOver reads the bar, then is turned off") {
+            try startVoiceOver()
+            bar.tap()
+            let focused = try speech.current()
+            XCTAssertTrue(focused.hasPrefix(SpokenText.AudiobookPlayer.seekBarPrefix), "VoiceOver said \"\(focused)\"")
+            try speech.disable()
+            wait(seconds: 2)
+        }
+        step("A press on the bar seeks there") {
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).press(forDuration: 0.8)
+            assertSeeks(bar, to: 0.75)
+        }
+    }
+
     // MARK: - Steps
 
     /// The default skip interval, in seconds.
@@ -119,13 +137,6 @@ final class AudiobookPlayerSpeechTests: VoiceOverSpeechTestCase {
     }
 
     private static let scenario = "journey_audiobook_playback"
-
-    /// Chapter seconds from the seek bar's value, "15%, 1:30".
-    private func elapsedSeconds(_ bar: XCUIElement) -> Int {
-        let value = (bar.value as? String) ?? ""
-        let time = value.split(separator: ",").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        return time.split(separator: ":").compactMap { Int($0) }.reduce(0) { $0 * 60 + $1 }
-    }
 
     /// The chapter seconds of the first "m:ss" time in an utterance.
     private static func seconds(in utterance: String) -> Int? {
