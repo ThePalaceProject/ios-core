@@ -83,7 +83,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
     private func makeReturnService(
         userAccountProvider: @escaping () -> TPPUserAccount = { TPPUserAccountMock() },
         feedFetcher: OPDSFeedFetching = OfflineFeedFetcher(),
-        enqueuer: (@Sendable (OfflineAction) async -> Void)? = nil,
+        enqueuer: (@Sendable (OfflineAction) async -> Bool)? = nil,
         drainer: @escaping @Sendable () async -> Void = {},
         authCoordinator: AuthCoordinator? = nil,
         reauthenticator: Reauthenticator = TPPReauthenticatorMock(),
@@ -772,7 +772,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             enqueuer: { action in
                 // Forwards only the first few, so a regression ends instead of looping.
                 let calls = enqueueCalls.withValue { $0 += 1; return $0 }
-                if calls <= 3 { await queue.save(action) }
+                return calls <= 3 ? await queue.save(action) : true
             },
             alerts: alerts)
         let queued = action(.return, book.identifier, in: Self.libraryA)
@@ -804,7 +804,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
                 NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost),
                 PalaceError.parsing(.opdsFeedInvalid)
             ]),
-            enqueuer: { _ in })
+            enqueuer: { _ in true })
         let queued = action(.return, book.identifier, in: Self.libraryA)
         await queue.enqueue(queued)
         await makeCoordinator().registerExecutor()
@@ -838,7 +838,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             feedFetcher: SequencedFeedFetcher(errors: [unreachable, unreachable, PalaceError.parsing(.opdsFeedInvalid)]),
             enqueuer: { action in
                 enqueued.withValue { $0.append(action) }
-                await queue.save(action)
+                return await queue.save(action)
             },
             alerts: alerts)
 
@@ -897,7 +897,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         let alerts = AlertSpy()
         let service = makeReturnService(
             userAccountProvider: { TPPUserAccountMock(libraryUUID: Self.libraryA) },
-            enqueuer: { action in enqueued.withValue { $0.append(action) } },
+            enqueuer: { action in enqueued.withValue { $0.append(action) }; return true },
             alerts: alerts)
 
         // Closing the alert completes the return.
@@ -949,6 +949,23 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             XCTAssertEqual(run.alerts.count(titled: Strings.MyDownloadCenter.returnFailed), expected.failureAlerts, label)
             XCTAssertEqual(registry.book(forIdentifier: run.bookID) != nil, expected.keepsLoan, label)
         }
+    }
+
+    /// A return of a book whose return is still queued adds no copy, and the
+    /// patron still reads that it is queued.
+    func testPatronReturn_whenItIsAlreadyQueued_showsTheAlertAndKeepsOneCopy() async {
+        let run = await startOnlineReturn(thenServerAnswers: Self.timedOut, drains: false)
+        await run.closeAlertAndWaitForDrain()
+
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            run.alerts.onQueuedAlert = nil
+            run.alerts.closesQueuedAlert = true
+            run.service.returnBook(withIdentifier: run.bookID) { done.resume() }
+        }
+
+        XCTAssertEqual(run.alerts.count(titled: AlertSpy.returnQueued), 2)
+        let pending = await queue.actions(withState: .pending)
+        XCTAssertEqual(pending.map(\.bookID), [run.bookID])
     }
 
     /// With nowhere to present the alert, the saved return must still be sent.
@@ -1073,6 +1090,10 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         registry.state = .synced
         await coordinator._awaitTriggeredDrainsForTesting()
 
+        let shown = LockIsolated<OfflineQueueStatus?>(nil)
+        let statusReader = queue.statusPublisher.sink { shown.value = $0 }
+        statusReader.cancel()
+        XCTAssertEqual(shown.value?.failedCount, 1, "the status shown to the patron follows")
         let reloaded = makeQueue()
         let left = await reloaded.actions(withState: .failed)
         XCTAssertEqual(left.map(\.id), [borrow.id])
@@ -1269,7 +1290,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         let alerts = AlertSpy()
         let service = makeReturnService(
             userAccountProvider: { TPPUserAccountMock(libraryUUID: Self.libraryA) },
-            enqueuer: { _ in enqueued.withValue { $0 += 1 } },
+            enqueuer: { _ in enqueued.withValue { $0 += 1 }; return true },
             alerts: alerts)
         let center = MyBooksDownloadCenter(
             bookRegistry: registry,
@@ -1351,7 +1372,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             feedFetcher: SequencedFeedFetcher(errors: [
                 firstError, NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
             ]),
-            enqueuer: { _ in enqueued.withValue { $0 += 1 } },
+            enqueuer: { _ in enqueued.withValue { $0 += 1 }; return true },
             authCoordinator: authCoordinator,
             alerts: alerts)
         let (completions, completed) = AsyncStream<Void>.makeStream()
@@ -1385,7 +1406,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         let service = makeReturnService(
             userAccountProvider: { account.value },
             feedFetcher: OfflineFeedFetcher(beforeFailing: { account.value = accountB }),
-            enqueuer: { action in enqueued.withValue { $0.append(action) } })
+            enqueuer: { action in enqueued.withValue { $0.append(action) }; return true })
 
         service.returnBook(withIdentifier: book.identifier)
         await joinReturnTasks(service)

@@ -183,7 +183,7 @@ final class BookReturnTransportErrorTests: XCTestCase {
             reauthenticator: TPPReauthenticatorMock(),
             userRetryTracker: UserRetryTracker(),
             userAccountProvider: { TPPUserAccountMock() },
-            offlineReturnEnqueuer: { action in queued.withValue { $0.append(action) } },
+            offlineReturnEnqueuer: { action in queued.withValue { $0.append(action) }; return true },
             offlineQueueDrainer: {},
             alertPresenter: { alert in alertTitles.withValue { $0.append(alert.title) } }
         )

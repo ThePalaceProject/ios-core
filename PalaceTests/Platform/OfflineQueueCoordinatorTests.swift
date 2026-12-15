@@ -75,6 +75,7 @@ final class OfflineQueueCoordinatorTests: XCTestCase {
         func drainIfOnline() async {
             lock.withLock { _drainCount += 1 }
         }
+        func removeActions(whoseLoanEnded loanEnded: @Sendable (OfflineAction) -> Bool) async {}
     }
 
     private func coordinator(_ spy: HandlerSpy, queue: OfflineExecutorRegistering = FakeRegistrar())
@@ -286,8 +287,8 @@ final class OfflineQueueCoordinatorTests: XCTestCase {
         _ = await coord.execute(duplicate)
         XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k"])
 
-        while Date() <= clock.now { await Task.yield() }
-        _ = await coord.execute(OfflineAction(type: .return, bookID: "k", bookTitle: "K"))
+        _ = await coord.execute(OfflineAction(type: .return, bookID: "k", bookTitle: "K",
+                                              libraryID: OfflineAction.testLibraryID, createdAt: clock.now))
         XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k", "k"])
     }
 

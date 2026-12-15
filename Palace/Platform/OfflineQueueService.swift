@@ -29,6 +29,10 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     private let storageKey = "Palace.Platform.offlineQueue"
     private let userDefaults: UserDefaults
     private var executor: OfflineActionExecutor?
+    /// When each library's patron session last ended, so an action started in
+    /// that session cannot be saved after its queue was cleared. In memory only:
+    /// an unfinished action does not outlive the process either.
+    private var signedOutAt: [String: Date] = [:]
 
     /// Injected retry-backoff sleep. The backoff is an inline `await` inside
     /// `processQueue()`, which every caller awaits to full drain, so tests
@@ -43,7 +47,7 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
 
     /// The app-wide queue's entry points, used as production defaults by the
     /// services that feed and prune it.
-    static let productionSave: @Sendable (OfflineAction) async -> Void = { action in
+    static let productionSave: @Sendable (OfflineAction) async -> Bool = { action in
         await appQueue.save(action)
     }
     static let productionDrain: @Sendable () async -> Void = {
@@ -161,7 +165,7 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     // MARK: - Queue Operations
 
     func enqueue(_ action: OfflineAction) async {
-        guard save(action) else { return }
+        guard !holdsCopy(of: action), save(action) else { return }
 
         // If network is available, process immediately
         if isNetworkAvailable {
@@ -170,27 +174,35 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     }
 
     /// Stores an action without sending it, for a caller that has something to
-    /// tell the patron first and then calls `drainIfOnline()`. Returns false
-    /// when a copy is already queued.
+    /// tell the patron first and then calls `drainIfOnline()`. Returns whether
+    /// the action is in the queue: false when the patron who started it has
+    /// signed out since.
     @discardableResult
     func save(_ action: OfflineAction) -> Bool {
-        // One queued copy of an action is enough. A second can arrive while the
-        // first is running, e.g. a return that finds the server unreachable.
-        let alreadyQueued = queue.contains { queued in
-            (queued.state == .pending || queued.state == .processing)
-                && queued.libraryID == action.libraryID
-                && queued.type == action.type
-                && queued.bookID == action.bookID
-        }
-        guard !alreadyQueued else {
-            Log.info(#file, "Offline \(action.type.rawValue) for a book already queued — not adding a copy")
+        if let libraryID = action.libraryID, let signedOut = signedOutAt[libraryID], action.createdAt < signedOut {
+            Log.info(#file, "Offline \(action.type.rawValue) started before sign-out — not queued")
             return false
+        }
+        guard !holdsCopy(of: action) else {
+            Log.info(#file, "Offline \(action.type.rawValue) for a book already queued — not adding a copy")
+            return true
         }
         queue.append(action)
         persist()
         publishStatus()
         actionSubject.send(action)
         return true
+    }
+
+    /// One queued copy of an action is enough. A second can arrive while the
+    /// first is running, e.g. a return that finds the server unreachable.
+    private func holdsCopy(of action: OfflineAction) -> Bool {
+        queue.contains { queued in
+            (queued.state == .pending || queued.state == .processing)
+                && queued.libraryID == action.libraryID
+                && queued.type == action.type
+                && queued.bookID == action.bookID
+        }
     }
 
     func actions(withState state: OfflineActionState) async -> [OfflineAction] {
@@ -224,10 +236,23 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     /// that library's patron session ends, since its actions were made with
     /// that patron's loans and credentials.
     func removeActions(forLibrary libraryID: String) async {
+        signedOutAt[libraryID] = Date()
         let before = queue.count
         queue.removeAll { $0.libraryID == libraryID }
         guard queue.count != before else { return }
         Log.info(#file, "Removed \(before - queue.count) queued offline action(s) for a signed-out library")
+        persist()
+        publishStatus()
+    }
+
+    /// Removes the waiting and failed actions whose loan has ended, so none runs
+    /// for the patron's next loan of the same title. The action being sent now
+    /// stays: its own outcome settles it.
+    func removeActions(whoseLoanEnded loanEnded: @Sendable (OfflineAction) -> Bool) async {
+        let before = queue.count
+        queue.removeAll { $0.state != .processing && loanEnded($0) }
+        guard queue.count != before else { return }
+        Log.info(#file, "Removed \(before - queue.count) queued offline action(s) whose loan has ended")
         persist()
         publishStatus()
     }
@@ -286,14 +311,15 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
                     queue[currentIndex].state = .failed
                     queue[currentIndex].errorMessage = "Max retries exceeded"
                 } else {
-                    queue[currentIndex].state = .failed
                     queue[currentIndex].errorMessage = "Will retry"
-                    // Schedule retry with exponential backoff
-                    let delay = queue[currentIndex].nextRetryDelay
                     queue[currentIndex].state = .pending
-                    await backoffSleep(delay)
+                    // Schedule retry with exponential backoff. The wait lets
+                    // other calls change the queue, so the index is stale after it.
+                    await backoffSleep(queue[currentIndex].nextRetryDelay)
                 }
-                actionSubject.send(queue[currentIndex])
+                if let waited = queue.first(where: { $0.id == action.id }) {
+                    actionSubject.send(waited)
+                }
             }
 
             persist()

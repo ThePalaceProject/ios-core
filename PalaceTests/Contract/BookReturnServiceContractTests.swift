@@ -52,7 +52,7 @@ final class BookReturnServiceContractTests: XCTestCase {
             reauthenticator: reauth,
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
-            offlineReturnEnqueuer: { _ in }, // test isolation: never touch OfflineQueueService.shared
+            offlineReturnEnqueuer: { _ in true }, // test isolation: never touch OfflineQueueService.shared
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         #else
@@ -65,7 +65,7 @@ final class BookReturnServiceContractTests: XCTestCase {
             reauthenticator: reauth,
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
-            offlineReturnEnqueuer: { _ in }, // test isolation: never touch OfflineQueueService.shared
+            offlineReturnEnqueuer: { _ in true }, // test isolation: never touch OfflineQueueService.shared
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         #endif
@@ -239,6 +239,7 @@ final class BookReturnServiceContractTests: XCTestCase {
                 log.record("queue.enqueue",
                            args: ["type": action.type.rawValue, "bookId": action.bookID,
                                   "libraryId": action.libraryID ?? "nil"])
+                return true
             },
             offlineQueueDrainer: {},
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
@@ -316,7 +317,7 @@ final class BookReturnServiceContractTests: XCTestCase {
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
             authCoordinator: coordinator,
-            offlineReturnEnqueuer: { _ in }
+            offlineReturnEnqueuer: { _ in true }
         )
         coordinatorService.delegate = purgeDelegate
 
@@ -354,7 +355,7 @@ final class BookReturnServiceContractTests: XCTestCase {
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
             authCoordinator: coordinator,
-            offlineReturnEnqueuer: { _ in }
+            offlineReturnEnqueuer: { _ in true }
         )
         coordinatorService.delegate = purgeDelegate
 

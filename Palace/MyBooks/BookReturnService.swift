@@ -98,15 +98,16 @@ final class BookReturnService: @unchecked Sendable {
     /// fetch fails with an offline `NSURLError`, the return is queued instead
     /// of ending in an alert, and no local content is deleted or unregistered
     /// until the server confirms the queued return. nil keeps the alert. It
-    /// saves the action and does not send it; `offlineQueueDrainer` does.
-    private let offlineReturnEnqueuer: (@Sendable (OfflineAction) async -> Void)?
+    /// saves the action and does not send it; `offlineQueueDrainer` does. It
+    /// returns false when the patron signed out before the save.
+    private let offlineReturnEnqueuer: (@Sendable (OfflineAction) async -> Bool)?
 
     /// Sends the queued return once its alert is gone. The device can be online
     /// when a server times out, and then nothing else starts the queue soon.
     private let offlineQueueDrainer: @Sendable () async -> Void
 
     /// Production default for `offlineReturnEnqueuer`: the app-wide offline queue.
-    static let productionOfflineReturnEnqueuer: @Sendable (OfflineAction) async -> Void =
+    static let productionOfflineReturnEnqueuer: @Sendable (OfflineAction) async -> Bool =
         OfflineQueueService.productionSave
 
     /// Presents the return's alerts (failed, queued). Injected so tests can
@@ -182,7 +183,7 @@ final class BookReturnService: @unchecked Sendable {
         userAccountProvider: @escaping () -> TPPUserAccount,
         adobeDRMService: AdobeDRMService = .shared,
         authCoordinator: AuthCoordinator? = nil,
-        offlineReturnEnqueuer: (@Sendable (OfflineAction) async -> Void)? = BookReturnService.productionOfflineReturnEnqueuer,
+        offlineReturnEnqueuer: (@Sendable (OfflineAction) async -> Bool)? = BookReturnService.productionOfflineReturnEnqueuer,
         offlineQueueDrainer: @escaping @Sendable () async -> Void = OfflineQueueService.productionDrain,
         alertPresenter: @escaping @MainActor @Sendable (UIAlertController) -> Void = { TPPPresentationUtils.safelyPresent($0) },
         remotePositionWriteCanceller: @escaping @Sendable (String) -> Void = { _ in },
@@ -215,7 +216,7 @@ final class BookReturnService: @unchecked Sendable {
         userRetryTracker: UserRetryTracker,
         userAccountProvider: @escaping () -> TPPUserAccount,
         authCoordinator: AuthCoordinator? = nil,
-        offlineReturnEnqueuer: (@Sendable (OfflineAction) async -> Void)? = BookReturnService.productionOfflineReturnEnqueuer,
+        offlineReturnEnqueuer: (@Sendable (OfflineAction) async -> Bool)? = BookReturnService.productionOfflineReturnEnqueuer,
         offlineQueueDrainer: @escaping @Sendable () async -> Void = OfflineQueueService.productionDrain,
         alertPresenter: @escaping @MainActor @Sendable (UIAlertController) -> Void = { TPPPresentationUtils.safelyPresent($0) },
         remotePositionWriteCanceller: @escaping @Sendable (String) -> Void = { _ in },
@@ -393,6 +394,7 @@ final class BookReturnService: @unchecked Sendable {
         // The library this return is made under, read alongside the registry
         // lookup above. A queued offline return must run against this library.
         let libraryID = userAccountProvider().libraryUUID
+        let startedAt = Date()
 
         // Cancel any pending remote listening-position write before cleanup, so
         // a queued snapshot cannot flush after `deleteAllBookmarks` and restore
@@ -480,7 +482,7 @@ final class BookReturnService: @unchecked Sendable {
                 }
 
                 self.handleRevokeError(error, book: book, identifier: identifier, libraryID: libraryID,
-                                       downloaded: downloaded, origin: origin,
+                                       startedAt: startedAt, downloaded: downloaded, origin: origin,
                                        completion: completion)
             }
         }
@@ -557,7 +559,7 @@ final class BookReturnService: @unchecked Sendable {
     /// loan-term-limit cleanup, invalid-credentials re-auth retry, quiet end
     /// when the app cancelled the request, offline queue, or generic alert with retry / remove-from-device / cancel.
     private func handleRevokeError(_ error: Error, book: TPPBook, identifier: String, libraryID: String?,
-                                   downloaded: Bool, origin: ReturnOrigin,
+                                   startedAt: Date, downloaded: Bool, origin: ReturnOrigin,
                                    completion: (@Sendable () -> Void)?) {
         // Pure classification facts. Parse-fail wraps a `PalaceError` (not an
         // NSError), so it is detected before the problem-doc extraction.
@@ -675,9 +677,14 @@ final class BookReturnService: @unchecked Sendable {
             } else if let enqueuer = self.offlineReturnEnqueuer, let libraryID {
                 Log.info(#file, "Offline return for '\(book.title)' — enqueuing for later; no local cleanup")
                 let action = OfflineAction(type: .return, bookID: identifier, bookTitle: book.title,
-                                           libraryID: libraryID)
+                                           libraryID: libraryID, createdAt: startedAt)
                 launchTrackedTask { [weak self, offlineQueueDrainer] in
-                    await enqueuer(action)
+                    guard await enqueuer(action) else {
+                        // The patron signed out while the return was waiting for
+                        // its answer. Nothing was saved, so nothing is announced.
+                        runOnMainAsync { completion?() }
+                        return
+                    }
                     guard let self else { return }
                     // Sending waits for the alert, so the patron never reads
                     // "will be returned" about a return that already went through.

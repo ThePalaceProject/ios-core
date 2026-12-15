@@ -47,6 +47,8 @@ struct OfflineAction: Codable, Identifiable, Equatable, Sendable {
     /// registry and credentials. nil only in actions persisted before this
     /// field existed; `OfflineQueueService` drops those at load.
     let libraryID: String?
+    /// When the patron started the action. It tells an action made for an
+    /// earlier loan or patron session from one made for the present one.
     let createdAt: Date
     var state: OfflineActionState
     var retryCount: Int
@@ -59,14 +61,15 @@ struct OfflineAction: Codable, Identifiable, Equatable, Sendable {
         bookID: String,
         bookTitle: String,
         libraryID: String,
-        maxRetries: Int = 3
+        maxRetries: Int = 3,
+        createdAt: Date = Date()
     ) {
         self.id = UUID()
         self.type = type
         self.bookID = bookID
         self.bookTitle = bookTitle
         self.libraryID = libraryID
-        self.createdAt = Date()
+        self.createdAt = createdAt
         self.state = .pending
         self.retryCount = 0
         self.maxRetries = maxRetries

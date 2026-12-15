@@ -50,7 +50,7 @@ final class BookReturnServiceTests: XCTestCase {
             reauthenticator: reauthenticator,
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
-            offlineReturnEnqueuer: { _ in }, // test isolation: never touch OfflineQueueService.shared
+            offlineReturnEnqueuer: { _ in true }, // test isolation: never touch OfflineQueueService.shared
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         #else
@@ -63,7 +63,7 @@ final class BookReturnServiceTests: XCTestCase {
             reauthenticator: reauthenticator,
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
-            offlineReturnEnqueuer: { _ in }, // test isolation: never touch OfflineQueueService.shared
+            offlineReturnEnqueuer: { _ in true }, // test isolation: never touch OfflineQueueService.shared
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         #endif
@@ -416,7 +416,7 @@ final class BookReturnServiceTests: XCTestCase {
             reauthenticator: reauthenticator,
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
-            offlineReturnEnqueuer: { _ in },
+            offlineReturnEnqueuer: { _ in true },
             postReturnSync: postReturnSync
         )
         service.delegate = spyDelegate
@@ -753,7 +753,7 @@ final class BookReturnServiceTests: XCTestCase {
             reauthenticator: localReauth,
             userRetryTracker: .shared,
             userAccountProvider: { localAccount },
-            offlineReturnEnqueuer: { _ in }, // test isolation: never touch OfflineQueueService.shared
+            offlineReturnEnqueuer: { _ in true }, // test isolation: never touch OfflineQueueService.shared
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         #else
@@ -766,7 +766,7 @@ final class BookReturnServiceTests: XCTestCase {
             reauthenticator: localReauth,
             userRetryTracker: .shared,
             userAccountProvider: { localAccount },
-            offlineReturnEnqueuer: { _ in }, // test isolation: never touch OfflineQueueService.shared
+            offlineReturnEnqueuer: { _ in true }, // test isolation: never touch OfflineQueueService.shared
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         #endif
@@ -1157,7 +1157,7 @@ final class BookReturnServiceTests: XCTestCase {
             reauthenticator: reauthenticator,
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
-            offlineReturnEnqueuer: { action in await enqueueSpy.record(action) },
+            offlineReturnEnqueuer: { action in await enqueueSpy.record(action); return true },
             offlineQueueDrainer: {},
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
