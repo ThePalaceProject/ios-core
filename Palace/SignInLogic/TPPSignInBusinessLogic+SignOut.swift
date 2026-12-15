@@ -201,7 +201,7 @@ extension TPPSignInBusinessLogic {
             // profile URL. The request only refreshes the Adobe client token;
             // the release reads the licensor and identifiers stored on the
             // account, and records the activation when it cannot complete.
-            Log.error(#file, "Unable to create sign-out request — signing out with the stored Adobe licensor")
+            Log.error(#file, "Unable to create sign-out request — signing out without asking the library for a new token")
             deauthorizeDevice()
             return
         }
