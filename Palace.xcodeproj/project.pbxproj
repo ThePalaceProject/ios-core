@@ -730,6 +730,7 @@
 		58AF4A75D388F83A1F5B140B /* LCPLibraryServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8568424DF6517B247D048D5D /* LCPLibraryServiceTests.swift */; };
 		592CA096DBCC547AD2470AD2 /* IsReaderActiveTrackingModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA0E5A429454281B98614AA0 /* IsReaderActiveTrackingModifier.swift */; };
 		5944697470D242E08CB939D5 /* AccountsManagerCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D598423237C04DE7B3834ABC /* AccountsManagerCacheTests.swift */; };
+		595B3F4227B7CAFB46E7A329 /* CoverDecodeBackoffTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C5ECC354590E05214F02FD1 /* CoverDecodeBackoffTests.swift */; };
 		595B6A6AAC779FEBBCA7B897 /* MockCredentialsProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C493684B84FF9EDBEBCD104 /* MockCredentialsProvider.swift */; };
 		596688220092F849268ED128 /* InfoRowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAC0C07476079025335BD9A /* InfoRowLayout.swift */; };
 		596F8091A2B3C4D5E6F70718 /* BookReturnService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A7081A2B3C4D5E6F7081929 /* BookReturnService.swift */; };
@@ -3165,6 +3166,7 @@
 		3C2D7A66465B5BF0A4ED8092 /* TPPNetworkExecutorUserAgentTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TPPNetworkExecutorUserAgentTests.swift; sourceTree = "<group>"; };
 		3C2EF561051B25A261AE67BC /* TPPBookRegistryDependencyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TPPBookRegistryDependencyTests.swift; sourceTree = "<group>"; };
 		3C579B23D45A3C142D5B7CBF /* TPPBookRegistry+AppConformances.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "TPPBookRegistry+AppConformances.swift"; sourceTree = "<group>"; };
+		3C5ECC354590E05214F02FD1 /* CoverDecodeBackoffTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CoverDecodeBackoffTests.swift; sourceTree = "<group>"; };
 		3CCF8E7D8AD93E08796BAEA8 /* AudiobookLoaderPositionTraceWiringTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudiobookLoaderPositionTraceWiringTests.swift; sourceTree = "<group>"; };
 		3D5A0D270E8AC2DDFBC62044 /* IntExtensionsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IntExtensionsTests.swift; sourceTree = "<group>"; };
 		3D9E0A5F7C6B4E12D8A9F0B3 /* DiskBudgetManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskBudgetManager.swift; sourceTree = "<group>"; };
@@ -7351,6 +7353,7 @@
 				2E74D1A693034F091236D517 /* BookDetailNavigationTests.swift */,
 				26518D5C125D0BCF9AB899BD /* BookDetailInjectedDependenciesTests.swift */,
 				E9361BE7E86F690ACA1D75E9 /* BorrowSheetFocusSequencerTests.swift */,
+				3C5ECC354590E05214F02FD1 /* CoverDecodeBackoffTests.swift */,
 			);
 			path = Book;
 			sourceTree = "<group>";
@@ -10080,6 +10083,7 @@
 				8953D889E8698D519CB3BCC4 /* AppExitDiagnosticsTests.swift in Sources */,
 				CE93A0B026AB175ACCE04EBE /* AudiobookLoaderOfflineOpenTests.swift in Sources */,
 				920C8E6E273CD9D02AFAEF5F /* MockBackendTransportErrorTests.swift in Sources */,
+				595B3F4227B7CAFB46E7A329 /* CoverDecodeBackoffTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

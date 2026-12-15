@@ -74,6 +74,35 @@ actor HostFailureTracker {
     }
 }
 
+// MARK: - Cover Decode Gate
+
+/// Pauses cover decoding after several real images in a row fail to decode.
+/// Well-formed images fail one after another when the process cannot allocate
+/// memory, and ImageIO can then crash on the next one, so the rest of a feed's
+/// covers must not be tried at full speed.
+struct CoverDecodeGate {
+    static let failureThreshold = 3
+    static let pauseInterval: TimeInterval = 10
+
+    private var consecutiveFailures = 0
+    private var lastFailure = Date.distantPast
+
+    func isPaused(at date: Date) -> Bool {
+        consecutiveFailures >= Self.failureThreshold
+            && date.timeIntervalSince(lastFailure) < Self.pauseInterval
+    }
+
+    mutating func noteSuccess() {
+        consecutiveFailures = 0
+    }
+
+    /// The count is kept through a pause, so one more failure pauses again.
+    mutating func noteFailure(at date: Date) {
+        consecutiveFailures += 1
+        lastFailure = date
+    }
+}
+
 // MARK: - Swift Concurrency Actor
 actor TPPBookCoverRegistry {
     /// `nonisolated let` (no `(unsafe)`) because `ImageCacheType` is `Sendable`.
@@ -162,8 +191,8 @@ actor TPPBookCoverRegistry {
     /// added to the catalogue later is still discovered within a session.
     static let maxBadResponseRetryInterval: TimeInterval = 1800
 
-    /// URLs whose last response could not be an image: when it was last seen,
-    /// and how many consecutive times.
+    /// URLs whose last response could not be an image or could not be decoded:
+    /// when it was last seen, and how many consecutive times.
     ///
     /// Keyed by URL, never by host — one dead thumbnail must not blank the
     /// shelf around it.
@@ -182,6 +211,12 @@ actor TPPBookCoverRegistry {
         var strikes: Int
     }
     private var badResponses: [URL: BadResponse] = [:]
+
+    private var decodeGate = CoverDecodeGate()
+
+    /// Decodes image bytes at a maximum pixel size. Injected so a test can make
+    /// a well-formed image fail, as it does when memory runs out.
+    private let downsample: @Sendable (Data, CGFloat) -> UIImage?
 
     /// Injected so a test can cross `badResponseRetryInterval` without sleeping.
     private let now: @Sendable () -> Date
@@ -223,6 +258,7 @@ actor TPPBookCoverRegistry {
         urlSession: URLSession = TPPBookCoverRegistry.imageSession,
         clientIdentity: ClientIdentity = .app,
         now: @escaping @Sendable () -> Date = Date.init,
+        downsample: @escaping @Sendable (Data, CGFloat) -> UIImage? = { TPPBookCoverRegistry.downsampleImage(data: $0, maxDimension: $1) },
         sourceCache: GeneralCache<String, Data> = TPPBookCoverRegistry.makeInstanceSourceCache(),
         sourcePrunePolicy: SourcePrunePolicy = .production
     ) {
@@ -233,6 +269,7 @@ actor TPPBookCoverRegistry {
         self.urlSession = urlSession
         self.clientIdentity = clientIdentity
         self.now = now
+        self.downsample = downsample
 
         let deviceMemoryMB = ProcessInfo.processInfo.physicalMemory / (1024 * 1024)
         if deviceMemoryMB < 2048 {
@@ -393,21 +430,11 @@ actor TPPBookCoverRegistry {
             return await sizedFallback(for: book, displayPoints: displayPoints)
         }
 
-        if let image = Self.downsampleImage(data: data, maxDimension: neededPixels) {
-            storeDecoded(image, for: key, identifier: book.identifier)
-            return image
+        guard let image = decode(data, from: url, maxDimension: neededPixels) else {
+            return await sizedFallback(for: book, displayPoints: displayPoints)
         }
-
-        // Decoding at the requested size failed — try a smaller decode against
-        // the same bytes instead of re-hitting the network.
-        if let fallback = Self.downsampleImage(data: data, maxDimension: maxDecodeDimension) {
-            storeDecoded(fallback, for: book.identifier, identifier: book.identifier)
-            return fallback
-        }
-
-        Log.error(#file, "Failed to decode image data from URL: \(url)")
-        TPPErrorLogger.logImageDecodeFail(url: url)
-        return await sizedFallback(for: book, displayPoints: displayPoints)
+        storeDecoded(image, for: key, identifier: book.identifier)
+        return image
     }
 
     /// When a sized fetch cannot complete (offline, host down, bad response),
@@ -441,17 +468,11 @@ actor TPPBookCoverRegistry {
             return await coverImage(for: book)
         }
 
-        if let image = Self.downsampleImage(data: data, maxDimension: playerDimension) {
-            storeDecoded(image, for: key, identifier: book.identifier)
-            return image
+        guard let image = decode(data, from: url, maxDimension: playerDimension) else {
+            return await coverImage(for: book)
         }
-
-        if let fallback = Self.downsampleImage(data: data, maxDimension: maxDecodeDimension) {
-            storeDecoded(fallback, for: book.identifier, identifier: book.identifier)
-            return fallback
-        }
-
-        return await coverImage(for: book)
+        storeDecoded(image, for: key, identifier: book.identifier)
+        return image
     }
 
     private func fetchImage(from url: URL, for book: TPPBook, isCover: Bool) async -> UIImage? {
@@ -471,14 +492,7 @@ actor TPPBookCoverRegistry {
 
         guard let data = await sourceData(for: url) else { return nil }
 
-        guard let image = Self.downsampleImage(
-            data: data,
-            maxDimension: self.maxDecodeDimension
-        ) else {
-            Log.error(#file, "Failed to decode image data from URL: \(url)")
-            TPPErrorLogger.logImageDecodeFail(url: url)
-            return nil
-        }
+        guard let image = decode(data, from: url, maxDimension: maxDecodeDimension) else { return nil }
 
         storeDecoded(image, for: key as String, identifier: book.identifier)
         return image
@@ -518,23 +532,49 @@ actor TPPBookCoverRegistry {
         badResponses[url] = BadResponse(seenAt: now(), strikes: strikes)
     }
 
-    /// Cleared entirely on a usable response, so a cover that comes back is
-    /// neither held out for the remainder of its window nor carries its old
-    /// strikes into some later, unrelated failure.
-    ///
-    /// Not directly covered by a test, and the reason is a seam rather than an
-    /// oversight: a successful fetch also stores the bytes in `sourceCache`,
-    /// so every later request for that URL is served from cache and never
-    /// reaches this path again. The reset only becomes observable once that
-    /// entry is gone. A test
-    /// scripting a later failure would measure the positive cache and pass with
-    /// this line deleted — see the note on
-    /// `testRecoveryAfterTwoStrikes_isNotSuppressedByTheWidenedWindow`.
+    /// Cleared once the cover decodes, so a cover that comes back carries no
+    /// strikes into a later, unrelated failure.
     private func clearBadResponse(for url: URL) {
         badResponses[url] = nil
     }
 
+    /// Decodes a cover, and remembers a failure so the same cover is not decoded
+    /// again on every appearance. Returns `nil` without decoding while the cover
+    /// is inside its retry interval or the gate is paused.
+    private func decode(_ data: Data, from url: URL, maxDimension: CGFloat) -> UIImage? {
+        guard !decodeGate.isPaused(at: now()), !isWithinBadResponseInterval(url) else { return nil }
+
+        if let image = downsample(data, maxDimension) {
+            decodeGate.noteSuccess()
+            clearBadResponse(for: url)
+            return image
+        }
+
+        if Self.hasImageHeader(data) {
+            decodeGate.noteFailure(at: now())
+        } else {
+            // Not an image at all, such as an error page sent with status 200.
+            // Keeping the bytes would show the placeholder until the next launch.
+            sourceCache.remove(for: Self.sourceKey(for: url))
+        }
+        noteBadResponse(for: url)
+        Log.error(#file, "Failed to decode image data from URL: \(url)")
+        TPPErrorLogger.logImageDecodeFail(url: url)
+        return nil
+    }
+
+    /// True when the bytes start as an image with a size, so a failed decode is
+    /// not explained by the server sending something else.
+    nonisolated static func hasImageHeader(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return false }
+        return properties[kCGImagePropertyPixelWidth] != nil
+    }
+
     private func sourceData(for url: URL) async -> Data? {
+        // A download would only feed a decode that is not going to run.
+        guard !decodeGate.isPaused(at: now()) else { return nil }
+
         let key = Self.sourceKey(for: url)
         if let cached = sourceCache.get(for: key) {
             return cached
@@ -586,7 +626,6 @@ actor TPPBookCoverRegistry {
                     await self.noteBadResponse(for: url)
                     return nil
                 }
-                await self.clearBadResponse(for: url)
                 await self.hostFailureTracker.recordSuccess(for: url.host)
                 self.sourceCache.set(data, for: key, expiresIn: Self.sourceEntryLifetime)
                 await self.noteSourceBytesWritten(data.count)
@@ -779,14 +818,7 @@ actor TPPBookCoverRegistry {
 
         guard let data = await sourceData(for: url) else { return nil }
 
-        guard let image = Self.downsampleImage(
-            data: data,
-            maxDimension: self.maxDecodeDimension
-        ) else {
-            Log.error(#file, "Failed to decode image data from URL: \(url)")
-            TPPErrorLogger.logImageDecodeFail(url: url)
-            return nil
-        }
+        guard let image = decode(data, from: url, maxDimension: maxDecodeDimension) else { return nil }
 
         storeDecoded(image, for: key, identifier: identifier)
         return image

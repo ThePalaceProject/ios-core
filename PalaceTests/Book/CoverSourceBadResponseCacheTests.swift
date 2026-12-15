@@ -295,17 +295,7 @@ final class CoverSourceBadResponseCacheTests: XCTestCase {
     ///
     /// This asserts recovery after TWO strikes specifically — the widened
     /// window is where a too-eager backoff would strand a cover that came back.
-    ///
-    /// It deliberately stops at recovery. The obvious next assertion — that a
-    /// LATER failure on the same URL starts from the base interval again —
-    /// cannot be written against this seam: the successful fetch stores the
-    /// bytes in the registry's `sourceCache`, so every subsequent
-    /// request for that URL is served from cache and never reaches the network.
-    /// A test that scripts a later failure therefore measures the positive
-    /// cache, not the backoff, and passes whether or not `clearBadResponse`
-    /// exists. The reset is still correct and still needed — it matters once
-    /// that entry is gone — but its effect is not observable
-    /// here, and asserting it would be theatre.
+    /// The reset of the strike count is tested in `CoverDecodeBackoffTests`.
     func testRecoveryAfterTwoStrikes_isNotSuppressedByTheWidenedWindow() async throws {
         let url = try XCTUnwrap(URL(string: "https://covers.test/recovers.jpg"))
         ScriptedCoverURLProtocol.script(url, status: 500, body: Data("err".utf8))
