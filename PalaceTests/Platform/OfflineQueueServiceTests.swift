@@ -428,4 +428,32 @@ final class OfflineQueueServiceTests: XCTestCase {
         XCTAssertTrue(mixed.summary.contains("1 failed"))
         XCTAssertEqual(mixed.totalActive, 3)
     }
+
+    /// Sign-out can clear the queue while a failed action waits to run again.
+    func testRemoveActions_whileAFailedActionWaitsToRetry_endsTheDrain() async {
+        let suite = "OfflineQueueServiceTests.backoff"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let removal = LockIsolated<(@Sendable () async -> Void)?>(nil)
+        let queue = OfflineQueueService(
+            userDefaults: defaults,
+            backoffSleep: { _ in await removal.value?() },
+            currentLibraryID: { OfflineAction.testLibraryID },
+            monitorsNetwork: false)
+        removal.value = { await queue.removeActions(forLibrary: OfflineAction.testLibraryID) }
+        let runs = LockIsolated(0)
+        await queue.setExecutor { _ in
+            runs.withValue { $0 += 1 }
+            return false
+        }
+
+        await queue.enqueue(OfflineAction(type: .return, bookID: "b", bookTitle: "B"))
+
+        XCTAssertEqual(runs.value, 1)
+        let status = await queue.currentStatus()
+        XCTAssertEqual(status.pendingCount + status.processingCount + status.failedCount, 0)
+        let isProcessing = await queue.isProcessing()
+        XCTAssertFalse(isProcessing)
+    }
 }

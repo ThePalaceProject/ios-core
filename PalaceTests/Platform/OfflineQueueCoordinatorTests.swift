@@ -247,7 +247,8 @@ final class OfflineQueueCoordinatorTests: XCTestCase {
     /// re-borrow -> return again) is allowed through, not silently skipped.
     func testDedupe_completedKeyExpiresAfterTTL() async {
         let spy = HandlerSpy()
-        let clock = MutableClock(Date(timeIntervalSince1970: 0))
+        // Ahead of the wall clock, so every action here predates each completion.
+        let clock = MutableClock(Date(timeIntervalSinceNow: 3600))
         let coord = OfflineQueueCoordinator(
             queue: FakeRegistrar(), handlers: spy.handlers(),
             runnableLibraryID: { OfflineAction.testLibraryID },
@@ -268,6 +269,26 @@ final class OfflineQueueCoordinatorTests: XCTestCase {
         _ = await coord.execute(OfflineAction(type: .return, bookID: "k", bookTitle: "K"))
         XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k", "k"],
             "within the refreshed TTL window the duplicate is deduped again")
+    }
+
+    /// An action made before an earlier one finished repeats it. One made after
+    /// that is about a new loan, so it runs however soon it comes.
+    func testDedupe_blocksOnlyActionsMadeBeforeTheEarlierOneFinished() async {
+        let spy = HandlerSpy()
+        let first = OfflineAction(type: .return, bookID: "k", bookTitle: "K")
+        let duplicate = OfflineAction(type: .return, bookID: "k", bookTitle: "K")
+        let clock = MutableClock(duplicate.createdAt.addingTimeInterval(0.001))
+        let coord = OfflineQueueCoordinator(
+            queue: FakeRegistrar(), handlers: spy.handlers(),
+            runnableLibraryID: { OfflineAction.testLibraryID }, now: { clock.now })
+
+        _ = await coord.execute(first)
+        _ = await coord.execute(duplicate)
+        XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k"])
+
+        while Date() <= clock.now { await Task.yield() }
+        _ = await coord.execute(OfflineAction(type: .return, bookID: "k", bookTitle: "K"))
+        XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k", "k"])
     }
 
     // MARK: - registerExecutor wiring
