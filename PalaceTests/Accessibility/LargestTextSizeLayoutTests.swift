@@ -244,6 +244,16 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertEqual(Sheet.detents(isManagingHold: true, isIpad: false, dynamicTypeSize: .large), [.medium, .large])
     }
 
+    /// Content that its usual sheet would cut off sets the sheet's height below accessibility
+    /// sizes; a hold's sheet can still be pulled up to full height.
+    func testBorrowSheetDetents_WhenContentIsTallerThanTheSheet_FitTheContent() {
+        typealias Sheet = HalfSheetView<BookCellModel>
+        XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: false, dynamicTypeSize: .large, tallContentHeight: 442), [.height(442)])
+        XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: true, dynamicTypeSize: .xxxLarge, tallContentHeight: 600), [.height(600)])
+        XCTAssertEqual(Sheet.detents(isManagingHold: true, isIpad: false, dynamicTypeSize: .large, tallContentHeight: 442), [.height(442), .large])
+        XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: false, dynamicTypeSize: .accessibility1, tallContentHeight: 900), [.large])
+    }
+
     // MARK: - Book detail headings and collapsed header
 
     /// At the largest size a heading word wider than its column, English or a longer
