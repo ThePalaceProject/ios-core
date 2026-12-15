@@ -3,7 +3,8 @@
 //  PalaceUITests
 //
 //  The fixture library from `journey_sign_in_and_borrow` and the steps that
-//  several journeys share: signing in and borrowing its one book.
+//  several journeys share: signing in, borrowing its one book, and borrowing
+//  and opening the audiobook the audiobook scenarios list instead.
 //
 
 import XCTest
@@ -16,6 +17,17 @@ enum FixtureLibrary {
     static let bookTitle = "A Field Guide to Quiet Harbors"
     static let barcode = "23333000000001"
     static let pin = "1234"
+}
+
+/// The one audiobook the `journey_audiobook_*` scenarios list.
+enum FixtureLibraryAudiobook {
+    static let bookID = "urn:palace-fixtures:book:still-water"
+    static let title = "Still Water"
+    /// The scenarios' track, and so the chapter, is 600 s long.
+    static let chapterSeconds: TimeInterval = 600
+    /// Read as `as? Bool`, so it must arrive as a plist boolean, not the string
+    /// "YES"; without it the remote config decides which player opens.
+    static let inAppPlayerArguments = ["-RemoteFeatureFlags.inAppPlaybackNavLocalOverride", "<true/>"]
 }
 
 extension JourneyTestCase {
@@ -167,5 +179,43 @@ extension JourneyTestCase {
     private func loanSheetText(_ label: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
                                              AccessibilityID.BookDetail.halfSheet, label)).firstMatch
+    }
+
+    /// Borrows the audiobook from its detail page and dismisses the loan sheet.
+    func borrowAudiobookFromDetailPage() {
+        step("Borrow the audiobook from its detail page") {
+            openTab(AccessibilityID.TabBar.catalogTab)
+            dismissSavePasswordPromptIfShown()
+            let row = waitFor(app.buttons[AccessibilityID.BookList.cell(FixtureLibraryAudiobook.bookID)],
+                              "the catalog does not list the audiobook")
+            // An audiobook row reads its title as "Still Water. Audiobook."
+            tapWhenHittable(row.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", FixtureLibraryAudiobook.title)).firstMatch,
+                            "the catalog row's title takes no taps")
+            waitFor(app.staticTexts[AccessibilityID.BookDetail.title], "the book detail page did not open")
+            XCTAssertTrue(app.staticTexts[AccessibilityID.BookDetail.title].label.hasPrefix(FixtureLibraryAudiobook.title),
+                          "the detail page shows '\(app.staticTexts[AccessibilityID.BookDetail.title].label)'")
+            let get = app.buttons.matching(identifier: AccessibilityID.BookDetail.getButton)
+            waitFor(get.firstMatch, "the audiobook offers no Get button")
+            hittable(get, "the detail page's Get button is not on screen").tap()
+            waitFor(app.buttons[AccessibilityID.BookDetail.listenButton],
+                    "the borrowed audiobook never became listenable", timeout: 60)
+        }
+
+        step("Dismiss the loan sheet") {
+            let borrowedUntil = loanSheetText("Borrowed until")
+            waitFor(borrowedUntil, "no loan confirmation after the borrow")
+            let title = loanSheetText(FixtureLibraryAudiobook.title).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            title.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+            waitUntil(NSPredicate(format: "exists == false"), on: borrowedUntil, "the loan sheet did not dismiss")
+        }
+    }
+
+    /// The My Books shelf row's Listen button. Opens start here rather than on
+    /// the detail page, which in the DRM build first activates Adobe DRM and
+    /// stops when the fixture library cannot.
+    func shelfListenButton() -> XCUIElement {
+        let shelf = waitFor(app.descendants(matching: .any)[AccessibilityID.MyBooks.gridView], "My Books shows no shelf")
+        let listen = shelf.buttons.matching(identifier: AccessibilityID.BookDetail.listenButton).firstMatch
+        return waitFor(listen, "the shelf offers no Listen button")
     }
 }

@@ -20,5 +20,8 @@ Chapter Two also has a second endnote with no way back: its `noteref` has
 no `id`, and its note in `notes.xhtml` has no `doc-backlink`.
 
 *Still Water* is a bearer-token audiobook manifest with one track, also
-written for these tests. Its track URL is never fetched: AVFoundation loads
-audio outside `URLSession`, where the mock backend cannot answer.
+written for these tests. `still_water_track.m4a` is that track: ten minutes of
+generated silence (AAC, 8 kHz mono), with no recorded or licensed content.
+Only `journey_audiobook_playback` serves it; the mock backend answers the
+byte ranges AVFoundation asks for. `journey_audiobook_close_mid_load` serves
+no track, so its player ends in an error alert.

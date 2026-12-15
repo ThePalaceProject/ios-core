@@ -9,7 +9,7 @@ library account, no network and no private tooling.
 | Resume reading | `ResumeReadingJourneyTests` | After reading to the last chapter and relaunching, reopening the book shows that chapter, not the first |
 | Close an audiobook while it loads | `AudiobookCloseMidLoadJourneyTests` | With the open held mid-load, closing the player leaves the Listen button usable, with no spinner, alert or error text, and a second open also leaves it usable with no error (PP-5302) |
 | Accessibility audit | `AccessibilityAuditTests`, `AccessibilityAuditLargestTextTests` | Records Apple's accessibility audit on seven screens at the default and largest text size; see [`accessibility-audit-coverage.md`](accessibility-audit-coverage.md) |
-| What VoiceOver says | `SettingsSpeechTests`, `AddLibrarySpeechTests`, `SignInSpeechTests`, `CatalogSpeechTests`, `BookDetailSpeechTests`, `MyBooksSpeechTests`, `ReaderFootnoteSpeechTests` | Turns VoiceOver on and asserts its spoken text on each screen; needs Xcode 27 and iOS 27, skipped otherwise; see [`accessibility-audit-coverage.md`](accessibility-audit-coverage.md#voiceover-speech-tests) |
+| What VoiceOver says | `SettingsSpeechTests`, `AddLibrarySpeechTests`, `SignInSpeechTests`, `CatalogSpeechTests`, `BookDetailSpeechTests`, `MyBooksSpeechTests`, `ReaderFootnoteSpeechTests`, `AudiobookPlayerSpeechTests` | Turns VoiceOver on and asserts its spoken text on each screen; needs Xcode 27 and iOS 27, skipped otherwise; see [`accessibility-audit-coverage.md`](accessibility-audit-coverage.md#voiceover-speech-tests) |
 
 ## Run them
 
@@ -70,8 +70,11 @@ They exercise the app's own wiring against fixtures. They say nothing about:
 - licensed DRM (Adobe, LCP) fulfilment;
 - the background download session (under the mock backend, downloads use a
   foreground session so the URL protocol can serve them);
-- audio playback: AVFoundation fetches tracks outside `URLSession`, so the
-  mock backend cannot serve them;
+- audio from a real server: only `journey_audiobook_playback` serves a
+  track, a silent ten-minute m4a that the mock backend answers in byte
+  ranges, as AVFoundation asks for media (a whole-file answer stops playback
+  with -11850). The other audiobook scenario serves no track, so its player
+  ends in an error alert;
 - background audio, device lock and real VoiceOver use.
 
 Those stay in the manual rows of

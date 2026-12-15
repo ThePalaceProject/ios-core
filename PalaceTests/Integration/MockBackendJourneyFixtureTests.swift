@@ -7,6 +7,7 @@
 //  app accepts fails here, in the unit suite, before a UI journey does.
 //
 
+import AVFoundation
 import XCTest
 import PalaceCatalog
 import PalaceBookModel
@@ -339,6 +340,39 @@ final class MockBackendAudiobookScenarioTests: XCTestCase {
         _ = try await session.data(from: XCTUnwrap(URL(string: "https://\(JourneyFixtures.host)/now")))
 
         XCTAssertGreaterThanOrEqual(held, .milliseconds(delay))
+    }
+}
+
+/// `journey_audiobook_playback` serves the manifest's one track, so the player
+/// plays it, and the track is as long as the manifest says.
+final class MockBackendAudiobookPlaybackScenarioTests: XCTestCase {
+
+    private static let scenarioID = "journey_audiobook_playback"
+
+    private func manifestTrack() throws -> (href: String, duration: Double) {
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JourneyFixtures.data("still_water_manifest.json")) as? [String: Any])
+        let track = try XCTUnwrap((json["readingOrder"] as? [[String: Any]])?.first)
+        return (try XCTUnwrap(track["href"] as? String), try XCTUnwrap(track["duration"] as? Double))
+    }
+
+    func testTrackRequest_IsServedTheTrackFixtureAsAudio() throws {
+        let request = URLRequest(url: try XCTUnwrap(URL(string: try manifestTrack().href)))
+
+        let route = try XCTUnwrap(JourneyFixtures.scenario(Self.scenarioID).routes.first { $0.matches(request, flags: ["borrowed"]) })
+
+        XCTAssertEqual(route.fixtureName, "still_water_track.m4a")
+        XCTAssertEqual(route.contentType, "audio/mp4")
+        XCTAssertNil(route.delayMs)
+    }
+
+    /// The chapter length the player shows comes from the manifest; the audio
+    /// must match it, or a seek near the end runs past the track.
+    func testTrackFixture_LastsAsLongAsTheManifestSays() async throws {
+        let asset = AVURLAsset(url: JourneyFixtures.directory.appendingPathComponent("still_water_track.m4a"))
+
+        let duration = try await asset.load(.duration).seconds
+
+        XCTAssertEqual(duration, try manifestTrack().duration, accuracy: 1)
     }
 }
 
