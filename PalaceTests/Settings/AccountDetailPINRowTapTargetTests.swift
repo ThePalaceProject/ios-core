@@ -137,6 +137,20 @@ final class AccountDetailPINRowTapTargetTests: PalaceTestCase {
                       "A row tap ran the Show button; with a typed PIN that asks for Face ID or the passcode")
     }
 
+    /// The Show button keeps a 44-point tap target once it no longer takes
+    /// taps on the whole row.
+    func testShowButton_TapTarget_IsAtLeast44Points() async throws {
+        let (viewModel, appContainer) = try await makeSignedOutViewModel()
+        _ = try hostForm(viewModel, settings: appContainer.settings)
+        let window = try XCTUnwrap(host?.window)
+        let elements = AccessibilityTraversalAudit.traverse(window)
+        let show = try XCTUnwrap(elements.first { $0.label == Strings.Settings.show },
+                                 "No Show element in:\n\(elements.map(\.displayName).joined(separator: "\n"))")
+
+        XCTAssertGreaterThanOrEqual(show.frame.width, 44, "Show is narrower than 44 pt: \(show.frame)")
+        XCTAssertGreaterThanOrEqual(show.frame.height, 44, "Show is shorter than 44 pt: \(show.frame)")
+    }
+
     /// VoiceOver reads the PIN field and Show as two elements, and a double-tap
     /// on Show still reveals the PIN (no device check while the PIN is empty).
     func testShowButton_WhenActivated_RevealsPIN() async throws {
