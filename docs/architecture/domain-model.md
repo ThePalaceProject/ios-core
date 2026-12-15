@@ -109,6 +109,13 @@ stateDiagram-v2
     SAMLStarted --> downloadFailed
 ```
 
+Book rows and detail views follow `TPPBookRegistry.bookStatePublisher`, not the
+shelf as a whole, so a writer that changes a visible book's state must send it
+there. A load sends every book; a loans sync sends each state it changes or adds
+(`TPPBookRegistrySyncContractTests.testSync_publishesTheStateOfEachBookItAdds`).
+Sign-out (`TPPBookRegistry.reset`), a sync that removes a book, and
+`TPPBookRegistry.validateDownloadedContent` send no per-book state.
+
 ### Library load state
 
 `Account.LoadState`, kept per library UUID by `AccountStateStore` so it
@@ -259,12 +266,16 @@ sequenceDiagram
 
 Sign-out asks Adobe to release the device's activation, then deletes the
 activation identifiers from the keychain whatever Adobe answers. When the
-release does not complete (no licensor, an Adobe error, offline, or no answer
-before the timeout), `AdobePendingReleaseLedger` keeps a record of the
+release does not complete (no licensor, no DRM connector, an Adobe error,
+offline, or no answer before the timeout), `AdobePendingReleaseLedger` keeps a record of the
 activation (library, Adobe user ID, device ID, failed retries) in
 `UserDefaults`. RMSDK keeps the activation on the device after a failed
 release, so the release can be retried: at the next sign-in to that library,
 and before the next device activation, with the newly fetched client token.
+Sign-out first asks the library for a fresh client token. Without the library's
+details (an offline launch leaves them unloaded) there is no address to ask, and
+sign-out goes on with the licensor stored on the account
+(`SignOutPendingAdobeReleaseTests.testSignOut_LibraryDetailsNotLoadedOffline_RecordsTheActivation`).
 `AdobePendingReleases.reduce` applies `AdobePendingReleaseEvent`
 (`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
 record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.
@@ -443,6 +454,7 @@ member: BorrowOperation.borrowAsync BorrowReducerCore.responseState BorrowReduce
 member: MyBooksDownloadCenter.borrowAsync MyBooksDownloadCenter.startDownloadAsync MyBooksDownloadCenter.markDownloadSuccessful DownloadStartCoordinator.startDownloadAsync
 member: DownloadStartReducer.reduceRegular DownloadStartReducer.routeWithCredentials RightsManagementDispatcher.dispatch LCPFulfillmentHandler.fulfillLCPLicense
 member: ReturnReducer.startRoute ReturnReducer.classifyError ReturnReducer.cleanupEffects HoldsState.reservedBooks HoldsState.heldBooks
+member: BookRegistrySync.sync TPPBookRegistry.bookStatePublisher TPPBookRegistry.reset
 member: BookRegistrySync.armDecision TPPBookRegistry.addBook TPPBookRegistry.updateAndRemoveBook TPPBookRegistry.validateDownloadedContent
 member: BorrowReducerCore.alreadyHasActiveLoan MyBooksDownloadCenter.fulfillLCPLicense MyBooksDownloadCenter.startDownload AudiobookPlaybackRecoveryReducer.decide TPPBookRegistryRecord.state TPPBookRegistryRecord.book
 cases: TPPBookState = unregistered downloadNeeded downloading downloadFailed downloadSuccessful returning holding used unsupported SAMLStarted
@@ -458,6 +470,7 @@ cases: AudiobookSessionState = idle loading playing paused error
 cases: CatalogState = loading loaded applyingFacet switchingEntryPoint error offline
 cases: ReturnReducer.StartRoute = cleanupWithoutNetwork revokeOverNetwork
 cases: AdobePendingReleaseEvent = signOutNotReleased released retryFailed activationIsCurrent
+test: TPPBookRegistrySyncContractTests.testSync_publishesTheStateOfEachBookItAdds
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
 test: AdobeReleaseTargetTests AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
