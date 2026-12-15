@@ -43,8 +43,11 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
 
     /// The app-wide queue's entry points, used as production defaults by the
     /// services that feed and prune it.
-    static let productionEnqueue: @Sendable (OfflineAction) async -> Void = { action in
-        await appQueue.enqueue(action)
+    static let productionSave: @Sendable (OfflineAction) async -> Void = { action in
+        await appQueue.save(action)
+    }
+    static let productionDrain: @Sendable () async -> Void = {
+        await appQueue.drainIfOnline()
     }
     static let productionRemoveActions: @Sendable (String) -> Void = { libraryID in
         Task { await appQueue.removeActions(forLibrary: libraryID) }
@@ -158,6 +161,19 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
     // MARK: - Queue Operations
 
     func enqueue(_ action: OfflineAction) async {
+        guard save(action) else { return }
+
+        // If network is available, process immediately
+        if isNetworkAvailable {
+            await processQueue()
+        }
+    }
+
+    /// Stores an action without sending it, for a caller that has something to
+    /// tell the patron first and then calls `drainIfOnline()`. Returns false
+    /// when a copy is already queued.
+    @discardableResult
+    func save(_ action: OfflineAction) -> Bool {
         // One queued copy of an action is enough. A second can arrive while the
         // first is running, e.g. a return that finds the server unreachable.
         let alreadyQueued = queue.contains { queued in
@@ -168,17 +184,13 @@ actor OfflineQueueService: OfflineQueueServiceProtocol {
         }
         guard !alreadyQueued else {
             Log.info(#file, "Offline \(action.type.rawValue) for a book already queued — not adding a copy")
-            return
+            return false
         }
         queue.append(action)
         persist()
         publishStatus()
         actionSubject.send(action)
-
-        // If network is available, process immediately
-        if isNetworkAvailable {
-            await processQueue()
-        }
+        return true
     }
 
     func actions(withState state: OfflineActionState) async -> [OfflineAction] {

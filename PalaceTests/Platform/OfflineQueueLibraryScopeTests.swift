@@ -84,6 +84,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         userAccountProvider: @escaping () -> TPPUserAccount = { TPPUserAccountMock() },
         feedFetcher: OPDSFeedFetching = OfflineFeedFetcher(),
         enqueuer: (@Sendable (OfflineAction) async -> Void)? = nil,
+        drainer: @escaping @Sendable () async -> Void = {},
         authCoordinator: AuthCoordinator? = nil,
         reauthenticator: Reauthenticator = TPPReauthenticatorMock(),
         alerts: AlertSpy = AlertSpy()
@@ -102,6 +103,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             userAccountProvider: userAccountProvider,
             authCoordinator: authCoordinator,
             offlineReturnEnqueuer: enqueuer,
+            offlineQueueDrainer: drainer,
             alertPresenter: { alerts.record($0) }
         )
     }
@@ -770,7 +772,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             enqueuer: { action in
                 // Forwards only the first few, so a regression ends instead of looping.
                 let calls = enqueueCalls.withValue { $0 += 1; return $0 }
-                if calls <= 3 { await queue.enqueue(action) }
+                if calls <= 3 { await queue.save(action) }
             },
             alerts: alerts)
         let queued = action(.return, book.identifier, in: Self.libraryA)
@@ -836,7 +838,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             feedFetcher: SequencedFeedFetcher(errors: [unreachable, unreachable, PalaceError.parsing(.opdsFeedInvalid)]),
             enqueuer: { action in
                 enqueued.withValue { $0.append(action) }
-                await queue.enqueue(action)
+                await queue.save(action)
             },
             alerts: alerts)
 
@@ -911,46 +913,132 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
 
     /// A server can time out while the device is online. The queue could send the
     /// return again at once, so the patron must read "will be returned" first.
-    func testPatronReturn_whenServerTimesOutOnline_isSavedAndNotSentAgainBeforeTheAlert() async {
-        let secondAnswers: [Error] = [
-            PalaceError.parsing(.opdsFeedInvalid), // read as a finished return
-            NSError(domain: "test", code: 500),
-            NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+    func testPatronReturn_whenServerTimesOutOnline_isSentAgainOnlyAfterTheAlertCloses() async {
+        struct Case { let answer: Error; let requests, pending, failed, failureAlerts: Int; let keepsLoan: Bool }
+        let cases = [
+            // An answer the parser rejects is read as a finished return.
+            Case(answer: PalaceError.parsing(.opdsFeedInvalid),
+                 requests: 2, pending: 0, failed: 0, failureAlerts: 0, keepsLoan: false),
+            // The queue tries a refused return three times.
+            Case(answer: NSError(domain: "test", code: 500),
+                 requests: 4, pending: 0, failed: 1, failureAlerts: 3, keepsLoan: true),
+            Case(answer: Self.timedOut,
+                 requests: 2, pending: 1, failed: 0, failureAlerts: 0, keepsLoan: true)
         ]
-        for second in secondAnswers {
-            let run = await returnWhileOnline(thenServerAnswers: second)
+        for expected in cases {
+            let label = "\(expected.answer)"
+            let run = await startOnlineReturn(thenServerAnswers: expected.answer)
 
-            XCTAssertEqual(run.requestsBeforeAlert, 1, "\(second)")
-            XCTAssertEqual(run.titlesUpToAlert, [AlertSpy.returnQueued], "\(second)")
-            XCTAssertEqual(run.savedAtAlert, [run.bookID], "a relaunch right after the alert keeps the return")
-            XCTAssertEqual(run.completionsAtAlert, 0, "\(second)")
+            XCTAssertEqual(run.fetcher.fetchCount, 1, label)
+            XCTAssertEqual(run.alerts.titles, [AlertSpy.returnQueued], label)
+            XCTAssertEqual(run.completions.value, 0, label)
+
+            await run.closeAlertAndWaitForDrain()
+            await joinReturnTasks(run.service)
+
+            XCTAssertEqual(run.completions.value, 1, label)
+            XCTAssertEqual(run.fetcher.fetchCount, expected.requests, label)
+            let status = await queue.currentStatus()
+            XCTAssertEqual(status.pendingCount, expected.pending, label)
+            XCTAssertEqual(status.failedCount, expected.failed, label)
+            XCTAssertEqual(run.alerts.count(titled: AlertSpy.returnQueued), 1, label)
+            XCTAssertEqual(run.alerts.count(titled: Strings.MyDownloadCenter.returnFailed), expected.failureAlerts, label)
+            XCTAssertEqual(registry.book(forIdentifier: run.bookID) != nil, expected.keepsLoan, label)
         }
     }
 
-    private struct OnlineReturn {
-        let bookID: String
-        let requestsBeforeAlert: Int
-        let titlesUpToAlert: [String?]
-        let savedAtAlert: [String]
-        let completionsAtAlert: Int
+    /// With nowhere to present the alert, the saved return must still be sent.
+    func testPatronReturn_whenTheQueuedAlertIsNeverShown_isStillSent() async {
+        let run = await startOnlineReturn(thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid), dropsAlert: true)
+
+        await run.waitForDrain()
+        await joinReturnTasks(run.service)
+
+        XCTAssertEqual(run.completions.value, 1)
+        XCTAssertEqual(run.fetcher.fetchCount, 2)
+        XCTAssertNil(registry.book(forIdentifier: run.bookID))
     }
 
-    /// Returns a book whose first revoke times out with the queue ready to send,
-    /// and reads everything at the moment the queued alert is shown.
-    private func returnWhileOnline(thenServerAnswers second: Error) async -> OnlineReturn {
-        UserDefaults(suiteName: Self.suiteName)!.removePersistentDomain(forName: Self.suiteName)
+    /// The app can be killed while the alert is open.
+    func testPatronReturn_whenTheAppIsKilledWithTheAlertOpen_isSentAfterRelaunch() async {
+        let run = await startOnlineReturn(thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid), drains: false)
+        XCTAssertEqual(run.fetcher.fetchCount, 1, "precondition: not sent before the relaunch")
+
         queue = makeQueue()
+        await makeCoordinator().registerExecutor()
+        await joinReturnTasks(run.service)
+
+        XCTAssertEqual(run.fetcher.fetchCount, 2)
+        XCTAssertNil(registry.book(forIdentifier: run.bookID))
+        let status = await queue.currentStatus()
+        XCTAssertEqual(status.pendingCount + status.processingCount + status.failedCount, 0)
+    }
+
+    /// A network change can send the return while the alert is open. Closing the
+    /// alert, during that send or after it, must not send it again.
+    func testPatronReturn_whenANetworkChangeSendsItUnderTheAlert_isSentOnce() async {
+        for closesDuringSend in [true, false] {
+            let run = await startOnlineReturn(thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid))
+            if closesDuringSend {
+                run.fetcher.beforeAnswering = { await run.closeAlertAndWaitForDrain() }
+            }
+
+            await queue.networkStatusChanged(isAvailable: true)
+            await joinReturnTasks(run.service)
+            if !closesDuringSend { await run.closeAlertAndWaitForDrain() }
+
+            XCTAssertEqual(run.fetcher.fetchCount, 2, "closed during the send: \(closesDuringSend)")
+            XCTAssertEqual(run.completions.value, 1)
+            XCTAssertNil(registry.book(forIdentifier: run.bookID))
+            let status = await queue.currentStatus()
+            XCTAssertEqual(status.pendingCount + status.processingCount + status.failedCount, 0)
+        }
+    }
+
+    private static let timedOut = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+
+    /// A patron's return that timed out while online, with its alert just shown.
+    @MainActor
+    private struct OnlineReturn {
+        let bookID: String
+        let service: BookReturnService
+        let fetcher: SequencedFeedFetcher
+        let alerts: AlertSpy
+        let completions: LockIsolated<Int>
+        let drains: AsyncStream<Void>
+
+        func closeAlertAndWaitForDrain() async {
+            alerts.tap(Strings.Generic.ok, inAlertTitled: AlertSpy.returnQueued)
+            await waitForDrain()
+        }
+
+        /// Waits for the drain that follows the alert.
+        func waitForDrain() async {
+            for await _ in drains { return }
+        }
+    }
+
+    /// The queue is ready to send before the return fails, as it is in the app.
+    private func startOnlineReturn(thenServerAnswers second: Error, dropsAlert: Bool = false,
+                                   drains: Bool = true) async -> OnlineReturn {
+        UserDefaults(suiteName: Self.suiteName)!.removePersistentDomain(forName: Self.suiteName)
+        let queue = makeQueue()
+        self.queue = queue
         let book = makeBookWithRevokeURL()
         registry.addBook(book, state: .downloadSuccessful)
-        let queue = self.queue!
-        let fetcher = SequencedFeedFetcher(errors: [
-            NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut), second])
+        let fetcher = SequencedFeedFetcher(errors: [Self.timedOut, second])
         let alerts = AlertSpy()
         alerts.closesQueuedAlert = false
+        alerts.dropsQueuedAlert = dropsAlert
+        let (drained, drain) = AsyncStream<Void>.makeStream()
         let service = makeReturnService(
             userAccountProvider: { TPPUserAccountMock(libraryUUID: Self.libraryA) },
             feedFetcher: fetcher,
-            enqueuer: { await queue.enqueue($0) },
+            enqueuer: { await queue.save($0) },
+            drainer: {
+                if drains { await queue.drainIfOnline() }
+                drain.yield()
+            },
             alerts: alerts)
         circulation.returnService = service
         await makeCoordinator().registerExecutor()
@@ -960,12 +1048,8 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             alerts.onQueuedAlert = { shown.resume() }
             service.returnBook(withIdentifier: book.identifier) { completions.withValue { $0 += 1 } }
         }
-        return OnlineReturn(
-            bookID: book.identifier,
-            requestsBeforeAlert: fetcher.fetchCount,
-            titlesUpToAlert: alerts.titles,
-            savedAtAlert: await makeQueue().actions(withState: .pending).map(\.bookID),
-            completionsAtAlert: completions.value)
+        return OnlineReturn(bookID: book.identifier, service: service, fetcher: fetcher, alerts: alerts,
+                            completions: completions, drains: drained)
     }
 
     // MARK: - Queued return through the download center and its retry paths
@@ -1234,9 +1318,15 @@ private final class AlertSpy {
     var titles: [String?] { alerts.map(\.title) }
     /// The patron's return ends when its queued alert is closed, so this closes it.
     var closesQueuedAlert = true
+    /// Keeps no reference to the queued alert, as when there is no window to present it on.
+    var dropsQueuedAlert = false
     var onQueuedAlert: (() -> Void)?
 
     func record(_ alert: UIAlertController) {
+        if dropsQueuedAlert, alert.title == Self.returnQueued {
+            onQueuedAlert?()
+            return
+        }
         alerts.append(alert)
         guard alert.title == Self.returnQueued else { return }
         onQueuedAlert?()
@@ -1279,13 +1369,17 @@ private final class SequencedFeedFetcher: OPDSFeedFetching, @unchecked Sendable 
     private var errors: [Error]
     private var _fetchCount = 0
     var fetchCount: Int { lock.withLock { _fetchCount } }
+    /// Runs before each answer. Set it after the fetches it should not hold.
+    var beforeAnswering: (@Sendable () async -> Void)?
     init(errors: [Error]) { self.errors = errors }
 
     func fetchFeed(from url: URL) async throws -> TPPOPDSFeed {
-        throw lock.withLock {
+        let error = lock.withLock {
             _fetchCount += 1
             return errors.count > 1 ? errors.removeFirst() : errors[0]
         }
+        await beforeAnswering?()
+        throw error
     }
 }
 

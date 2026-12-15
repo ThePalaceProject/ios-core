@@ -216,6 +216,7 @@ final class BookReturnAlertCompletionTests: XCTestCase {
             userRetryTracker: UserRetryTracker(),
             userAccountProvider: { TPPUserAccountMock() },
             offlineReturnEnqueuer: { _ in },
+            offlineQueueDrainer: {},
             alertPresenter: presenter ?? { [unowned self] alert in
                 alerts.append(alert)
                 Self.signal(event)

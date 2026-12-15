@@ -240,6 +240,7 @@ final class BookReturnServiceContractTests: XCTestCase {
                            args: ["type": action.type.rawValue, "bookId": action.bookID,
                                   "libraryId": action.libraryID ?? "nil"])
             },
+            offlineQueueDrainer: {},
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         offlineService.delegate = purgeDelegate

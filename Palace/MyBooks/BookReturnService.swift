@@ -48,24 +48,12 @@ final class ReturnAlertCompletion {
         return completion
     }
 
-    /// An alert that was never presented is released without any other signal.
+    /// An alert can go without a tap: a sync or a deep link can close the sheet
+    /// under it, or it was never presented. Its buttons hold this object, so it
+    /// is released with the alert, and not while a tapped button has yet to run.
     deinit {
         guard let completion else { return }
         runOnMainAsync { completion() }
-    }
-}
-
-/// Reports its own dismissal, because an alert can go without a tap: a sync or
-/// a deep link can close the sheet or tab under it.
-final class ReturnAlertController: UIAlertController {
-    var returnCompletion: ReturnAlertCompletion?
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        guard let returnCompletion else { return }
-        // UIKit may run the tapped button after this call. Waiting one turn lets
-        // Retry take the completion first.
-        runOnMainAsync { returnCompletion.fire() }
     }
 }
 
@@ -109,12 +97,17 @@ final class BookReturnService: @unchecked Sendable {
     /// Enqueue seam for a genuine offline return. When non-nil and the revoke
     /// fetch fails with an offline `NSURLError`, the return is queued instead
     /// of ending in an alert, and no local content is deleted or unregistered
-    /// until the server confirms the queued return. nil keeps the alert.
+    /// until the server confirms the queued return. nil keeps the alert. It
+    /// saves the action and does not send it; `offlineQueueDrainer` does.
     private let offlineReturnEnqueuer: (@Sendable (OfflineAction) async -> Void)?
+
+    /// Sends the queued return once its alert is gone. The device can be online
+    /// when a server times out, and then nothing else starts the queue soon.
+    private let offlineQueueDrainer: @Sendable () async -> Void
 
     /// Production default for `offlineReturnEnqueuer`: the app-wide offline queue.
     static let productionOfflineReturnEnqueuer: @Sendable (OfflineAction) async -> Void =
-        OfflineQueueService.productionEnqueue
+        OfflineQueueService.productionSave
 
     /// Presents the return's alerts (failed, queued). Injected so tests can
     /// read and act on them.
@@ -190,6 +183,7 @@ final class BookReturnService: @unchecked Sendable {
         adobeDRMService: AdobeDRMService = .shared,
         authCoordinator: AuthCoordinator? = nil,
         offlineReturnEnqueuer: (@Sendable (OfflineAction) async -> Void)? = BookReturnService.productionOfflineReturnEnqueuer,
+        offlineQueueDrainer: @escaping @Sendable () async -> Void = OfflineQueueService.productionDrain,
         alertPresenter: @escaping @MainActor @Sendable (UIAlertController) -> Void = { TPPPresentationUtils.safelyPresent($0) },
         remotePositionWriteCanceller: @escaping @Sendable (String) -> Void = { _ in },
         postReturnSync: @escaping @Sendable (TPPBookRegistryProvider) async throws -> Void = BookReturnService.productionPostReturnSync
@@ -205,6 +199,7 @@ final class BookReturnService: @unchecked Sendable {
         self.adobeDRMService = adobeDRMService
         self.authCoordinator = authCoordinator
         self.offlineReturnEnqueuer = offlineReturnEnqueuer
+        self.offlineQueueDrainer = offlineQueueDrainer
         self.alertPresenter = alertPresenter
         self.remotePositionWriteCanceller = remotePositionWriteCanceller
         self.postReturnSync = postReturnSync
@@ -221,6 +216,7 @@ final class BookReturnService: @unchecked Sendable {
         userAccountProvider: @escaping () -> TPPUserAccount,
         authCoordinator: AuthCoordinator? = nil,
         offlineReturnEnqueuer: (@Sendable (OfflineAction) async -> Void)? = BookReturnService.productionOfflineReturnEnqueuer,
+        offlineQueueDrainer: @escaping @Sendable () async -> Void = OfflineQueueService.productionDrain,
         alertPresenter: @escaping @MainActor @Sendable (UIAlertController) -> Void = { TPPPresentationUtils.safelyPresent($0) },
         remotePositionWriteCanceller: @escaping @Sendable (String) -> Void = { _ in },
         postReturnSync: @escaping @Sendable (TPPBookRegistryProvider) async throws -> Void = BookReturnService.productionPostReturnSync
@@ -235,6 +231,7 @@ final class BookReturnService: @unchecked Sendable {
         self.userAccountProvider = userAccountProvider
         self.authCoordinator = authCoordinator
         self.offlineReturnEnqueuer = offlineReturnEnqueuer
+        self.offlineQueueDrainer = offlineQueueDrainer
         self.alertPresenter = alertPresenter
         self.remotePositionWriteCanceller = remotePositionWriteCanceller
         self.postReturnSync = postReturnSync
@@ -679,12 +676,18 @@ final class BookReturnService: @unchecked Sendable {
                 Log.info(#file, "Offline return for '\(book.title)' — enqueuing for later; no local cleanup")
                 let action = OfflineAction(type: .return, bookID: identifier, bookTitle: book.title,
                                            libraryID: libraryID)
-                launchTrackedTask { [weak self] in
+                launchTrackedTask { [weak self, offlineQueueDrainer] in
                     await enqueuer(action)
                     guard let self else { return }
+                    // Sending waits for the alert, so the patron never reads
+                    // "will be returned" about a return that already went through.
+                    let finish: @Sendable () -> Void = {
+                        completion?()
+                        Task { await offlineQueueDrainer() }
+                    }
                     runOnMainAsync {
                         self.alertPresenter(Self.offlineReturnQueuedAlert(
-                            for: book, completion: ReturnAlertCompletion(completion)))
+                            for: book, completion: ReturnAlertCompletion(finish)))
                     }
                 }
             } else {
@@ -755,8 +758,7 @@ final class BookReturnService: @unchecked Sendable {
             ? Strings.MyDownloadCenter.tryAgainLater
             : formattedMessage
 
-        let alert = ReturnAlertController(title: Strings.MyDownloadCenter.returnFailed, message: message, preferredStyle: .alert)
-        alert.returnCompletion = alertCompletion
+        let alert = UIAlertController(title: Strings.MyDownloadCenter.returnFailed, message: message, preferredStyle: .alert)
 
         if let retryAction = retryAction {
             alert.addAction(UIAlertAction(title: Strings.MyDownloadCenter.retry, style: .default) { _ in retryAction() })
@@ -803,11 +805,10 @@ final class BookReturnService: @unchecked Sendable {
                 "\"%@\" will be returned automatically when you're back online.",
                 comment: "Informs the user an offline return was queued"),
             book.title)
-        let alert = ReturnAlertController(
+        let alert = UIAlertController(
             title: NSLocalizedString("Return Queued", comment: "Title for a queued offline return"),
             message: message,
             preferredStyle: .alert)
-        alert.returnCompletion = completion
         alert.addAction(UIAlertAction(title: Strings.Generic.ok, style: .default) { _ in completion.fire() })
         return alert
     }

@@ -245,11 +245,14 @@ finished return.
 
 A patron's return that ends in an alert completes when the alert is gone, by a
 tap or not (`ReturnAlertCompletion`), because the completion closes the sheet
-under the alert. A return run by the offline queue completes at once. Book
+under the alert. A queued return is saved before its alert is shown and sent
+when the alert is gone, so the patron never reads that it is queued after it
+went through. A return run by the offline queue completes at once. Book
 detail then shows the registry's state (`BorrowAction.returnFinished`), so a
 failed or queued return shows the loan again.
 Pinned by `ReturnReducerContractTests`, `BookReturnServiceContractTests`,
-`BookReturnTransportErrorTests` and `BookReturnAlertCompletionTests`.
+`BookReturnTransportErrorTests`, `BookReturnAlertCompletionTests` and
+`OfflineQueueLibraryScopeTests`.
 
 ### Holds
 

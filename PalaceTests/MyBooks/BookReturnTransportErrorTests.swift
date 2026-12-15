@@ -184,6 +184,7 @@ final class BookReturnTransportErrorTests: XCTestCase {
             userRetryTracker: UserRetryTracker(),
             userAccountProvider: { TPPUserAccountMock() },
             offlineReturnEnqueuer: { action in queued.withValue { $0.append(action) } },
+            offlineQueueDrainer: {},
             alertPresenter: { alert in alertTitles.withValue { $0.append(alert.title) } }
         )
 

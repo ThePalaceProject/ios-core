@@ -1158,6 +1158,7 @@ final class BookReturnServiceTests: XCTestCase {
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
             offlineReturnEnqueuer: { action in await enqueueSpy.record(action) },
+            offlineQueueDrainer: {},
             alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         offlineService.delegate = spyDelegate
