@@ -15,6 +15,10 @@ struct BookCoverState {
     var thumbnailImage: UIImage?
     var isCoverLoading = false
     var isThumbnailLoading = false
+    var isFullCoverLoading = false
+    /// The cover last loaded from the full-size image URL. Weak, so a cover
+    /// released from memory is loaded again the next time a view appears.
+    weak var fullCover: UIImage?
     var dominantColor: UIColor = .gray
     /// The image `dominantColor` was (or is being) computed from. Weak: the
     /// cover fields hold the image; after a release the same image coming back
@@ -251,6 +255,27 @@ public final class BookCoverStore: @unchecked Sendable {
         books.forEach { $0.coverStateWillChange() }
         guard apply(change, to: identifier) else { return }
         books.forEach { $0.coverStateDidChange() }
+    }
+
+    /// True when the caller should load the full-size cover: none is held and
+    /// none is loading. The caller must call `endFullCoverLoad` after it.
+    func beginFullCoverLoad(for identifier: String) -> Bool {
+        lock.withLock {
+            guard let state = entries[identifier]?.state, !state.isFullCoverLoading, state.fullCover == nil else { return false }
+            entries[identifier]?.state.isFullCoverLoading = true
+            return true
+        }
+    }
+
+    /// A generated placeholder or a thumbnail is offered but not remembered as
+    /// the full cover, so the real one is asked for again.
+    func endFullCoverLoad(with image: UIImage?, for identifier: String) {
+        lock.withLock {
+            entries[identifier]?.state.isFullCoverLoading = false
+            let isFullCover = image.map { !$0.isGeneratedCoverPlaceholder && !$0.isThumbnailFallback } ?? false
+            entries[identifier]?.state.fullCover = isFullCover ? image : nil
+        }
+        offerCover(image, for: identifier)
     }
 
     /// Stores `image` as the cover unless it ranks below the stored cover, and

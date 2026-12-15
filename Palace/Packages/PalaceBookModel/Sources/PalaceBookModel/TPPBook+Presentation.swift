@@ -20,10 +20,6 @@ extension TPPBook {
         TPPBookImageContext.imageLoader()
     }
 
-    func fetchCoverImage() {
-        fetchCoverImage(forDisplayHeight: nil)
-    }
-
     /// Above this height (points) a cover view needs more pixels than a lane
     /// thumbnail. Matches `TPPBookCoverRegistry.smallDisplayThreshold`, which
     /// picks the thumbnail URL at or below it.
@@ -64,6 +60,9 @@ extension TPPBook {
         // registry caches real decodes by pixel size. The point-size key is not
         // read or written for large views: it can hold an offline fallback.
         let isLargeDisplay = (displayHeight ?? 0) > Self.largeCoverMinimumDisplayHeight
+        if displayHeight != nil, !isLargeDisplay {
+            loadFullCover()
+        }
         let lookupKeys: [String] = if isLargeDisplay {
             []
         } else if let sizeKey {
@@ -158,6 +157,20 @@ extension TPPBook {
         }
     }
 
+    /// Loads the cover from the full-size image URL for a small view. The sized
+    /// fetch of a small view uses the thumbnail URL, which can be only 100 px
+    /// wide, so without this a catalog cover stays blurred. Does nothing while a
+    /// full cover is loading or still held.
+    private func loadFullCover() {
+        guard let imageLoader, let imageURL, let imageThumbnailURL, imageURL != imageThumbnailURL else { return }
+        let store = coverStore
+        let key = coverStoreKey
+        guard store.beginFullCoverLoad(for: key) else { return }
+        imageLoader.coverImage(for: self) { image in
+            store.endFullCoverLoad(with: image, for: key)
+        }
+    }
+
     func fetchThumbnailImage() {
         let store = coverStore
         let key = coverStoreKey
@@ -224,6 +237,13 @@ extension TPPBook {
 // MARK: - Display Helpers
 
 extension TPPBook {
+    /// The cover loaded from the full-size image URL, while it is in memory.
+    /// `coverImage` can hold a lane-sized thumbnail instead.
+    // PUBLIC_INTENT: CarPlay caches artwork only from the full cover.
+    public var fullCoverImage: UIImage? {
+        coverStore.state(for: coverStoreKey).fullCover
+    }
+
     public var wrappedCoverImage: UIImage? {
         coverImage
     }
