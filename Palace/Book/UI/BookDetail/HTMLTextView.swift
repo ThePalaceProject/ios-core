@@ -27,7 +27,7 @@ struct HTMLTextView: View {
     /// allocate one on a device that is low on memory. No font is set, so the
     /// view's scalable font applies to every run.
     nonisolated static func makeAttributedString(from html: String) -> AttributedString {
-        guard html.contains("<") else { return AttributedString(html) }
+        guard html.contains("<") else { return AttributedString(html.stringByDecodingHTMLEntities) }
         var parser = DescriptionHTMLParser()
         return parser.parse(html)
     }
@@ -54,8 +54,14 @@ private struct DescriptionHTMLParser {
     /// Whitespace between words is written as one space when the next word arrives.
     private var hasPendingSpace = false
     private var link: URL?
+    /// The last ">" in the input. No tag can end after it, so a "<" there is
+    /// text and is not searched for an end again.
+    private var lastTagEnd: String.Index?
+    /// Hidden elements already found to have no closing tag further on.
+    private var unclosedHiddenTags: Set<String> = []
 
     mutating func parse(_ html: String) -> AttributedString {
+        lastTagEnd = html.lastIndex(of: ">")
         var rest = html[...]
         while let tagStart = rest.firstIndex(of: "<") {
             append(text: rest[..<tagStart])
@@ -76,7 +82,8 @@ private struct DescriptionHTMLParser {
             return rest[end.upperBound...]
         }
         let afterBracket = rest.dropFirst()
-        guard let first = afterBracket.first,
+        guard let lastTagEnd, rest.startIndex < lastTagEnd,
+              let first = afterBracket.first,
               first.isASCII && first.isLetter || "/!?".contains(first),
               let end = Self.tagEnd(in: afterBracket) else {
             // A "<" that starts no tag is text, as in "5 < 6".
@@ -89,9 +96,11 @@ private struct DescriptionHTMLParser {
         let name = tag.drop { $0 == "/" }.prefix { $0.isLetter || $0.isNumber }.lowercased()
 
         if Self.hiddenTags.contains(name), !isClosing {
+            guard !unclosedHiddenTags.contains(name) else { return remainder }
             guard let close = remainder.range(of: "</\(name)", options: .caseInsensitive),
                   let closeEnd = remainder[close.upperBound...].firstIndex(of: ">") else {
                 // The closing tag is missing: keep what follows readable.
+                unclosedHiddenTags.insert(name)
                 return remainder
             }
             return remainder[remainder.index(after: closeEnd)...]

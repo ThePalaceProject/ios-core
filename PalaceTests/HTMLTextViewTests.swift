@@ -79,7 +79,25 @@ final class HTMLTextViewTests: XCTestCase {
         XCTAssertEqual(text("<ol><li>A<ul><li>B</li></ul></li><li>C</li></ol>"), "A\nB\nC")
     }
 
+    /// Searching to the end of the text for each of these would take minutes on
+    /// the main thread, so this test would run out of its time allowance.
+    func testManyTagsThatNeverEnd_areReadInOnePass() {
+        XCTAssertEqual(text(String(repeating: "<a ", count: 100_000)).count, 299_999)
+        XCTAssertEqual(text(String(repeating: "<title>a", count: 100_000)).count, 100_000)
+    }
+
     // MARK: - Characters
+
+    /// Descriptions often mix a plain "&" with entities in one sentence.
+    func testEntityAfterAPlainAmpersand_isDecoded() {
+        XCTAssertEqual(text("<p>Tom & Jerry&#39;s</p>"), "Tom & Jerry's")
+        XCTAssertEqual(text("<p>AT&T &mdash; x</p>"), "AT&T — x")
+    }
+
+    /// The line breaks of a description without markup are kept as typed.
+    func testTextWithoutTags_hasItsEntitiesDecoded() {
+        XCTAssertEqual(text("Tom &amp; Jerry&#39;s\n\nNext"), "Tom & Jerry's\n\nNext")
+    }
 
     func testEntities_areDecodedAndNotReadAsTags() {
         XCTAssertEqual(text("<p>Tom &amp; Jerry &#169; &#x3C;b&#x3E; &lt;i&gt; &mdash; &eacute;</p>"), "Tom & Jerry © <b> <i> — é")
