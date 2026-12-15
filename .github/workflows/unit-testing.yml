@@ -40,7 +40,7 @@ env:
   # The plan, the matrix and the gate all read this one number.
   # Not 5: a fifth shard adds a macOS job per push to a queue of about five
   # concurrent macOS jobs that is full most of the time (developer decision,
-  # 2026-12-10). Balanced on suite wall time, a shard's test step is about 80%
+  # 2026-12-10). Balanced on suite wall time, a shard's test step is about 75%
   # of SHARD_BUDGET_SECONDS; more headroom has to come from per-shard set-up.
   UNIT_TEST_SHARDS: 4
 
@@ -531,12 +531,12 @@ jobs:
     runs-on: macos-26
     name: test (shard ${{ matrix.shard }})
     # The shard budget inside ci-run-test-shard.sh interrupts xcodebuild at
-    # 35 minutes so the result bundle is still written, and the shard step's own
-    # timeout-minutes (45) bounds the relaunch after it. This is the backstop
+    # 40 minutes so the result bundle is still written, and the shard step's own
+    # timeout-minutes (50) bounds the relaunch after it. This is the backstop
     # above that: the package tests or the flag-ON leg and the uploads after the
     # step took up to 6 minutes on 2026-10-12, so a job limit 5 minutes over the
     # step cancelled a job whose step used its full time (run 38278109196).
-    timeout-minutes: 60
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -585,7 +585,7 @@ jobs:
 
       - name: Run test shard
         id: tests
-        timeout-minutes: 45
+        timeout-minutes: 50
         shell: bash
         env:
           BUILD_CONTEXT: ci
@@ -594,11 +594,13 @@ jobs:
           # phases inside this so it always reaches its report instead of being
           # killed with shard-report.json unwritten (run 38582762222); the two
           # must agree, and test_ci_run_test_shard.py pins them together.
-          SHARD_STEP_SECONDS: '2700'
+          SHARD_STEP_SECONDS: '3000'
           # When the running pass is interrupted (see ci-run-test-shard.sh).
-          # A shard ran 21-28 minutes on 2026-12-01, so 35 leaves headroom
-          # for a slow simulator start or the serial pass's launch.
-          SHARD_BUDGET_SECONDS: '2100'
+          # Shards ran a median 29 and a p90 32 minutes (2026-12-08 to 12-15);
+          # on a slow runner every class ran about 1.4x slower and two shards
+          # passed 35 minutes with no failed test (runs 49566709827,
+          # 49488070046), so 40 leaves room for that runner.
+          SHARD_BUDGET_SECONDS: '2400'
           # A dispatched run on develop (the nightly) records which app code
           # each class ran, for the coverage map (coverage-map job below).
           # Empty elsewhere, which leaves PalaceTests' CoverageMapObserver off.
