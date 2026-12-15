@@ -671,8 +671,8 @@ extension TPPSignInBusinessLogic {
         let userID = target.userID
         let deviceID = target.deviceID
 
-        // Signing out is the only thing that returns an Adobe activation slot,
-        // so every way of not doing it is worth naming. `attempt` is nil only
+        // Only sign-out, Full Reset and their retries return an Adobe activation
+        // slot, so every way of not doing it is worth naming. `attempt` is nil only
         // when there is no licensor at all — nothing to authenticate with and
         // nothing for RMSDK to clear.
         guard let attempt = AdobeDeauthorization.attempt(licensor: licensor,
@@ -717,7 +717,7 @@ extension TPPSignInBusinessLogic {
                     // and changes nothing about the consequence: the patron is
                     // one activation closer to the ceiling, with no way to see
                     // it and no way to undo it.
-                    Log.error(#file, "Adobe deauthorization failed — activation slot NOT freed: \(reason)")
+                    Log.error(#file, "Adobe did not confirm the activation release at sign-out: \(reason)")
 
                     // Reported so the fleet-wide rate is measurable. Until now
                     // the only evidence a leak had happened was the patron

@@ -450,6 +450,32 @@ final class FullResetPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, [])
     }
 
+    /// The connector's list can be empty while Adobe still counts the slot.
+    func testFullReset_ActivationIsNotListed_RecordsTheActivation() async {
+        seedActivated()
+        drmAuthorizer.deauthorizeResult = (false, NSError(domain: NYPLADEPTErrorDomain,
+                                                          code: NYPLADEPTError.userNotActivated.rawValue))
+
+        await fullReset()
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    /// The same identifiers can name a new activation, so the first reset's
+    /// release does not speak for it.
+    func testFullReset_ActivatedAgainAfterARelease_NotListedRecordsTheActivation() async {
+        seedActivated()
+        await fullReset()
+        XCTAssertEqual(ledger.records, [], "the first reset must release the activation")
+        seedActivated()
+        drmAuthorizer.deauthorizeResult = (false, NSError(domain: NYPLADEPTErrorDomain,
+                                                          code: NYPLADEPTError.userNotActivated.rawValue))
+
+        await fullReset()
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
     func testFullReset_DuringASignOutAndAdobeRefusesBoth_KeepsOneRecord() async {
         let answers = await resetDuringSignOut()
 

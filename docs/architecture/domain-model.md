@@ -281,8 +281,10 @@ The connector's deauthorize releases only the activation whose user ID and
 device ID both match (`NYPLADEPT.indexOfActivation`). When none matches, or
 either identifier is nil, it releases nothing and its completion reports
 failure with `NYPLADEPTErrorUserNotActivated`; it calls its completion once.
-Nothing is left to release then, so sign-out and Full Reset record nothing and
-clear an earlier record of that activation (`AdobeDeauthorization.isNotOnDevice`).
+That answer is no proof of a release, because RMSDK's list is also empty when it
+cannot read the keychain. Sign-out and Full Reset treat it as released only when
+Adobe released the same activation after their own release was sent; otherwise
+they record it (`AdobeDeauthorization.isNotListedOnDevice`).
 Sign-out and Full Reset release the account's stored user ID and device ID
 (`AdobeDeauthorization.releaseDecision`). An account with none stored can still
 hold an activation: one left by an earlier session (sign-out deletes the

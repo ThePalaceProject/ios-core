@@ -84,7 +84,8 @@ A "step 1 skipped" line is fine: there was no account row.
 Step 2.5 also logs how the Adobe release ended:
 
 - "Adobe activation released": the slot is free.
-- "Adobe activation NOT released", "not sent", or "Adobe deauthorization did not answer in time": the slot is still in use. The app recorded the activation ("recorded to release at the next sign-in or activation"). Ask the patron to sign in to the same library again, then look for "Pending Adobe activation released".
+- "Adobe did not confirm the activation release" with "org.nypl.labs.ADEPTErrorDomain 3": the activation is not in the device's list. If no "recorded to release" line follows, a sign-out just before the reset already released it, and there is nothing to do. If that line follows, treat the slot as still in use, as below.
+- "Adobe did not confirm the activation release" with any other reason, "not sent", or "Adobe deauthorization did not answer in time": the slot is still in use. The app recorded the activation ("recorded to release at the next sign-in or activation"). Ask the patron to sign in to the same library again, then look for "Pending Adobe activation released". That is an info line: it is in the device's system log, not in `palace_error.log`.
 - "step 2.5 skipped": nothing was released or recorded. That is fine when the reason is that the account has no Adobe licensor. Any other reason in the line can mean that a slot is still in use.
 - None of these: the app was closed before Adobe answered, so nothing was recorded.
 
