@@ -485,6 +485,40 @@ final class FullResetPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, expectedRecord)
     }
 
+    // MARK: - After an offline sign-out
+
+    /// Signs out offline, then checks what a Full Reset finds: one record, no
+    /// stored identifiers, and the activation still on the device.
+    private func signOutOffline() async {
+        seedActivated()
+        drmAuthorizer.soleActivation = (userID: adobeUserID, deviceID: adobeDeviceID)
+        drmAuthorizer.deauthorizeResult = (false, offline)
+        await businessLogic.performLogOut()
+        for _ in 0..<10_000 where account.userID != nil { await Task.yield() }
+        XCTAssertNil(account.userID, "sign-out must clear the identifiers")
+        XCTAssertNil(account.deviceID)
+        XCTAssertEqual(ledger.records, expectedRecord, "sign-out must record the activation")
+    }
+
+    func testFullReset_AfterAnOfflineSignOutAndAdobeReleases_ClearsTheRecord() async {
+        await signOutOffline()
+        drmAuthorizer.deauthorizeResult = (true, nil)
+
+        await fullReset()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.deviceID), [adobeDeviceID, adobeDeviceID])
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testFullReset_AfterAnOfflineSignOutAndAdobeRefuses_KeepsTheOneRecord() async {
+        await signOutOffline()
+
+        await fullReset()
+
+        XCTAssertEqual(drmAuthorizer.deauthorizeArgs.map(\.deviceID), [adobeDeviceID, adobeDeviceID])
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
     // MARK: - Next sign-in
 
     func testSignInAfterFullReset_AdobeRefusedTheRelease_ReleasesTheActivation() async {
