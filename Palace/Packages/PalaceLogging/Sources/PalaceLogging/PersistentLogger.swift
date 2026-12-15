@@ -30,6 +30,9 @@ public actor PersistentLogger: PersistentLogging {
     /// When nil, falls back to the default `<Documents>/Logs` path.
     private let logsRootURLOverride: URL?
 
+    /// Made once: actor isolation serializes its use, and a formatter per line
+    /// rebuilds its calendar for every error line.
+    private let timestampFormatter = ISO8601DateFormatter()
     private var currentLogFile: URL?
     private var logFileHandle: FileHandle?
 
@@ -88,7 +91,7 @@ public actor PersistentLogger: PersistentLogging {
 
     /// Logs an error message to persistent storage
     public func log(level: OSLogType, tag: String, message: String) {
-        let timestamp = ISO8601DateFormatter().string(from: Date())
+        let timestamp = timestampFormatter.string(from: Date())
         let levelString = levelToString(level)
         let formattedMessage = "[\(timestamp)] [\(levelString)] \(tag): \(message)\n"
 
