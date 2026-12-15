@@ -70,7 +70,8 @@ final class CarPlayImageProvider {
         }
 
         // The cover can take several seconds, so the row shows what is in memory.
-        if let interim = inMemoryArtwork(for: book) {
+        let interim = inMemoryArtwork(for: book)
+        if let interim {
             completion(processForCarPlay(interim))
         }
 
@@ -80,7 +81,10 @@ final class CarPlayImageProvider {
         // suspends without blocking main; the completion is invoked on main.
         Task { @MainActor in
             let artwork = await loadArtwork(for: book)
-            let processed = processForCarPlay(artwork.image ?? generatePlaceholder(for: book))
+            // The book can release its images during the load, so a failed cover
+            // keeps the image that the row already shows.
+            let image = artwork.isCover ? artwork.image : interim ?? artwork.image
+            let processed = processForCarPlay(image ?? generatePlaceholder(for: book))
 
             // Artwork drawn from a placeholder or a thumbnail is not cached, so
             // the real cover is asked for again the next time.

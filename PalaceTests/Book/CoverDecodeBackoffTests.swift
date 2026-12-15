@@ -21,9 +21,16 @@ final class CoverDecodeBackoffTests: XCTestCase {
     /// What a request's wait does. By default it returns with the pause still on.
     private var onWait: LockIsolated<@Sendable (TimeInterval) async -> Void>!
 
+    /// A new book loads its thumbnail through this loader and stores the result in
+    /// the cache the test reads, so the app's own loader must not answer.
+    private var previousLoader: (() -> ImageLoading)?
+
     override func setUp() {
         super.setUp()
         ScriptedCoverURLProtocol.reset()
+        previousLoader = TPPBookImageContext.imageLoaderProvider
+        let silent = MockImageLoader()
+        TPPBookImageContext.imageLoaderProvider = { silent }
         let clock = TestClock()
         let failsToDecode = LockIsolated(false)
         let decodeCount = LockIsolated(0)
@@ -57,6 +64,8 @@ final class CoverDecodeBackoffTests: XCTestCase {
     }
 
     override func tearDown() {
+        TPPBookImageContext.imageLoaderProvider = previousLoader
+        previousLoader = nil
         ScriptedCoverURLProtocol.reset()
         registry = nil
         clock = nil
@@ -269,6 +278,57 @@ final class CoverDecodeBackoffTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(waits.value.first), CoverDecodeGate.pauseInterval - 4, accuracy: 0.2)
     }
 
+    /// Covers that were downloading or queued when the pause starts must not add
+    /// downloads, or hold their bytes, while memory is short.
+    func testCoverQueuedForADownload_isNotDownloadedUntilThePauseEnds() async throws {
+        let onDisk = try (0..<CoverDecodeGate.failureThreshold).map { try scriptedCover("on-disk-\($0)") }
+        for url in onDisk { _ = await fetch(url) }
+        let downloading = try (0..<8).map { try scriptedCover("downloading-\($0)") }
+        downloading.forEach(ScriptedCoverURLProtocol.hold)
+        let registry = registry!
+        let queued = try scriptedCover("queued")
+        let first = downloading.map { url in
+            Task { await registry.fetchImageByURL(url, identifier: url.lastPathComponent, isCover: true) != nil }
+        }
+        await poll("every download slot is in use") {
+            downloading.allSatisfy { ScriptedCoverURLProtocol.requestCount(for: $0) == 1 }
+        }
+        let last = Task { await registry.fetchImageByURL(queued, identifier: "queued", isCover: true) != nil }
+        for _ in 0..<20 { await Task.yield() }
+
+        failsToDecode.withValue { $0 = true }
+        for url in onDisk { _ = await fetch(url, identifier: "again-\(url.lastPathComponent)") }
+        failsToDecode.withValue { $0 = false }
+        let parked = LockIsolated<[CheckedContinuation<Void, Never>]>([])
+        onWait.value = { _ in
+            await withCheckedContinuation { waiter in parked.withValue { $0.append(waiter) } }
+        }
+        downloading.forEach(ScriptedCoverURLProtocol.release)
+        await poll("all nine covers wait") { parked.value.count == 9 }
+        XCTAssertEqual(ScriptedCoverURLProtocol.requestCount(for: queued), 0)
+
+        clock.advance(CoverDecodeGate.pauseInterval)
+        parked.value.forEach { $0.resume() }
+        for request in first + [last] {
+            let loaded = await request.value
+            XCTAssertTrue(loaded)
+        }
+        for url in downloading + [queued] {
+            XCTAssertEqual(ScriptedCoverURLProtocol.requestCount(for: url), 1, "a finished download is read from disk")
+        }
+    }
+
+    func testThumbnailAskedForDuringAPause_doesNotWait() async throws {
+        try await failCovers(CoverDecodeGate.failureThreshold)
+        let thumbnail = try scriptedCover("thumbnail")
+
+        let image = await registry.fetchImageByURL(thumbnail, identifier: "row", isCover: false)
+
+        XCTAssertNil(image)
+        XCTAssertEqual(waits.value, [])
+        XCTAssertEqual(ScriptedCoverURLProtocol.requestCount(for: thumbnail), 0)
+    }
+
     /// A screen of covers can be waiting when a pause ends. They decode one at a
     /// time, so when memory is still short only the first one is tried.
     func testManyCoversWaiting_whenMemoryIsStillShort_onlyOneIsDecoded() async throws {
@@ -348,6 +408,14 @@ final class CoverDecodeBackoffTests: XCTestCase {
 
     // MARK: - Helpers
 
+    private func poll(_ description: String, until condition: @Sendable () -> Bool) async {
+        for _ in 0..<2000 {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTFail("timed out: \(description)")
+    }
+
     private func loadCover(of book: TPPBook, with loader: ImageLoader) async -> UIImage? {
         await withCheckedContinuation { continuation in
             loader.coverImage(for: book) { continuation.resume(returning: $0) }
@@ -417,5 +485,89 @@ final class CoverDecodeBackoffTests: XCTestCase {
             context.fill(CGRect(x: 0, y: 0, width: 40, height: 60))
         }
         return try XCTUnwrap(image.jpegData(compressionQuality: 0.8))
+    }
+}
+
+/// A My Books row keeps its buttons disabled while its thumbnail request runs.
+@MainActor
+final class CoverPauseMyBooksRowTests: XCTestCase {
+
+    private final class LoaderBackedRegistry: TPPBookRegistryMock, @unchecked Sendable {
+        var loader: ImageLoader?
+        var asked = 0
+
+        override func thumbnailImage(for book: TPPBook?, handler: @escaping (UIImage?) -> Void) {
+            guard let book, let loader else { return handler(nil) }
+            asked += 1
+            loader.thumbnailImage(for: book, completion: handler)
+        }
+    }
+
+    override func tearDown() {
+        ScriptedCoverURLProtocol.reset()
+        super.tearDown()
+    }
+
+    func testRowWithoutACachedThumbnail_keepsItsButtonsUsableDuringAPause() async throws {
+        ScriptedCoverURLProtocol.reset()
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 60)).image { _ in }
+        let urls = try (0...CoverDecodeGate.failureThreshold).map {
+            try XCTUnwrap(URL(string: "https://covers.test/row-\($0).jpg"))
+        }
+        let body = try XCTUnwrap(image.jpegData(compressionQuality: 0.8))
+        urls.forEach { ScriptedCoverURLProtocol.script($0, status: 200, body: body) }
+        let parked = LockIsolated<[CheckedContinuation<Void, Never>]>([])
+        let covers = TPPBookCoverRegistry(
+            imageCache: MockImageCache(),
+            urlSession: ScriptedCoverURLProtocol.makeSession(),
+            sleep: { _ in await withCheckedContinuation { waiter in parked.withValue { $0.append(waiter) } } },
+            downsample: { _, _ in nil }
+        )
+        for url in urls.dropLast() {
+            _ = await covers.fetchImageByURL(url, identifier: url.lastPathComponent, isCover: true)
+        }
+        let registry = LoaderBackedRegistry()
+        registry.loader = ImageLoader(registry: covers)
+        let book = makeBook(thumbnailURL: urls.last)
+        registry.addBook(book, state: .downloadSuccessful)
+        // The mock replays its last event, and one for this book would enable the
+        // buttons on its own. The app's registry does not replay.
+        registry.addBook(makeBook(thumbnailURL: nil), state: .downloadSuccessful)
+
+        let row = makeRow(for: book, registry: registry)
+
+        XCTAssertEqual(registry.asked, 1)
+        XCTAssertTrue(row.isProcessing(for: .read), "precondition: the request disables the buttons")
+        await awaitConditionAsync { !row.isProcessing(for: .read) }
+        XCTAssertFalse(row.isProcessing(for: .read))
+        XCTAssertFalse(row.isProcessing(for: .return))
+        parked.value.forEach { $0.resume() }
+    }
+
+    private func makeRow(for book: TPPBook, registry: TPPBookRegistryMock) -> BookCellModel {
+        let container = makeTestAppContainer()
+        return BookCellModel(
+            book: book,
+            imageCache: MockImageCache(),
+            bookRegistry: registry,
+            downloadCenter: container.downloadCenter,
+            accountsManager: container.accountsManager,
+            samplePreviewManager: container.samplePreviewManager,
+            readerService: container.readerService,
+            reachability: MockReachability(initiallyConnected: true),
+            bookOpenDependencies: .testDouble()
+        )
+    }
+
+    private func makeBook(thumbnailURL: URL?) -> TPPBook {
+        TPPBook(
+            acquisitions: [TPPFake.genericAcquisition], authors: [], categoryStrings: [], distributor: "",
+            identifier: "row-\(UUID().uuidString)", imageURL: nil, imageThumbnailURL: thumbnailURL,
+            published: nil, publisher: "", subtitle: "", summary: "", title: "Row",
+            updated: Date(), annotationsURL: nil, analyticsURL: nil, alternateURL: nil,
+            relatedWorksURL: nil, previewLink: nil, seriesURL: nil, revokeURL: nil,
+            reportURL: nil, timeTrackingURL: nil, contributors: [:], bookDuration: nil,
+            imageCache: MockImageCache()
+        )
     }
 }

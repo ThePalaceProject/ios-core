@@ -214,6 +214,29 @@ class CarPlayTests: XCTestCase {
         await awaitConditionAsync { images.count == 2 }
     }
 
+    /// A memory warning can release the book's images while its cover loads.
+    func testCarPlayArtwork_whenTheThumbnailIsReleasedAndTheCoverFails_keepsTheThumbnail() async throws {
+        let previousLoader = TPPBookImageContext.imageLoaderProvider
+        defer { TPPBookImageContext.imageLoaderProvider = previousLoader }
+        let silent = MockImageLoader()
+        TPPBookImageContext.imageLoaderProvider = { silent }
+        let book = Self.makeBookWithoutCover(thumbnailURL: true)
+        await drainMainQueueAsync()
+        book.thumbnailImage = Self.solid(.red)
+        let placeholder = Self.solid(.green)
+        placeholder.isGeneratedCoverPlaceholder = true
+        let loader = MockImageLoader()
+        loader.stubbedCoverImage = placeholder
+        var images: [UIImage?] = []
+
+        CarPlayImageProvider(imageLoader: loader).artwork(for: book) { images.append($0) }
+        book.thumbnailImage = nil
+        await awaitConditionAsync { images.count == 2 }
+
+        XCTAssertGreaterThan(try XCTUnwrap(images.last ?? nil).centerPixel.red, 0.9)
+        XCTAssertFalse(loader.setKeys.contains("carplay_\(book.identifier)"))
+    }
+
     /// A book shown in a lane can hold the lane's thumbnail as its cover.
     func testCarPlayArtwork_withALaneCoverInMemory_usesTheLoadedCover() async throws {
         let result = await artwork(cover: Self.solid(.blue), thumbnail: Self.solid(.blue), loaderReturns: Self.solid(.red))

@@ -222,6 +222,7 @@ actor TPPBookCoverRegistry {
     private var badResponses: [URL: BadResponse] = [:]
 
     private var decodeGate = CoverDecodeGate()
+    private var isDecodingPaused: Bool { decodeGate.isPaused(at: now()) }
 
     /// Decodes image bytes at a maximum pixel size. Injected so a test can make
     /// a well-formed image fail, as it does when memory runs out.
@@ -440,11 +441,7 @@ actor TPPBookCoverRegistry {
             return await sizedFallback(for: book, displayPoints: displayPoints)
         }
 
-        guard let data = await sourceData(for: url) else {
-            return await sizedFallback(for: book, displayPoints: displayPoints)
-        }
-
-        guard let image = await decode(data, from: url, maxDimension: neededPixels) else {
+        guard let image = await decodedImage(from: url, maxDimension: neededPixels, isCover: url == book.imageURL) else {
             return await sizedFallback(for: book, displayPoints: displayPoints)
         }
         storeDecoded(image, for: key, identifier: book.identifier)
@@ -478,11 +475,7 @@ actor TPPBookCoverRegistry {
             return cached
         }
 
-        guard let data = await sourceData(for: url) else {
-            return await coverImage(for: book)
-        }
-
-        guard let image = await decode(data, from: url, maxDimension: playerDimension) else {
+        guard let image = await decodedImage(from: url, maxDimension: playerDimension, isCover: true) else {
             return await coverImage(for: book)
         }
         storeDecoded(image, for: key, identifier: book.identifier)
@@ -504,9 +497,7 @@ actor TPPBookCoverRegistry {
         }
         #endif
 
-        guard let data = await sourceData(for: url) else { return nil }
-
-        guard let image = await decode(data, from: url, maxDimension: maxDecodeDimension) else { return nil }
+        guard let image = await decodedImage(from: url, maxDimension: maxDecodeDimension, isCover: isCover) else { return nil }
 
         storeDecoded(image, for: key as String, identifier: book.identifier)
         return image
@@ -554,10 +545,9 @@ actor TPPBookCoverRegistry {
 
     /// Decodes a cover, and remembers a failure so the same cover is not decoded
     /// again on every appearance. Returns `nil` without decoding while the cover
-    /// is inside its retry interval or the gate is paused.
-    private func decode(_ data: Data, from url: URL, maxDimension: CGFloat) async -> UIImage? {
-        await waitForFirstPause(before: url)
-        guard !decodeGate.isPaused(at: now()), !isWithinBadResponseInterval(url) else { return nil }
+    /// is inside its retry interval.
+    private func decode(_ data: Data, from url: URL, maxDimension: CGFloat) -> UIImage? {
+        guard !isWithinBadResponseInterval(url) else { return nil }
 
         if let image = downsample(data, maxDimension) {
             decodeGate.noteSuccess()
@@ -578,14 +568,31 @@ actor TPPBookCoverRegistry {
         return nil
     }
 
-    /// Holds a request made during a first pause until the pause ends. A view asks
-    /// for its cover only when it appears, so a request answered with nothing
-    /// would leave a cover on screen blurred.
-    private func waitForFirstPause(before url: URL) async {
-        guard !isWithinBadResponseInterval(url),
-              let remaining = decodeGate.firstPauseRemaining(at: now()) else { return }
+    /// Downloads and decodes the image at `url`. A full-size cover caught by a
+    /// pause is tried once more after it. Its bytes are not held meanwhile: a
+    /// finished download is read again from disk.
+    private func decodedImage(from url: URL, maxDimension: CGFloat, isCover: Bool) async -> UIImage? {
+        for _ in 0..<2 {
+            guard await decodingCanRun(for: url, isCover: isCover) else { return nil }
+            let data = await sourceData(for: url)
+            if !isDecodingPaused {
+                return data.flatMap { decode($0, from: url, maxDimension: maxDimension) }
+            }
+        }
+        return nil
+    }
+
+    /// False while decoding is paused. A full-size cover waits for the end of a
+    /// first pause: a view asks for it only when it appears, so an empty answer
+    /// would leave it blurred. A thumbnail does not wait, because a My Books row
+    /// keeps its buttons disabled until its thumbnail request ends.
+    private func decodingCanRun(for url: URL, isCover: Bool) async -> Bool {
+        guard isDecodingPaused else { return true }
+        guard isCover, !isWithinBadResponseInterval(url),
+              let remaining = decodeGate.firstPauseRemaining(at: now()) else { return false }
         // A little longer, so the pause is over by the wall clock too.
         await sleep(remaining + 0.1)
+        return !isDecodingPaused
     }
 
     /// True when the bytes start as an image with a size, so a failed decode is
@@ -597,10 +604,6 @@ actor TPPBookCoverRegistry {
     }
 
     private func sourceData(for url: URL) async -> Data? {
-        await waitForFirstPause(before: url)
-        // A download would only feed a decode that is not going to run.
-        guard !decodeGate.isPaused(at: now()) else { return nil }
-
         let key = Self.sourceKey(for: url)
         if let cached = sourceCache.get(for: key) {
             return cached
@@ -629,6 +632,9 @@ actor TPPBookCoverRegistry {
 
             await self.acquireFetchSlot()
             defer { Task { await self.releaseFetchSlot() } }
+
+            // A pause can start while this request waits for its slot.
+            guard await !self.isDecodingPaused else { return nil }
 
             do {
                 var request = URLRequest.withoutHTTP3Assumption(url: url)
@@ -842,9 +848,7 @@ actor TPPBookCoverRegistry {
             return img
         }
 
-        guard let data = await sourceData(for: url) else { return nil }
-
-        guard let image = await decode(data, from: url, maxDimension: maxDecodeDimension) else { return nil }
+        guard let image = await decodedImage(from: url, maxDimension: maxDecodeDimension, isCover: isCover) else { return nil }
 
         storeDecoded(image, for: key, identifier: identifier)
         return image

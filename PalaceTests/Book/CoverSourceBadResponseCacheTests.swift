@@ -29,7 +29,20 @@ final class ScriptedCoverURLProtocol: URLProtocol {
         counts.value[url.absoluteString] ?? 0
     }
 
+    private static let held = LockIsolated<[String: [() -> Void]]>([:])
+
+    /// Counts requests for `url` but does not answer them until `release(_:)`.
+    static func hold(_ url: URL) {
+        held.withValue { $0[url.absoluteString] = [] }
+    }
+
+    static func release(_ url: URL) {
+        let answers = held.withValue { $0.removeValue(forKey: url.absoluteString) } ?? []
+        answers.forEach { $0() }
+    }
+
     static func reset() {
+        held.withValue { $0.removeAll() }
         state.withValue { $0.removeAll() }
         counts.withValue { $0.removeAll() }
     }
@@ -59,7 +72,14 @@ final class ScriptedCoverURLProtocol: URLProtocol {
             return
         }
         Self.counts.withValue { $0[url.absoluteString, default: 0] += 1 }
+        let isHeld = Self.held.withValue { held in
+            held[url.absoluteString]?.append { self.answer(url, with: scripted) }
+            return held[url.absoluteString] != nil
+        }
+        if !isHeld { answer(url, with: scripted) }
+    }
 
+    private func answer(_ url: URL, with scripted: Response) {
         let response = HTTPURLResponse(
             url: url,
             statusCode: scripted.status,
