@@ -2,7 +2,7 @@
 //  LoanSheetSmallPhoneLayoutTests.swift
 //  PalaceTests
 //
-//  The borrow and return sheet shows its heading, the book title and its
+//  The borrow, return and hold sheet shows its heading, the book title and its
 //  buttons without scrolling on a 375 by 667 point phone at the default text
 //  size, and lets the patron scroll to all of them at larger sizes.
 //
@@ -64,7 +64,21 @@ final class LoanSheetSmallPhoneLayoutTests: XCTestCase {
                 defer { closeSheet() }
                 let sheet = try openSheet(content, for: loan, at: .large)
 
-                try assertVisible([loan.title, content.buttonLabel], in: sheet, "\(loan), \(content)")
+                try assertVisible([loan.title] + content.buttonLabels, in: sheet, "\(loan), \(content)")
+            }
+        }
+    }
+
+    /// The Manage Hold sheet offers its buttons without scrolling, for a hold that is still waiting
+    /// and for one that is ready to borrow.
+    func testManageHoldSheet_OnSmallPhoneAtDefaultSize_ShowsHeadingTitleAndButtonsWithoutScrolling() throws {
+        for title in [oneLineTitle, twoLineTitle] {
+            let loan = Loan(title: title, dueDate: nil)
+            for content in [SheetContent.holdWaiting, .holdReady] {
+                defer { closeSheet() }
+                let sheet = try openSheet(content, for: loan, at: .large)
+
+                try assertVisible([manageHoldHeading, title] + content.buttonLabels, in: sheet, "\(loan), \(content)")
             }
         }
     }
@@ -78,15 +92,15 @@ final class LoanSheetSmallPhoneLayoutTests: XCTestCase {
                     let context = "\(loan), \(content), \(size)"
                     defer { closeSheet() }
                     let sheet = try openSheet(content, for: loan, at: size)
-                    let firstText = content == .returning ? returningHeading : loan.title
+                    let firstText = heading(of: content) ?? loan.title
                     let firstFrame = try frame(of: firstText, in: sheet)
                     XCTAssertGreaterThanOrEqual(firstFrame.minY, sheetFrame(sheet).minY, "\(firstText) is above the sheet: \(context)")
                     XCTAssertLessThan(firstFrame.minY, smallPhone.height, "\(firstText) is below the screen: \(context)")
 
                     try scrollToBottom(of: sheet)
 
-                    try assertVisible([content.buttonLabel], in: sheet, context)
-                    for label in [firstText, loan.title, content.buttonLabel] {
+                    try assertVisible(content.buttonLabels, in: sheet, context)
+                    for label in [firstText, loan.title] + content.buttonLabels {
                         let found = try frame(of: label, in: sheet)
                         XCTAssertGreaterThanOrEqual(found.minX, 0, "\(label) is cut off at the left: \(context)")
                         XCTAssertLessThanOrEqual(found.maxX, smallPhone.width, "\(label) is cut off at the right: \(context)")
@@ -117,23 +131,28 @@ final class LoanSheetSmallPhoneLayoutTests: XCTestCase {
         var description: String { "\"\(title)\", \(dueDate == nil ? "no due date" : "due date")" }
     }
 
-    /// What the sheet shows, with the label of its main button.
+    /// What the sheet shows, with the labels of the buttons the patron needs there.
     private enum SheetContent: CaseIterable {
-        case downloading, borrowed, returning
+        case downloading, borrowed, returning, holdWaiting, holdReady
+
+        var isHold: Bool { self == .holdWaiting || self == .holdReady }
 
         var bookState: TPPBookState {
             switch self {
             case .downloading: .downloading
             case .borrowed: .downloadSuccessful
             case .returning: .returning
+            case .holdWaiting, .holdReady: .holding
             }
         }
 
-        var buttonLabel: String {
+        var buttonLabels: [String] {
             switch self {
-            case .downloading: Strings.BookButton.cancel
-            case .borrowed: Strings.BookButton.read
-            case .returning: Strings.BookButton.returnLoan
+            case .downloading: [Strings.BookButton.cancel]
+            case .borrowed: [Strings.BookButton.read]
+            case .returning: [Strings.BookButton.returnLoan]
+            case .holdWaiting: [Strings.BookButton.cancelHold]
+            case .holdReady: [Strings.BookButton.borrow, Strings.BookButton.cancelHold]
             }
         }
     }
@@ -144,14 +163,33 @@ final class LoanSheetSmallPhoneLayoutTests: XCTestCase {
     }
 
     private var returningHeading: String { Strings.BookDetailView.returning.uppercased() }
+    private var manageHoldHeading: String { Strings.BookDetailView.manageHold.uppercased() }
+
+    private func heading(of content: SheetContent) -> String? {
+        if content.isHold { return manageHoldHeading }
+        return content == .returning ? returningHeading : nil
+    }
+
+    private func makeBook(_ content: SheetContent, for loan: Loan) -> TPPBook {
+        let identifier = UUID().uuidString
+        let tomorrow = Date().addingTimeInterval(24 * 60 * 60)
+        switch content {
+        case .holdWaiting:
+            return TPPBookMocker.snapshotReservedBook(identifier: identifier, title: loan.title)
+        case .holdReady:
+            return TPPBookMocker.snapshotReadyBook(identifier: identifier, title: loan.title, until: tomorrow)
+        case .downloading, .borrowed, .returning:
+            return loan.dueDate.map {
+                TPPBookMocker.mockBookWithLimitedAvailability(identifier: identifier, until: $0, title: loan.title)
+            } ?? TPPBookMocker.mockBook(title: loan.title, authors: "Test Author")
+        }
+    }
 
     private func openSheet(
         _ content: SheetContent, for loan: Loan, at size: DynamicTypeSize, on phone: CGSize? = nil
     ) throws -> UIViewController {
-        let book = loan.dueDate.map {
-            TPPBookMocker.mockBookWithLimitedAvailability(identifier: UUID().uuidString, until: $0, title: loan.title)
-        } ?? TPPBookMocker.mockBook(title: loan.title, authors: "Test Author")
-        registry.addBook(book, state: content == .downloading ? .downloading : .downloadSuccessful)
+        let book = makeBook(content, for: loan)
+        registry.addBook(book, state: content == .returning ? .downloadSuccessful : content.bookState)
         let model = BookCellModel(
             book: book,
             imageCache: MockImageCache(),
@@ -164,6 +202,7 @@ final class LoanSheetSmallPhoneLayoutTests: XCTestCase {
             bookOpenDependencies: .testDouble()
         )
         model.bookState = content.bookState
+        model.isManagingHold = content.isHold
         let sheet = HalfSheetView(
             viewModel: model,
             backgroundColor: .white,
@@ -174,7 +213,7 @@ final class LoanSheetSmallPhoneLayoutTests: XCTestCase {
         .environment(\.appContainer, appContainer)
         .environment(\.dynamicTypeSize, size)
 
-        return try settledSheet(of: present(sheet, on: phone ?? smallPhone), showing: [loan.title, content.buttonLabel])
+        return try settledSheet(of: present(sheet, on: phone ?? smallPhone), showing: [loan.title] + content.buttonLabels)
     }
 
     /// Presents the sheet over a window the size of the phone, so the system applies the
