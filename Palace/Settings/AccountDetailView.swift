@@ -28,6 +28,9 @@ struct AccountDetailView: View {
     private let settings: TPPSettings
     /// Called when a sign-in made on this page completes, with the account's state.
     private let onSignInCompleted: ((TPPAccountAuthState) -> Void)?
+    /// Whether the device can confirm its owner, which the PIN row's Show
+    /// button needs before it reveals a typed PIN.
+    private let canConfirmDeviceOwner: () -> Bool
 
     init(libraryAccountID: String, appContainer: AppContainer, forceReauthMode: Bool = false,
          onSignInCompleted: ((TPPAccountAuthState) -> Void)? = nil) {
@@ -40,11 +43,17 @@ struct AccountDetailView: View {
     /// (the autoclosure keeps a re-render from building another); the
     /// sign-in sheet's tests use it to complete a sign-in on the page.
     init(viewModel: @autoclosure @escaping () -> AccountDetailViewModel, settings: TPPSettings,
-         forceReauthMode: Bool, onSignInCompleted: ((TPPAccountAuthState) -> Void)?) {
+         forceReauthMode: Bool, onSignInCompleted: ((TPPAccountAuthState) -> Void)?,
+         canConfirmDeviceOwner: @escaping () -> Bool = AccountDetailView.deviceCanConfirmOwner) {
         _viewModel = StateObject(wrappedValue: viewModel())
         self.forceReauthMode = forceReauthMode
         self.settings = settings
         self.onSignInCompleted = onSignInCompleted
+        self.canConfirmDeviceOwner = canConfirmDeviceOwner
+    }
+
+    nonisolated static func deviceCanConfirmOwner() -> Bool {
+        LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
     }
 
     var body: some View {
@@ -399,11 +408,21 @@ struct AccountDetailView: View {
                     .submitLabel(.go)
             }
 
-            if LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) {
+            if canConfirmDeviceOwner() {
+                // A list row's default-style button takes taps on the whole
+                // row; borderless keeps them on the button, so a tap near the
+                // PIN field does not start the device-owner check. The padded
+                // content shape keeps a 44-point target; the negative padding
+                // keeps the row at its usual height.
                 Button(action: { viewModel.togglePINVisibility() }, label: {
                     Text(viewModel.isPINHidden ? DisplayStrings.show : DisplayStrings.hide)
                         .foregroundStyle(Color(TPPConfiguration.mainColor()))
+                        .frame(minWidth: 44)
+                        .padding(.vertical, Layout.showButtonTapPadding)
+                        .contentShape(Rectangle())
+                        .padding(.vertical, -Layout.showButtonTapPadding)
                 })
+                .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, Layout.verticalPaddingInput)
