@@ -18,6 +18,8 @@ extension AccountDetailView {
         static let verticalPaddingSmall: CGFloat = 8
         static let verticalPaddingMedium: CGFloat = 12
         static let verticalPaddingInput: CGFloat = 2
+        /// Extra height above and below the PIN row's Show label that still takes taps.
+        static let showButtonTapPadding: CGFloat = 12
         static let separatorHeight: CGFloat = 0.5
         static let buttonHeight: CGFloat = 50
         static let buttonWidth: CGFloat = 100

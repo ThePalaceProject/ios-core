@@ -1017,7 +1017,7 @@ def test_the_budget_escalation_and_report_fit_inside_the_step():
     reserve = defaults["SHARD_REPORT_RESERVE_SECONDS"]
     hard_stop = step_s - reserve - defaults["SHARD_INT_GRACE_SECONDS"] - defaults["SHARD_TERM_GRACE_SECONDS"]
     assert step_s == step["timeout-minutes"] * 60
-    assert budget == 2100 and step_s == 45 * 60
+    assert budget == 2400 and step_s == 50 * 60
     # The budget, then the longest wait for a finished pass, come before the hard stop.
     assert budget + defaults["SHARD_FINISH_GRACE_SECONDS"] <= hard_stop
     # SIGKILL lands at step - reserve; the reserve is the report's, inside the step.
