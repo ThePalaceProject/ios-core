@@ -95,7 +95,7 @@ final class BookDetailReborrowAfterReturnTests: XCTestCase {
         registryCompletesReturn()
         registryCompletesBorrow()
 
-        viewModel.returnDidFinish()
+        viewModel.returnDidFinish(registryState: registry.state(for: book.identifier))
 
         XCTAssertEqual(viewModel.bookState, .downloadNeeded,
                        "a late return completion must not overwrite a newer loan")
@@ -106,7 +106,7 @@ final class BookDetailReborrowAfterReturnTests: XCTestCase {
         let viewModel = makeViewModel()
         startReturn(viewModel)
         registryCompletesReturn()
-        viewModel.returnDidFinish()
+        viewModel.returnDidFinish(registryState: registry.state(for: book.identifier))
 
         registryCompletesBorrow()
 
@@ -119,7 +119,7 @@ final class BookDetailReborrowAfterReturnTests: XCTestCase {
     func testReborrow_WhenCompletionArrivesBeforeRegistryUpdate_ShowsDownload() {
         let viewModel = makeViewModel()
         startReturn(viewModel)
-        viewModel.returnDidFinish()
+        viewModel.returnDidFinish(registryState: registry.state(for: book.identifier))
         registryCompletesReturn()
 
         registryCompletesBorrow()
@@ -131,20 +131,20 @@ final class BookDetailReborrowAfterReturnTests: XCTestCase {
     // MARK: - Return that did not complete
 
     /// A failed or queued return calls the completion without a registry
-    /// update. The sheet ends on `.unregistered` as before, and the next
-    /// registry state for the kept loan is accepted.
-    func testReturnCompletion_WithoutRegistryUpdate_EndsReturnAndAcceptsNextRegistryState() {
+    /// update. The sheet shows the kept loan, and the next registry state for
+    /// it is accepted.
+    func testReturnCompletion_WithoutRegistryUpdate_ShowsTheLoanAndAcceptsNextRegistryState() {
         let viewModel = makeViewModel()
         startReturn(viewModel)
 
-        viewModel.returnDidFinish()
+        viewModel.returnDidFinish(registryState: registry.state(for: book.identifier))
 
-        XCTAssertEqual(viewModel.bookState, .unregistered)
+        XCTAssertEqual(viewModel.bookState, .downloadSuccessful)
         XCTAssertFalse(viewModel.processingButtons.contains(.returning))
 
-        registry.setState(.downloadSuccessful, for: book.identifier)
+        registry.setState(.used, for: book.identifier)
         drainMainQueue()
-        XCTAssertEqual(viewModel.bookState, .downloadSuccessful,
+        XCTAssertEqual(viewModel.bookState, .used,
                        "the ended return must not keep suppressing the registry")
     }
 

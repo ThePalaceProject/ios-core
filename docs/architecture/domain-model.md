@@ -242,8 +242,14 @@ A failed revoke takes the first route that applies:
 usable response, and `PalaceError.parsing(.opdsFeedInvalid)` when the server's
 answer is neither a feed nor a problem document. Only the second one can mean a
 finished return.
-Pinned by `ReturnReducerContractTests`, `BookReturnServiceContractTests` and
-`BookReturnTransportErrorTests`.
+
+A patron's return that ends in an alert completes when the alert is gone, by a
+tap or not (`ReturnAlertCompletion`), because the completion closes the sheet
+under the alert. A return run by the offline queue completes at once. Book
+detail then shows the registry's state (`BorrowAction.returnFinished`), so a
+failed or queued return shows the loan again.
+Pinned by `ReturnReducerContractTests`, `BookReturnServiceContractTests`,
+`BookReturnTransportErrorTests` and `BookReturnAlertCompletionTests`.
 
 ### Holds
 
@@ -447,14 +453,14 @@ pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by
 <!-- anchors
 type: BookRegistrySync Account AccountsManager AccountDetails AccountStateStore TPPUserAccount TPPBook TPPBookRegistry TPPBookRegistryRecord
 type: BorrowOperation BorrowReducerCore BorrowReducer DownloadStartCoordinator DownloadStartDispatcher DownloadStartReducer MyBooksDownloadCenter
-type: RightsManagementDispatcher LCPFulfillmentHandler BookReturnService ReturnReducer HoldsReducer HoldsState AuthReducer AuthState TPPSignInBusinessLogic
+type: RightsManagementDispatcher LCPFulfillmentHandler BookReturnService ReturnAlertCompletion ReturnReducer HoldsReducer HoldsState AuthReducer AuthState TPPSignInBusinessLogic
 type: AdobePendingReleaseLedger AdobePendingReleases AdobePendingRelease PendingLibraryLogoutLedger PendingLibraryLogout
 type: BorrowAction AuthAction AudiobookSessionManager AudiobookPlaybackOutcome AudiobookPlaybackRecoveryReducer MediaServicesResetRecoveryReducer PlaybackReadinessGate CatalogState ConversationReducer
 member: AccountsManager.currentAccount AccountsManager.userAccount Account.awaitReady AccountDetails.supportsReservations TPPBookRegistry.setState
 member: BorrowOperation.borrowAsync BorrowReducerCore.responseState BorrowReducerCore.postResponseEffects BorrowReducerCore.failureEffects
 member: MyBooksDownloadCenter.borrowAsync MyBooksDownloadCenter.startDownloadAsync MyBooksDownloadCenter.markDownloadSuccessful DownloadStartCoordinator.startDownloadAsync
 member: DownloadStartReducer.reduceRegular DownloadStartReducer.routeWithCredentials RightsManagementDispatcher.dispatch LCPFulfillmentHandler.fulfillLCPLicense
-member: ReturnReducer.startRoute ReturnReducer.classifyError ReturnReducer.cleanupEffects HoldsState.reservedBooks HoldsState.heldBooks
+member: BorrowAction.returnFinished ReturnReducer.startRoute ReturnReducer.classifyError ReturnReducer.cleanupEffects HoldsState.reservedBooks HoldsState.heldBooks
 member: BookRegistrySync.armDecision TPPBookRegistry.addBook TPPBookRegistry.updateAndRemoveBook TPPBookRegistry.validateDownloadedContent
 member: BorrowReducerCore.alreadyHasActiveLoan MyBooksDownloadCenter.fulfillLCPLicense MyBooksDownloadCenter.startDownload AudiobookPlaybackRecoveryReducer.decide TPPBookRegistryRecord.state TPPBookRegistryRecord.book
 cases: TPPBookState = unregistered downloadNeeded downloading downloadFailed downloadSuccessful returning holding used unsupported SAMLStarted
@@ -479,7 +485,7 @@ member: PendingLibraryLogoutLedger.needsRetry PendingLibraryLogoutLedger.startSe
 test: PendingLibraryLogoutLedgerTests PendingLibraryLogoutSignOutTests
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
-test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests BookReturnTransportErrorTests HoldsReducerTests AuthReducerTests
+test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests BookReturnTransportErrorTests BookReturnAlertCompletionTests HoldsReducerTests AuthReducerTests
 test: TPPAccountAuthStateEnumTests TPPUserAccountAuthStateTests DownloadAccountContextAdapterTests.testDownloadAuthStateMapping_coversEveryState
 test: TPPBookRegistryStateConcurrencyTests AudiobookSessionStateTests
 test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTableTests CatalogStateTests CatalogViewModelStateMachineTests

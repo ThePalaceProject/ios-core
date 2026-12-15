@@ -28,6 +28,47 @@ enum ReturnOrigin: Sendable {
     case offlineQueue(unreachable: @Sendable () -> Void)
 }
 
+// MARK: - Return alerts
+
+/// Runs a patron return's completion once, when the return's alert is gone.
+///
+/// The completion closes the half sheet the alert is presented on, so running
+/// it earlier takes the alert off the screen before the patron can read it.
+@MainActor
+final class ReturnAlertCompletion {
+    private var completion: (@Sendable () -> Void)?
+
+    init(_ completion: (@Sendable () -> Void)?) { self.completion = completion }
+
+    func fire() { handOff()?() }
+
+    /// Gives the completion to a new attempt; this object then runs nothing.
+    func handOff() -> (@Sendable () -> Void)? {
+        defer { completion = nil }
+        return completion
+    }
+
+    /// An alert that was never presented is released without any other signal.
+    deinit {
+        guard let completion else { return }
+        runOnMainAsync { completion() }
+    }
+}
+
+/// Reports its own dismissal, because an alert can go without a tap: a sync or
+/// a deep link can close the sheet or tab under it.
+final class ReturnAlertController: UIAlertController {
+    var returnCompletion: ReturnAlertCompletion?
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard let returnCompletion else { return }
+        // UIKit may run the tapped button after this call. Waiting one turn lets
+        // Retry take the completion first.
+        runOnMainAsync { returnCompletion.fire() }
+    }
+}
+
 // MARK: - BookReturnServiceDelegate
 
 /// Surface MBDC needs to expose so the service can clean local content
@@ -642,8 +683,8 @@ final class BookReturnService: @unchecked Sendable {
                     await enqueuer(action)
                     guard let self else { return }
                     runOnMainAsync {
-                        self.alertPresenter(Self.offlineReturnQueuedAlert(for: book))
-                        completion?()
+                        self.alertPresenter(Self.offlineReturnQueuedAlert(
+                            for: book, completion: ReturnAlertCompletion(completion)))
                     }
                 }
             } else {
@@ -690,13 +731,23 @@ final class BookReturnService: @unchecked Sendable {
         let formattedMessage = String(format: Strings.MyDownloadCenter.returnFailedMessage, book.title)
             + "\n\n" + serverDetail
 
+        // The offline queue waits for the outcome, so its return completes while
+        // the alert is still shown.
+        let alertCompletion: ReturnAlertCompletion?
+        if case .patron = origin {
+            alertCompletion = ReturnAlertCompletion(completion)
+        } else {
+            alertCompletion = nil
+        }
+
         let operationId = "return-\(identifier)"
         let retryAction: (() -> Void)? = {
             guard self.userRetryTracker.canRetry(operationId: operationId) else { return nil }
             return { [weak self] in
                 guard let self else { return }
                 self.userRetryTracker.recordRetry(operationId: operationId)
-                self.returnBook(withIdentifier: identifier, origin: origin, completion: completion)
+                let nextCompletion = alertCompletion == nil ? completion : alertCompletion?.handOff()
+                self.returnBook(withIdentifier: identifier, origin: origin, completion: nextCompletion)
             }
         }()
 
@@ -704,7 +755,8 @@ final class BookReturnService: @unchecked Sendable {
             ? Strings.MyDownloadCenter.tryAgainLater
             : formattedMessage
 
-        let alert = UIAlertController(title: Strings.MyDownloadCenter.returnFailed, message: message, preferredStyle: .alert)
+        let alert = ReturnAlertController(title: Strings.MyDownloadCenter.returnFailed, message: message, preferredStyle: .alert)
+        alert.returnCompletion = alertCompletion
 
         if let retryAction = retryAction {
             alert.addAction(UIAlertAction(title: Strings.MyDownloadCenter.retry, style: .default) { _ in retryAction() })
@@ -720,10 +772,10 @@ final class BookReturnService: @unchecked Sendable {
             self.bookRegistry.setState(.unregistered, for: identifier)
             self.bookRegistry.removeBook(forIdentifier: identifier)
             self.downloadAnnouncementService.announceReturnSucceeded(for: book)
-            completion?()
+            if let alertCompletion { alertCompletion.fire() } else { completion?() }
         })
 
-        alert.addAction(UIAlertAction(title: Strings.Generic.cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: Strings.Generic.cancel, style: .cancel) { _ in alertCompletion?.fire() })
 
         if let doc = problemDoc {
             TPPAlertUtils.setProblemDocument(controller: alert, document: doc, append: true)
@@ -731,7 +783,7 @@ final class BookReturnService: @unchecked Sendable {
 
         alertPresenter(alert)
         downloadAnnouncementService.announceReturnFailed(for: book)
-        completion?()
+        if alertCompletion == nil { completion?() }
     }
 
     // MARK: - Offline return (INV-3)
@@ -745,17 +797,18 @@ final class BookReturnService: @unchecked Sendable {
     }
 
     @MainActor
-    static func offlineReturnQueuedAlert(for book: TPPBook) -> UIAlertController {
+    static func offlineReturnQueuedAlert(for book: TPPBook, completion: ReturnAlertCompletion) -> UIAlertController {
         let message = String(
             format: NSLocalizedString(
                 "\"%@\" will be returned automatically when you're back online.",
                 comment: "Informs the user an offline return was queued"),
             book.title)
-        let alert = UIAlertController(
+        let alert = ReturnAlertController(
             title: NSLocalizedString("Return Queued", comment: "Title for a queued offline return"),
             message: message,
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: Strings.Generic.ok, style: .default))
+        alert.returnCompletion = completion
+        alert.addAction(UIAlertAction(title: Strings.Generic.ok, style: .default) { _ in completion.fire() })
         return alert
     }
 

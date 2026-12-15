@@ -186,13 +186,13 @@ final class BookReturnTransportErrorTests: XCTestCase {
             offlineReturnEnqueuer: { action in queued.withValue { $0.append(action) } },
             alertPresenter: { alert in alertTitles.withValue { $0.append(alert.title) } }
         )
-        let finished = expectation(description: "return finished")
 
-        service.returnBook(
-            withIdentifier: book.identifier,
-            origin: fromQueue ? .offlineQueue(unreachable: { unreachableCalls.withValue { $0 += 1 } }) : .patron
-        ) { finished.fulfill() }
-        await fulfillment(of: [finished], timeout: 10)
+        await withCheckedContinuation { (finished: CheckedContinuation<Void, Never>) in
+            service.returnBook(
+                withIdentifier: book.identifier,
+                origin: fromQueue ? .offlineQueue(unreachable: { unreachableCalls.withValue { $0 += 1 } }) : .patron
+            ) { finished.resume() }
+        }
 
         return ReturnResult(
             bookID: book.identifier,

@@ -24,7 +24,8 @@ final class BookReturnAlertCompletionTests: XCTestCase {
     private var book: TPPBook!
     /// Alerts on screen. Emptying it releases them, as UIKit does.
     private var alerts: [UIAlertController] = []
-    private var alertShown: XCTestExpectation?
+    /// Resumed when an alert is shown or a return completes, whichever `waitForEvent` waits on.
+    private let event = LockIsolated<CheckedContinuation<Void, Never>?>(nil)
     private let completions = LockIsolated(0)
     private var window: UIWindow?
 
@@ -37,7 +38,6 @@ final class BookReturnAlertCompletionTests: XCTestCase {
 
     override func tearDown() {
         alerts = []
-        alertShown = nil
         window?.isHidden = true
         window?.rootViewController = nil
         window = nil
@@ -82,12 +82,12 @@ final class BookReturnAlertCompletionTests: XCTestCase {
     func testFailedReturn_RetriedByThePatron_CompletesOnceAfterTheNewAttempt() async {
         let service = makeService(errors: [Self.serverError, Self.offline])
         await startReturn(service)
-        let failureAlert = alerts.removeFirst()
+        var failureAlert: UIAlertController? = alerts.removeFirst()
 
-        let secondAlert = expectation(description: "alert of the new attempt")
-        alertShown = secondAlert
-        tap(Strings.MyDownloadCenter.retry, in: failureAlert)
-        await fulfillment(of: [secondAlert], timeout: 10)
+        await waitForEvent { tap(Strings.MyDownloadCenter.retry, in: failureAlert) }
+        XCTAssertEqual(alerts.count, 1, "the new attempt shows its own alert")
+        await settle()
+        failureAlert = nil
         await settle()
         XCTAssertEqual(completions.value, 0, "the new attempt's alert is still shown")
 
@@ -131,17 +131,17 @@ final class BookReturnAlertCompletionTests: XCTestCase {
     func testReturn_WhenTheAlertCannotBePresented_StillCompletesOnce() async {
         for error in [Self.offline, Self.serverError] {
             completions.value = 0
-            let finished = expectation(description: "return finished")
             let service = makeService(errors: [error]) { alert in
                 TPPPresentationUtils.safelyPresent(alert, animated: false, completion: nil,
                                                    rootProvider: { nil }, scheduleAlertRetry: { _ in })
             }
 
-            service.returnBook(withIdentifier: book.identifier) { [completions] in
-                completions.withValue { $0 += 1 }
-                finished.fulfill()
+            await waitForEvent {
+                service.returnBook(withIdentifier: book.identifier) { [completions, event] in
+                    completions.withValue { $0 += 1 }
+                    Self.signal(event)
+                }
             }
-            await fulfillment(of: [finished], timeout: 10)
             await settle()
 
             XCTAssertEqual(completions.value, 1, "\(error.code)")
@@ -184,7 +184,7 @@ final class BookReturnAlertCompletionTests: XCTestCase {
             offlineReturnEnqueuer: { _ in },
             alertPresenter: presenter ?? { [unowned self] alert in
                 alerts.append(alert)
-                alertShown?.fulfill()
+                Self.signal(event)
             }
         )
     }
@@ -192,12 +192,26 @@ final class BookReturnAlertCompletionTests: XCTestCase {
     /// Starts a return and waits for its alert.
     private func startReturn(_ service: BookReturnService, origin: ReturnOrigin = .patron) async {
         alerts = []
-        let shown = expectation(description: "alert shown")
-        alertShown = shown
-        service.returnBook(withIdentifier: book.identifier, origin: origin) { [completions] in
-            completions.withValue { $0 += 1 }
+        await waitForEvent {
+            service.returnBook(withIdentifier: book.identifier, origin: origin) { [completions] in
+                completions.withValue { $0 += 1 }
+            }
         }
-        await fulfillment(of: [shown], timeout: 10)
+    }
+
+    /// Runs `start` and waits for the event it leads to, with no deadline to starve under load.
+    private func waitForEvent(after start: () -> Void) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            event.value = continuation
+            start()
+        }
+    }
+
+    nonisolated private static func signal(_ event: LockIsolated<CheckedContinuation<Void, Never>?>) {
+        event.withValue { waiting in
+            waiting?.resume()
+            waiting = nil
+        }
     }
 
     /// Lets work already handed to the main queue finish, including work that work hands on.

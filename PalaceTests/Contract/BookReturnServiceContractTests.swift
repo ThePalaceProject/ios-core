@@ -52,7 +52,8 @@ final class BookReturnServiceContractTests: XCTestCase {
             reauthenticator: reauth,
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
-            offlineReturnEnqueuer: { _ in } // test isolation: never touch OfflineQueueService.shared
+            offlineReturnEnqueuer: { _ in }, // test isolation: never touch OfflineQueueService.shared
+            alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         #else
         service = BookReturnService(
@@ -64,7 +65,8 @@ final class BookReturnServiceContractTests: XCTestCase {
             reauthenticator: reauth,
             userRetryTracker: retryTracker,
             userAccountProvider: { [unowned self] in self.userAccount },
-            offlineReturnEnqueuer: { _ in } // test isolation: never touch OfflineQueueService.shared
+            offlineReturnEnqueuer: { _ in }, // test isolation: never touch OfflineQueueService.shared
+            alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         #endif
         service.delegate = purgeDelegate
@@ -237,7 +239,8 @@ final class BookReturnServiceContractTests: XCTestCase {
                 log.record("queue.enqueue",
                            args: ["type": action.type.rawValue, "bookId": action.bookID,
                                   "libraryId": action.libraryID ?? "nil"])
-            }
+            },
+            alertPresenter: { _ in } // no alert on the test host; a released alert ends the return
         )
         offlineService.delegate = purgeDelegate
 

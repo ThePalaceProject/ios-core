@@ -898,7 +898,7 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
             enqueuer: { action in enqueued.withValue { $0.append(action) } },
             alerts: alerts)
 
-        // The alert is shown just before the return completes.
+        // Closing the alert completes the return.
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             service.returnBook(withIdentifier: book.identifier) { done.resume() }
         }
@@ -1045,13 +1045,16 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
     func testOfflineReturn_withoutEnqueuer_takesAlertPathAndCompletes() async {
         let book = makeBookWithRevokeURL()
         registry.addBook(book, state: .downloadSuccessful)
+        let alerts = AlertSpy()
         let service = makeReturnService(
             userAccountProvider: { TPPUserAccountMock(libraryUUID: Self.libraryA) },
-            enqueuer: nil)
+            enqueuer: nil,
+            alerts: alerts)
 
         let completed = LockIsolated(false)
         service.returnBook(withIdentifier: book.identifier) { completed.value = true }
         await joinReturnTasks(service)
+        alerts.tap(Strings.Generic.cancel, inAlertTitled: Strings.MyDownloadCenter.returnFailed)
 
         XCTAssertTrue(completed.value, "the alert path completes the return")
         XCTAssertNotNil(registry.book(forIdentifier: book.identifier), "the loan stays until the patron acts")
@@ -1168,7 +1171,11 @@ private final class AlertSpy {
     static let returnQueued = "Return Queued"
     private var alerts: [UIAlertController] = []
 
-    func record(_ alert: UIAlertController) { alerts.append(alert) }
+    /// The patron's return ends when its queued alert is closed, so this closes it.
+    func record(_ alert: UIAlertController) {
+        alerts.append(alert)
+        if alert.title == Self.returnQueued { tap(Strings.Generic.ok, inAlertTitled: Self.returnQueued) }
+    }
 
     func count(titled title: String) -> Int { alerts.filter { $0.title == title }.count }
 
