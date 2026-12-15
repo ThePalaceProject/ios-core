@@ -7,8 +7,10 @@
 //  take, a later re-borrow must reach the sheet as a loan.
 //
 
+import Combine
 import XCTest
 import PalaceBookModel
+import PalaceCatalog
 import PalacePreferences
 @testable import Palace
 
@@ -206,20 +208,48 @@ final class BookDetailReborrowAfterReturnTests: XCTestCase {
         XCTAssertEqual(viewModel.bookState, .downloadNeeded)
     }
 
-    /// A return with no registry update (failed or queued) ends on `.unregistered`
-    /// through the same completion.
-    func testHandleActionReturn_CompletionWithoutRegistryUpdate_EndsTheReturn() throws {
+    /// A failed or queued return keeps the loan, so the page goes back to the
+    /// loan's own buttons and never offers Borrow.
+    func testHandleActionReturn_CompletionWithoutRegistryUpdate_ShowsTheLoanAgain() throws {
         let downloadCenter = makeHeldReturnDownloadCenter()
         let viewModel = makeViewModel(downloadCenter: downloadCenter)
+        var statesAfterReturn: [TPPBookState] = []
         viewModel.handleAction(for: .return)
         XCTAssertEqual(viewModel.bookState, .returning)
+        let states = viewModel.$bookState.dropFirst().sink { statesAfterReturn.append($0) }
+        defer { states.cancel() }
 
         let completion = try XCTUnwrap(downloadCenter.heldCompletion)
         completion()
         awaitCondition { !viewModel.processingButtons.contains(.return) }
 
-        XCTAssertEqual(viewModel.bookState, .unregistered)
+        XCTAssertEqual(viewModel.bookState, .downloadSuccessful)
+        XCTAssertFalse(statesAfterReturn.contains(.unregistered), "\(statesAfterReturn)")
         XCTAssertFalse(viewModel.processingButtons.contains(.returning))
+    }
+
+    /// After a library switch the registry holds the other library's books, so a
+    /// loan there with the same identifier is not this return's loan.
+    func testHandleActionReturn_CompletionAfterLibrarySwitch_IgnoresTheOtherLibrarysLoan() throws {
+        let downloadCenter = makeHeldReturnDownloadCenter()
+        let viewModel = makeViewModel(downloadCenter: downloadCenter)
+        let startedIn = appContainer.accountsManager.currentAccountId
+        viewModel.handleAction(for: .return)
+
+        appContainer.accountsManager.currentAccount = makeLibrary()
+        XCTAssertNotEqual(appContainer.accountsManager.currentAccountId, startedIn)
+        let completion = try XCTUnwrap(downloadCenter.heldCompletion)
+        completion()
+        awaitCondition { !viewModel.processingButtons.contains(.return) }
+
+        XCTAssertEqual(viewModel.bookState, .unregistered)
+    }
+
+    private func makeLibrary() -> Account {
+        let metadata = OPDS2Publication.Metadata(updated: Date(), description: "other",
+                                                 id: "urn:uuid:\(UUID().uuidString)", title: "Other library")
+        return Account(publication: OPDS2Publication(links: [], metadata: metadata, images: nil),
+                       imageCache: MockImageCache())
     }
 }
 
