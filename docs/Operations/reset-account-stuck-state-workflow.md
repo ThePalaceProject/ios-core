@@ -71,7 +71,7 @@ Full Reset:
 [RESET_ACCOUNT] start — libraryAccountID=<uuid>
 [RESET_ACCOUNT] step 1 ok — FCM token DELETE dispatched (fire-and-forget); hasUpdatedToken cleared
 [RESET_ACCOUNT] step 2 ok — bookDownloadsCenter + bookRegistry reset for <uuid>
-[RESET_ACCOUNT] step 2.5 — dispatching DRM deauthorize (fire-and-forget)
+[RESET_ACCOUNT] step 2.5 — dispatching DRM deauthorize (the reset does not wait for it)
 [RESET_ACCOUNT] step 3 ok — userAccount.removeAll, selectedIDP=nil, samlHelper.clearState
 [RESET_ACCOUNT] step 4 ok — networkExecutor cache cleared
 [RESET_ACCOUNT] step 5 ok — nextOIDCSessionEphemeral flag set
@@ -79,7 +79,14 @@ Full Reset:
 [RESET_ACCOUNT] complete — patron should be returned to sign-in flow
 ```
 
-A "step 1 skipped" or "step 2.5 skipped" line is fine: there was no account row or no Adobe activation to clear.
+A "step 1 skipped" line is fine: there was no account row.
+
+Step 2.5 also logs how the Adobe release ended:
+
+- "Adobe activation released": the slot is free.
+- "Adobe activation NOT released", "not sent", or "Adobe deauthorization did not answer in time": the slot is still in use. The app recorded the activation ("recorded to release at the next sign-in or activation"). Ask the patron to sign in to the same library again, then look for "Pending Adobe activation released".
+- "step 2.5 skipped": nothing was released or recorded. That is fine when the reason is that the account has no Adobe licensor. Any other reason in the line can mean that a slot is still in use.
+- None of these: the app was closed before Adobe answered, so nothing was recorded.
 
 ### Step 5 — If the reset fixed it
 

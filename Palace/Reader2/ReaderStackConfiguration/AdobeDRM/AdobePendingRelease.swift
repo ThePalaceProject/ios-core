@@ -2,8 +2,8 @@
 //  AdobePendingRelease.swift
 //  Palace
 //
-//  Adobe activations that sign-out could not release. Sign-out deletes the
-//  stored activation identifiers whatever Adobe answers, so without a record a
+//  Adobe activations that sign-out or Full Reset could not release. Both delete
+//  the stored activation identifiers whatever Adobe answers, so without a record a
 //  failed release can never be retried and the slot stays in use. The release
 //  is retried with the next fresh licensor: at sign-in to the same library, and
 //  before the next device activation. Ungated: no RMSDK types, so the reducer
@@ -32,11 +32,11 @@ struct AdobePendingRelease: Codable, Equatable, Sendable {
 }
 
 enum AdobePendingReleaseEvent: Equatable, Sendable {
-    /// Sign-out could not release the activation: no usable client token, an
-    /// Adobe error (offline included), or no answer before the timeout.
+    /// Sign-out or Full Reset could not release the activation: no usable client
+    /// token, an Adobe error (offline included), or no answer before the timeout.
     case signOutNotReleased(libraryUUID: String, userID: String, deviceID: String)
-    /// Adobe released the activation, at a retry or in a sign-out answer that
-    /// arrived after the timeout.
+    /// Adobe released the activation, at a retry or in an answer to sign-out or
+    /// Full Reset, however late.
     case released(userID: String, deviceID: String)
     /// A retry ran and did not release the activation.
     case retryFailed(userID: String, deviceID: String)
@@ -88,7 +88,8 @@ enum AdobePendingReleases {
     }
 }
 
-/// Persists pending releases and runs their retries.
+/// Sends releases, persists the ones Adobe did not complete and runs their
+/// retries.
 ///
 /// Stored in `UserDefaults`, not the keychain. The record holds no credential,
 /// and the release works only while RMSDK still has the activation in the app's
@@ -143,13 +144,54 @@ final class AdobePendingReleaseLedger: @unchecked Sendable {
         }
     }
 
-    /// Records an activation that sign-out could not release. Does nothing
-    /// without both identifiers: then the device was never activated for this
-    /// account and there is nothing to release.
+    /// Records an activation that sign-out or Full Reset could not release. Does
+    /// nothing without both identifiers: then the device was never activated for
+    /// this account and there is nothing to release.
     func recordSignOutNotReleased(libraryUUID: String, userID: String?, deviceID: String?) {
         guard let userID, let deviceID else { return }
-        Log.error(#file, "Adobe activation not released at sign-out — recorded to release at the next sign-in or activation")
+        Log.error(#file, "Adobe activation not released — recorded to release at the next sign-in or activation")
         apply(.signOutNotReleased(libraryUUID: libraryUUID, userID: userID, deviceID: deviceID))
+    }
+
+    /// Asks Adobe to release the activation, and records it when Adobe refuses
+    /// or does not answer before the timeout. The first of the two decides, so a
+    /// timeout after a release records nothing; a release that answers after the
+    /// timeout still clears the record.
+    ///
+    /// - Parameters:
+    ///   - schedule: arms the timeout. RMSDK gives no bound on when, or whether,
+    ///     its callback arrives.
+    ///   - onAnswer: Adobe's answer, for the caller's log. Runs on an Adobe thread.
+    ///   - onFinish: runs once, after the answer or the timeout.
+    func release(_ attempt: AdobeDeauthorization.Attempt,
+                 libraryUUID: String,
+                 authorizer: TPPDRMAuthorizing,
+                 timeout: TimeInterval,
+                 schedule: (TimeInterval, @escaping @Sendable () -> Void) -> Void,
+                 onAnswer: @escaping @Sendable (AdobeDeauthorization.Outcome) -> Void,
+                 onFinish: @escaping @MainActor () -> Void = {}) {
+        let latch = FirstReleaseLatch(onFinish)
+        let userID = attempt.userID
+        let deviceID = attempt.deviceID
+        authorizer.deauthorize(withUsername: attempt.username,
+                               password: attempt.password,
+                               userID: userID,
+                               deviceID: deviceID) { success, error in
+            let outcome = AdobeDeauthorization.outcome(success: success, error: error)
+            onAnswer(outcome)
+            if outcome == .freed {
+                self.apply(.released(userID: userID, deviceID: deviceID))
+            } else {
+                self.recordSignOutNotReleased(libraryUUID: libraryUUID, userID: userID, deviceID: deviceID)
+            }
+            latch.fire()
+        }
+        schedule(timeout) {
+            latch.fire {
+                Log.error(#file, "Adobe deauthorization did not answer in time — going on without it")
+                self.recordSignOutNotReleased(libraryUUID: libraryUUID, userID: userID, deviceID: deviceID)
+            }
+        }
     }
 
     /// Releases every pending activation recorded for `libraryUUID`, one at a
@@ -273,6 +315,30 @@ final class AdobePendingReleaseLedger: @unchecked Sendable {
         } else if let data = try? JSONEncoder().encode(records) {
             defaults.set(data, forKey: Self.defaultsKey)
         }
+    }
+}
+
+/// Runs the end of a release once, for whichever comes first: the Adobe
+/// callback or the timeout. The callback arrives on an Adobe thread, hence the
+/// lock; the action itself runs on the main actor.
+private final class FirstReleaseLatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+    private let action: @MainActor () -> Void
+
+    init(_ action: @escaping @MainActor () -> Void) { self.action = action }
+
+    /// Runs the action on the first call only.
+    /// - Parameter onFirst: runs before the action, and only if this call is first.
+    func fire(onFirst: () -> Void = {}) {
+        let first = lock.withLock { () -> Bool in
+            guard !fired else { return false }
+            fired = true
+            return true
+        }
+        guard first else { return }
+        onFirst()
+        Task { @MainActor in self.action() }
     }
 }
 
