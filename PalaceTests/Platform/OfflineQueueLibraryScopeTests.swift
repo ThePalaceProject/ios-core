@@ -1022,19 +1022,20 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
     /// without the queue, the entry must not return the patron's next loan, or
     /// cancel the next hold, of the same title.
     func testQueuedReturn_whenItsLoanEndsAnotherWay_doesNotReturnTheNextLoan() async {
-        enum Ending: CaseIterable { case directReturn, sync }
+        enum Ending: CaseIterable { case directReturn, directReturnWithUnreadableAnswer, sync }
         for ending in Ending.allCases {
             for nextState in [TPPBookState.downloadNeeded, .holding] {
                 let label = "\(ending), next \(nextState.stringValue())"
                 let run = await startOnlineReturn(thenServerAnswers: PalaceError.parsing(.opdsFeedInvalid), drains: false)
                 let book = registry.book(forIdentifier: run.bookID)!
                 switch ending {
-                case .directReturn:
+                case .directReturn, .directReturnWithUnreadableAnswer:
+                    if ending == .directReturn {
+                        run.fetcher.answerNext(with: [RevokeConfirmed(bookID: run.bookID)])
+                    }
                     await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
                         run.service.returnBook(withIdentifier: run.bookID) { done.resume() }
                     }
-                    // The real registry announces the removal; the mock announces states only.
-                    registry.setState(.unregistered, for: run.bookID)
                 case .sync:
                     registry.removeBook(forIdentifier: run.bookID)
                     registry.state = .synced
@@ -1054,15 +1055,13 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         }
     }
 
-    /// Only an ended loan drops its return: a sync that keeps the book, a book
-    /// that leaves another shelf and a reset of the state of a book still on
-    /// loan all leave it queued.
+    /// Only an ended loan drops its return: a sync that keeps the book and a
+    /// book that leaves another library's shelf both leave it queued.
     func testQueuedReturn_whileItsLoanLasts_staysQueued() async {
         let run = await startOnlineReturn(thenServerAnswers: Self.timedOut, drains: false)
 
         registry.state = .synced
-        registry.setState(.unregistered, for: run.bookID)
-        registry.setState(.downloadSuccessful, for: run.bookID)
+        await coordinator._awaitTriggeredDrainsForTesting()
         switchLibrary(to: Self.libraryB)
         registry.removeBook(forIdentifier: run.bookID)
         finishRegistryLoad()
@@ -1168,6 +1167,20 @@ final class OfflineQueueLibraryScopeTests: XCTestCase {
         let afterSignIn = await queue.actions(withState: .pending)
         XCTAssertEqual(afterSignIn.map(\.bookID), [book.identifier])
         XCTAssertEqual(alerts.titles, [AlertSpy.returnQueued])
+    }
+
+    /// The device's date can be set back after a sign-out. A return made then is
+    /// still newer than the sign-out, so it is saved.
+    func testSave_afterSignOutAndADateSetBack_keepsTheReturn() async {
+        await queue.removeActions(forLibrary: Self.libraryA)
+
+        let saved = await queue.save(OfflineAction(
+            type: .return, bookID: "b", bookTitle: "B", libraryID: Self.libraryA,
+            createdAt: Date(timeIntervalSinceNow: -3600)))
+
+        XCTAssertTrue(saved)
+        let pending = await queue.actions(withState: .pending)
+        XCTAssertEqual(pending.map(\.bookID), ["b"])
     }
 
     /// Signing out of one library does not stop a return made in another.
@@ -1593,6 +1606,25 @@ private final class CountingDefaults: UserDefaults, @unchecked Sendable {
     }
 }
 
+/// Makes `SequencedFeedFetcher` answer as a server that returned the book.
+private struct RevokeConfirmed: Error {
+    let bookID: String
+
+    var feed: TPPOPDSFeed {
+        let xml = """
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <title>Returned</title><id>returned</id><updated>2026-10-01T00:00:00Z</updated>
+          <entry>
+            <title>Test</title><id>\(bookID)</id><updated>2026-10-01T00:00:00Z</updated>
+            <link href="http://example.com/borrow" type="application/atom+xml;type=entry;profile=opds-catalog" \
+        rel="http://opds-spec.org/acquisition/borrow"/>
+          </entry>
+        </feed>
+        """
+        return TPPOPDSFeed(xml: TPPXML.xml(withData: Data(xml.utf8))!)!
+    }
+}
+
 /// Throws the given errors in order, one per fetch, repeating the last.
 private final class SequencedFeedFetcher: OPDSFeedFetching, @unchecked Sendable {
     private let lock = NSLock()
@@ -1611,6 +1643,7 @@ private final class SequencedFeedFetcher: OPDSFeedFetching, @unchecked Sendable 
             return errors.count > 1 ? errors.removeFirst() : errors[0]
         }
         await beforeAnswering?()
+        if let confirmed = error as? RevokeConfirmed { return confirmed.feed }
         throw error
     }
 }
