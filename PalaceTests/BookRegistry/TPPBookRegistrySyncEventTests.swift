@@ -105,6 +105,57 @@ final class TPPBookRegistrySyncEventTests: XCTestCase {
         XCTAssertEqual(events.value, [.began, .ended, .failed(detail: "Your card has expired.")])
     }
 
+    /// Sign-out empties the shelf and deletes the download; signing in to the
+    /// same library adds the loan again. A My Books row kept across both must
+    /// offer Download, not the Read it showed before.
+    func testSync_AfterSignOutAndSignIn_MyBooksRowOffersDownload() async throws {
+        let feed = try XCTUnwrap(TPPOPDSFeed(xml: XCTUnwrap(TPPXML.xml(withData: Data("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <title type="text">Loans</title>
+              <id>urn:test:sign-in-again</id>
+              <updated>2026-07-01T00:00:00Z</updated>
+              <entry>
+                <title type="text">Kept Loan</title>
+                <id>kept-loan</id>
+                <updated>2026-07-01T00:00:00Z</updated>
+                <link href="http://example.com/kept-loan.epub" type="application/epub+zip" rel="http://opds-spec.org/acquisition/open-access" />
+              </entry>
+            </feed>
+            """.utf8)))))
+        let registry = makeRegistry(
+            scope: SyncEventAccountScope(accountID: "sign-in-again-lib", loansURL: Self.loansURL),
+            feedFetcher: StubLoansFeedFetcher(feed: feed)
+        )
+        await load(registry)
+        let book = makeBook("kept-loan")
+        registry.addBook(book, state: .downloadSuccessful)
+        await settleAnnouncements(of: registry)
+        let container = makeTestAppContainer()
+        let cache = BookCellModelCache(
+            imageCache: MockImageCache(),
+            bookRegistry: registry,
+            downloadCenter: container.downloadCenter,
+            accountsManager: container.accountsManager,
+            samplePreviewManager: container.samplePreviewManager,
+            readerService: container.readerService,
+            bookOpenDependencies: .testDouble()
+        )
+        let visibleRow = cache.model(for: book)
+        XCTAssertEqual(visibleRow.stableButtonState, .downloadSuccessful, "precondition: the row shows Read")
+
+        registry.reset("sign-in-again-lib")
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            registry.sync { _, _ in continuation.resume() }
+        }
+
+        XCTAssertEqual(registry.state(for: "kept-loan"), .downloadNeeded, "precondition: the sync added the loan again")
+        await awaitPublishedAsync(visibleRow.$stableButtonState) { $0 == .downloadNeeded }
+        XCTAssertTrue(visibleRow.buttonTypes.contains(.download))
+        XCTAssertFalse(visibleRow.buttonTypes.contains(.read))
+        XCTAssertEqual(cache.model(for: book).stableButtonState, .downloadNeeded)
+    }
+
     // MARK: - reportSyncFailure
 
     func testReportSyncFailure_WithDetail_PublishesDetail() async {
@@ -315,4 +366,14 @@ private final class FailingLoansFeedFetcher: OPDSFeedFetching, @unchecked Sendab
     func fetchFeed(from url: URL, resetCache: Bool) async throws -> TPPOPDSFeed {
         try await fetchFeed(from: url)
     }
+}
+
+/// Returns the same loans feed on every fetch. `@unchecked Sendable`: the feed
+/// is set once and only read.
+private final class StubLoansFeedFetcher: OPDSFeedFetching, @unchecked Sendable {
+    private let feed: TPPOPDSFeed
+    init(feed: TPPOPDSFeed) { self.feed = feed }
+
+    func fetchFeed(from url: URL) async throws -> TPPOPDSFeed { feed }
+    func fetchFeed(from url: URL, resetCache: Bool) async throws -> TPPOPDSFeed { feed }
 }
