@@ -287,7 +287,8 @@ struct TPPBookMocker {
     static func snapshotReadyBook(
         identifier: String = "snapshot-ready-001",
         title: String = "The Catcher in the Rye",
-        author: String = "J.D. Salinger"
+        author: String = "J.D. Salinger",
+        until: Date? = nil
     ) -> TPPBook {
         let acquisition = TPPOPDSAcquisition(
             relation: .generic,
@@ -296,7 +297,7 @@ struct TPPBookMocker {
             indirectAcquisitions: [],
             availability: TPPOPDSAcquisitionAvailabilityReady(
                 since: snapshotDate,
-                until: snapshotDate.addingTimeInterval(86400 * 3) // 3 days to borrow
+                until: until ?? snapshotDate.addingTimeInterval(86400 * 3) // 3 days to borrow
             )
         )
 

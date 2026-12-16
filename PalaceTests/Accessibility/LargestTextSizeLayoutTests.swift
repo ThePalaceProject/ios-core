@@ -244,6 +244,16 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertEqual(Sheet.detents(isManagingHold: true, isIpad: false, dynamicTypeSize: .large), [.medium, .large])
     }
 
+    /// Content that its usual sheet would cut off sets the sheet's height below accessibility
+    /// sizes; a hold's sheet can still be pulled up to full height.
+    func testBorrowSheetDetents_WhenContentIsTallerThanTheSheet_FitTheContent() {
+        typealias Sheet = HalfSheetView<BookCellModel>
+        XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: false, dynamicTypeSize: .large, tallContentHeight: 442), [.height(442)])
+        XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: true, dynamicTypeSize: .xxxLarge, tallContentHeight: 600), [.height(600)])
+        XCTAssertEqual(Sheet.detents(isManagingHold: true, isIpad: false, dynamicTypeSize: .large, tallContentHeight: 442), [.height(442), .large])
+        XCTAssertEqual(Sheet.detents(isManagingHold: false, isIpad: false, dynamicTypeSize: .accessibility1, tallContentHeight: 900), [.large])
+    }
+
     // MARK: - Book detail headings and collapsed header
 
     /// At the largest size a heading word wider than its column, English or a longer
@@ -362,6 +372,26 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         XCTAssertEqual(collapsedHeaderHeight(of: collapsedHeader(withButtons: false), at: .large), 80, accuracy: 0.5)
     }
 
+    /// The buttons keep clear space above the collapsed header's bottom edge on small and large
+    /// phones, with one or two buttons, short and long titles, at the default and largest sizes.
+    func testCollapsedHeader_LeavesSpaceBelowItsButtons() throws {
+        for width: CGFloat in [375, 440] {
+            for size in [DynamicTypeSize.large, .accessibility5] {
+                for types in [[BookButtonType.return], [.listen, .return]] {
+                    for title in ["Emma", "Advanced Accessibility Tests: Extended Descriptions"] {
+                        let header = CollapsedBookHeaderLayout(title: title, authors: "An Author", foreground: .clear) {
+                            BookButtonsView(provider: StubButtonProvider(types: types), backgroundColor: .white, size: .small)
+                        }
+                        let space = try spaceBelowInk(of: header, width: width, at: size)
+
+                        XCTAssertGreaterThanOrEqual(space, 9, "\(types.count) button(s), \(title), \(width) wide, \(size)")
+                        XCTAssertLessThanOrEqual(space, 12, "a gap shows below \(types.count) button(s), \(title), \(width) wide, \(size)")
+                    }
+                }
+            }
+        }
+    }
+
     /// The header background grows to the collapsed header's height only while that header shows.
     func testHeaderBackgroundHeight_CoversTheCollapsedHeaderOnlyWhileItShows() {
         XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 80, collapsedHeaderHeight: 190, showsCollapsedHeader: true), 190)
@@ -427,16 +457,7 @@ final class LargestTextSizeLayoutTests: XCTestCase {
             context.fill(window.bounds)
             host.view.layer.render(in: context.cgContext)
         }
-        let image = try XCTUnwrap(rendered.cgImage)
-        let width = image.width, height = image.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let context = try XCTUnwrap(CGContext(
-            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        func isInk(_ x: Int, _ y: Int) -> Bool { pixels[(y * width + x) * 4] < 128 }
+        let (width, height, isInk) = try inkMap(of: rendered)
         func inkRows(inColumns columns: ClosedRange<Int>) -> (Int, Int)? {
             var top = Int.max, bottom = Int.min
             for x in columns { for y in 0..<height where isInk(x, y) { top = min(top, y); bottom = max(bottom, y) } }
@@ -450,6 +471,39 @@ final class LargestTextSizeLayoutTests: XCTestCase {
         return (CGFloat(all.1 - all.0 + 1), CGFloat(lastColumn - firstColumn + 1), CGFloat(last.1 - last.0 + 1))
     }
 
+    /// The size of a black-on-white drawing at one pixel per point, and whether a pixel is dark.
+    private func inkMap(of drawing: UIImage) throws -> (width: Int, height: Int, isInk: (_ x: Int, _ y: Int) -> Bool) {
+        let image = try XCTUnwrap(drawing.cgImage)
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let drawn = pixels
+        return (width, height, { x, y in drawn[(y * width + x) * 4] < 128 })
+    }
+
+    /// The space between the lowest dark pixel `view` draws and its own bottom edge, for a
+    /// view that takes the height of its content.
+    private func spaceBelowInk(of view: some View, width: CGFloat, at size: DynamicTypeSize) throws -> CGFloat {
+        let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+        host.safeAreaRegions = []
+        let viewHeight = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: viewHeight.rounded(.up)))
+        defer { window.isHidden = true }
+        host.view.backgroundColor = .white
+        window.rootViewController = host
+        window.isHidden = false
+        host.view.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let drawing = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { host.view.layer.render(in: $0.cgContext) }
+        let (columns, rows, isInk) = try inkMap(of: drawing)
+        let lowest = try XCTUnwrap((0..<rows).last { y in (0..<columns).contains { isInk($0, y) } }, "the view drew no ink")
+        return CGFloat(rows - 1 - lowest)
+    }
 
     private func fittingSize(of view: some View, at size: DynamicTypeSize) -> CGSize {
         let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
