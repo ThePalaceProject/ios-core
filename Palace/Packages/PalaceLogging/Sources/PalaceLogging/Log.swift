@@ -26,14 +26,19 @@ public final class Log {
         set { _persistentSink.withLock { $0 = newValue } }
     }
 
-    /// Formats a timestamp for the non-debug forwarding path. Returns a fresh
-    /// formatter per call rather than holding a shared mutable `DateFormatter`
-    /// (a non-`Sendable` reference type) as global state. The path is rare
-    /// (non-debug, error/fault only), so the allocation cost is negligible.
-    static func formattedTimestamp(_ date: Date) -> String {
+    /// One formatter for every forwarded line. A new `DateFormatter` rebuilds its
+    /// ICU calendar on first use, and a burst of failing covers forwards about 25
+    /// lines a second from several threads. `DateFormatter` is not `Sendable`, so
+    /// calls go through the lock.
+    private static let timestampFormatter: OSAllocatedUnfairLock<DateFormatter> = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: date)
+        return OSAllocatedUnfairLock(uncheckedState: formatter)
+    }()
+
+    /// Formats a timestamp for the non-debug forwarding path.
+    static func formattedTimestamp(_ date: Date) -> String {
+        timestampFormatter.withLockUnchecked { $0.string(from: date) }
     }
 
     private static func levelToString(_ level: OSLogType) -> String {

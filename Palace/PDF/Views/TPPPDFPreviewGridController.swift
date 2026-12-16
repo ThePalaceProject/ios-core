@@ -132,7 +132,7 @@ class TPPPDFPreviewGridController: UICollectionViewController {
             cell.imageView.image = image
         } else {
             if let pageSize = document?.size(page: page) {
-                cell.imageView.image = UIImage(color: .white, size: pageSize)
+                cell.imageView.image = UIImage.placeholder(color: .white, aspectOf: pageSize)
             } else {
                 cell.imageView.image = nil
             }

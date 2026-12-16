@@ -70,12 +70,14 @@ struct CollapsedBookHeaderLayout<Buttons: View>: View {
 
     /// Height of the title and author column at the default size.
     private let textColumnMinimumHeight: CGFloat = 50
-    /// `BookButtonsView` pads itself above and below. The bottom padding is empty
-    /// space, so it may run past the header without leaving a visible gap.
+    /// `BookButtonsView` pads itself by 16 points above and below. The header
+    /// replaces the bottom padding with its own and takes part of the top one, so
+    /// the buttons end level with the text and the header stays 80 points tall.
+    private let buttonsTopOverlap: CGFloat = 10
     private let buttonsBottomPadding: CGFloat = 16
 
     var body: some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .bottom) {
             VStack(alignment: .leading) {
                 Text(title)
                     .lineLimit(titleLineLimit)
@@ -91,13 +93,14 @@ struct CollapsedBookHeaderLayout<Buttons: View>: View {
                 }
             }
             .frame(minHeight: textColumnMinimumHeight, alignment: .bottomLeading)
-            .padding(.bottom, 10)
             Spacer()
             buttons
+                .padding(.top, -buttonsTopOverlap)
                 .padding(.bottom, -buttonsBottomPadding)
         }
         .padding(.horizontal, 20)
         .padding(.top, 20)
+        .padding(.bottom, 10)
         .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -249,11 +249,10 @@ public class TPPBook: NSObject, ObservableObject {
         coverStore.register(self, for: identifier)
         // Another live object for this book may already hold the images.
         let stored = coverStore.state(for: identifier)
+        // Only the thumbnail: a feed builds hundreds of books, and loading every
+        // full-size cover ran devices out of memory. Views load the cover they show.
         if stored.thumbnailImage == nil {
             fetchThumbnailImage()
-        }
-        if stored.coverImage == nil {
-            fetchCoverImage()
         }
     }
 

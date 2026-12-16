@@ -56,6 +56,26 @@ final class AudiobookFileLoggerTests: XCTestCase {
         )
     }
 
+    // MARK: - Failed writes
+
+    /// On a full disk the append fails: the event is dropped instead of raising
+    /// an exception that ends the app, and later events are still written.
+    func testLogEvent_whenAppendFails_dropsEventAndKeepsLogging() async {
+        sut.logEvent(forBookId: testBookId, event: "first")
+        let dropped = "DROPPED_\(UUID().uuidString)"
+        let after = "AFTER_\(UUID().uuidString)"
+
+        await withFileGrowthBlocked {
+            sut.logEvent(forBookId: testBookId, event: dropped)
+        }
+        sut.logEvent(forBookId: testBookId, event: after)
+
+        let log = sut.retrieveLog(forBookId: testBookId) ?? ""
+        XCTAssertFalse(log.contains(dropped), "An event whose write failed must not appear")
+        XCTAssertTrue(log.contains("first"))
+        XCTAssertTrue(log.contains(after), "The logger must keep writing after a failed write")
+    }
+
     // MARK: - Logs Directory
 
     func testGetLogsDirectoryUrl_returnsURL() {

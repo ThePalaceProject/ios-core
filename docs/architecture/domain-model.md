@@ -109,6 +109,13 @@ stateDiagram-v2
     SAMLStarted --> downloadFailed
 ```
 
+Book rows and detail views follow `TPPBookRegistry.bookStatePublisher`, not the
+shelf as a whole, so a writer that changes a visible book's state must send it
+there. A load sends every book; a loans sync sends each state it changes or adds
+(`TPPBookRegistrySyncContractTests.testSync_publishesTheStateOfEachBookItAdds`).
+Sign-out (`TPPBookRegistry.reset`), a sync that removes a book, and
+`TPPBookRegistry.validateDownloadedContent` send no per-book state.
+
 ### Library load state
 
 `Account.LoadState`, kept per library UUID by `AccountStateStore` so it
@@ -227,7 +234,45 @@ sequenceDiagram
 `ReturnReducer.startRoute` picks a network revoke or a local clean-up,
 `ReturnReducer.classifyError` routes a failed revoke, and
 `ReturnReducer.cleanupEffects` plans the clean-up. `BookReturnService` runs it.
-Pinned by `ReturnReducerContractTests` and `BookReturnServiceContractTests`.
+
+A failed revoke takes the first route that applies:
+
+| Failure | Route | Loan on the device |
+| --- | --- | --- |
+| The answer is not a feed, or the server says the loan is gone | `treatAsSuccessCleanup` | Removed |
+| The server asks for a new sign-in | `reauthAndRetry` | Kept until the retry |
+| The app cancelled the request, as a library switch does | `endQuietly` | Kept, no alert |
+| No connection to the server (`NSError.isConnectivityError`) | `enqueueOffline` | Kept; the return is queued and the patron is told |
+| Anything else | `genericFailureAlert` | Kept, with a failure alert |
+
+`OPDSFeedService` throws the `NSURLErrorDomain` error when a request got no
+usable response, and `PalaceError.parsing(.opdsFeedInvalid)` when the server's
+answer is neither a feed nor a problem document. Only the second one can mean a
+finished return.
+
+A patron's return that ends in an alert completes when the alert is gone, by a
+tap or not (`ReturnAlertCompletion`), because the completion closes the sheet
+under the alert. A queued return is saved before its alert is shown. Closing the
+alert sends it; a network change, a loaded shelf or another queued return can
+send it earlier, under the open alert. A return run by the offline queue
+completes at once.
+
+A queued return belongs to one loan and one patron session. It leaves the queue
+unsent when a sync removes the book, for example after the loan expired, and when
+the book becomes `.unregistered` (`OfflineQueueCoordinator`): after another
+return, or when a download finds the loan over and borrows the book again. A
+cancelled hold is queued as `.cancelHold`. It leaves the queue also when the book
+is no longer `.holding`, because the patron has borrowed it and the same request
+would return the loan; a hold that becomes ready is still `.holding`. It leaves
+earlier when the patron taps Borrow: `BorrowOperation` drops it before the loan
+request, also when that borrow then fails, and the hold stays. Every entry
+also goes when the patron signs out, and a return that fails after the sign-out
+is not saved (`OfflineQueueService`). Book detail then shows the registry's state
+(`BorrowAction.returnFinished`), so a failed or queued return shows the loan
+again.
+Pinned by `ReturnReducerContractTests`, `BookReturnServiceContractTests`,
+`BookReturnTransportErrorTests`, `BookReturnAlertCompletionTests` and
+`OfflineQueueLibraryScopeTests`.
 
 ### Holds
 
@@ -259,12 +304,16 @@ sequenceDiagram
 
 Sign-out asks Adobe to release the device's activation, then deletes the
 activation identifiers from the keychain whatever Adobe answers. When the
-release does not complete (no licensor, an Adobe error, offline, or no answer
-before the timeout), `AdobePendingReleaseLedger` keeps a record of the
+release does not complete (no licensor, no DRM connector, an Adobe error,
+offline, or no answer before the timeout), `AdobePendingReleaseLedger` keeps a record of the
 activation (library, Adobe user ID, device ID, failed retries) in
 `UserDefaults`. RMSDK keeps the activation on the device after a failed
 release, so the release can be retried: at the next sign-in to that library,
 and before the next device activation, with the newly fetched client token.
+Sign-out first asks the library for a fresh client token. Without the library's
+details (an offline launch leaves them unloaded) there is no address to ask, and
+sign-out goes on with the licensor stored on the account
+(`SignOutPendingAdobeReleaseTests.testSignOut_LibraryDetailsNotLoadedOffline_RecordsTheActivation`).
 `AdobePendingReleases.reduce` applies `AdobePendingReleaseEvent`
 (`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
 record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.
@@ -370,9 +419,13 @@ focuses the book title. A waiting sheet that never shows Read or Listen
 no focus. Every phase and event pair is pinned by
 `BorrowSheetFocusSequencerTests`; the spoken result by
 `BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`.
-The sheet's content scrolls at every text size (`ScrollsWhenTallerThanSheet`):
-on a 375 by 667 point phone the medium sheet is shorter than the content even
-at the default size, so the focused title or button may sit below the fold.
+The medium sheet is shorter than the content on a 375 by 667 point phone even
+at the default size, so `HalfSheetView.detents` then takes the content's height,
+and the focused title or button is on screen when the sheet opens. Once the
+content has been too tall, the sheet follows the content's height for as long as
+it is open. At accessibility text sizes it always opens at full height. The
+content still scrolls (`ScrollsWhenTallerThanSheet`) when it is taller than the
+screen.
 Pinned by `LoanSheetSmallPhoneLayoutTests`.
 
 ### Reader footnote focus and way back
@@ -431,14 +484,15 @@ pinned by `TPPReaderFootnoteAccessibilityTests`, the page side by
 <!-- anchors
 type: BookRegistrySync Account AccountsManager AccountDetails AccountStateStore TPPUserAccount TPPBook TPPBookRegistry TPPBookRegistryRecord
 type: BorrowOperation BorrowReducerCore BorrowReducer DownloadStartCoordinator DownloadStartDispatcher DownloadStartReducer MyBooksDownloadCenter
-type: RightsManagementDispatcher LCPFulfillmentHandler BookReturnService ReturnReducer HoldsReducer HoldsState AuthReducer AuthState TPPSignInBusinessLogic
+type: RightsManagementDispatcher LCPFulfillmentHandler BookReturnService ReturnAlertCompletion ReturnReducer HoldsReducer HoldsState AuthReducer AuthState TPPSignInBusinessLogic
 type: AdobePendingReleaseLedger AdobePendingReleases AdobePendingRelease PendingLibraryLogoutLedger PendingLibraryLogout
 type: BorrowAction AuthAction AudiobookSessionManager AudiobookPlaybackOutcome AudiobookPlaybackRecoveryReducer MediaServicesResetRecoveryReducer PlaybackReadinessGate CatalogState ConversationReducer
 member: AccountsManager.currentAccount AccountsManager.userAccount Account.awaitReady AccountDetails.supportsReservations TPPBookRegistry.setState
 member: BorrowOperation.borrowAsync BorrowReducerCore.responseState BorrowReducerCore.postResponseEffects BorrowReducerCore.failureEffects
 member: MyBooksDownloadCenter.borrowAsync MyBooksDownloadCenter.startDownloadAsync MyBooksDownloadCenter.markDownloadSuccessful DownloadStartCoordinator.startDownloadAsync
 member: DownloadStartReducer.reduceRegular DownloadStartReducer.routeWithCredentials RightsManagementDispatcher.dispatch LCPFulfillmentHandler.fulfillLCPLicense
-member: ReturnReducer.startRoute ReturnReducer.classifyError ReturnReducer.cleanupEffects HoldsState.reservedBooks HoldsState.heldBooks
+member: BorrowAction.returnFinished ReturnReducer.startRoute ReturnReducer.classifyError ReturnReducer.cleanupEffects HoldsState.reservedBooks HoldsState.heldBooks
+member: BookRegistrySync.sync TPPBookRegistry.bookStatePublisher TPPBookRegistry.reset
 member: BookRegistrySync.armDecision TPPBookRegistry.addBook TPPBookRegistry.updateAndRemoveBook TPPBookRegistry.validateDownloadedContent
 member: BorrowReducerCore.alreadyHasActiveLoan MyBooksDownloadCenter.fulfillLCPLicense MyBooksDownloadCenter.startDownload AudiobookPlaybackRecoveryReducer.decide TPPBookRegistryRecord.state TPPBookRegistryRecord.book
 cases: TPPBookState = unregistered downloadNeeded downloading downloadFailed downloadSuccessful returning holding used unsupported SAMLStarted
@@ -453,7 +507,9 @@ cases: TPPBookRegistry.RegistryState = unloaded loading loaded syncing synced
 cases: AudiobookSessionState = idle loading playing paused error
 cases: CatalogState = loading loaded applyingFacet switchingEntryPoint error offline
 cases: ReturnReducer.StartRoute = cleanupWithoutNetwork revokeOverNetwork
+cases: ReturnReducer.ErrorRoute = treatAsSuccessCleanup reauthAndRetry endQuietly enqueueOffline genericFailureAlert
 cases: AdobePendingReleaseEvent = signOutNotReleased released retryFailed activationIsCurrent
+test: TPPBookRegistrySyncContractTests.testSync_publishesTheStateOfEachBookItAdds
 test: TPPBookRegistryMutationContractTests.testSetState_illegalTransition_invokesHandler_andStillApplies BookRegistryReconciliationTableTests
 test: AccountStateMachineTests AccountsManagerStateMachineWiringTests.testLibraryReselect_priorAccount_terminatesWithLibraryDeselected
 test: AdobeReleaseTargetTests AdobePendingReleaseTests AdobePendingReleaseContractTests AdobeActivationPendingReleaseTests.testActivation_PendingRelease_ReleasesBeforeActivatingAndClearsIt AdobeDeauthorizeSelectionTests AdobeAuthorizeSelectionTests
@@ -462,7 +518,7 @@ member: PendingLibraryLogoutLedger.needsRetry PendingLibraryLogoutLedger.startSe
 test: PendingLibraryLogoutLedgerTests PendingLibraryLogoutSignOutTests
 test: BorrowReducerCoreContractTests.test_responseState_borrowReturnedHold_raceError BorrowReducerCoreContractTests.test_responseState_deliberatePlaceHold_noError
 test: BorrowReducerCoreContractTests BorrowOperationContractTests BorrowReducerTests DownloadStartReducerContractTests DownloadStartDispatcherContractTests
-test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests HoldsReducerTests AuthReducerTests
+test: RightsManagementDispatchContractTests LCPFulfillmentHandlerTests ReturnReducerContractTests BookReturnServiceContractTests BookReturnTransportErrorTests BookReturnAlertCompletionTests HoldsReducerTests AuthReducerTests
 test: TPPAccountAuthStateEnumTests TPPUserAccountAuthStateTests DownloadAccountContextAdapterTests.testDownloadAuthStateMapping_coversEveryState
 test: TPPBookRegistryStateConcurrencyTests AudiobookSessionStateTests
 test: AudiobookPlaybackRecoveryDecisionTableTests MediaServicesResetRecoveryTableTests CatalogStateTests CatalogViewModelStateMachineTests

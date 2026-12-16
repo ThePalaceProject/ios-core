@@ -133,11 +133,12 @@ final class BorrowReducerContractTests: XCTestCase {
         }
         // `.returnFinished` from a return still showing, and after a re-borrow
         // already replaced it.
-        let returnFinishedStarts: [(String, TPPBookState, TPPBookState?)] = [
-            ("returnFinished.stillReturning", .returning, .returning),
-            ("returnFinished.afterNewLoan", .downloadNeeded, nil),
+        let returnFinishedStarts: [(String, TPPBookState, TPPBookState?, TPPBookState)] = [
+            ("returnFinished.stillReturning", .returning, .returning, .unregistered),
+            ("returnFinished.loanKept", .returning, .returning, .downloadSuccessful),
+            ("returnFinished.afterNewLoan", .downloadNeeded, nil, .downloadNeeded),
         ]
-        for (name, bookState, override) in returnFinishedStarts {
+        for (name, bookState, override, registryState) in returnFinishedStarts {
             var state = BorrowState(
                 bookState: bookState,
                 localBookStateOverride: override,
@@ -146,7 +147,7 @@ final class BorrowReducerContractTests: XCTestCase {
                 isManagingHold: false,
                 showHalfSheet: true
             )
-            _ = BorrowReducer.reduce(&state, .returnFinished)
+            _ = BorrowReducer.reduce(&state, .returnFinished(registryState: registryState))
             log.record(
                 name,
                 args: [

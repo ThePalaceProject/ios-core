@@ -33,6 +33,10 @@ struct BookDetailView: View {
     @State private var titleOpacity: CGFloat = 1.0
     @State private var dragOffset: CGFloat = 0
     @State private var imageBottomPosition: CGFloat = 400
+    /// The cover's top edge in screen coordinates. The cover sits below the
+    /// navigation bar while the scrolling content starts at the top of the
+    /// screen, so the title's padding is checked against it.
+    @State private var coverTopInScreen: CGFloat = 0
     @State private var lastBookIdentifier: String?
     @AccessibilityFocusState private var isTitleFocused: Bool
     @State private var initialLayoutComplete: Bool = false
@@ -198,6 +202,7 @@ struct BookDetailView: View {
                     .accessibleAnimation(scaleAnimation, value: showCompactHeader)
 
                 imageView
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { coverTopInScreen = $0 }
                     .padding(.top, 50)
             }
 
@@ -329,12 +334,16 @@ struct BookDetailView: View {
 
             Spacer(minLength: 50)
         }
-        .padding(.top, imageBottomPosition + 10)
+        .padding(.top, Self.titleTopPadding(
+            imageBottomPosition: imageBottomPosition,
+            coverTopInScreen: coverTopInScreen,
+            imageScale: imageScale
+        ))
         .accessibleAnimation(scaleAnimation, value: imageBottomPosition)
     }
 
     private var imageView: some View {
-        BookImageView(book: viewModel.book, height: 280 * imageScale)
+        BookImageView(book: viewModel.book, height: Self.expandedCoverHeight * imageScale)
             .accessibilityIdentifier(AccessibilityID.BookDetail.coverImage)
             .opacity(imageOpacity)
             .adaptiveShadow()
@@ -735,7 +744,7 @@ struct BookDetailView: View {
     }
 
     private func updateImageBottomPosition() {
-        let imageHeight = max(280 * imageScale, 80)
+        let imageHeight = max(Self.expandedCoverHeight * imageScale, 80)
         imageBottomPosition = imageTopPadding + imageHeight + 70
     }
 

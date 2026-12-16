@@ -65,9 +65,10 @@ enum BorrowAction {
     case returnStartConfirmed
 
     /// The return call reported back, on success or failure. Ends a return the
-    /// registry has not settled yet; a registry state that already ended it
+    /// registry has not settled yet on `registryState`, because a failed or
+    /// queued return keeps the loan; a registry state that already ended it
     /// (including a re-borrow after it) stands.
-    case returnFinished
+    case returnFinished(registryState: TPPBookState)
 
     /// User chose Cancel. The cancel side effect is fired by the VM (it holds
     /// the download center reference); `registryState` is the registry's
@@ -212,17 +213,18 @@ enum BorrowReducer {
             state.processingButtons.insert(.returning)
             return .none
 
-        case .returnFinished:
+        case .returnFinished(let registryState):
             state.processingButtons.remove(.returning)
             // The post-return sync can hold the completion for up to 30 s while
             // account details load, so the registry's `.unregistered` and even
             // a re-borrow may already be here. Only a return still showing
-            // ends on `.unregistered`.
+            // takes the registry's state.
             guard state.localBookStateOverride == .returning || state.bookState == .returning else {
                 return .none
             }
             state.localBookStateOverride = nil
-            state.bookState = .unregistered
+            // A finished return must not keep showing as one.
+            state.bookState = registryState == .returning ? .unregistered : registryState
             return .none
 
         case .cancelTapped(let registryState, let registryProcessing):

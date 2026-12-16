@@ -94,7 +94,9 @@ final class AdobePendingReleaseContractTests: XCTestCase {
                                         .joined(separator: ",")])
     }
 
-    private func signOut() async {
+    /// - Parameter detailsLoaded: false signs out as after an offline launch,
+    ///   with the library's details not loaded.
+    private func signOut(detailsLoaded: Bool = true) async {
         businessLogic.selectedAuthentication = libraryAccountMock.barcodeAuthentication
         businessLogic.updateUserAccount(forDRMAuthorization: true, withBarcode: "1234567890", pin: "0000",
                                         authToken: nil, expirationDate: nil, patron: nil, cookies: nil)
@@ -102,6 +104,13 @@ final class AdobePendingReleaseContractTests: XCTestCase {
         account.setUserID("adobe-user")
         account.setDeviceID("adobe-device")
         account.setLicensor(["vendor": "NYPL", "clientToken": "Token|user|password"])
+
+        let library = libraryAccountMock.tppAccount
+        let loaded = library.loadState
+        if !detailsLoaded {
+            library._setState(.detailsFailed(.authDocumentFetchFailed(underlyingDescription: "offline")))
+        }
+        defer { library._setState(loaded) }
 
         await businessLogic.performLogOut()
         // The end of sign-out is a main-actor task; yielding lets it run
@@ -157,6 +166,25 @@ final class AdobePendingReleaseContractTests: XCTestCase {
         drm.deauthorizeResult = (false, NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet))
         await signOut()
         recordLedger("sign-out")
+
+        drm.deauthorizeResult = (true, nil)
+        businessLogic.saveDRMCredentials(profileData, loggingContext: [:])
+        await businessLogic.adobePendingReleaseRetry?.value
+        recordLedger("sign-in")
+
+        try await activate()
+        recordLedger("activation")
+
+        ContractSnapshot.assert(log, named: "offlineSignOut_signIn_activation")
+    }
+
+    /// A sign-out with the library's details not loaded makes the same calls as
+    /// any other offline sign-out, so it is held to the same snapshot.
+    func testOfflineSignOut_DetailsNotLoaded_MatchesAnOfflineSignOut() async throws {
+        drm.deauthorizeResult = (false, NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet))
+        await signOut(detailsLoaded: false)
+        recordLedger("sign-out")
+        XCTAssertEqual(networkExecutor.executedRequestURLs, [], "the details were loaded")
 
         drm.deauthorizeResult = (true, nil)
         businessLogic.saveDRMCredentials(profileData, loggingContext: [:])

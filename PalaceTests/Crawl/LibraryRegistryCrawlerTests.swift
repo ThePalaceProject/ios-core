@@ -561,6 +561,78 @@ final class LibraryRegistryCrawlerTests: XCTestCase {
                        "Version upgrade must bypass the order=modified facet URL")
     }
 
+    /// A new build of the same version must also force one full crawl, so a registry
+    /// cache that an earlier build left short is rebuilt when the next build installs.
+    func testCrawl_WhenOnlyTheBuildChanged_HitsCrawlableURL_NotFacetURL() async throws {
+        let baseURL = URL(string: "https://registry.example.com/libraries")!
+        let crawlableURL = URL(string: "https://registry.example.com/libraries/crawlable")!
+        let facetURL = URL(string: "https://registry.example.com/libraries/crawlable?order=modified")!
+        let previousBuild = LibraryRegistryCrawler.appVersion(
+            from: ["CFBundleShortVersionString": "3.5.0", "CFBundleVersion": "525"])
+        let installedBuild = LibraryRegistryCrawler.appVersion(
+            from: ["CFBundleShortVersionString": "3.5.0", "CFBundleVersion": "526"])
+
+        try writeCrawlState(CrawlState(
+            lastSuccessfulCrawlDate: Date(),
+            orderModifiedFacetURL: facetURL,
+            lastFullCrawlDate: Date(),
+            lastCrawlAppVersion: previousBuild
+        ))
+        let sortFacet = makeSortFacet(modifiedHref: facetURL.absoluteString, modifiedActive: true)
+        let page = makeFeedJSON(
+            publications: [makePublicationJSON(id: "lib-1", updated: "2026-04-15T10:00:00Z")],
+            facets: [sortFacet]
+        )
+        fetcher.responses[crawlableURL] = .success(page)
+        fetcher.responses[facetURL] = .success(page)
+
+        let crawler = makeCrawler(currentAppVersion: installedBuild)
+        _ = await crawler.crawl(
+            baseURL: baseURL,
+            existingPublications: [],
+            feedMetadata: makeCatalogMetadata()
+        )
+
+        XCTAssertEqual(fetcher.fetchedURLs, [crawlableURL],
+                       "a new build must bypass the order=modified facet URL and crawl in full")
+    }
+
+    /// The app's own version identity must include the build. A crawl record written
+    /// with the short version alone (what earlier builds stored) then forces one full
+    /// crawl, which rebuilds a registry cache an earlier build left short.
+    func testCrawl_WithTheAppsVersion_AfterAShortVersionRecord_HitsCrawlableURL() async throws {
+        let baseURL = URL(string: "https://registry.example.com/libraries")!
+        let crawlableURL = URL(string: "https://registry.example.com/libraries/crawlable")!
+        let facetURL = URL(string: "https://registry.example.com/libraries/crawlable?order=modified")!
+        let shortVersion = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+                                         "premise: the host app has a short version")
+
+        try writeCrawlState(CrawlState(
+            lastSuccessfulCrawlDate: Date(),
+            orderModifiedFacetURL: facetURL,
+            lastFullCrawlDate: Date(),
+            lastCrawlAppVersion: shortVersion
+        ))
+        let sortFacet = makeSortFacet(modifiedHref: facetURL.absoluteString, modifiedActive: true)
+        let page = makeFeedJSON(
+            publications: [makePublicationJSON(id: "lib-1", updated: "2026-04-15T10:00:00Z")],
+            facets: [sortFacet]
+        )
+        fetcher.responses[crawlableURL] = .success(page)
+        fetcher.responses[facetURL] = .success(page)
+
+        let crawler = LibraryRegistryCrawler(fetcher: fetcher, hash: "test_hash", stateDirectory: tempDir)
+        crawler.delegate = delegate
+        _ = await crawler.crawl(
+            baseURL: baseURL,
+            existingPublications: [],
+            feedMetadata: makeCatalogMetadata()
+        )
+
+        XCTAssertEqual(fetcher.fetchedURLs, [crawlableURL],
+                       "a record under the short version alone must not allow an incremental crawl")
+    }
+
     func testCrawl_PersistsCurrentAppVersion() async throws {
         let baseURL = URL(string: "https://registry.example.com/libraries")!
         let crawlableURL = URL(string: "https://registry.example.com/libraries/crawlable")!

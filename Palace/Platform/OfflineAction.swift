@@ -48,6 +48,11 @@ struct OfflineAction: Codable, Identifiable, Equatable, Sendable {
     /// field existed; `OfflineQueueService` drops those at load.
     let libraryID: String?
     let createdAt: Date
+    /// When the patron started the action, on a clock that setting the device's
+    /// date does not move. It tells an action made for an earlier loan or patron
+    /// session from one made for the present one. Not stored: the clock restarts
+    /// with the device, so nil means an earlier launch.
+    private(set) var startedAt: ContinuousClock.Instant?
     var state: OfflineActionState
     var retryCount: Int
     let maxRetries: Int
@@ -59,17 +64,25 @@ struct OfflineAction: Codable, Identifiable, Equatable, Sendable {
         bookID: String,
         bookTitle: String,
         libraryID: String,
-        maxRetries: Int = 3
+        maxRetries: Int = 3,
+        createdAt: Date = Date(),
+        startedAt: ContinuousClock.Instant = .now
     ) {
         self.id = UUID()
         self.type = type
         self.bookID = bookID
         self.bookTitle = bookTitle
         self.libraryID = libraryID
-        self.createdAt = Date()
+        self.createdAt = createdAt
+        self.startedAt = startedAt
         self.state = .pending
         self.retryCount = 0
         self.maxRetries = maxRetries
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, type, bookID, bookTitle, libraryID, createdAt, state
+        case retryCount, maxRetries, lastAttemptAt, errorMessage
     }
 
     /// Whether this action may run while `currentLibraryID` is the current

@@ -339,15 +339,21 @@ class TPPBookRegistryMock: NSObject, TPPBookRegistryProvider, @unchecked Sendabl
             return _registry
         }
         registrySubject.send(snapshot)
+        bookStateSubject.send((bookIdentifier, .unregistered))
     }
 
+    /// Keeps the record, as the real registry does: a returned book stays
+    /// registered as `.unregistered` until a load or a sync drops it.
     func updateAndRemoveBook(_ book: TPPBook) {
-        let snapshot: [String: TPPBookRegistryRecord] = lock.withLock {
-            _registry[book.identifier]?.book = book
-            _registry.removeValue(forKey: book.identifier)
+        let snapshot: [String: TPPBookRegistryRecord]? = lock.withLock {
+            guard let record = _registry[book.identifier] else { return nil }
+            record.book = book
+            record.state = .unregistered
             return _registry
         }
+        guard let snapshot else { return }
         registrySubject.send(snapshot)
+        bookStateSubject.send((book.identifier, .unregistered))
     }
 
     func setState(_ state: TPPBookState, for bookIdentifier: String) {

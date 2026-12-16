@@ -122,7 +122,8 @@ final class AudiobookFileLogger: AudiobookFileLogging, Sendable {
                 defer { try? fileHandle.close() }
                 _ = try? fileHandle.seekToEnd()
                 if let logData = logMessage.data(using: .utf8) {
-                    fileHandle.write(logData)
+                    // Throws on a full disk instead of raising an Objective-C exception.
+                    try? fileHandle.write(contentsOf: logData)
                 }
             }
         } else {

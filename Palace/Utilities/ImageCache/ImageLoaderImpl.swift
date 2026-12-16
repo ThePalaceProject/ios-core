@@ -66,6 +66,12 @@ public nonisolated class ImageLoader: ImageLoading, @unchecked Sendable {
         )
     }
 
+    /// For tests that drive the real loader with a scripted registry.
+    init(registry: TPPBookCoverRegistry) {
+        self.cache = registry.imageCache
+        self.registry = registry
+    }
+
     // MARK: - Book-level fetch
 
     /// Returns the cached cover image if already populated, otherwise delegates
@@ -132,6 +138,9 @@ public nonisolated class ImageLoader: ImageLoading, @unchecked Sendable {
             }
             if image == nil, let url = thumbnailURL {
                 image = await registry.fetchImageByURL(url, identifier: bookIdentifier, isCover: false)
+                if let imageURL, imageURL != url {
+                    image?.isThumbnailFallback = true
+                }
             }
             if image == nil {
                 image = await registry.generatePlaceholder(title: title, authors: authors)
@@ -140,7 +149,9 @@ public nonisolated class ImageLoader: ImageLoading, @unchecked Sendable {
             let finalImage = image
             let capturedBook = book
             await MainActor.run {
-                if let finalImage {
+                // A thumbnail under the cover's key would answer every later
+                // request, so the full cover would not load until it expired.
+                if let finalImage, !finalImage.isThumbnailFallback {
                     // Two DISTINCT cache references, not a duplicate write: `cache`
                     // is this loader's injected `ImageCacheType` (what `coverImage(for:)`
                     // reads), and `capturedBook?.imageCache` is the book's own cache

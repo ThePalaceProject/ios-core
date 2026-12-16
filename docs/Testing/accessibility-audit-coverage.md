@@ -22,7 +22,7 @@ runtime audit and its baseline work.
 | Element-level runtime audit: contrast, hit region, clipped text, missing description, Dynamic Type support | `XCUIApplication.performAccessibilityAudit` in `PalaceUITests/AccessibilityAuditTests.swift` | blocks the UI Journeys run on a new finding; another iOS version or device warns with no verdict |
 | Contrast of the app's own named colors (default and Increase Contrast variants), the book detail header text color, the book detail description fade (only when the text overflows), the My Books loan line colors, and the checkmark shown on selected options with Differentiate Without Color | `PalaceTests/Accessibility/ContrastAndDifferentiateWithoutColorTests.swift` (unit tests on `WCAGContrast`, `BookDetailHeaderStyle`, `BookDetailView.descriptionOverflows`, `SelectionCue`; a render of `NormalBookCell.loanTermsRow`) | active |
 | Layout at the largest text size | the same audit, launched at `UICTContentSizeCategoryAccessibilityXXXL` | same gate; first screenful only |
-| VoiceOver reach, labels, double-tap activation and 44x44 pt touch targets, in process | `AccessibilityTraversalAudit` in `PalaceTests/Accessibility/Runtime/`: `CriticalScreensVoiceOverAuditTests` (catalog lane, book detail, EPUB reader chrome, audiobook full and mini player) and `ShelfAndLibraryListAccessibilityAuditTests` (sort and filter buttons, Add Library search field) | unit tests, fail on a violation |
+| VoiceOver reach, labels, double-tap activation and 44x44 pt touch targets, in process | `AccessibilityTraversalAudit` in `PalaceTests/Accessibility/Runtime/`: `CriticalScreensVoiceOverAuditTests` (catalog lane, book detail, EPUB reader chrome, audiobook full and mini player), `ShelfAndLibraryListAccessibilityAuditTests` (sort and filter buttons, Add Library search field); `BookDetailCollapsedHeaderAccessibilityTests` in `PalaceTests/Book/` uses it to check one Borrow button at rest and once the header collapses | unit tests, fail on a violation |
 | Touch reaches a newly presented sheet. VoiceOver activates controls without hit testing, so a sheet that ignores touch can still pass the speech and traversal checks | `AccountListPresentationTouchTests` in `PalaceTests/Settings/AddLibrarySheetTests.swift` (Add Library sheet and the first-run library picker: a window hit test after the presentation ends) | active, unit tests |
 
 ## Runtime audit
@@ -73,6 +73,11 @@ compares the records with `PalaceUITests/AccessibilityAudit/baseline.json`:
   Settings rows at the bottom edge, the My Books time-left and due-date lines).
 - Text kept in the view tree at zero opacity is still audited. Book detail
   builds its collapsed header only while it is shown for this reason.
+- VoiceOver drops a view faded to zero opacity only while nothing sets an
+  accessibility-hidden value on it. An explicit `accessibilityHidden(false)`
+  keeps it in the tree, so book detail's expanded title block, faded out when
+  the header collapses, must leave that value unset on its buttons
+  (`BookDetailCollapsedHeaderAccessibilityTests`).
 - Book detail's header is gray until the cover's color is computed, and the
   Back button's contrast is read against whichever is on screen. The test
   waits until a header pixel is colored and steady in two screenshots before

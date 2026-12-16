@@ -361,7 +361,8 @@ This document maps requirements to their implementing code and corresponding tes
 | Various | `ReaderAccessibilityTests.swift` | 2 tests | ~20% |
 | Various | `SearchAccessibilityTests.swift` | 2 tests | ~20% |
 | Various | `FacetToolbarAccessibilityTests.swift` | 2 tests | ~40% |
-| Fonts and book rows | `LargestTextSizeLayoutTests.swift` | 11 tests | fonts, storyboard and reader contents labels, button row, information row, My Books row, reader settings popover |
+| Fonts and book rows | `LargestTextSizeLayoutTests.swift` | 31 tests | fonts, storyboard and reader contents labels, button row, information row, My Books row, reader settings popover |
+| Book row width | `BookRowWidthTests.swift` | 15 tests | loan and hold buttons in German, Spanish, Italian and French beside the cover on a 375-point screen; long titles wrap; loan line and failure text at full height in the list; title and progress changes |
 
 ### Test Gaps
 

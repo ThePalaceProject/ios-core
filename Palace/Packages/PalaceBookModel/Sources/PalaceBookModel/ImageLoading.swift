@@ -43,7 +43,8 @@ public protocol ImageLoading: AnyObject {
     /// Cover fetch with a completion handler invoked on the main thread.
     /// Captures the book's URLs synchronously so the book can dealloc during
     /// the fetch without crashing (the EXC_BAD_ACCESS pattern the old bridge
-    /// guarded against).
+    /// guarded against). A thumbnail returned because the cover could not load
+    /// has `isThumbnailFallback` set.
     func coverImage(for book: TPPBook, completion: @escaping (UIImage?) -> Void)
 
     /// Thumbnail fetch with a completion handler invoked on the main thread.
@@ -88,6 +89,7 @@ public extension ImageLoading {
 }
 
 nonisolated(unsafe) private var generatedCoverPlaceholderKey: UInt8 = 0
+nonisolated(unsafe) private var thumbnailFallbackKey: UInt8 = 0
 
 // PUBLIC_INTENT: loaders mark covers they draw themselves so BookCoverStore ranks them below real covers.
 public extension UIImage {
@@ -97,5 +99,13 @@ public extension UIImage {
     var isGeneratedCoverPlaceholder: Bool {
         get { (objc_getAssociatedObject(self, &generatedCoverPlaceholderKey) as? Bool) ?? false }
         set { objc_setAssociatedObject(self, &generatedCoverPlaceholderKey, newValue, .OBJC_ASSOCIATION_RETAIN) }
+    }
+
+    /// True for a thumbnail that stands in for a full-size cover that could not
+    /// load. It can be shown, but not stored or remembered as the cover. The mark
+    /// lives on the object, so the loader sets it each time it falls back.
+    var isThumbnailFallback: Bool {
+        get { (objc_getAssociatedObject(self, &thumbnailFallbackKey) as? Bool) ?? false }
+        set { objc_setAssociatedObject(self, &thumbnailFallbackKey, newValue, .OBJC_ASSOCIATION_RETAIN) }
     }
 }

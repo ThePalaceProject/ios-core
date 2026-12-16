@@ -92,6 +92,10 @@ final class AccountRegistryLoader: @unchecked Sendable {
     /// single suite and are not shared across crawls.
     var crawlerFetcher: CrawlerNetworkFetching = URLSessionCrawlerFetcher()
 
+    /// Where the crawler keeps its per-registry crawl record. nil is Application
+    /// Support, the production location; tests point it at a temporary directory.
+    var crawlStateDirectory: URL?
+
     // MARK: - Owned load state
 
     // Per-catalog in-flight tracking:
@@ -513,10 +517,17 @@ final class AccountRegistryLoader: @unchecked Sendable {
         spawnOwnedCrawlTask(priority: .utility, detached: true, firstRun: true) { [weak self] in
             guard let self = self else { return }
 
-            if let bundledData = BundledRegistrySnapshot.load(resolver: self.snapshotResourceResolver),
+            // The bundled snapshot is a copy of the public registry. Under any other
+            // registry (hidden libraries, a custom server) it would stand in for a
+            // list it does not match, so only the public registry is seeded from it.
+            if targetUrl == TPPConfiguration.prodUrl,
+               let bundledData = BundledRegistrySnapshot.load(resolver: self.snapshotResourceResolver),
                !Task.isCancelled {
                 Log.info(#file, "First launch — loading bundled registry snapshot for hash \(hash), dataSize=\(bundledData.count)")
                 self.registryCache.writeCatalogData(bundledData, hash: hash, isBundled: true)
+                // The seed replaces the cached registry, so the crawl record no longer
+                // describes it. An incremental crawl would keep the seed's gaps.
+                self.makeCrawler(hash: hash).requireFullCrawlOnNextRun()
                 self.loadAccountSetsAndAuthDoc(fromCatalogData: bundledData, key: hash) { _ in
                     self.announceCatalogLoaded()
                 }
@@ -526,6 +537,10 @@ final class AccountRegistryLoader: @unchecked Sendable {
             Log.debug(#file, "Loading catalogs from network for hash \(hash)…")
             self.fetchFromNetwork(targetUrl: targetUrl, hash: hash)
         }
+    }
+
+    private func makeCrawler(hash: String) -> LibraryRegistryCrawler {
+        LibraryRegistryCrawler(fetcher: crawlerFetcher, hash: hash, stateDirectory: crawlStateDirectory)
     }
 
     /// First-page fast path: fetch first page → display; paginate remaining in background.
@@ -545,7 +560,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
             guard let self = self else { return }
             Log.debug(#file, "Fetching catalogs via first-page fast path for hash \(hash)")
 
-            let crawler = LibraryRegistryCrawler(fetcher: self.crawlerFetcher, hash: hash)
+            let crawler = makeCrawler(hash: hash)
 
             let firstPageResult = await crawler.crawlFirstPage(baseURL: targetUrl)
             if Task.isCancelled { return }
@@ -581,7 +596,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
                         // on every cold launch would defeat the interval for every
                         // less-than-daily user.
                         if displayIsPartial {
-                            LibraryRegistryCrawler(fetcher: self.crawlerFetcher, hash: hash)
+                            makeCrawler(hash: hash)
                                 .requireFullCrawlOnNextRun()
                         }
                     }
@@ -706,7 +721,7 @@ final class AccountRegistryLoader: @unchecked Sendable {
                 existingMetadata = nil
             }
 
-            let crawler = LibraryRegistryCrawler(fetcher: self.crawlerFetcher, hash: hash)
+            let crawler = makeCrawler(hash: hash)
             let result = await crawler.crawl(
                 baseURL: targetUrl,
                 existingPublications: existingPubs,

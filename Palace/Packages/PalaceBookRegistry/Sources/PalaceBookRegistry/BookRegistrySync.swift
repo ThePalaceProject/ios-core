@@ -648,7 +648,7 @@ final class BookRegistrySync: @unchecked Sendable {
         var booksToDeleteLocally: [TPPBook] = []
         // Per-book observers (cells, the shared cell-model cache, detail views)
         // listen to bookStateSubject, not the registry-wide change, so every
-        // state the merge changes is sent there after the barrier releases.
+        // state the merge changes or adds is sent there after the barrier releases.
         var stateChanges: [(identifier: String, state: TPPBookState)] = []
         var feedIdentifiers = Set<String>()
         // Only a record that differs from the stored one is replaced, so an
@@ -683,10 +683,10 @@ final class BookRegistrySync: @unchecked Sendable {
               }
             } else {
               let initialState = TPPBookRegistryRecord.deriveInitialState(for: book)
-              registry[book.identifier] = TPPBookRegistryRecord(
-                book: book,
-                state: initialState
-              )
+              registry[book.identifier] = TPPBookRegistryRecord(book: book, state: initialState)
+              // A row can outlive its record: sign-out empties the shelf without
+              // a per-book event, and the next sign-in adds the same loan here.
+              stateChanges.append((book.identifier, initialState))
               changesMade = true
             }
           }

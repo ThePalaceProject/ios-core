@@ -61,9 +61,15 @@ final class AccountsManagerFirstRunDecodeTests: PalaceWiringTestCase {
     // MARK: - Fixtures
 
     private var tempDir: URL!
+    private var savedHiddenLibrariesSetting: Any?
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        // `AccountsManager` reads the hidden-libraries switch from the standard
+        // defaults, and the bundled snapshot seeds only the public registry. Other
+        // suites leave the switch on, so pin it off for this suite and restore it.
+        savedHiddenLibrariesSetting = UserDefaults.standard.object(forKey: "NYPLUseBetaLibrariesKey")
+        UserDefaults.standard.set(false, forKey: "NYPLUseBetaLibrariesKey")
         tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("firstrun_decode_tests_\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -74,6 +80,11 @@ final class AccountsManagerFirstRunDecodeTests: PalaceWiringTestCase {
             try? FileManager.default.removeItem(at: tempDir)
         }
         tempDir = nil
+        if let saved = savedHiddenLibrariesSetting {
+            UserDefaults.standard.set(saved, forKey: "NYPLUseBetaLibrariesKey")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "NYPLUseBetaLibrariesKey")
+        }
         try super.tearDownWithError()
     }
 
