@@ -119,8 +119,8 @@ final class AuthTokenExpiryStateTests: XCTestCase {
 
     // MARK: - Marking stale while signed out
 
-    /// A 401 can arrive after sign-out. It must not be kept for the next
-    /// sign-in, which would then show fresh credentials as expired.
+    /// A 401 can arrive after sign-out. The account must not store a stale
+    /// state for it: storing a barcode and PIN alone does not clear that state.
     func testMarkingCredentialsStaleWhileSignedOut_doesNotMakeTheNextSignInStale() {
         account.markCredentialsStale()
         XCTAssertEqual(account.authState, .loggedOut)
