@@ -59,4 +59,6 @@
 #   records as an init argument, defaulting to AudiobookDownloadCoordinator.shared.
 #   The toolkit coordinator has a private init and no other entry point, so this
 #   default argument is the composition-root seam; tests inject a spy.
-137
+# 137 -> 134: removes the unused UserAccountPublisher view modifiers, each of
+#   which read UserAccountPublisher.shared.
+134
