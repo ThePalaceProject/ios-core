@@ -2,12 +2,12 @@
 //  AdobeDeauthorization.swift
 //  Palace
 //
-//  The two decisions the sign-out deauthorization path makes, separated so
-//  they can be asserted. Sign-out is the only path that returns an Adobe
-//  activation slot, so a failed deauthorization consumes one until the
-//  patron's Adobe identity is reset server-side; repeated sign-ins can reach
-//  `E_ACT_TOO_MANY_ACTIVATIONS`. Every non-success is therefore reported as a
-//  leaked slot, and an unsplittable client token is diagnosed explicitly.
+//  The decisions that sign-out and Full Reset make when they release an Adobe
+//  activation, separated so they can be asserted. A slot that is not released
+//  stays in use until a retry releases it or the patron's Adobe identity is
+//  reset server-side; repeated sign-ins can reach `E_ACT_TOO_MANY_ACTIVATIONS`.
+//  So every non-success is reported, and an unsplittable client token is
+//  diagnosed explicitly.
 //  Ungated because `TPPSignInBusinessLogic+ForceReset.swift` compiles into
 //  Palace-noDRM.
 //
@@ -59,8 +59,8 @@ enum AdobeDeauthorization {
 
     /// What the deauthorization did to the patron's activation count.
     ///
-    /// There is deliberately no `benign` case: whatever the reason, a
-    /// deauthorization that did not succeed leaves the slot consumed.
+    /// There is deliberately no `benign` case: a deauthorization that did not
+    /// succeed is no proof that the slot came back.
     enum Outcome: Equatable {
         case freed
         case notFreed(reason: String)
@@ -74,6 +74,21 @@ enum AdobeDeauthorization {
     /// are absent. `AdobeDeauthorizationTests` asserts (under
     /// `#if FEATURE_DRM_CONNECTOR`) that the two strings are equal.
     static let adobeOriginalCodeKey = "originalCode"
+
+    /// `NYPLADEPTErrorDomain` and `NYPLADEPTErrorUserNotActivated`, spelled out
+    /// and compared in the same way.
+    static let adobeErrorDomain = "org.nypl.labs.ADEPTErrorDomain"
+    static let adobeUserNotActivatedCode = 3
+
+    /// Whether the connector's list did not have the activation. That alone does
+    /// not mean it was released: the list is also empty when RMSDK cannot read
+    /// the keychain. An error that carries Adobe's own code came from Adobe.
+    static func isNotListedOnDevice(_ error: Error?) -> Bool {
+        guard let error = error as NSError? else { return false }
+        return error.domain == adobeErrorDomain
+            && error.code == adobeUserNotActivatedCode
+            && error.userInfo[adobeOriginalCodeKey] == nil
+    }
 
     static func outcome(success: Bool, error: Error?) -> Outcome {
         guard !success else { return .freed }

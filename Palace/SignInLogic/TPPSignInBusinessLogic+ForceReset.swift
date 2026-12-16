@@ -148,10 +148,9 @@ extension TPPSignInBusinessLogic {
         //      — the next sign-in would try to refresh the broken activation
         //      instead of doing a clean activation, and the patron would stay
         //      stuck. Mirrors the call site in TPPSignInBusinessLogic+SignOut.swift
-        //      `deauthorizeDevice()`. Fire-and-forget. When Adobe cannot be
-        //      reached the release fails and RMSDK keeps the activation on the
-        //      device; success=false with E_DEACT_USER_MISMATCH or similar is
-        //      expected for stuck patrons.
+        //      `deauthorizeDevice()`. The reset does not wait for Adobe. When
+        //      Adobe refuses or cannot be reached, RMSDK keeps the activation
+        //      on the device and it is recorded for a retry.
         //      MUST run BEFORE step 3 (credential clear) — deauth needs the
         //      licensor + Adobe userID/deviceID stored on userAccount.
         deauthorizeDeviceForReset()
@@ -192,39 +191,34 @@ extension TPPSignInBusinessLogic {
         }
     }
 
-    /// Best-effort Adobe DRM device deauthorize. Mirrors the licensor-parsing
-    /// + deauthorize call from sign-out's `deauthorizeDevice()`,
-    /// but fire-and-forget — Reset Account explicitly does NOT gate downstream
-    /// cleanup on the deauth callback (the callback may never fire if Adobe's
-    /// deauth endpoint is the thing that's broken). A successful release also
-    /// removes the activation from the device; that's what enables a
-    /// clean re-activation on the next sign-in.
+    /// Best-effort Adobe DRM device deauthorize, with the licensor stored on
+    /// the account. Downstream cleanup does not wait for the answer, which may
+    /// never come if Adobe's deauth endpoint is the thing that's broken. A
+    /// successful release also removes the activation from the device; that's
+    /// what enables a clean re-activation on the next sign-in.
     ///
-    /// Skipped (with log) when there's no DRM authorizer (e.g. -noDRM build),
-    /// no activation to release (`adobeReleaseDecision`), or no licensor
-    /// (e.g. patron never activated). In those cases there's
-    /// no Adobe state to clear and the rest of Reset proceeds unchanged.
+    /// Step 3 deletes the activation identifiers, so a release that does not
+    /// complete, or cannot be sent, is recorded for the next sign-in to this
+    /// library. Skipped (with log) when there is no activation this account can
+    /// be shown to own (`adobeReleaseDecision`).
     private func deauthorizeDeviceForReset() {
-        guard let drmAuthorizer = drmAuthorizer else {
-            Log.info(#file, "[RESET_ACCOUNT] step 2.5 skipped — no drmAuthorizer (likely -noDRM build)")
-            return
-        }
+        let authorizer = drmAuthorizer
         // Read now: step 3 clears the account right after this returns.
         let licensor = userAccount.licensor
         let inputs = adobeReleaseInputs()
         if let decided = adobeReleaseDecisionWithoutReading(inputs) {
-            releaseForReset(decided, licensor: licensor, authorizer: drmAuthorizer)
+            releaseForReset(decided, licensor: licensor, authorizer: authorizer)
             return
         }
         adobeUnrecordedRelease.resetRelease = Task { @MainActor in
             let decision = await self.adobeReleaseDecision(inputs)
-            self.releaseForReset(decision, licensor: licensor, authorizer: drmAuthorizer)
+            self.releaseForReset(decision, licensor: licensor, authorizer: authorizer)
         }
     }
 
     private func releaseForReset(_ decision: AdobeDeauthorization.ReleaseDecision,
                                  licensor: [String: Any]?,
-                                 authorizer drmAuthorizer: TPPDRMAuthorizing) {
+                                 authorizer: TPPDRMAuthorizing?) {
         let target: AdobeDeauthorization.ReleaseTarget
         switch decision {
         case .declined(let reason):
@@ -238,8 +232,12 @@ extension TPPSignInBusinessLogic {
         }
         guard let attempt = AdobeDeauthorization.attempt(licensor: licensor,
                                                          userID: target.userID,
-                                                         deviceID: target.deviceID) else {
-            Log.info(#file, "[RESET_ACCOUNT] step 2.5 skipped — no licensor on userAccount (patron never activated)")
+                                                         deviceID: target.deviceID),
+              let authorizer else {
+            Log.error(#file, "[RESET_ACCOUNT] step 2.5 not sent — no \(licensor == nil ? "licensor" : "DRM connector")")
+            adobePendingReleases.recordSignOutNotReleased(libraryUUID: libraryAccountID,
+                                                          userID: target.userID,
+                                                          deviceID: target.deviceID)
             return
         }
 
@@ -252,26 +250,22 @@ extension TPPSignInBusinessLogic {
             Log.error(#file, "[RESET_ACCOUNT] step 2.5 — licensor is past its expiry; the server-side activation will NOT be released (PP-3649)")
         }
 
-        Log.info(#file, "[RESET_ACCOUNT] step 2.5 — dispatching DRM deauthorize (fire-and-forget)")
+        Log.info(#file, "[RESET_ACCOUNT] step 2.5 — dispatching DRM deauthorize (the reset does not wait for it)")
 
-        drmAuthorizer.deauthorize(
-            withUsername: attempt.username,
-            password: attempt.password,
-            userID: attempt.userID,
-            deviceID: attempt.deviceID
-        ) { success, error in
-            // When Adobe cannot be reached RMSDK keeps the activation on the
-            // device. The server-side slot is not cleared by failing, so for a
-            // patron who reached here because they hit the activation ceiling, a failed
-            // deauthorize means Reset Account spends another slot rather than
-            // recovering one. Log it where that is legible.
-            switch AdobeDeauthorization.outcome(success: success, error: error) {
+        let logAnswer = { @Sendable (outcome: AdobeDeauthorization.Outcome) in
+            switch outcome {
             case .freed:
                 Log.info(#file, "[RESET_ACCOUNT] step 2.5 — Adobe activation released")
             case .notFreed(let reason):
-                Log.error(#file, "[RESET_ACCOUNT] step 2.5 — Adobe activation NOT released: \(reason). The server-side slot stays consumed.")
+                Log.error(#file, "[RESET_ACCOUNT] step 2.5 — Adobe did not confirm the activation release: \(reason)")
             }
         }
+        adobePendingReleases.release(attempt,
+                                     libraryUUID: libraryAccountID,
+                                     authorizer: authorizer,
+                                     timeout: adobeDeauthorizationTimeout,
+                                     schedule: deauthorizationTimeoutScheduler,
+                                     onAnswer: logAnswer)
     }
 
     // MARK: - Scoped (active-library-only) reset
