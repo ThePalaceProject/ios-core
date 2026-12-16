@@ -32,8 +32,11 @@ that failed.
 The `PalaceUITests` scheme is separate from `Palace`, so the unit-test run and
 its coverage report do not include these tests.
 
-CI runs the same command in `ui-journeys.yml` on pull requests that change
-`Palace/`, `PalaceUITests/` or the project. It is not a required check.
+CI runs the same command in `ui-journeys.yml`. A pull request into `develop`
+runs it only with the `full-ci` label; pull requests into `main`, `release/*`
+and `hotfix/*` that change the app, these tests, the project or the audiobook
+toolkit always run it, and `nightly.yml` runs it on `develop` every night. It
+is not a required check.
 
 ## How a journey controls the app
 
