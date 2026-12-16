@@ -56,6 +56,29 @@ final class BookDetailCollapsedHeaderAccessibilityTests: XCTestCase {
                        "the Borrow button left is not the collapsed header's: \(collapsed.map(\.frame))")
     }
 
+    /// With VoiceOver off the title block fades out when the header collapses, and the small header's title
+    /// takes its place. Only VoiceOver keeps the block in the page.
+    func testBookDetail_WithVoiceOverOff_TheSmallHeaderReplacesTheTitle() throws {
+        XCTAssertFalse(UIAccessibility.isVoiceOverRunning, "turn VoiceOver off in this simulator")
+        let book = TPPBookMocker.snapshotEPUB()
+        let root = NavigationStack { BookDetailView(book: book) }
+            .environment(\.appContainer, makeTestAppContainer())
+        let host = AccessibilityAuditHost(UIHostingController(rootView: root), size: CGSize(width: 375, height: 667))
+        self.host = host
+        let titleTops = { AccessibilityTraversalAudit.traverse(host.window).filter { $0.label == book.title }.map(\.frame.minY) }
+        let headerBottom: CGFloat = 200
+        awaitCondition { titleTops().contains { $0 >= headerBottom } }
+        let atRest = titleTops()
+        let scrollView = try XCTUnwrap(firstScrollView(in: host.window))
+        let top = scrollView.contentOffset.y
+
+        scroll(scrollView, through: [40, 80, 120, 160].map { top + $0 }, host)
+        awaitCondition { titleTops().contains { (0..<headerBottom).contains($0) } }
+
+        XCTAssertEqual(atRest.map { $0 >= headerBottom }, [true], "titles at rest: \(atRest)")
+        XCTAssertEqual(titleTops().map { (0..<headerBottom).contains($0) }, [true], "titles once collapsed: \(titleTops())")
+    }
+
     /// Back at the top the open header returns, also when the scroll stops there without a pull
     /// past the top. Otherwise the collapsed header stays over the cover.
     func testBookDetail_ScrolledBackToTheTop_OpensTheHeaderForAnyPull() throws {

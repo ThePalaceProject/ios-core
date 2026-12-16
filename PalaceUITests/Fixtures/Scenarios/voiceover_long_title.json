@@ -1,0 +1,16 @@
+{
+  "id": "voiceover_long_title",
+  "displayName": "VoiceOver: a book with a long title",
+  "description": "The fixture library with one book whose title takes many lines. The book cannot be borrowed.",
+  "launch": {
+    "libraryRegistryURL": "https://palace-fixtures.test/libraries",
+    "libraryID": "urn:uuid:7f1d8a52-3b0e-4c86-9a5e-1f2a3b4c5d6e"
+  },
+  "routes": [
+    { "pathPattern": "^https://palace-fixtures\\.test/libraries(\\?.*)?$", "fixtureName": "registry.json", "statusCode": 200, "contentType": "application/opds+json" },
+    { "pathPattern": "^https://palace-fixtures\\.test/library/authentication_document$", "fixtureName": "auth_document.json", "statusCode": 200, "contentType": "application/vnd.opds.authentication.v1.0+json" },
+    { "pathPattern": "^https://palace-fixtures\\.test/library/patrons/me/?$", "fixtureName": "patron_profile.json", "statusCode": 200, "contentType": "vnd.librarysimplified/user-profile+json" },
+    { "pathPattern": "^https://palace-fixtures\\.test/library/loans/?$", "fixtureName": "loans_empty.xml", "statusCode": 200, "contentType": "application/atom+xml;profile=opds-catalog;kind=acquisition" },
+    { "pathPattern": "^https://palace-fixtures\\.test/library/?(\\?.*)?$", "fixtureName": "catalog_long_title.xml", "statusCode": 200, "contentType": "application/atom+xml;profile=opds-catalog;kind=acquisition" }
+  ]
+}

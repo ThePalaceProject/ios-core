@@ -394,10 +394,13 @@ final class LargestTextSizeLayoutTests: XCTestCase {
 
     /// The header background grows to the collapsed header's height only while that header shows.
     func testHeaderBackgroundHeight_CoversTheCollapsedHeaderOnlyWhileItShows() {
-        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 80, collapsedHeaderHeight: 190, showsCollapsedHeader: true), 190)
-        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 110, collapsedHeaderHeight: 80, showsCollapsedHeader: true), 110)
-        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 225, collapsedHeaderHeight: 190, showsCollapsedHeader: false), 225)
-        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 80, collapsedHeaderHeight: 190, showsCollapsedHeader: false), 80)
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 80, collapsedHeaderHeight: 190, isCollapsed: true, keepsTitleInPlace: false), 190)
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 110, collapsedHeaderHeight: 80, isCollapsed: true, keepsTitleInPlace: false), 110)
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 225, collapsedHeaderHeight: 190, isCollapsed: false, keepsTitleInPlace: false), 225)
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 80, collapsedHeaderHeight: 190, isCollapsed: false, keepsTitleInPlace: false), 80)
+        // VoiceOver keeps the title block in the page: open as before, closed once collapsed.
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 225, collapsedHeaderHeight: 190, isCollapsed: false, keepsTitleInPlace: true), 225)
+        XCTAssertEqual(BookDetailView.headerBackgroundHeight(headerHeight: 80, collapsedHeaderHeight: 190, isCollapsed: true, keepsTitleInPlace: true), 0)
     }
 
     // MARK: - Helpers

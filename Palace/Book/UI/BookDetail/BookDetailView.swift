@@ -34,6 +34,11 @@ struct BookDetailView: View {
     @State private var imageScale: CGFloat = 1.0
     @State private var imageOpacity: CGFloat = 1.0
     @State private var titleOpacity: CGFloat = 1.0
+    /// While VoiceOver runs, the title block neither fades nor moves when the header collapses: VoiceOver
+    /// loses its place on a view that fades out, and skips lines when the page moves more than it scrolled.
+    /// The small header, which repeats the block, is not drawn then.
+    @Environment(\.accessibilityVoiceOverEnabled) private var keepsTitleInPlace
+    private var showsSmallHeader: Bool { showCompactHeader && !keepsTitleInPlace }
     @State private var dragOffset: CGFloat = 0
     @State private var imageBottomPosition: CGFloat = 400
     /// The cover's top edge in screen coordinates. The cover sits below the
@@ -213,7 +218,8 @@ struct BookDetailView: View {
                     .frame(height: Self.headerBackgroundHeight(
                         headerHeight: headerHeight,
                         collapsedHeaderHeight: collapsedHeaderHeight,
-                        showsCollapsedHeader: showCompactHeader
+                        isCollapsed: showCompactHeader,
+                        keepsTitleInPlace: keepsTitleInPlace
                     ))
                     .accessibleAnimation(scaleAnimation, value: headerHeight)
                     .accessibleAnimation(scaleAnimation, value: showCompactHeader)
@@ -228,7 +234,7 @@ struct BookDetailView: View {
             // test element tree, where the accessibility audit read it as
             // invisible text over the header color.
             ZStack(alignment: .top) {
-                if showCompactHeader {
+                if showsSmallHeader {
                     compactHeaderContent
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { collapsedHeaderHeight = $0 }
                         .transition(.opacity)
@@ -315,6 +321,7 @@ struct BookDetailView: View {
     private var compactView: some View {
         VStack(spacing: 10) {
             VStack {
+                let titleOpacity = keepsTitleInPlace ? 1 : titleOpacity
                 titleView
                     .opacity(titleOpacity)
                     .scaleEffect(max(0.8, titleOpacity))
@@ -334,9 +341,9 @@ struct BookDetailView: View {
             Spacer(minLength: 50)
         }
         .padding(.top, Self.titleTopPadding(
-            imageBottomPosition: imageBottomPosition,
+            imageBottomPosition: keepsTitleInPlace ? imageTopPadding + Self.expandedCoverHeight + 70 : imageBottomPosition,
             coverTopInScreen: coverTopInScreen,
-            imageScale: imageScale
+            imageScale: keepsTitleInPlace ? 1 : imageScale
         ))
         .accessibleAnimation(scaleAnimation, value: imageBottomPosition)
     }

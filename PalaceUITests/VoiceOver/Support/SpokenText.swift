@@ -58,6 +58,8 @@ enum SpokenText {
         /// Start of the description's expand button, offered only when the text
         /// runs past its collapsed height. The fixture's description is short.
         static let more = "More"
+        /// Start of the help button in the bar above the page.
+        static let help = "Get Help"
     }
 
     /// The loan sheet that opens after Borrow.

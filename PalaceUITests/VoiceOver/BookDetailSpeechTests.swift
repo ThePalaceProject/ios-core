@@ -49,6 +49,24 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
         }
     }
 
+    /// A long title makes VoiceOver scroll the page while it reads the title block, which collapses the header.
+    /// VoiceOver must keep its place there and read everything below, each element once.
+    func testBookDetail_WithALongTitleAtDefaultText_SpeaksTheWholePageInOrder() throws {
+        try assertSpeaksTheWholePageInOrder(textSize: "UICTContentSizeCategoryL")
+    }
+
+    func testBookDetail_WithALongTitleAtLargestText_SpeaksTheWholePageInOrder() throws {
+        try assertSpeaksTheWholePageInOrder(textSize: "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    func testBookDetail_WithALongTitleAtExtraLargeText_SpeaksTheWholePageInOrder() throws {
+        try assertSpeaksTheWholePageInOrder(textSize: "UICTContentSizeCategoryXXXL")
+    }
+
+    func testBookDetail_WithALongTitleAtAccessibilityText_SpeaksTheWholePageInOrder() throws {
+        try assertSpeaksTheWholePageInOrder(textSize: "UICTContentSizeCategoryAccessibilityXL")
+    }
+
     /// The fixture's short description fits, so no More button is read, and the
     /// collapsed header's hidden copy of the title is never a stop.
     func testBookDetail_ShortDescription_SpeaksTitleOnceAndNoMoreButton() throws {
@@ -127,6 +145,57 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
             XCTAssertEqual(spoken, SpokenText.ReturnSheet.title, "Heard:\n\(speech.transcript)")
             XCTAssertEqual(try speech.next(), SpokenText.ReturnSheet.author)
             try expectSpoken(SpokenText.ReturnSheet.returnLoan, maxSteps: 4)
+        }
+    }
+
+    private enum LongTitleBook {
+        static let scenario = "voiceover_long_title"
+        static let bookID = "urn:palace-fixtures:book:harbor-pilots"
+        static let title = "The Remarkable and Entirely True History of the Harbor Pilots of the Northern Islands, "
+            + "Volume Two: Storms and Shipwrecks"
+        static let description = "A short open-licence book written for the Palace UI journeys."
+    }
+
+    private func openLongTitleBook(textSize: String) {
+        launch(scenario: LongTitleBook.scenario, resetState: true,
+               arguments: ["-UIPreferredContentSizeCategoryName", textSize])
+        step("Open the detail page of the book with the long title") {
+            openTab(AccessibilityID.TabBar.catalogTab)
+            let row = waitFor(app.buttons[AccessibilityID.BookList.cell(LongTitleBook.bookID)],
+                              "the catalog does not list the book")
+            tapWhenHittable(row.staticTexts[LongTitleBook.title], "the catalog row's title takes no taps")
+            waitFor(app.staticTexts[AccessibilityID.BookDetail.title], "the book detail page did not open")
+        }
+    }
+
+    /// Reads down to the tab bar and back up. A second copy of the title, author or button, such as the
+    /// small header's, is heard only on the way up.
+    private func assertSpeaksTheWholePageInOrder(textSize: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        openLongTitleBook(textSize: textSize)
+        let top = [
+            LongTitleBook.title + " Heading", SpokenText.BookDetail.author, SpokenText.BookDetail.borrow,
+            SpokenText.BookDetail.descriptionHeading, LongTitleBook.description, SpokenText.BookDetail.informationHeading,
+            SpokenText.BookDetail.format
+        ]
+        try step("VoiceOver reads down from the title to the tab bar") {
+            try startVoiceOver()
+            try expectSpoken(top[0], file: file, line: line)
+            try expectSpoken(SpokenText.TabBar.selectedCatalog, file: file, line: line)
+            assertPage(Array(speech.transcript.utterances.drop { $0 != top[0] }), startsWith: top, file: file, line: line)
+        }
+        try step("VoiceOver reads back up to the help button") {
+            var up: [String] = []
+            while up.count < 25, up.last?.hasPrefix(SpokenText.BookDetail.help) != true { up.append(try speech.previous()) }
+            assertPage(Array(up.reversed().dropFirst()), startsWith: top, file: file, line: line)
+        }
+    }
+
+    private func assertPage(_ heard: [String], startsWith top: [String], file: StaticString, line: UInt) {
+        // The description's More button is there only when the text size makes the description too tall.
+        let heard = heard.filter { !$0.hasPrefix(SpokenText.BookDetail.more) }
+        XCTAssertEqual(Array(heard.prefix(top.count)), top, "Heard:\n\(speech.transcript)", file: file, line: line)
+        for text in top {
+            XCTAssertEqual(heard.filter { $0 == text }.count, 1, "\(text) is not heard once", file: file, line: line)
         }
     }
 
