@@ -141,7 +141,7 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         await businessLogic.performLogOut()
         await awaitSignOutFinished()
 
-        let failure = await spy.lines(startingWith: "Adobe deauthorization failed")
+        let failure = await spy.lines(startingWith: "Adobe did not confirm the activation release at sign-out")
         XCTAssertEqual(failure.count, 1, "the failure line is written, so the spy saw this sign-out")
         let released = await spy.lines(startingWith: "Adobe activation released at sign-out")
         XCTAssertEqual(released.count, 0)
@@ -158,6 +158,18 @@ final class SignOutPendingAdobeReleaseTests: XCTestCase {
         XCTAssertEqual(ledger.records, expectedRecord)
         XCTAssertNil(businessLogic.userAccount.userID, "sign-out still removes the account's identifiers")
         XCTAssertFalse(businessLogic.userAccount.hasCredentials())
+    }
+
+    /// The connector's "not activated" answer also comes when RMSDK cannot read
+    /// its list, for example while the phone is locked.
+    func testSignOut_ActivationIsNotListed_RecordsTheActivation() async {
+        seedSignedInWithActivation()
+        drmAuthorizer.deauthorizeResult = (false, NSError(domain: "org.nypl.labs.ADEPTErrorDomain", code: 3))
+
+        await businessLogic.performLogOut()
+        await awaitSignOutFinished()
+
+        XCTAssertEqual(ledger.records, expectedRecord)
     }
 
     /// Offline, the patron is signed out on the device and the release waits

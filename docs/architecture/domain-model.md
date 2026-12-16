@@ -314,6 +314,11 @@ Sign-out first asks the library for a fresh client token. Without the library's
 details (an offline launch leaves them unloaded) there is no address to ask, and
 sign-out goes on with the licensor stored on the account
 (`SignOutPendingAdobeReleaseTests.testSignOut_LibraryDetailsNotLoadedOffline_RecordsTheActivation`).
+Full Reset (Settings, Advanced) sends and records a release through the same step
+(`AdobePendingReleaseLedger.release`), with two differences: it uses the stored
+licensor without asking for a fresh token, and it completes without waiting for
+Adobe. `FullResetPendingAdobeReleaseTests` covers its outcomes. An app closed
+before the answer or the timeout leaves no record; no test covers that case.
 `AdobePendingReleases.reduce` applies `AdobePendingReleaseEvent`
 (`signOutNotReleased`, `released`, `retryFailed`, `activationIsCurrent`); a
 record is dropped after `AdobePendingReleases.maxFailedRetries` failed retries.
@@ -321,7 +326,11 @@ The connector's deauthorize releases only the activation whose user ID and
 device ID both match (`NYPLADEPT.indexOfActivation`). When none matches, or
 either identifier is nil, it releases nothing and its completion reports
 failure with `NYPLADEPTErrorUserNotActivated`; it calls its completion once.
-Sign-out and Reset Account release the account's stored user ID and device ID
+That answer is no proof of a release, because RMSDK's list is also empty when it
+cannot read the keychain. Sign-out and Full Reset treat it as released only when
+Adobe released the same activation after their own release was sent; otherwise
+they record it (`AdobeDeauthorization.isNotListedOnDevice`).
+Sign-out and Full Reset release the account's stored user ID and device ID
 (`AdobeDeauthorization.releaseDecision`). An account with none stored can still
 hold an activation: one left by an earlier session (sign-out deletes the
 identifiers whatever Adobe answers, and 3.4.2 reported success for a release
@@ -349,7 +358,7 @@ failed retry. Pinned by `AdobeDeauthorizeSelectionTests`,
 ```mermaid
 stateDiagram-v2
     [*] --> none
-    none --> pending : sign-out could not release
+    none --> pending : sign-out or Full Reset could not release
     pending --> none : released, or the activation is in use again
     pending --> pending : retry failed or skipped (count below the limit)
     pending --> none : retry failed for the last time

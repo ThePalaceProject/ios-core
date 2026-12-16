@@ -217,7 +217,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
     /// concurrency tests can await the "all racers arrived" edge deterministically.
     @nonobjc let activationCoordinator: AdobeActivationCoordinator
 
-    /// Activations that sign-out could not release; each is retried before
+    /// Activations that sign-out or Full Reset could not release; each is retried before
     /// the next activation for its library.
     @nonobjc let pendingReleases: AdobePendingReleaseLedger
 
@@ -753,7 +753,7 @@ class AdobeDRMService: NSObject, @unchecked Sendable {
         let tokenUsername = token.username
         let tokenPassword = token.password
 
-        // An activation that an earlier sign-out could not release is released
+        // An activation that an earlier sign-out or Full Reset could not release is released
         // first, with this run's token, so the device does not hold two slots.
         // Bounded by the ledger's timeout; a failed release does not block the
         // borrow.

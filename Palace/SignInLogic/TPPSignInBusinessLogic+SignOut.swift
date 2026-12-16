@@ -30,35 +30,6 @@ private final class SignOutCompletionBox: @unchecked Sendable {
     init(_ call: @escaping () -> Void) { self.call = call }
 }
 
-/// Runs the end of a sign-out once, for whichever comes first: the Adobe
-/// deauthorization callback or the timeout. The callback arrives on an Adobe
-/// thread, hence the lock; the action itself runs on the main actor.
-private final class SignOutDeauthorizationLatch: @unchecked Sendable {
-    private let lock = NSLock()
-    private var fired = false
-    private let action: @MainActor () -> Void
-
-    init(_ action: @escaping @MainActor () -> Void) { self.action = action }
-
-    /// Runs the action on the first call only.
-    /// - Parameters:
-    ///   - timedOut: whether this call is the timeout, for the log.
-    ///   - onFirst: runs before the action, and only if this call is first.
-    func fire(timedOut: Bool, onFirst: () -> Void = {}) {
-        let first = lock.withLock { () -> Bool in
-            guard !fired else { return false }
-            fired = true
-            return true
-        }
-        guard first else { return }
-        if timedOut {
-            Log.error(#file, "Adobe deauthorization did not answer in time — signing out locally")
-        }
-        onFirst()
-        Task { @MainActor in self.action() }
-    }
-}
-
 extension TPPSignInBusinessLogic {
 
     // MARK: - Sign-Out Race Condition Guard
@@ -128,8 +99,9 @@ extension TPPSignInBusinessLogic {
         set { objc_setAssociatedObject(self, Unmanaged.passUnretained(Self.deauthorizationSchedulerKey).toOpaque(), SchedulerBox(newValue), .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 
-    /// How long sign-out waits for Adobe device deauthorization before it
-    /// signs the patron out locally anyway. Tests shorten it.
+    /// How long Adobe has to answer a release before the activation is recorded
+    /// as not released; sign-out then signs the patron out locally anyway.
+    /// Tests shorten it.
     var adobeDeauthorizationTimeout: TimeInterval {
         get { objc_getAssociatedObject(self, Unmanaged.passUnretained(Self.deauthorizationTimeoutKey).toOpaque()) as? TimeInterval ?? 30 }
         set { objc_setAssociatedObject(self, Unmanaged.passUnretained(Self.deauthorizationTimeoutKey).toOpaque(), newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
@@ -699,8 +671,8 @@ extension TPPSignInBusinessLogic {
         let userID = target.userID
         let deviceID = target.deviceID
 
-        // Signing out is the only thing that returns an Adobe activation slot,
-        // so every way of not doing it is worth naming. `attempt` is nil only
+        // Only sign-out, Full Reset and their retries return an Adobe activation
+        // slot, so every way of not doing it is worth naming. `attempt` is nil only
         // when there is no licensor at all — nothing to authenticate with and
         // nothing for RMSDK to clear.
         guard let attempt = AdobeDeauthorization.attempt(licensor: licensor,
@@ -738,29 +710,14 @@ extension TPPSignInBusinessLogic {
         }
 
         if let drmAuthorizer = drmAuthorizer {
-            let latch = SignOutDeauthorizationLatch(finishSignOutAfterDeauthorization())
-            // Sign-out deletes the activation identifiers whatever Adobe
-            // answers, so a release that does not complete is recorded with
-            // them and retried with the next fresh licensor.
-            let pendingReleases = adobePendingReleases
-            let libraryUUID = libraryAccountID
             let libraryName = libraryAccountsProvider.account(libraryAccountID)?.name ?? "unknown"
-            let recordNotReleased = { @Sendable in
-                pendingReleases.recordSignOutNotReleased(libraryUUID: libraryUUID,
-                                                         userID: attempt.userID,
-                                                         deviceID: attempt.deviceID)
-            }
-            drmAuthorizer.deauthorize(
-                withUsername: attempt.username,
-                password: attempt.password,
-                userID: attempt.userID,
-                deviceID: attempt.deviceID) { success, error in
-                if case .notFreed(let reason) = AdobeDeauthorization.outcome(success: success, error: error) {
+            let logAnswer = { @Sendable (outcome: AdobeDeauthorization.Outcome) in
+                if case .notFreed(let reason) = outcome {
                     // Not "expected". E_DEACT_USER_MISMATCH explains the cause
                     // and changes nothing about the consequence: the patron is
                     // one activation closer to the ceiling, with no way to see
                     // it and no way to undo it.
-                    Log.error(#file, "Adobe deauthorization failed — activation slot NOT freed: \(reason)")
+                    Log.error(#file, "Adobe did not confirm the activation release at sign-out: \(reason)")
 
                     // Reported so the fleet-wide rate is measurable. Until now
                     // the only evidence a leak had happened was the patron
@@ -771,24 +728,20 @@ extension TPPSignInBusinessLogic {
                         summary: "SignOut: Adobe activation NOT released",
                         metadata: ["reason": reason,
                                    "licensorWasExpired": licensorWasExpired])
-                    recordNotReleased()
                 } else {
-                    // Also covers an answer that arrives after the timeout
-                    // recorded the activation.
-                    pendingReleases.apply(.released(userID: attempt.userID, deviceID: attempt.deviceID))
                     // Kept in palace_error.log, which the Testing menu's QA state
                     // export carries; it names the library, so a tester's log
                     // proves the release per library.
                     Log.record(#file, "Adobe activation released at sign-out for library \"\(libraryName)\"")
                 }
-                latch.fire(timedOut: false)
             }
-            // RMSDK gives no bound on when, or whether, the callback arrives.
-            // The patron asked to sign out, so after the timeout the local
-            // cleanup runs without it.
-            deauthorizationTimeoutScheduler(adobeDeauthorizationTimeout) {
-                latch.fire(timedOut: true, onFirst: recordNotReleased)
-            }
+            adobePendingReleases.release(attempt,
+                                         libraryUUID: libraryAccountID,
+                                         authorizer: drmAuthorizer,
+                                         timeout: adobeDeauthorizationTimeout,
+                                         schedule: deauthorizationTimeoutScheduler,
+                                         onAnswer: logAnswer,
+                                         onFinish: finishSignOutAfterDeauthorization())
         } else {
             // No connector, for example an expired certificate. The cleanup
             // deletes the identifiers, so record them first; a retry waits

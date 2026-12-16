@@ -63,8 +63,8 @@ extension TPPSignInBusinessLogic {
         finalizeSignIn(forDRMAuthorization: true)
     }
 
-    /// Releases activations that an earlier sign-out to this library could not
-    /// release, with the client token this sign-in just received. Runs in the
+    /// Releases the activations recorded for this library that could not be
+    /// released earlier, with the client token this sign-in just received. Runs in the
     /// background: sign-in does not wait for Adobe, and the next activation
     /// waits for this run before it starts.
     private func retryPendingAdobeReleases(clientToken: String?) {
