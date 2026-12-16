@@ -118,6 +118,26 @@ final class BookDetailPageEndTests: XCTestCase {
         XCTAssertGreaterThan(endOffset(of: page), 0)
     }
 
+    /// A short drag on a page that fits under the collapsed header springs back to a place just below the
+    /// top. One of the two headers must show there, not an empty bar.
+    func testPageEnd_AfterAShortDragOnAShortPage_KeepsATitleAndBorrowButton() throws {
+        book.summary = nil
+        let host = showPage(bottomSafeArea: 34, size: CGSize(width: 375, height: 760))
+        let page = try XCTUnwrap(scrollView(in: host.window))
+
+        let springBack = stride(from: CGFloat(16), through: 10, by: -0.5)
+        for offset in [5, 10] + springBack {
+            page.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            host.settle(0.05)
+        }
+        host.settle(0.6)
+
+        XCTAssertEqual(page.contentOffset.y, 10, accuracy: 1, "the page must rest just below its top")
+        let labels = AccessibilityTraversalAudit.traverse(host.window).map(\.label)
+        XCTAssertEqual(labels.filter { $0 == book.title }.count, 1, "titles in \(labels)")
+        XCTAssertEqual(labels.filter { $0 == Strings.BookButton.borrow }.count, 1, "Borrow buttons in \(labels)")
+    }
+
     // MARK: - Helpers
 
     private func showPage(bottomSafeArea: CGFloat, size: CGSize? = nil) -> AccessibilityAuditHost {

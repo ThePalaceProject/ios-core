@@ -27,7 +27,6 @@ struct BookDetailView: View {
     @State private var showCompactHeader: Bool = false
     /// Measured height of the collapsed header, which grows with the text size.
     @State private var collapsedHeaderHeight: CGFloat = 0
-    @State private var lastOffset: CGFloat = 0
     /// Top of the page content on screen: 0 at rest, negative while the page is scrolled.
     @State private var contentTop: CGFloat = 0
     /// Height the audiobook sample bar covers at the end of the page; 0 while it is closed.
@@ -904,7 +903,6 @@ struct BookDetailView: View {
         imageScale = 1.0
         imageOpacity = 1.0
         titleOpacity = 1.0
-        lastOffset = 0
     }
 
     /// Whether a new layout starts with the collapsed header. Over a scrolled page the
@@ -926,7 +924,6 @@ struct BookDetailView: View {
         imageScale = 0
         imageOpacity = 0
         titleOpacity = 0
-        lastOffset = contentTop
     }
 
     private func updateHeaderHeight(for offset: CGFloat) {
@@ -950,11 +947,10 @@ struct BookDetailView: View {
 
         let compactThreshold = minHeaderHeight + (maxHeaderHeight - minHeaderHeight) * 0.3
 
-        if offset < lastOffset && adjustedHeight <= compactThreshold && !showCompactHeader {
+        // In both directions: the header also shrinks while a short drag springs back.
+        if adjustedHeight <= compactThreshold && !showCompactHeader {
             showCompactHeader = true
         }
-
-        lastOffset = offset
     }
 
     private var customBackButton: some View {
