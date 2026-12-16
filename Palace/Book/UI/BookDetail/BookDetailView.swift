@@ -284,24 +284,6 @@ struct BookDetailView: View {
         BookDetailHeaderStyle.foreground(on: headerColor, colorScheme, BookDetailHeaderStyle.collapsedHeaderOpacities)
     }
 
-    private func dynamicTopPadding() -> CGFloat {
-        let basePadding: CGFloat = 20
-        let iPadPadding: CGFloat = 40
-        let notchPadding: CGFloat = 60
-
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            return iPadPadding
-        } else {
-            let topInset: CGFloat
-            if let win = UIApplication.shared.mainKeyWindow {
-                topInset = win.safeAreaInsets.top
-            } else {
-                topInset = 0
-            }
-            return topInset > 20 ? notchPadding : basePadding
-        }
-    }
-
     @ViewBuilder private var mainView: some View {
         if viewModel.isFullSize {
             fullView
@@ -951,34 +933,6 @@ struct BookDetailView: View {
         // header goes at once, because the page can stop here.
         if adjustedHeight <= compactThreshold && !showCompactHeader {
             collapseHeader()
-        }
-    }
-
-    private var customBackButton: some View {
-        VStack {
-            HStack {
-                Button(action: {
-                    if let coordinator = coordinator {
-                        coordinator.pop()
-                    } else {
-                        dismiss()
-                    }
-                }, label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left")
-                            .font(.body.weight(.semibold))
-                        Text("Back")
-                            .palaceFont(.body)
-                    }
-                    .foregroundStyle(toolbarForeground)
-                })
-                .padding(.leading, 8)
-                .padding(.top, UIDevice.current.isIpad ? 8 : 0)
-
-                Spacer()
-            }
-
-            Spacer()
         }
     }
 }
