@@ -38,7 +38,6 @@ final class TPPBookLargeCoverUpgradeTests: XCTestCase {
         cache.set(small, for: "book-1", expiresIn: nil)
         loader.stubbedCoverImage = sized
         let book = makeBook(identifier: "book-1")
-        await waitForCover(of: book, toBe: small)
 
         book.fetchCoverImage(forDisplayHeight: 280)
 
@@ -127,7 +126,103 @@ final class TPPBookLargeCoverUpgradeTests: XCTestCase {
         XCTAssertEqual(sizedFetches(of: book.identifier), [])
     }
 
+    // MARK: - Full-size cover on demand
+
+    /// A feed builds hundreds of books; loading a full-size cover for each one ran devices out of memory.
+    func testNewBook_loadsOnlyItsThumbnail() async {
+        let book = makeBook(identifier: "book-10", hasCoverURLs: true)
+        await drainMainQueueAsync()
+
+        XCTAssertEqual(loader.thumbnailCalls.filter { $0.identifier == book.identifier }.count, 1)
+        XCTAssertEqual(loader.coverCalls.filter { $0.identifier == book.identifier }, [])
+    }
+
+    /// A small view's sized fetch reads the thumbnail URL, so the full-size cover is loaded too,
+    /// even when the cache already holds a small copy.
+    func testSmallDisplay_replacesTheCachedThumbnailWithTheFullCover() async {
+        let thumbnail = Self.image(side: 10)
+        let full = Self.image(side: 40)
+        cache.set(thumbnail, for: "book-11", expiresIn: nil)
+        loader.stubbedCoverImage = full
+        let book = makeBook(identifier: "book-11", hasCoverURLs: true)
+
+        book.fetchCoverImage(forDisplayHeight: 150)
+
+        await waitForCover(of: book, toBe: full)
+        XCTAssertEqual(sizedFetches(of: book.identifier), [])
+        XCTAssertEqual(fullFetches(of: book.identifier), 1)
+    }
+
+    func testSmallDisplay_appearingAgain_loadsTheFullCoverOnceWhileItIsHeld() async {
+        let full = Self.image(side: 40)
+        loader.stubbedCoverImage = full
+        let book = makeBook(identifier: "book-12", hasCoverURLs: true)
+        book.fetchCoverImage(forDisplayHeight: 150)
+        book.fetchCoverImage(forDisplayHeight: 160)
+        await waitForCover(of: book, toBe: full)
+
+        book.fetchCoverImage(forDisplayHeight: 150)
+        await drainMainQueueAsync()
+
+        XCTAssertEqual(fullFetches(of: book.identifier), 1)
+    }
+
+    func testSmallDisplay_afterAPlaceholder_asksForTheFullCoverAgain() async {
+        let placeholder = Self.image(side: 40)
+        placeholder.isGeneratedCoverPlaceholder = true
+        loader.stubbedCoverImage = placeholder
+        let book = makeBook(identifier: "book-13", hasCoverURLs: true)
+        book.fetchCoverImage(forDisplayHeight: 150)
+        await waitForCover(of: book, toBe: placeholder)
+        let full = Self.image(side: 20)
+        loader.stubbedCoverImage = full
+
+        book.fetchCoverImage(forDisplayHeight: 150)
+
+        await waitForCover(of: book, toBe: full)
+        XCTAssertEqual(fullFetches(of: book.identifier), 2)
+    }
+
+    /// The loader answers with the thumbnail while the cover cannot load.
+    func testSmallDisplay_afterAThumbnailFallback_asksForTheFullCoverAgain() async {
+        let thumbnail = Self.image(side: 10)
+        thumbnail.isThumbnailFallback = true
+        loader.stubbedCoverImage = thumbnail
+        let book = makeBook(identifier: "book-15", hasCoverURLs: true)
+        book.fetchCoverImage(forDisplayHeight: 150)
+        await waitForCover(of: book, toBe: thumbnail)
+        XCTAssertNil(book.fullCoverImage)
+        let full = Self.image(side: 40)
+        loader.stubbedCoverImage = full
+
+        book.fetchCoverImage(forDisplayHeight: 150)
+
+        await waitForCover(of: book, toBe: full)
+        XCTAssertIdentical(book.fullCoverImage, full)
+    }
+
+    /// The header's own fetch already reads the full-size URL.
+    func testLargeDisplay_doesNotLoadTheFullCoverTwice() async {
+        loader.stubbedCoverImage = sized
+        let book = makeBook(identifier: "book-14", hasCoverURLs: true)
+
+        book.fetchCoverImage(forDisplayHeight: 280)
+
+        await waitForCover(of: book, toBe: sized)
+        XCTAssertEqual(fullFetches(of: book.identifier), 0)
+    }
+
     // MARK: - Helpers
+
+    private static func image(side: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        }
+    }
+
+    private func fullFetches(of identifier: String) -> Int {
+        loader.coverCalls.filter { $0.identifier == identifier && $0.displayPoints == nil }.count
+    }
 
     /// Filtered by book: the test host's own catalog also loads covers through
     /// the global image loader while a test runs.
@@ -160,15 +255,15 @@ final class TPPBookLargeCoverUpgradeTests: XCTestCase {
         return book
     }
 
-    private func makeBook(identifier: String) -> TPPBook {
+    private func makeBook(identifier: String, hasCoverURLs: Bool = false) -> TPPBook {
         TPPBook(
             acquisitions: [],
             authors: [],
             categoryStrings: [],
             distributor: "",
             identifier: identifier,
-            imageURL: nil,
-            imageThumbnailURL: nil,
+            imageURL: hasCoverURLs ? URL(string: "https://covers.test/\(identifier).jpg") : nil,
+            imageThumbnailURL: hasCoverURLs ? URL(string: "https://covers.test/small/\(identifier).jpg") : nil,
             published: Date(),
             publisher: "",
             subtitle: "",

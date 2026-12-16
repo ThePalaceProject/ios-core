@@ -10,6 +10,25 @@ import os.log
 import PalaceLogging
 @testable import Palace
 
+/// Runs `body` while no file in this process can grow. A write that extends a
+/// file then fails with EFBIG, which reaches `FileHandle` the same way a full
+/// disk (ENOSPC) does. SIGXFSZ is ignored so the failed write returns instead of
+/// ending the test process.
+@MainActor
+func withFileGrowthBlocked(_ body: () async throws -> Void) async rethrows {
+    var original = rlimit()
+    getrlimit(RLIMIT_FSIZE, &original)
+    let previousHandler = signal(SIGXFSZ, SIG_IGN)
+    var blocked = original
+    blocked.rlim_cur = 0
+    setrlimit(RLIMIT_FSIZE, &blocked)
+    defer {
+        setrlimit(RLIMIT_FSIZE, &original)
+        signal(SIGXFSZ, previousHandler)
+    }
+    try await body()
+}
+
 @MainActor
 final class PersistentLoggerTests: XCTestCase {
 
@@ -62,6 +81,25 @@ final class PersistentLoggerTests: XCTestCase {
         let contents = (try? String(contentsOf: expectedFile, encoding: .utf8)) ?? ""
         XCTAssertTrue(contents.contains(marker),
                       "Injected directory's log file must contain the logged marker")
+    }
+
+    // MARK: - Failed writes
+
+    /// On a full disk the write fails: the logger drops that line instead of
+    /// raising an exception that ends the app, and logs again once space returns.
+    func testLog_whenWriteFails_dropsLineAndKeepsLogging() async {
+        await sut.log(level: .error, tag: "Setup", message: "before")
+        let dropped = "DROPPED_\(UUID().uuidString)"
+        let after = "AFTER_\(UUID().uuidString)"
+
+        await withFileGrowthBlocked {
+            await sut.log(level: .error, tag: "Full", message: dropped)
+        }
+        await sut.log(level: .error, tag: "Recovered", message: after)
+
+        let logs = await sut.retrieveAllLogs()
+        XCTAssertFalse(logs.contains(dropped), "A line whose write failed must not appear")
+        XCTAssertTrue(logs.contains(after), "The logger must keep writing after a failed write")
     }
 
     // MARK: - Log and Retrieve

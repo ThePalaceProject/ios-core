@@ -101,6 +101,10 @@ final class BorrowOperation: @unchecked Sendable {
     /// the full DI graph on the main actor and deadlocked @MainActor tests.
     private let onBorrowSucceeded: @MainActor () -> Void
 
+    /// Told the book and library before each loan request. A hold's cancel that
+    /// is still unsent must not go out after it, because it would return the loan.
+    private let borrowStarts: @Sendable (_ bookID: String, _ libraryID: String) async -> Void
+
     // MARK: - Init
 
     #if FEATURE_DRM_CONNECTOR
@@ -118,7 +122,8 @@ final class BorrowOperation: @unchecked Sendable {
         presentSignInModal: @escaping @MainActor (@escaping () -> Void) -> Void,
         attemptOIDCReauth: @escaping () async -> Bool,
         authCoordinator: AuthCoordinator? = nil,
-        onBorrowSucceeded: @escaping @MainActor () -> Void = {}
+        onBorrowSucceeded: @escaping @MainActor () -> Void = {},
+        borrowStarts: @escaping @Sendable (String, String) async -> Void = OfflineQueueService.productionBorrowStarts
     ) {
         self.bookRegistry = bookRegistry
         self.downloadAnnouncementService = downloadAnnouncementService
@@ -134,6 +139,7 @@ final class BorrowOperation: @unchecked Sendable {
         self.attemptOIDCReauth = attemptOIDCReauth
         self.authCoordinator = authCoordinator
         self.onBorrowSucceeded = onBorrowSucceeded
+        self.borrowStarts = borrowStarts
     }
     #else
     init(
@@ -149,7 +155,8 @@ final class BorrowOperation: @unchecked Sendable {
         presentSignInModal: @escaping @MainActor (@escaping () -> Void) -> Void,
         attemptOIDCReauth: @escaping () async -> Bool,
         authCoordinator: AuthCoordinator? = nil,
-        onBorrowSucceeded: @escaping @MainActor () -> Void = {}
+        onBorrowSucceeded: @escaping @MainActor () -> Void = {},
+        borrowStarts: @escaping @Sendable (String, String) async -> Void = OfflineQueueService.productionBorrowStarts
     ) {
         self.bookRegistry = bookRegistry
         self.downloadAnnouncementService = downloadAnnouncementService
@@ -164,6 +171,7 @@ final class BorrowOperation: @unchecked Sendable {
         self.attemptOIDCReauth = attemptOIDCReauth
         self.authCoordinator = authCoordinator
         self.onBorrowSucceeded = onBorrowSucceeded
+        self.borrowStarts = borrowStarts
     }
     #endif
 
@@ -202,6 +210,10 @@ final class BorrowOperation: @unchecked Sendable {
             Task { [errorActivityTracker] in await errorActivityTracker.log("No acquisition URL found for '\(book.title)'", category: .borrow) }
             throw PalaceError.bookRegistry(.invalidState)
         }
+
+        // Nothing suspends before this on the way to a loan request, so the
+        // library is the one the patron tapped Borrow in.
+        if let libraryID = userAccountProvider().libraryUUID { await borrowStarts(bookIdentifier, libraryID) }
 
         // ensure Adobe DRM device activation before proceeding.
         #if FEATURE_DRM_CONNECTOR
@@ -489,13 +501,7 @@ final class BorrowOperation: @unchecked Sendable {
 
         downloadAnnouncementService.announceBorrowFailed(for: book)
 
-        let problemDoc: TPPProblemDocument? = {
-            if let doc = problemDocument { return doc }
-            if let nsError = originalError as NSError? {
-                return nsError.problemDocument
-            }
-            return nil
-        }()
+        let problemDoc = Self.borrowProblemDocument(problemDocument, from: originalError)
 
         if let doc = problemDoc {
             Log.info(#file, "Borrow error with problem document - type: \(doc.type ?? "unknown"), title: \(doc.title ?? "none"), detail: \(doc.detail ?? "none")")
