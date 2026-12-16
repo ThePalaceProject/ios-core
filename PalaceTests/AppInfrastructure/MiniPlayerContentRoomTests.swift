@@ -47,11 +47,8 @@ final class MiniPlayerContentRoomTests: XCTestCase {
 
     /// The last Settings row can scroll above the mini player's top edge.
     func testSettingsList_WhileMiniPlayerShows_ScrollsClearOfTheCard() throws {
-        let before = try listBottomInset()
-
         showMiniPlayer()
 
-        let cardTop = before + TabBarModern.miniMargin + 74
         waitForBottomInset(cardTop)
         XCTAssertEqual(try listBottomInset(), cardTop, accuracy: 1,
                        "the list's bottom inset must reach the top of the mini player")
@@ -61,7 +58,7 @@ final class MiniPlayerContentRoomTests: XCTestCase {
     func testSettingsList_AfterMiniPlayerCloses_HasNoExtraRoom() throws {
         let before = try listBottomInset()
         showMiniPlayer()
-        waitForBottomInset(before + TabBarModern.miniMargin + 74)
+        waitForBottomInset(cardTop)
         XCTAssertGreaterThan(try listBottomInset(), before)
 
         presenter.clearActiveSession()
@@ -74,7 +71,7 @@ final class MiniPlayerContentRoomTests: XCTestCase {
     func testSettingsList_WhileReaderHidesThePlayer_HasNoExtraRoom() throws {
         let before = try listBottomInset()
         showMiniPlayer()
-        waitForBottomInset(before + TabBarModern.miniMargin + 74)
+        waitForBottomInset(cardTop)
         XCTAssertGreaterThan(try listBottomInset(), before)
 
         presenter.isReaderActive = true
@@ -85,20 +82,31 @@ final class MiniPlayerContentRoomTests: XCTestCase {
 
     /// The room reaches a screen pushed inside the tab, not only its first screen.
     func testPushedScreen_WhileMiniPlayerShows_HasTheRoom() throws {
-        func show(cardBottomInset: CGFloat?) throws -> CGFloat {
-            window.rootViewController = UIHostingController(rootView: NavigationStack(path: .constant([1])) {
-                Text("First").navigationDestination(for: Int.self) { _ in List { Text("Pushed") } }
-            }.modifier(MiniPlayerContentRoom(miniPlayerBottomInset: cardBottomInset)))
-            settle()
-            return try listBottomInset()
-        }
+        window.rootViewController = UIHostingController(rootView: pushedList(cardBottomInset: 91))
 
-        let safeArea = try show(cardBottomInset: nil)
+        waitForBottomInset(91 + 74)
 
-        XCTAssertEqual(try show(cardBottomInset: 91), max(safeArea, 91 + 74), accuracy: 1)
+        XCTAssertEqual(try listBottomInset(), 91 + 74, accuracy: 1)
+    }
+
+    /// The tab style used before iOS 18 gives its content the same room.
+    func testTabItemStyleTabs_WhileMiniPlayerShows_HaveTheRoom() throws {
+        window.rootViewController = UIHostingController(rootView: TabView {
+            pushedList(cardBottomInset: 91).tabItem { Text("Tab") }
+        })
+
+        waitForBottomInset(91 + 74)
+
+        XCTAssertEqual(try listBottomInset(), 91 + 74, accuracy: 1)
     }
 
     // MARK: - Helpers
+
+    private func pushedList(cardBottomInset: CGFloat) -> some View {
+        NavigationStack(path: .constant([1])) {
+            Text("First").navigationDestination(for: Int.self) { _ in List { Text("Pushed") } }
+        }.modifier(MiniPlayerContentRoom(miniPlayerBottomInset: cardBottomInset))
+    }
 
     private func showTabs() {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -113,6 +121,12 @@ final class MiniPlayerContentRoomTests: XCTestCase {
         settle()
     }
 
+    /// Distance from the window's bottom edge to the card's top. The card floats above
+    /// a 49-point tab bar, also on iPad, where the tabs are at the top of the screen.
+    private var cardTop: CGFloat {
+        window.safeAreaInsets.bottom + 49 + TabBarModern.miniMargin + 74
+    }
+
     private func showMiniPlayer() {
         presenter.adoptBook(TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook))
         presenter.minimize()
@@ -121,11 +135,14 @@ final class MiniPlayerContentRoomTests: XCTestCase {
 
     /// Distance from the window's bottom edge to the lowest point the list's last row can rest at.
     private func listBottomInset() throws -> CGFloat {
-        let list = try XCTUnwrap(
-            scrollViews(in: window).filter { $0.window != nil && $0.bounds.height > window.bounds.height / 2 }
-                .first { $0 is UICollectionView },
-            "no list is on screen"
-        )
+        try XCTUnwrap(shownListBottomInset, "no list is on screen")
+    }
+
+    private var shownListBottomInset: CGFloat? {
+        let list = scrollViews(in: window)
+            .filter { $0.window != nil && $0.bounds.height > window.bounds.height / 2 }
+            .first { $0 is UICollectionView }
+        guard let list else { return nil }
         let frame = list.convert(list.bounds, to: window)
         return window.bounds.maxY - frame.maxY + list.adjustedContentInset.bottom
     }
@@ -134,7 +151,7 @@ final class MiniPlayerContentRoomTests: XCTestCase {
     private func waitForBottomInset(_ expected: CGFloat) {
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
-            if let inset = try? listBottomInset(), abs(inset - expected) < 0.5 { return }
+            if let inset = shownListBottomInset, abs(inset - expected) < 0.5 { return }
             settle()
         }
     }

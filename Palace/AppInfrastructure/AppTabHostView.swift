@@ -203,17 +203,17 @@ struct AppTabHostView: View {
     }
 
     /// Kept while the player is expanded, so minimizing it does not move the
-    /// content behind it. A reader hides the card and gets the full height.
+    /// content behind it. The EPUB and PDF readers hide the card and get the full
+    /// height; the streaming reader keeps the card, and so the room for it.
     private var miniPlayerContentRoom: MiniPlayerContentRoom {
         let showsCard = isPlayerMounted && !audiobookSessionPresenter.isReaderActive
         return MiniPlayerContentRoom(miniPlayerBottomInset: showsCard ? miniPlayerBottomInset : nil)
     }
 
-    /// Whether the audiobook mini-player overlay is currently mounted (an
-    /// active session floats above the tab bar). Mirrors the predicate in
-    /// `resizingPlayerOverlay`. Gates the iOS 26 minimize-on-scroll behavior:
-    /// we pin the bar while a mini-player is up so it can't minimize out from
-    /// under the floating card.
+    /// Whether an audiobook is loaded in the mini player. Narrower than
+    /// `isPlayerMounted`, which is already true while the book loads. Gates the
+    /// iOS 26 minimize-on-scroll behavior: we pin the bar while a mini-player is
+    /// up so it can't minimize out from under the floating card.
     fileprivate var miniPlayerActive: Bool {
         inAppPlaybackNavEnabled && audiobookSessionPresenter.playbackModel != nil
     }

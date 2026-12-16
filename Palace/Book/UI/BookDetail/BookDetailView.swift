@@ -28,6 +28,8 @@ struct BookDetailView: View {
     /// Measured height of the collapsed header, which grows with the text size.
     @State private var collapsedHeaderHeight: CGFloat = 0
     @State private var lastOffset: CGFloat = 0
+    /// Height the audiobook sample bar covers at the end of the page; 0 while it is closed.
+    @State private var sampleBarHeight: CGFloat = 0
     @State private var imageScale: CGFloat = 1.0
     @State private var imageOpacity: CGFloat = 1.0
     @State private var titleOpacity: CGFloat = 1.0
@@ -78,7 +80,7 @@ struct BookDetailView: View {
                         }
 
                         mainView
-                            .padding(.bottom, 20)
+                            .padding(.bottom, 20 + sampleBarHeight)
                             .background(GeometryReader { proxy in
                                 Color.clear
                                     .onChange(of: proxy.frame(in: .global).minY) { _, newValue in
@@ -224,7 +226,7 @@ struct BookDetailView: View {
             }
             .accessibleAnimation(scaleAnimation, value: showCompactHeader)
 
-            SamplePreviewBarView()
+            SamplePreviewBarView(manager: appContainer.samplePreviewManager) { sampleBarHeight = $0 }
         }
         .offset(x: dragOffset)
         .accessibleAnimation(.interactiveSpring(), value: dragOffset)
