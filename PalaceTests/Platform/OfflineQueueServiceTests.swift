@@ -318,6 +318,26 @@ final class OfflineQueueServiceTests: XCTestCase {
         await fulfillment(of: [expectation], timeout: 2.0)
     }
 
+    /// The queue can change while a failed action waits to run again, so the
+    /// event after the wait is looked up by action, not by place in the queue.
+    func testActionPublisher_whenAnActionUsedUpItsTries_sendsThatActionAsFailed() async {
+        let other = OfflineAction(type: .return, bookID: "other", bookTitle: "Other",
+                                  libraryID: "another-library")
+        let failing = OfflineAction(type: .return, bookID: "failing", bookTitle: "Failing")
+        await service.setExecutor { _ in false }
+        await service.enqueue(other)
+        let published = LockIsolated<[OfflineAction]>([])
+        // The queue publishes from its own executor, so the closure cannot be main-actor isolated.
+        let reader = service.actionPublisher.sink { @Sendable action in published.withValue { $0.append(action) } }
+        defer { reader.cancel() }
+
+        await service.enqueue(failing)
+
+        XCTAssertEqual(published.value.last?.bookID, "failing")
+        XCTAssertEqual(published.value.last?.state, .failed)
+        XCTAssertFalse(published.value.contains { $0.bookID == "other" })
+    }
+
     // MARK: - Persistence
 
     func testQueuePersistsAcrossInstances() async {
@@ -427,5 +447,33 @@ final class OfflineQueueServiceTests: XCTestCase {
         XCTAssertTrue(mixed.summary.contains("2 pending"))
         XCTAssertTrue(mixed.summary.contains("1 failed"))
         XCTAssertEqual(mixed.totalActive, 3)
+    }
+
+    /// Sign-out can clear the queue while a failed action waits to run again.
+    func testRemoveActions_whileAFailedActionWaitsToRetry_endsTheDrain() async {
+        let suite = "OfflineQueueServiceTests.backoff"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let removal = LockIsolated<(@Sendable () async -> Void)?>(nil)
+        let queue = OfflineQueueService(
+            userDefaults: defaults,
+            backoffSleep: { _ in await removal.value?() },
+            currentLibraryID: { OfflineAction.testLibraryID },
+            monitorsNetwork: false)
+        removal.value = { await queue.removeActions(forLibrary: OfflineAction.testLibraryID) }
+        let runs = LockIsolated(0)
+        await queue.setExecutor { _ in
+            runs.withValue { $0 += 1 }
+            return false
+        }
+
+        await queue.enqueue(OfflineAction(type: .return, bookID: "b", bookTitle: "B"))
+
+        XCTAssertEqual(runs.value, 1)
+        let status = await queue.currentStatus()
+        XCTAssertEqual(status.pendingCount + status.processingCount + status.failedCount, 0)
+        let isProcessing = await queue.isProcessing()
+        XCTAssertFalse(isProcessing)
     }
 }

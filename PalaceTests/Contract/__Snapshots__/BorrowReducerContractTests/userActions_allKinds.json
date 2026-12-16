@@ -78,6 +78,17 @@
   },
   {
     "args" : {
+      "output.bookState" : "download-successful",
+      "output.downloadProgress" : "0.0",
+      "output.isManagingHold" : "false",
+      "output.localBookStateOverride" : "nil",
+      "output.processingButtons" : "download,get,reserve,retry",
+      "output.showHalfSheet" : "true"
+    },
+    "method" : "returnFinished.loanKept"
+  },
+  {
+    "args" : {
       "output.bookState" : "download-needed",
       "output.downloadProgress" : "0.0",
       "output.isManagingHold" : "false",

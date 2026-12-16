@@ -127,7 +127,8 @@ actor DownloadErrorRecovery {
         )
 
         /// Retry policy for borrow operations — tolerant of slow servers (hold notifications
-        /// can fire before the loan is fully ready on the CM side).
+        /// can fire before the loan is fully ready on the CM side). A request
+        /// that got no answer is not sent again: the server may have made the loan.
         static let borrowOperation = RetryPolicy(
             maxAttempts: 3,
             baseDelay: 2.0,
@@ -150,10 +151,7 @@ actor DownloadErrorRecovery {
                     }
                 }
 
-                let nsError = error as NSError
-                return nsError.domain == NSURLErrorDomain &&
-                    (nsError.code == NSURLErrorTimedOut ||
-                        nsError.code == NSURLErrorNotConnectedToInternet)
+                return false
             }
         )
     }
