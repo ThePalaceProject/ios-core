@@ -75,6 +75,7 @@ final class OfflineQueueCoordinatorTests: XCTestCase {
         func drainIfOnline() async {
             lock.withLock { _drainCount += 1 }
         }
+        func removeActions(whoseLoanEnded loanEnded: @Sendable (OfflineAction) -> Bool) async {}
     }
 
     private func coordinator(_ spy: HandlerSpy, queue: OfflineExecutorRegistering = FakeRegistrar())
@@ -247,27 +248,50 @@ final class OfflineQueueCoordinatorTests: XCTestCase {
     /// re-borrow -> return again) is allowed through, not silently skipped.
     func testDedupe_completedKeyExpiresAfterTTL() async {
         let spy = HandlerSpy()
-        let clock = MutableClock(Date(timeIntervalSince1970: 0))
+        // Ahead of the date, and the actions are made first, so each predates every completion.
+        let clock = MutableClock(Date(timeIntervalSinceNow: 3600))
         let coord = OfflineQueueCoordinator(
             queue: FakeRegistrar(), handlers: spy.handlers(),
             runnableLibraryID: { OfflineAction.testLibraryID },
             dedupeTTL: 100, now: { clock.now })
 
-        _ = await coord.execute(OfflineAction(type: .return, bookID: "k", bookTitle: "K"))
-        _ = await coord.execute(OfflineAction(type: .return, bookID: "k", bookTitle: "K"))
+        let repeats = (0..<4).map { _ in OfflineAction(type: .return, bookID: "k", bookTitle: "K") }
+        _ = await coord.execute(repeats[0])
+        _ = await coord.execute(repeats[1])
         XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k"],
             "within TTL, the duplicate is deduped")
 
         clock.advance(100) // exactly at the TTL edge from completion@0 -> `< ttl` false -> allowed
-        _ = await coord.execute(OfflineAction(type: .return, bookID: "k", bookTitle: "K"))
+        _ = await coord.execute(repeats[2])
         XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k", "k"],
             "at/after the TTL boundary the completed key no longer blocks (strict <), so a legitimate later same-type action dispatches again")
 
         // Re-completion at t=100 refreshes the window: an immediate duplicate
         // is deduped again (proves `complete` restamps the timestamp).
-        _ = await coord.execute(OfflineAction(type: .return, bookID: "k", bookTitle: "K"))
+        _ = await coord.execute(repeats[3])
         XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k", "k"],
             "within the refreshed TTL window the duplicate is deduped again")
+    }
+
+    /// An action made before an earlier one finished repeats it. One made after
+    /// that is about a new loan, so it runs however soon it comes.
+    func testDedupe_blocksOnlyActionsMadeBeforeTheEarlierOneFinished() async {
+        let spy = HandlerSpy()
+        let first = OfflineAction(type: .return, bookID: "k", bookTitle: "K")
+        let duplicate = OfflineAction(type: .return, bookID: "k", bookTitle: "K")
+        let clock = MutableClock(Date(timeIntervalSinceNow: 60))
+        let coord = OfflineQueueCoordinator(
+            queue: FakeRegistrar(), handlers: spy.handlers(),
+            runnableLibraryID: { OfflineAction.testLibraryID }, now: { clock.now })
+
+        _ = await coord.execute(first)
+        _ = await coord.execute(duplicate)
+        XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k"])
+
+        // The date can also be set back in between; the new action is still newer.
+        clock.advance(-3600)
+        _ = await coord.execute(OfflineAction(type: .return, bookID: "k", bookTitle: "K"))
+        XCTAssertEqual(spy.withLock { spy.returnIDs }, ["k", "k"])
     }
 
     // MARK: - registerExecutor wiring

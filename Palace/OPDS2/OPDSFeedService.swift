@@ -53,7 +53,8 @@ actor OPDSFeedService: OPDSFeedFetching {
     ///   - resetCache: Whether to reset the cache before fetching
     ///   - useToken: Whether to use authentication token if available
     /// - Returns: The parsed OPDS feed
-    /// - Throws: PalaceError if fetch or parsing fails
+    /// - Throws: the `NSURLErrorDomain` error when the request got no usable
+    ///   response, else a PalaceError
     func fetchFeed(
         from url: URL,
         resetCache: Bool = false,
@@ -73,7 +74,7 @@ actor OPDSFeedService: OPDSFeedFetching {
                     shouldResetCache: resetCache,
                     useTokenIfAvailable: useToken,
                     executor: executor
-                ) { feed, errorDict in
+                ) { feed, errorDict, transportError in
                     if let feed = feed {
                         continuation.resume(returning: feed)
                     } else if let errorDict = errorDict as? [AnyHashable: Any] {
@@ -89,11 +90,19 @@ actor OPDSFeedService: OPDSFeedFetching {
                         } else {
                             continuation.resume(throwing: error)
                         }
+                    } else if let transportError {
+                        // Callers read the domain and code: a return made offline
+                        // is queued, not finished. The URL in `userInfo` stays
+                        // behind because loans sync logs `userInfo`.
+                        Log.error(#file, "[OPDS_FEED] request failed with URL error \(transportError.code)")
+                        continuation.resume(throwing: NSError(
+                            domain: NSURLErrorDomain,
+                            code: transportError.code,
+                            userInfo: [NSLocalizedDescriptionKey: transportError.localizedDescription]))
                     } else {
-                        // feed == nil AND errorDict == nil: the Obj-C bridge reaches
-                        // this for genuine network failures, so it is a normal error
-                        // path, not a contract violation. No `assertionFailure` (it
-                        // would crash DEBUG test runs).
+                        // The server answered with something that is neither a feed
+                        // nor a problem document, so this is a normal error path.
+                        // No `assertionFailure` (it would crash DEBUG test runs).
                         Log.error(#file, "[OPDS_FEED] both feed and errorDict were nil for url=\(url) — propagating as opdsFeedInvalid")
                         continuation.resume(throwing: PalaceError.parsing(.opdsFeedInvalid))
                     }

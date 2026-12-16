@@ -79,25 +79,16 @@ private enum TPPOPDSFeedDataInspection {
 }
 
 extension TPPOPDSFeed {
-  public static func withURL(
-    _ url: URL?,
-    shouldResetCache: Bool,
-    useTokenIfAvailable: Bool,
-    completionHandler handler: @escaping (TPPOPDSFeed?, NSDictionary?) -> Void
-  ) {
-    withURL(url,
-            shouldResetCache: shouldResetCache,
-            useTokenIfAvailable: useTokenIfAvailable,
-            executor: AppContainer.production().networkExecutor,
-            completionHandler: handler)
-  }
-
+  /// Calls `handler` once with the feed, or with the server's error document, or
+  /// with the `NSURLErrorDomain` error when the request got no usable response.
+  /// All three are nil when the answer explains nothing: a missing URL, a body
+  /// that is not a feed, or an HTTP error without a problem document.
   static func withURL(
     _ url: URL?,
     shouldResetCache: Bool,
     useTokenIfAvailable: Bool,
     executor: TPPNetworkExecutor,
-    completionHandler handler: @escaping (TPPOPDSFeed?, NSDictionary?) -> Void
+    completionHandler handler: @escaping (TPPOPDSFeed?, NSDictionary?, NSError?) -> Void
   ) {
     // Box the non-Sendable completion handler so it can be captured inside the
     // `@Sendable` `TPPAsyncDispatch` closures below. The wrapped closure is only
@@ -111,7 +102,7 @@ extension TPPOPDSFeed {
         summary: "NYPLOPDSFeed: nil URL",
         metadata: ["shouldResetCache": shouldResetCache]
       )
-      TPPAsyncDispatch { handlerBox.call(nil, nil) }
+      TPPAsyncDispatch { handlerBox.call(nil, nil, nil) }
       return
     }
 
@@ -126,7 +117,14 @@ extension TPPOPDSFeed {
     ) { data, response, error in
 
       if let error = error {
-        TPPAsyncDispatch { handlerBox.call(nil, (error as NSError).problemDocument?.dictionaryValue as NSDictionary?) }
+        let nsError = error as NSError
+        // HTTP errors arrive here too. One without a problem document is not a
+        // transport failure, and its `userInfo` holds the request.
+        let problemDocument = nsError.problemDocument
+        let transportError = problemDocument == nil && nsError.domain == NSURLErrorDomain ? nsError : nil
+        TPPAsyncDispatch {
+          handlerBox.call(nil, problemDocument?.dictionaryValue as NSDictionary?, transportError)
+        }
         return
       }
 
@@ -139,7 +137,7 @@ extension TPPOPDSFeed {
             "Response": response ?? "N/A"
           ]
         )
-        TPPAsyncDispatch { handlerBox.call(nil, nil) }
+        TPPAsyncDispatch { handlerBox.call(nil, nil, nil) }
         return
       }
 
@@ -183,7 +181,7 @@ extension TPPOPDSFeed {
         }()
 
         let errorBox = SendableOPDSErrorDictionary(value: errorDict)
-        TPPAsyncDispatch { handlerBox.call(nil, errorBox.value) }
+        TPPAsyncDispatch { handlerBox.call(nil, errorBox.value, nil) }
         return
       }
 
@@ -215,7 +213,7 @@ extension TPPOPDSFeed {
         )
         let errorDict = try? JSONSerialization.jsonObject(with: data, options: []) as? NSDictionary
         let errorBox = SendableOPDSErrorDictionary(value: errorDict)
-        TPPAsyncDispatch { handlerBox.call(nil, errorBox.value) }
+        TPPAsyncDispatch { handlerBox.call(nil, errorBox.value, nil) }
         return
       }
 
@@ -233,11 +231,11 @@ extension TPPOPDSFeed {
             "response": response ?? "N/A"
           ]
         )
-        TPPAsyncDispatch { handlerBox.call(nil, nil) }
+        TPPAsyncDispatch { handlerBox.call(nil, nil, nil) }
         return
       }
 
-      TPPAsyncDispatch { handlerBox.call(feed, nil) }
+      TPPAsyncDispatch { handlerBox.call(feed, nil, nil) }
     }
 
     request = task?.originalRequest
@@ -263,6 +261,6 @@ private struct SendableOPDSErrorDictionary: @unchecked Sendable {
 /// `TPPAsyncDispatch` hop, never concurrently — so `@unchecked Sendable` is
 /// sound. Mirrors `CarPlayImageCompletionBox` and `SendableOPDSErrorDictionary`.
 private final class SendableOPDSCompletionHandler: @unchecked Sendable {
-  let call: (TPPOPDSFeed?, NSDictionary?) -> Void
-  init(_ call: @escaping (TPPOPDSFeed?, NSDictionary?) -> Void) { self.call = call }
+  let call: (TPPOPDSFeed?, NSDictionary?, NSError?) -> Void
+  init(_ call: @escaping (TPPOPDSFeed?, NSDictionary?, NSError?) -> Void) { self.call = call }
 }
