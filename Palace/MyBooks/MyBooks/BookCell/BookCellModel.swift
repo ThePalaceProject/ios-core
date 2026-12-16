@@ -867,6 +867,9 @@ extension BookCellModel {
                 self?.isLoading = false
                 self?.isManagingHold = false
                 self?.showHalfSheet = false
+                // A queued or failed return leaves the loan in the registry, so
+                // the row goes back to the registry's state.
+                self?.localBookStateOverride = nil
             }
         }
     }
