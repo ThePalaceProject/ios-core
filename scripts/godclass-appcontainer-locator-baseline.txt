@@ -86,4 +86,6 @@
 #   one read in BookCellSignInGate.live.
 # 188 -> 187: removes the unused TPPOPDSFeed.withURL overload that read the
 #   network executor from AppContainer.production(); callers pass their own.
-187
+# 187 -> 184: removes the unused UserAccountPublisher account writers, which
+#   read the current account from AppContainer.production().
+184
