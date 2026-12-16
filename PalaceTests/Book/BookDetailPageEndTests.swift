@@ -138,7 +138,7 @@ final class BookDetailPageEndTests: XCTestCase {
         let page = try XCTUnwrap(scrollView(in: host.window), file: file, line: line)
         func stop(at offset: CGFloat) {
             page.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-            host.settle(0.45)
+            waitUntilStill(host, "at \(offset)", file: file, line: line)
         }
         for offset: CGFloat in [40, 80, 120, 80, 40] { stop(at: offset) }
         let collapsed = headerPixels(host)
@@ -165,11 +165,35 @@ final class BookDetailPageEndTests: XCTestCase {
         XCTAssertGreaterThan(collapsedStops, 0, "the header never collapsed", file: file, line: line)
     }
 
+    /// Waits until the window looks the same in three pictures in a row, so a slow machine gets the time it
+    /// needs to finish the header's animation.
+    private func waitUntilStill(
+        _ host: AccessibilityAuditHost, _ place: String, file: StaticString, line: UInt
+    ) {
+        let deadline = Date().addingTimeInterval(10)
+        var last: Data?
+        var samePictures = 0
+        while samePictures < 2 {
+            guard Date() < deadline else {
+                XCTFail("the page did not come to rest \(place)", file: file, line: line)
+                return
+            }
+            host.settle(0.04)
+            let picture = pixels(host, height: host.window.bounds.height)
+            samePictures = picture == last ? samePictures + 1 : 0
+            last = picture
+        }
+    }
+
     /// The header's picture, down to just above the collapsed header's lower edge.
     private func headerPixels(_ host: AccessibilityAuditHost) -> Data? {
+        pixels(host, height: 130)
+    }
+
+    private func pixels(_ host: AccessibilityAuditHost, height: CGFloat) -> Data? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        return UIGraphicsImageRenderer(size: CGSize(width: host.window.bounds.width, height: 130), format: format)
+        return UIGraphicsImageRenderer(size: CGSize(width: host.window.bounds.width, height: height), format: format)
             .image { _ in host.window.drawHierarchy(in: host.window.bounds, afterScreenUpdates: true) }
             .pngData()
     }
