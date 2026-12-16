@@ -54,7 +54,18 @@ final class SamplePreviewManager: ObservableObject {
 }
 
 struct SamplePreviewBarView: View {
-    @ObservedObject private var manager = AppContainer.production().samplePreviewManager
+    @ObservedObject private var manager: SamplePreviewManager
+    private let onHeightChange: (CGFloat) -> Void
+
+    /// The bar is drawn over the screen it belongs to. `onHeightChange` reports the
+    /// height it covers, 0 once it closes, so that screen can add room for it.
+    init(
+        manager: SamplePreviewManager = AppContainer.production().samplePreviewManager,
+        onHeightChange: @escaping (CGFloat) -> Void = { _ in }
+    ) {
+        self.manager = manager
+        self.onHeightChange = onHeightChange
+    }
 
     var body: some View {
         SwiftUI.Group {
@@ -62,6 +73,8 @@ struct SamplePreviewBarView: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     toolbar
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
+                        .onDisappear { onHeightChange(0) }
                 }
             } else {
                 EmptyView()

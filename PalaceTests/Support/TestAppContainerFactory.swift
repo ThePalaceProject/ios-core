@@ -15,6 +15,7 @@
 
 import Foundation
 import PalacePreferences
+import PalaceFeatureFlags
 import PalaceAuth
 import PalaceNetwork
 @testable import Palace
@@ -173,7 +174,8 @@ func makeTestAppContainer(
   defaults: UserDefaults = TestContainerDefaults.make(),
   userAccount: TPPUserAccount? = nil,
   sendsLaunchRequests: Bool = true,
-  userAccountPublisher: UserAccountPublisher? = nil
+  userAccountPublisher: UserAccountPublisher? = nil,
+  featureFlags: FeatureFlagProviding = RemoteFeatureFlags.shared
 ) -> AppContainer {
   // Pin the opt-out flag BEFORE constructing AccountsManager so its init
   // skips the background `loadCatalogs` Task. This mirrors the bootstrap
@@ -304,7 +306,7 @@ func makeTestAppContainer(
     reachability: reachability,
     accountsManager: resolvedAccountsManager,
     settings: settings,
-    featureFlags: RemoteFeatureFlags.shared,
+    featureFlags: featureFlags,
     downloadCenter: downloadCenter,
     downloadAnnouncementService: downloadAnnouncementService,
     debugSettings: DebugSettings(),

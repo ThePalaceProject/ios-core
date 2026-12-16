@@ -22,7 +22,7 @@ description: "Design — let users navigate the app while an audiobook is playin
 
 > Before this work, once a user entered the audiobook player or the EPUB/PDF reader, the rest of the app was unreachable without backing out or losing the session. This doc records the design for a persistent mini-player for audiobooks and a "Continue Reading" resume surface for ebooks.
 
-**Status:** shipped. The mini-player (A1) lives in `AppTabHostView` behind the `inAppPlaybackNavEnabled` Remote Config flag (default off); with the flag off, `AudiobookSessionManager.presentSession` still pushes the `.audio` route. The expanded player is one view that reflows between full screen and the mini bar (`AudiobookMorphingPlayerView`), not a separate `fullScreenCover`. The Catalog "Continue" rows (B1) shipped and were removed in PP-4910 (#1373) as redundant with the mini-player.
+**Status:** shipped. The mini-player (A1) lives in `AppTabHostView` behind the `inAppPlaybackNavEnabled` Remote Config flag (default off); with the flag off, `AudiobookSessionManager.presentSession` still pushes the `.audio` route. The expanded player is one view that reflows between full screen and the mini bar (`AudiobookMorphingPlayerView`), not a separate `fullScreenCover`. That view is drawn over the tabs, not as the `safeAreaInset` sketched in §6.2, so `MiniPlayerContentRoom` gives each tab's content the bottom room the card covers; the room is 0 while the EPUB or PDF reader hides the card. The Catalog "Continue" rows (B1) shipped and were removed in PP-4910 (#1373) as redundant with the mini-player.
 
 ---
 

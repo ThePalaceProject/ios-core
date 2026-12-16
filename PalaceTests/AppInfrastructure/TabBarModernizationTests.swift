@@ -74,6 +74,28 @@ final class TabBarModernizationTests: XCTestCase {
                        "a negative safe-area must clamp to 0, not reduce the inset")
     }
 
+    // MARK: - Room for the mini player
+
+    /// On iPhone the content already ends at the tab bar, so it needs the card and its margin.
+    func test_contentBottomRoom_aboveTabBar_isCardPlusMargin() {
+        let cardInset = TabBarModern.miniPlayerBottomInset(safeAreaBottom: 34, tabBarHeight: 83)
+        XCTAssertEqual(TabBarModern.contentBottomRoom(miniPlayerBottomInset: cardInset, contentSafeAreaBottom: 83),
+                       74 + 8, accuracy: 0.001)
+    }
+
+    /// On iPad the tab bar is at the top and the card floats higher than the content's
+    /// safe area, so the room also covers that gap.
+    func test_contentBottomRoom_withoutBottomTabBar_coversTheGapUnderTheCard() {
+        XCTAssertEqual(TabBarModern.contentBottomRoom(miniPlayerBottomInset: 77, contentSafeAreaBottom: 20),
+                       77 + 74 - 20, accuracy: 0.001)
+    }
+
+    /// With the keyboard up the content already ends above the card and gets no extra room.
+    func test_contentBottomRoom_contentEndsAboveTheCard_isZero() {
+        XCTAssertEqual(TabBarModern.contentBottomRoom(miniPlayerBottomInset: 91, contentSafeAreaBottom: 336),
+                       0, accuracy: 0.001)
+    }
+
     // MARK: - iOS 26 minimize-behavior gate
 
     /// With an active mini-player the bar MUST be pinned (minimize disabled) so

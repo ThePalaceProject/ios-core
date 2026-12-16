@@ -107,17 +107,8 @@ struct AppTabHostView: View {
         )
     }
 
-    // Mini-player inset modifier. Applied to each tab's NavigationHostView
-    // rather than the TabView root because `.safeAreaInset(.bottom)` on a
-    // TabView intercepts taps on the system tab bar on pre-iOS-18 SwiftUI
-    // (the inset region renders above the tab bar but extends the touch
-    // area to cover it). Per-tab application keeps the mini-player ABOVE
-    // each tab's nav-stack content and BELOW the system tab bar, which is
-    // the standard Apple Music / Audible layout.
-    //
-    // All 4 inset instances observe the same presenter, so the mini-player
-    // chrome renders consistently across tabs and reflects the single
-    // source of truth.
+    // The player is one card drawn over the tabs, so it takes no layout room
+    // itself; `miniPlayerContentRoom` gives each tab's content that room.
     var body: some View {
         ZStack(alignment: .bottom) {
             tabViewContent
@@ -125,13 +116,6 @@ struct AppTabHostView: View {
             SentimentGateView(presenter: ratingPromptPresenter)
         }
     }
-
-    /// Compact mini-bar height (points, excluding the safe-area/tab-bar inset
-    /// added below it when minimized). The overlay height interpolates between
-    /// this and full-screen.
-    private static let miniBarHeight: CGFloat = 74
-    /// Breathing room between the minimized card and the tab bar.
-    private static let miniMargin: CGFloat = 8
 
     /// Standard `UITabBar` height (points) the minimized card floats above.
     /// The device's variable home-indicator inset is added on top at runtime.
@@ -187,9 +171,7 @@ struct AppTabHostView: View {
         // the player slides up immediately with its loading skeleton instead of
         // waiting for the whole load chain. Both are cleared by
         // `clearActiveSession()` on close / error, so the overlay unmounts then.
-        if inAppPlaybackNavEnabled,
-           audiobookSessionPresenter.playbackModel != nil
-            || audiobookSessionPresenter.currentBook != nil {
+        if isPlayerMounted {
             AudiobookMorphingPlayerView(
                 presenter: audiobookSessionPresenter,
                 progress: audiobookSessionPresenter.progress,
@@ -203,19 +185,35 @@ struct AppTabHostView: View {
             // window-based fallback — identical to the historical behavior.
             .environment(
                 \.miniPlayerTabBarInset,
-                TabBarModern.miniPlayerBottomInset(
-                    safeAreaBottom: bottomSafeInset,
-                    tabBarHeight: tabBarHeightObserver.tabBarHeight
-                )
+                miniPlayerBottomInset
             )
         }
     }
 
-    /// Whether the audiobook mini-player overlay is currently mounted (an
-    /// active session floats above the tab bar). Mirrors the predicate in
-    /// `resizingPlayerOverlay`. Gates the iOS 26 minimize-on-scroll behavior:
-    /// we pin the bar while a mini-player is up so it can't minimize out from
-    /// under the floating card.
+    private var isPlayerMounted: Bool {
+        inAppPlaybackNavEnabled
+            && (audiobookSessionPresenter.playbackModel != nil || audiobookSessionPresenter.currentBook != nil)
+    }
+
+    private var miniPlayerBottomInset: CGFloat {
+        TabBarModern.miniPlayerBottomInset(
+            safeAreaBottom: bottomSafeInset,
+            tabBarHeight: tabBarHeightObserver.tabBarHeight
+        )
+    }
+
+    /// Kept while the player is expanded, so minimizing it does not move the
+    /// content behind it. The EPUB and PDF readers hide the card and get the full
+    /// height; the streaming reader keeps the card, and so the room for it.
+    private var miniPlayerContentRoom: MiniPlayerContentRoom {
+        let showsCard = isPlayerMounted && !audiobookSessionPresenter.isReaderActive
+        return MiniPlayerContentRoom(miniPlayerBottomInset: showsCard ? miniPlayerBottomInset : nil)
+    }
+
+    /// Whether an audiobook is loaded in the mini player. Narrower than
+    /// `isPlayerMounted`, which is already true while the book loads. Gates the
+    /// iOS 26 minimize-on-scroll behavior: we pin the bar while a mini-player is
+    /// up so it can't minimize out from under the floating card.
     fileprivate var miniPlayerActive: Bool {
         inAppPlaybackNavEnabled && audiobookSessionPresenter.playbackModel != nil
     }
@@ -340,18 +338,22 @@ struct AppTabHostView: View {
             appContainer: appContainer
         ), tab: .catalog)
         .environmentObject(router)
+        .modifier(miniPlayerContentRoom)
     }
 
     private var myBooksRoot: some View {
         NavigationHostView(rootView: MyBooksView(model: myBooksViewModel, appContainer: appContainer), tab: .myBooks)
+            .modifier(miniPlayerContentRoom)
     }
 
     private var holdsRoot: some View {
         NavigationHostView(rootView: HoldsView(appContainer: appContainer), tab: .holds)
+            .modifier(miniPlayerContentRoom)
     }
 
     private var settingsRoot: some View {
         NavigationHostView(rootView: TPPSettingsView(), tab: .settings)
+            .modifier(miniPlayerContentRoom)
     }
 
     /// The one label idiom shared by both builders. Settings uses the SF Symbol

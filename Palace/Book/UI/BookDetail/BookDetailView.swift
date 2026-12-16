@@ -27,7 +27,10 @@ struct BookDetailView: View {
     @State private var showCompactHeader: Bool = false
     /// Measured height of the collapsed header, which grows with the text size.
     @State private var collapsedHeaderHeight: CGFloat = 0
-    @State private var lastOffset: CGFloat = 0
+    /// Top of the page content on screen: 0 at rest, negative while the page is scrolled.
+    @State private var contentTop: CGFloat = 0
+    /// Height the audiobook sample bar covers at the end of the page; 0 while it is closed.
+    @State private var sampleBarHeight: CGFloat = 0
     @State private var imageScale: CGFloat = 1.0
     @State private var imageOpacity: CGFloat = 1.0
     @State private var titleOpacity: CGFloat = 1.0
@@ -68,7 +71,12 @@ struct BookDetailView: View {
         ZStack(alignment: .top) {
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
-                    ZStack {
+                    ZStack(alignment: .top) {
+                        // A page that fits under the collapsed header stays scrolled a little. At its top
+                        // the header would open and push the last rows off the screen. The view is always
+                        // here and does not depend on the header: a turned iPad would lose its place.
+                        Color.clear.containerRelativeFrame(.vertical) { height, _ in viewModel.isFullSize ? 0 : height + 10 }
+
                         if viewModel.isFullSize {
                             VStack {
                                 backgroundView
@@ -78,16 +86,17 @@ struct BookDetailView: View {
                         }
 
                         mainView
-                            .padding(.bottom, 100)
+                            .padding(.bottom, 20 + sampleBarHeight)
                             .background(GeometryReader { proxy in
                                 Color.clear
                                     .onChange(of: proxy.frame(in: .global).minY) { _, newValue in
+                                        contentTop = newValue
                                         updateHeaderHeight(for: newValue)
                                     }
                             })
                     }
                 }
-                .ignoresSafeArea(.container, edges: [.top, .bottom])
+                .ignoresSafeArea(.container, edges: .top)
                 .onChange(of: viewModel.book.identifier) { _, newIdentifier in
                     if lastBookIdentifier != newIdentifier {
                         lastBookIdentifier = newIdentifier
@@ -128,6 +137,14 @@ struct BookDetailView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
                 handleOrientationChange()
+            }
+            // A phone keeps its header, open or collapsed, through a rotation.
+            // An iPad changes layout, and the page stays scrolled.
+            .onChange(of: viewModel.isFullSize) { _, isFullSize in
+                accessibleWithAnimation(.easeInOut(duration: 0.3)) {
+                    expandHeader()
+                    if Self.startsCollapsed(isFullSize: isFullSize, contentTop: contentTop) { collapseHeader() }
+                }
             }
             .onReceive(viewModel.book.dominantUIColorPublisher) { newColor in
                 // Don't update while half sheet is showing to prevent unnecessary re-renders
@@ -219,7 +236,7 @@ struct BookDetailView: View {
             }
             .accessibleAnimation(scaleAnimation, value: showCompactHeader)
 
-            SamplePreviewBarView()
+            SamplePreviewBarView(manager: appContainer.samplePreviewManager) { sampleBarHeight = $0 }
         }
         .offset(x: dragOffset)
         .accessibleAnimation(.interactiveSpring(), value: dragOffset)
@@ -265,24 +282,6 @@ struct BookDetailView: View {
 
     private var collapsedHeaderForeground: Color {
         BookDetailHeaderStyle.foreground(on: headerColor, colorScheme, BookDetailHeaderStyle.collapsedHeaderOpacities)
-    }
-
-    private func dynamicTopPadding() -> CGFloat {
-        let basePadding: CGFloat = 20
-        let iPadPadding: CGFloat = 40
-        let notchPadding: CGFloat = 60
-
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            return iPadPadding
-        } else {
-            let topInset: CGFloat
-            if let win = UIApplication.shared.mainKeyWindow {
-                topInset = win.safeAreaInsets.top
-            } else {
-                topInset = 0
-            }
-            return topInset > 20 ? notchPadding : basePadding
-        }
     }
 
     @ViewBuilder private var mainView: some View {
@@ -755,15 +754,6 @@ struct BookDetailView: View {
 
         currentOrientation = newOrientation
         viewModel.orientationChanged.toggle()
-
-        accessibleWithAnimation(.easeInOut(duration: 0.3)) {
-            headerHeight = viewModel.isFullSize ? 300 : 225
-            imageScale = viewModel.isFullSize ? 1.0 : imageScale
-            imageOpacity = viewModel.isFullSize ? 1.0 : imageOpacity
-            titleOpacity = viewModel.isFullSize ? 1.0 : titleOpacity
-            showCompactHeader = false
-            lastOffset = 0
-        }
     }
 
     private func resetSampleToolbar() {
@@ -895,11 +885,37 @@ struct BookDetailView: View {
         imageScale = 1.0
         imageOpacity = 1.0
         titleOpacity = 1.0
-        lastOffset = 0
+    }
+
+    /// Whether a new layout starts with the collapsed header. Over a scrolled page the
+    /// open header's cover lies on the title and the buttons. The side-by-side layout
+    /// scrolls its header with the page, so it never collapses.
+    static func startsCollapsed(isFullSize: Bool, contentTop: CGFloat) -> Bool {
+        !isFullSize && !isAtTop(contentTop)
+    }
+
+    /// Whether the page rests at its top or is pulled past it, give or take a rounding error.
+    static func isAtTop(_ contentTop: CGFloat) -> Bool {
+        contentTop > -1
+    }
+
+    /// The state `updateHeaderHeight(for:)` reaches at the end of a scroll.
+    private func collapseHeader() {
+        showCompactHeader = true
+        headerHeight = minHeaderHeight
+        imageScale = 0
+        imageOpacity = 0
+        titleOpacity = 0
     }
 
     private func updateHeaderHeight(for offset: CGFloat) {
         guard !viewModel.isFullSize else { return }
+
+        // At the top the header is open, however far the page was pulled past it.
+        guard !Self.isAtTop(offset) else {
+            expandHeader()
+            return
+        }
 
         let dampedOffset = offset * dampingFactor
         let newHeight = headerHeight + dampedOffset
@@ -912,46 +928,11 @@ struct BookDetailView: View {
         titleOpacity = showCompactHeader ? 0 : progress
 
         let compactThreshold = minHeaderHeight + (maxHeaderHeight - minHeaderHeight) * 0.3
-        let expandThreshold = minHeaderHeight + (maxHeaderHeight - minHeaderHeight) * 0.6
 
-        if offset < lastOffset {
-            if adjustedHeight <= compactThreshold && !showCompactHeader {
-                showCompactHeader = true
-            }
-        } else if offset > lastOffset {
-            if adjustedHeight >= expandThreshold && showCompactHeader {
-                showCompactHeader = false
-            }
-        }
-
-        lastOffset = offset
-    }
-
-    private var customBackButton: some View {
-        VStack {
-            HStack {
-                Button(action: {
-                    if let coordinator = coordinator {
-                        coordinator.pop()
-                    } else {
-                        dismiss()
-                    }
-                }, label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left")
-                            .font(.body.weight(.semibold))
-                        Text("Back")
-                            .palaceFont(.body)
-                    }
-                    .foregroundStyle(toolbarForeground)
-                })
-                .padding(.leading, 8)
-                .padding(.top, UIDevice.current.isIpad ? 8 : 0)
-
-                Spacer()
-            }
-
-            Spacer()
+        // In both directions: the header also shrinks while a short drag springs back. All of the open
+        // header goes at once, because the page can stop here.
+        if adjustedHeight <= compactThreshold && !showCompactHeader {
+            collapseHeader()
         }
     }
 }
