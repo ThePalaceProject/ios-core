@@ -78,7 +78,8 @@ This document maps requirements to their implementing code and corresponding tes
 | `OPDS2CatalogsFeed.swift` | `OPDS2CatalogsFeedTests.swift` | 6 tests | ~60% |
 | `CatalogRepository.swift` | `CatalogRepositoryTests.swift` (partial) | 2 tests | ~20% |
 | `CatalogSearchViewModel.swift` | `CatalogUI/CatalogSearchViewModelTests.swift` | 67 tests | Not measured |
-| `CatalogViewModel.swift` | `CatalogViewModelTests.swift` | 15 tests | ~70% |
+| `CatalogSearchView.swift` | `CatalogUI/CatalogSearchLayoutTests.swift` | 3 tests | Not measured |
+| `CatalogViewModel.swift` | `CatalogViewModelTests.swift` | 36 tests | Not measured |
 | `CatalogSortService.swift` | `CatalogSortServiceTests.swift` | 4 tests | ~80% |
 
 ### Test Gaps

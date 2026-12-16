@@ -39,6 +39,8 @@ struct CatalogSearchView: View {
     // this flag both ways through its delegate.
     @State private var isSearchFieldFocused: Bool = false
     @AccessibilityFocusState private var accessibilityFocus: SearchAccessibilityFocus?
+    /// The clear button lies over the end of the search field and grows with the text size.
+    @ScaledMetric(relativeTo: .body) private var clearButtonWidth: CGFloat = 20
     let books: [TPPBook]
     let onBookSelected: (TPPBook) -> Void
     let downloadCenter: MyBooksDownloadCenter
@@ -271,7 +273,8 @@ private extension CatalogSearchView {
                 )
             ) {
                 ForEach(viewModel.formatEntries.indices, id: \.self) { idx in
-                    Text(viewModel.formatEntries[idx].title).tag(idx)
+                    let entry = viewModel.formatEntries[idx]
+                    Text(CatalogViewModel.localizedEntryPointTitle(href: entry.groupsFeedURL, serverTitle: entry.title)).tag(idx)
                 }
             }
             .pickerStyle(.segmented)
@@ -301,7 +304,7 @@ private extension CatalogSearchView {
             )
             .accessibilityFocused($accessibilityFocus, equals: .searchField)
             .padding(8)
-            .padding(.trailing, 40)
+            .padding(.trailing, 20 + clearButtonWidth)
             .background(Color.gray.opacity(0.2))
             .cornerRadius(10)
             .padding(.horizontal)
