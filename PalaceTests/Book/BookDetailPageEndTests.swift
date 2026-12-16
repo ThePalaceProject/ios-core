@@ -87,13 +87,44 @@ final class BookDetailPageEndTests: XCTestCase {
         XCTAssertEqual(pageHeight(host), before, accuracy: 1)
     }
 
+    /// A page that fits the screen once its header has collapsed keeps that header after the finger
+    /// lifts. Back at the top the header opens and pushes the last lines off the screen.
+    func testPageEnd_OnAPageThatFitsWhenCollapsed_StaysReadableAfterTheScroll() throws {
+        book.summary = nil
+        let size = CGSize(width: 375, height: 760)
+        let host = showPage(bottomSafeArea: 34, size: size)
+        let page = try XCTUnwrap(scrollView(in: host.window))
+        XCTAssertGreaterThan(try lastLine(host).frame.maxY, size.height - 34, "the open page must not fit")
+
+        for offset in stride(from: CGFloat(40), through: 240, by: 40) {
+            page.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            host.settle(0.1)
+        }
+        // Where the scroll view comes to rest once the finger lifts.
+        page.setContentOffset(CGPoint(x: 0, y: endOffset(of: page)), animated: false)
+        host.settle(0.6)
+
+        XCTAssertLessThanOrEqual(try lastLine(host).frame.maxY, size.height - 34)
+    }
+
+    /// A short page has its full length before the header closes. If the length changed together with the
+    /// header, a turned iPad would move the scrolled page back to its top.
+    func testPageHeight_OnAPageShorterThanTheScreen_DoesNotWaitForTheHeaderToClose() throws {
+        book.summary = nil
+        let host = showPage(bottomSafeArea: 34, size: CGSize(width: 375, height: 1000))
+        let page = try XCTUnwrap(scrollView(in: host.window))
+
+        XCTAssertLessThan(try lastLine(host).frame.maxY, 900, "the open page must be shorter than the screen")
+        XCTAssertGreaterThan(endOffset(of: page), 0)
+    }
+
     // MARK: - Helpers
 
-    private func showPage(bottomSafeArea: CGFloat) -> AccessibilityAuditHost {
+    private func showPage(bottomSafeArea: CGFloat, size: CGSize? = nil) -> AccessibilityAuditHost {
         let controller = UIHostingController(
             rootView: NavigationStack { BookDetailView(book: book) }.environment(\.appContainer, container)
         )
-        let host = AccessibilityAuditHost(controller, size: phone)
+        let host = AccessibilityAuditHost(controller, size: size ?? phone)
         controller.additionalSafeAreaInsets.bottom = max(0, bottomSafeArea - controller.view.safeAreaInsets.bottom)
         host.settle(0.6)
         self.host = host
@@ -104,10 +135,14 @@ final class BookDetailPageEndTests: XCTestCase {
         let page = try XCTUnwrap(scrollView(in: host.window), "the book page has no scroll view")
         // The header shrinks while the page scrolls, which shortens the page.
         for _ in 0..<12 {
-            let end = page.contentSize.height + page.adjustedContentInset.bottom - page.bounds.height
-            page.setContentOffset(CGPoint(x: 0, y: max(-page.adjustedContentInset.top, end)), animated: false)
+            page.setContentOffset(CGPoint(x: 0, y: endOffset(of: page)), animated: false)
             host.settle(0.1)
         }
+    }
+
+    private func endOffset(of page: UIScrollView) -> CGFloat {
+        let end = page.contentSize.height + page.adjustedContentInset.bottom - page.bounds.height
+        return max(-page.adjustedContentInset.top, end)
     }
 
     private func lastLine(_ host: AccessibilityAuditHost) throws -> AXAuditElement {

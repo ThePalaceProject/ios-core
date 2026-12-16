@@ -86,6 +86,12 @@ final class BookDetailCoverClearanceTests: XCTestCase {
         XCTAssertFalse(BookDetailView.startsCollapsed(isFullSize: false, contentTop: 0))
     }
 
+    /// A scroll can come to rest a fraction of a point short of the top.
+    func testIsAtTop_AllowsARoundingErrorButNoScrolledPoint() {
+        XCTAssertTrue(BookDetailView.isAtTop(-0.5))
+        XCTAssertFalse(BookDetailView.isAtTop(-1))
+    }
+
     /// The side-by-side header scrolls with the page and has no collapsed form.
     func testStartsCollapsed_WhenTheSideBySideLayoutOpensScrolled_KeepsTheHeaderOpen() {
         XCTAssertFalse(BookDetailView.startsCollapsed(isFullSize: true, contentTop: -60))

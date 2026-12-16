@@ -72,7 +72,12 @@ struct BookDetailView: View {
         ZStack(alignment: .top) {
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
-                    ZStack {
+                    ZStack(alignment: .top) {
+                        // A page that fits under the collapsed header stays scrolled a little. At its top
+                        // the header would open and push the last rows off the screen. The view is always
+                        // here and does not depend on the header: a turned iPad would lose its place.
+                        Color.clear.containerRelativeFrame(.vertical) { height, _ in viewModel.isFullSize ? 0 : height + 10 }
+
                         if viewModel.isFullSize {
                             VStack {
                                 backgroundView
@@ -906,7 +911,12 @@ struct BookDetailView: View {
     /// open header's cover lies on the title and the buttons. The side-by-side layout
     /// scrolls its header with the page, so it never collapses.
     static func startsCollapsed(isFullSize: Bool, contentTop: CGFloat) -> Bool {
-        !isFullSize && contentTop < 0
+        !isFullSize && !isAtTop(contentTop)
+    }
+
+    /// Whether the page rests at its top or is pulled past it, give or take a rounding error.
+    static func isAtTop(_ contentTop: CGFloat) -> Bool {
+        contentTop > -1
     }
 
     /// The state `updateHeaderHeight(for:)` reaches at the end of a scroll.
@@ -922,6 +932,12 @@ struct BookDetailView: View {
     private func updateHeaderHeight(for offset: CGFloat) {
         guard !viewModel.isFullSize else { return }
 
+        // At the top the header is open, however far the page was pulled past it.
+        guard !Self.isAtTop(offset) else {
+            expandHeader()
+            return
+        }
+
         let dampedOffset = offset * dampingFactor
         let newHeight = headerHeight + dampedOffset
         let adjustedHeight = max(minHeaderHeight, min(newHeight, maxHeaderHeight))
@@ -933,16 +949,9 @@ struct BookDetailView: View {
         titleOpacity = showCompactHeader ? 0 : progress
 
         let compactThreshold = minHeaderHeight + (maxHeaderHeight - minHeaderHeight) * 0.3
-        let expandThreshold = minHeaderHeight + (maxHeaderHeight - minHeaderHeight) * 0.6
 
-        if offset < lastOffset {
-            if adjustedHeight <= compactThreshold && !showCompactHeader {
-                showCompactHeader = true
-            }
-        } else if offset > lastOffset {
-            if adjustedHeight >= expandThreshold && showCompactHeader {
-                showCompactHeader = false
-            }
+        if offset < lastOffset && adjustedHeight <= compactThreshold && !showCompactHeader {
+            showCompactHeader = true
         }
 
         lastOffset = offset
