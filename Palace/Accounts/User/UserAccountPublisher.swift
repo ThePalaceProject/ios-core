@@ -54,47 +54,11 @@ final class UserAccountPublisher: ObservableObject {
 
     // MARK: - Publishers
 
-    /// Publishes when account credentials change (sign in/out)
-    var credentialsDidChangePublisher: AnyPublisher<Bool, Never> {
-        $hasCredentials
-            .removeDuplicates()
-            .eraseToAnyPublisher()
-    }
-
-    /// Publishes when user signs out
-    var didSignOutPublisher: AnyPublisher<Void, Never> {
-        $isSigningOut
-            .filter { $0 }
-            .map { _ in () }
-            .eraseToAnyPublisher()
-    }
-
-    /// Publishes when credentials become stale (e.g., after receiving a 401).
-    /// UI can observe this to prompt the user to re-authenticate.
-    var credentialsStalePublisher: AnyPublisher<Void, Never> {
-        $authState
-            .removeDuplicates()
-            .filter { $0 == .credentialsStale }
-            .map { _ in () }
-            .eraseToAnyPublisher()
-    }
-
     /// Publishes auth state changes
     var authStateDidChangePublisher: AnyPublisher<TPPAccountAuthState, Never> {
         $authState
             .removeDuplicates()
             .eraseToAnyPublisher()
-    }
-
-    /// Publishes any account state change
-    var accountDidChangePublisher: AnyPublisher<Void, Never> {
-        Publishers.Merge4(
-            $hasCredentials.map { _ in () },
-            $authToken.map { _ in () },
-            $barcode.map { _ in () },
-            $patronName.map { _ in () }
-        )
-        .eraseToAnyPublisher()
     }
 
     // MARK: - Internal Update Methods

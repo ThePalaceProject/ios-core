@@ -379,25 +379,6 @@ final class UserAccountPublisherAuthStateTests: XCTestCase {
         XCTAssertEqual(publisher.authState, .credentialsStale)
     }
 
-    func testCredentialsStalePublisher_firesWhenStateBecomesStale() {
-        let expectation = expectation(description: "Stale publisher fires")
-
-        publisher.credentialsStalePublisher
-            .sink { expectation.fulfill() }
-            .store(in: &cancellables)
-
-        // Given: Logged in
-        signIn()
-
-        // When: Mark as stale
-        goStale()
-
-        // Then: Publisher should fire AND the authState must reflect the stale status
-        waitForExpectations(timeout: 1)
-        XCTAssertEqual(publisher.authState, .credentialsStale,
-                       "authState must transition to .credentialsStale when the account's credentials go stale")
-    }
-
     func testAuthStateDidChangePublisher_firesOnStateChanges() {
         var receivedStates: [TPPAccountAuthState] = []
         let expectation = expectation(description: "Received state changes")

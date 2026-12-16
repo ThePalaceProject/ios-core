@@ -186,70 +186,21 @@ final class UserAccountPublisherTests: XCTestCase {
                       "deinit must cancel the pending reset Task so it cannot outlive the publisher")
     }
 
-    // MARK: - Publisher: credentialsDidChangePublisher
+    // MARK: - Published hasCredentials
 
-    func testCredentialsDidChangePublisher_emitsOnChange() {
-        let expectation = expectation(description: "credentials changed")
+    /// The account screen refreshes on these changes.
+    func testHasCredentials_publishesSignInAndSignOut() {
         var values: [Bool] = []
-
-        publisher.credentialsDidChangePublisher
+        publisher.$hasCredentials
+            .removeDuplicates()
             .dropFirst() // skip initial
-            .sink { hasCredentials in
-                values.append(hasCredentials)
-                if values.count == 1 { expectation.fulfill() }
-            }
-            .store(in: &cancellables)
-
-        signIn()
-
-        wait(for: [expectation], timeout: 1.0)
-        XCTAssertEqual(values, [true])
-    }
-
-    // MARK: - Publisher: didSignOutPublisher
-
-    func testDidSignOutPublisher_emitsOnSignOut() {
-        let expectation = expectation(description: "signed out")
-        var signOutEventCount = 0
-
-        publisher.didSignOutPublisher
-            .sink {
-                signOutEventCount += 1
-                expectation.fulfill()
-            }
+            .sink { values.append($0) }
             .store(in: &cancellables)
 
         signIn()
         publisher.signOut()
 
-        wait(for: [expectation], timeout: 1.0)
-        XCTAssertEqual(signOutEventCount, 1,
-                       "didSignOutPublisher must emit exactly once per signOut() call")
-        XCTAssertEqual(publisher.authState, .loggedOut,
-                       "Auth state must be .loggedOut after the sign-out publisher fires")
-    }
-
-    // MARK: - Publisher: credentialsStalePublisher
-
-    func testCredentialsStalePublisher_emitsWhenStale() {
-        let expectation = expectation(description: "credentials stale")
-        var staleEventCount = 0
-
-        publisher.credentialsStalePublisher
-            .sink {
-                staleEventCount += 1
-                expectation.fulfill()
-            }
-            .store(in: &cancellables)
-
-        signIn()
-        goStale()
-
-        wait(for: [expectation], timeout: 1.0)
-        XCTAssertEqual(staleEventCount, 1,
-                       "credentialsStalePublisher must emit exactly once when the account's credentials go stale")
-        XCTAssertEqual(publisher.authState, .credentialsStale,
-                       "Auth state must be .credentialsStale after the publisher fires")
+        XCTAssertEqual(values, [true, false])
     }
 
     // MARK: - Publisher: authStateDidChangePublisher
