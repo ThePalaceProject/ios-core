@@ -16,18 +16,33 @@ import Combine
 final class UserAccountPublisherTests: XCTestCase {
 
     private var publisher: UserAccountPublisher!
+    private var account: TPPUserAccountMock!
     private var cancellables: Set<AnyCancellable>!
 
     override func setUp() {
         super.setUp()
         publisher = UserAccountPublisher()
+        account = TPPUserAccountMock()
         cancellables = Set<AnyCancellable>()
     }
 
     override func tearDown() {
         publisher = nil
+        account = nil
         cancellables = nil
         super.tearDown()
+    }
+
+    /// The publisher copies an account's state, as `TPPUserAccount` makes it do
+    /// after each change.
+    private func signIn() {
+        account.setAuthToken("token", barcode: "barcode", pin: "pin", expirationDate: nil)
+        publisher.updateState(from: account)
+    }
+
+    private func goStale() {
+        account.markCredentialsStale()
+        publisher.updateState(from: account)
     }
 
     // MARK: - Initial State
@@ -41,45 +56,35 @@ final class UserAccountPublisherTests: XCTestCase {
         XCTAssertFalse(publisher.isSigningOut)
     }
 
-    // MARK: - markLoggedIn
+    // MARK: - updateState(from:)
 
-    func testMarkLoggedIn_setsLoggedInState() {
-        publisher.markLoggedIn()
+    func testUpdateState_fromSignedInAccount_publishesItsStateAndDetails() {
+        account.setPatron(["name": ["first": "Ada", "last": "Reader"]])
+
+        signIn()
 
         XCTAssertEqual(publisher.authState, .loggedIn)
         XCTAssertTrue(publisher.hasCredentials)
+        XCTAssertEqual(publisher.authToken, "token")
+        XCTAssertEqual(publisher.barcode, "barcode")
+        XCTAssertEqual(publisher.patronName, "Ada Reader")
     }
 
-    // MARK: - markCredentialsStale
+    /// Stale credentials are still stored: the patron signs in again without
+    /// losing the Adobe activation.
+    func testUpdateState_fromAccountWithStaleCredentials_isStaleAndKeepsCredentials() {
+        signIn()
 
-    func testMarkCredentialsStale_fromLoggedIn_setsStaleState() {
-        publisher.markLoggedIn()
-
-        publisher.markCredentialsStale()
+        goStale()
 
         XCTAssertEqual(publisher.authState, .credentialsStale)
-        // credentialsStale must be distinct from both loggedIn and loggedOut
-        XCTAssertNotEqual(publisher.authState, .loggedIn, "credentialsStale must differ from loggedIn")
-        XCTAssertNotEqual(publisher.authState, .loggedOut, "credentialsStale must differ from loggedOut")
-    }
-
-    func testMarkCredentialsStale_fromLoggedOut_doesNotChange() {
-        // Should not transition from loggedOut to credentialsStale
-        publisher.markCredentialsStale()
-
-        XCTAssertEqual(publisher.authState, .loggedOut,
-                       "Cannot mark stale when not logged in")
-        // Only after logging in should marking stale be effective
-        publisher.markLoggedIn()
-        publisher.markCredentialsStale()
-        XCTAssertEqual(publisher.authState, .credentialsStale,
-                       "After logging in, markCredentialsStale must transition to credentialsStale")
+        XCTAssertTrue(publisher.hasCredentials)
     }
 
     // MARK: - signOut
 
     func testSignOut_resetsAllState() {
-        publisher.markLoggedIn()
+        signIn()
 
         publisher.signOut()
 
@@ -158,7 +163,8 @@ final class UserAccountPublisherTests: XCTestCase {
         // After the publisher goes out of scope, the pending Task must be cancelled
         // so it cannot publish into a no-longer-observed state.
         var localPublisher: UserAccountPublisher? = UserAccountPublisher()
-        localPublisher?.markLoggedIn()
+        account.setAuthToken("token", barcode: "barcode", pin: "pin", expirationDate: nil)
+        localPublisher?.updateState(from: account)
         localPublisher?.signOut()
 
         guard let capturedTask = localPublisher?.pendingSignOutResetTask else {
@@ -194,7 +200,7 @@ final class UserAccountPublisherTests: XCTestCase {
             }
             .store(in: &cancellables)
 
-        publisher.markLoggedIn()
+        signIn()
 
         wait(for: [expectation], timeout: 1.0)
         XCTAssertEqual(values, [true])
@@ -213,7 +219,7 @@ final class UserAccountPublisherTests: XCTestCase {
             }
             .store(in: &cancellables)
 
-        publisher.markLoggedIn()
+        signIn()
         publisher.signOut()
 
         wait(for: [expectation], timeout: 1.0)
@@ -236,12 +242,12 @@ final class UserAccountPublisherTests: XCTestCase {
             }
             .store(in: &cancellables)
 
-        publisher.markLoggedIn()
-        publisher.markCredentialsStale()
+        signIn()
+        goStale()
 
         wait(for: [expectation], timeout: 1.0)
         XCTAssertEqual(staleEventCount, 1,
-                       "credentialsStalePublisher must emit exactly once after markCredentialsStale()")
+                       "credentialsStalePublisher must emit exactly once when the account's credentials go stale")
         XCTAssertEqual(publisher.authState, .credentialsStale,
                        "Auth state must be .credentialsStale after the publisher fires")
     }
@@ -260,7 +266,7 @@ final class UserAccountPublisherTests: XCTestCase {
             }
             .store(in: &cancellables)
 
-        publisher.markLoggedIn()
+        signIn()
         publisher.signOut()
 
         wait(for: [expectation], timeout: 1.0)

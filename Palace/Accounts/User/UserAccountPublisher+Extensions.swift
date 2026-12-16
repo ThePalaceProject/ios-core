@@ -115,28 +115,3 @@ extension Publisher where Output == Void, Failure == Never {
             .eraseToAnyPublisher()
     }
 }
-
-// MARK: - Testing Support
-
-#if DEBUG
-extension UserAccountPublisher {
-
-    /// Resets publisher state for testing
-    func resetForTesting() {
-        // Create mock account state
-        let mockAccount = AppContainer.production().accountsManager.currentUserAccount
-        updateState(from: mockAccount)
-    }
-
-    /// Simulates sign in for testing
-    func simulateSignIn(barcode: String, patronName: String?) {
-        // Use actual account to trigger real state changes
-        AppContainer.production().accountsManager.currentUserAccount.setBarcode(barcode, PIN: "test")
-    }
-
-    /// Simulates sign out for testing
-    func simulateSignOut() {
-        signOut()
-    }
-}
-#endif

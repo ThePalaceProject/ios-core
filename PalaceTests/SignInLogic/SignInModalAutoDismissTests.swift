@@ -138,7 +138,9 @@ final class SignInModalAutoDismissTests: XCTestCase {
         let modal = presentProductionSheet(on: root, publisher: publisher) { dismissals += 1 }
         XCTAssertTrue(spin(until: { root.presentedViewController === modal && !modal.isBeingPresented }, timeout: 10))
 
-        publisher.markLoggedIn()
+        let account = TPPUserAccountMock()
+        account.setAuthToken("token", barcode: "barcode", pin: "pin", expirationDate: nil)
+        publisher.updateState(from: account)
 
         XCTAssertFalse(spin(until: { root.dismissCalls > 0 || dismissals > 0 || root.presentedViewController !== modal },
                             timeout: 3),

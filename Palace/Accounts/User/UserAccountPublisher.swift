@@ -7,7 +7,6 @@
 
 import Foundation
 import Combine
-import PalaceLogging
 
 /// Modern Combine-based user account state publisher
 /// Replaces notification-based patterns with type-safe publishers
@@ -106,30 +105,6 @@ final class UserAccountPublisher: ObservableObject {
         barcode = account.barcode
         patronName = account.patronFullName
         authState = account.authState
-    }
-
-    /// Marks the current account's credentials as stale.
-    /// This should be called when a 401 is received for an authenticated request.
-    /// The account retains its Adobe DRM activation but needs re-authentication.
-    func markCredentialsStale() {
-        guard authState == .loggedIn else {
-            Log.debug(#file, "Cannot mark credentials stale - current state is \(authState)")
-            return
-        }
-
-        Log.info(#file, "Marking credentials as stale (Adobe activation preserved)")
-        authState = .credentialsStale
-
-        // Also update the persisted state in TPPUserAccount
-        AppContainer.production().accountsManager.currentUserAccount.setAuthState(.credentialsStale)
-    }
-
-    /// Marks the account as fully logged in.
-    /// This should be called after successful authentication.
-    func markLoggedIn() {
-        Log.info(#file, "Marking account as logged in")
-        authState = .loggedIn
-        hasCredentials = true
     }
 
     func signOut() {
