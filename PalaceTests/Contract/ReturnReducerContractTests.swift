@@ -33,11 +33,13 @@ final class ReturnReducerContractTests: XCTestCase {
         isLoanTermLimitReached: Bool = false,
         isAuthError: Bool = false,
         isOffline: Bool = false,
+        isCancelled: Bool = false,
         hasOfflineEnqueuer: Bool = false
     ) -> ReturnReducer.ErrorFacts {
         .init(isOPDSParseFailure: isOPDSParseFailure, isNoActiveLoan: isNoActiveLoan,
               isLoanTermLimitReached: isLoanTermLimitReached, isAuthError: isAuthError,
-              isOffline: isOffline, hasOfflineEnqueuer: hasOfflineEnqueuer)
+              isOffline: isOffline, isCancelled: isCancelled,
+              hasOfflineEnqueuer: hasOfflineEnqueuer)
     }
 
     func test_classify_opdsParseFailure_treatsAsSuccess() {
@@ -82,6 +84,31 @@ final class ReturnReducerContractTests: XCTestCase {
             .reauthAndRetry)
     }
 
+    func test_classify_cancelled_endsQuietly() {
+        XCTAssertEqual(ReturnReducer.classifyError(facts(isCancelled: true, hasOfflineEnqueuer: true)), .endQuietly)
+        XCTAssertEqual(ReturnReducer.classifyError(facts(isCancelled: true)), .endQuietly)
+    }
+
+    /// Every fact combination against the route order: loan gone, sign in again,
+    /// cancelled, offline with a queue, failure alert.
+    func test_classify_everyFactCombination_followsTheRouteOrder() {
+        for bits in 0..<128 {
+            func fact(_ index: Int) -> Bool { bits & (1 << index) != 0 }
+            let routesInOrder: [(Bool, ReturnReducer.ErrorRoute)] = [
+                (fact(0) || fact(1) || fact(2), .treatAsSuccessCleanup),
+                (fact(3), .reauthAndRetry),
+                (fact(4), .endQuietly),
+                (fact(5) && fact(6), .enqueueOffline),
+                (true, .genericFailureAlert)
+            ]
+            let given = facts(isOPDSParseFailure: fact(0), isNoActiveLoan: fact(1),
+                              isLoanTermLimitReached: fact(2), isAuthError: fact(3),
+                              isOffline: fact(5), isCancelled: fact(4), hasOfflineEnqueuer: fact(6))
+
+            XCTAssertEqual(ReturnReducer.classifyError(given), routesInOrder.first { $0.0 }?.1, "\(given)")
+        }
+    }
+
     // MARK: - cleanupEffects
 
     func test_cleanup_downloaded_treatAsSuccess_order() {
@@ -98,7 +125,7 @@ final class ReturnReducerContractTests: XCTestCase {
 
     func test_cleanup_networkSuccess_usesUpdateAndRemoveThenSetState() {
         // The normal network-revoke success supplies a parsed book →
-        // updateAndRemoveBook THEN setState (BookReturnService.swift :364-365).
+        // updateAndRemoveBook THEN setState.
         XCTAssertEqual(
             ReturnReducer.cleanupEffects(downloaded: true, useUpdateAndRemove: true),
             [.deleteLocalContent, .purgeAudiobookCaches, .updateAndRemoveBook, .setStateUnregistered, .announceReturnSucceeded])

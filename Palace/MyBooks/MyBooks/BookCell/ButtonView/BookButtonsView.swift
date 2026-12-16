@@ -10,6 +10,15 @@ protocol BookButtonProvider: ObservableObject {
     var buttonTypes: [BookButtonType] { get }
     func handleAction(for type: BookButtonType)
     func isProcessing(for type: BookButtonType) -> Bool
+    /// A point for tests to show long titles. The app uses the default below: a list row's
+    /// VoiceOver actions read `title(for:)`, so another title here would differ from the spoken one.
+    func buttonTitle(for type: BookButtonType) -> String
+}
+
+extension BookButtonProvider {
+    func buttonTitle(for type: BookButtonType) -> String {
+        type.title(for: book)
+    }
 }
 
 // MARK: - BookButtonsView
@@ -23,6 +32,11 @@ struct BookButtonsView<T: BookButtonProvider>: View {
     /// not merge it into the row as an action. Usable buttons stay in the tree
     /// for Voice Control, Full Keyboard Access and UI tests.
     var hidesUnusableButtonsFromAccessibility = false
+    /// Set inside a book list row, where the space beside the cover can be
+    /// narrower than two long titles: the buttons then stack, and a title wider
+    /// than the row wraps. Book detail and the loan sheet leave it off because
+    /// their heights are sized for one line of buttons.
+    var stacksWhenTooWide = false
     var onButtonTapped: ((BookButtonType) -> Void)?
     /// When set, VoiceOver focus can be moved to the button that opens the book
     /// (Read, Listen or streaming Read). The half sheet uses it after a borrow.
@@ -37,9 +51,13 @@ struct BookButtonsView<T: BookButtonProvider>: View {
     /// At accessibility text sizes a row of buttons is wider than a phone
     /// screen, so the buttons stack one above the other.
     private var layout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: size.buttonSpacing / 2))
-            : AnyLayout(HStackLayout(spacing: size.buttonSpacing))
+        if dynamicTypeSize.isAccessibilitySize {
+            return AnyLayout(VStackLayout(alignment: .leading, spacing: size.buttonSpacing / 2))
+        }
+        if stacksWhenTooWide {
+            return AnyLayout(FittingButtonLayout(spacing: size.buttonSpacing, stackedSpacing: size.buttonSpacing / 2))
+        }
+        return AnyLayout(HStackLayout(spacing: size.buttonSpacing))
     }
 
     private var filteredButtonTypes: [BookButtonType] {
@@ -58,6 +76,7 @@ struct BookButtonsView<T: BookButtonProvider>: View {
                     provider: provider,
                     isDarkBackground: isDarkBackground,
                     size: size,
+                    wrapsTitle: stacksWhenTooWide && !dynamicTypeSize.isAccessibilitySize,
                     onButtonTapped: onButtonTapped
                 )
                 .modifier(PrimaryActionFocus(binding: buttonType == primaryActionType ? primaryActionFocus : nil))
@@ -73,6 +92,58 @@ struct BookButtonsView<T: BookButtonProvider>: View {
         }
         .padding(.vertical)
         .accessibleAnimation(.spring(response: 0.4, dampingFraction: 0.7), value: filteredButtonTypes)
+    }
+}
+
+/// Places buttons side by side, closing the gap to `stackedSpacing` when that
+/// makes them fit, or one above the other when they are still too wide. One
+/// layout for both forms keeps each button's identity, so its tap debounce
+/// survives the switch, which `ViewThatFits` would reset.
+struct FittingButtonLayout: Layout {
+    let spacing: CGFloat
+    let stackedSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        frames(for: subviews, in: proposal.width).reduce(.zero) {
+            CGSize(width: max($0.width, $1.maxX), height: max($0.height, $1.maxY))
+        }
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(for: subviews, in: proposal.width)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func frames(for subviews: Subviews, in width: CGFloat?) -> [CGRect] {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        guard let width else { return line(of: sizes, gap: spacing) }
+        let room = width - sizes.map(\.width).reduce(0, +)
+        let gaps = CGFloat(sizes.count - 1)
+        if room >= gaps * stackedSpacing {
+            return line(of: sizes, gap: gaps > 0 ? min(spacing, room / gaps) : 0)
+        }
+        return stack(of: subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) })
+    }
+
+    private func line(of sizes: [CGSize], gap: CGFloat) -> [CGRect] {
+        let height = sizes.map(\.height).max() ?? 0
+        var x: CGFloat = 0
+        return sizes.map { size in
+            defer { x += size.width + gap }
+            return CGRect(origin: CGPoint(x: x, y: (height - size.height) / 2), size: size)
+        }
+    }
+
+    private func stack(of sizes: [CGSize]) -> [CGRect] {
+        var y: CGFloat = 0
+        return sizes.map { size in
+            defer { y += size.height + stackedSpacing }
+            return CGRect(origin: CGPoint(x: 0, y: y), size: size)
+        }
     }
 }
 
@@ -168,13 +239,15 @@ struct ActionButton<T: BookButtonProvider>: View {
     @ObservedObject var provider: T
     var isDarkBackground: Bool = true
     var size: ButtonSize = .large
+    /// Lets a title wider than the offered space use a second line.
+    var wrapsTitle = false
     var onButtonTapped: ((BookButtonType) -> Void)?
 
     @ObservedObject private var previewManager = AppContainer.production().samplePreviewManager
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var buttonTitle: String {
-        type.title(for: provider.book)
+        provider.buttonTitle(for: type)
     }
 
     private var accessibilityString: String {
@@ -245,8 +318,9 @@ struct ActionButton<T: BookButtonProvider>: View {
                 // At accessibility text sizes the title may shrink to fit the
                 // screen width; wrapping would break a one-word title mid-word.
                 Text(buttonTitle)
-                    .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize && !wrapsTitle, vertical: true)
+                    .lineLimit(wrapsTitle ? 2 : 1)
+                    .multilineTextAlignment(.center)
                     .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.5 : 0.8)
                     .font(size.font)
                     .opacity(provider.isProcessing(for: type) ? 0.5 : 1)

@@ -775,9 +775,9 @@ final class BookDetailViewModel: ObservableObject {
 
     /// Ends the patron's return once `downloadCenter.returnBook` reports back,
     /// on success and failure alike.
-    func returnDidFinish() {
+    func returnDidFinish(registryState: TPPBookState) {
         var snapshot = snapshotBorrowState()
-        _ = BorrowReducer.reduce(&snapshot, .returnFinished)
+        _ = BorrowReducer.reduce(&snapshot, .returnFinished(registryState: registryState))
         applyBorrowState(snapshot)
     }
 

@@ -557,6 +557,22 @@ final class TPPBookRegistrySyncContractTests: XCTestCase {
         XCTAssertNil(published["stays"], "a record whose state did not change is not republished")
     }
 
+    /// A row can outlive its record: sign-out empties the shelf and the next
+    /// sign-in adds the same loan again. The added record's state must be
+    /// published, or that row keeps the state it had before the sign-out.
+    func testSync_publishesTheStateOfEachBookItAdds() async throws {
+        let (uuid, cleanup) = try seedCredentialedLoansAccount()
+        defer { cleanup() }
+        var published: [String: [TPPBookState]] = [:]
+        let subscription = store.bookStateSubject.sink { published[$0.0, default: []].append($0.1) }
+        defer { subscription.cancel() }
+
+        await syncAgainst(makeLoansFeed(statuses: [(id: "added-loan", status: "available"),
+                                                   (id: "added-hold", status: "reserved")]), uuid: uuid)
+
+        XCTAssertEqual(published, ["added-loan": [.downloadNeeded], "added-hold": [.holding]])
+    }
+
     /// A feed fetched before a local borrow must not move the fresh loan back to
     /// Holds: the record changed while the feed was in flight, so it keeps its state.
     func testSync_recordChangedDuringTheFetch_keepsItsLocalState() async throws {

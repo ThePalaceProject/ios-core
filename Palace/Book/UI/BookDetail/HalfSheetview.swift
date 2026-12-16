@@ -184,6 +184,11 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
     @State private var focusSequencer = BorrowSheetFocusSequencer()
     @State private var originalState: TPPBookState = .unregistered
     @State private var didChangeState: Bool = false
+    @State private var contentHeight: CGFloat = 0
+    @State private var visibleHeight: CGFloat = 0
+    /// Stays set once the content did not fit: the taller sheet fits it, and
+    /// clearing the flag then would switch back and forth between the two heights.
+    @State private var isTallerThanUsualSheet = false
     let accountsManager: AccountsManager
     let bookRegistry: TPPBookRegistryProvider
 
@@ -197,9 +202,17 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
 
     /// The sheet's heights. At accessibility text sizes the sheet opens at full
     /// height, because the medium height cannot hold the wrapped loan lines.
-    static func detents(isManagingHold: Bool, isIpad: Bool, dynamicTypeSize: DynamicTypeSize) -> Set<PresentationDetent> {
+    /// - Parameter tallContentHeight: the content's height when the usual sheet
+    ///   is too short for it, as the medium sheet is on a 375 by 667 point phone;
+    ///   nil when the content fits.
+    static func detents(
+        isManagingHold: Bool, isIpad: Bool, dynamicTypeSize: DynamicTypeSize, tallContentHeight: CGFloat? = nil
+    ) -> Set<PresentationDetent> {
         if dynamicTypeSize.isAccessibilitySize {
             return [.large]
+        }
+        if let tallContentHeight {
+            return isManagingHold ? [.height(tallContentHeight), .large] : [.height(tallContentHeight)]
         }
         // The Cancel Hold button needs more room than .medium provides.
         if isManagingHold {
@@ -287,18 +300,27 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
             }
         }
         .padding([.horizontal, .top])
-        .padding(.bottom, 40) // SQ-008: ensure Cancel Hold button clears the home indicator safe area
+        .padding(.bottom, bottomPadding)
         // Set inside the scroll view: on the outside it would name only the
         // scroll view, and the sheet's texts would lose it.
         .accessibilityIdentifier(AccessibilityID.BookDetail.halfSheet)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+            contentHeight = $0
+            updateSheetHeight()
+        }
         .scrollsWhenTallerThanSheet()
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+            visibleHeight = $0
+            updateSheetHeight()
+        }
         .accessibleAnimation(.easeInOut(duration: 0.2), value: viewModel.bookState)
         .accessibleAnimation(.easeInOut(duration: 0.2), value: viewModel.buttonState)
         .accessibleAnimation(.easeInOut(duration: 0.15), value: viewModel.downloadProgress)
         .presentationDetents(Self.detents(
             isManagingHold: viewModel.isManagingHold,
             isIpad: UIDevice.current.isIpad,
-            dynamicTypeSize: dynamicTypeSize
+            dynamicTypeSize: dynamicTypeSize,
+            tallContentHeight: isTallerThanUsualSheet ? contentHeight : nil
         ))
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(viewModel.isProcessing(for: .returning))
@@ -376,6 +398,16 @@ struct HalfSheetView<ViewModel: HalfSheetProvider>: View {
                 dismiss()
             }
         }
+    }
+
+    /// Keeps the buttons clear of the home indicator.
+    private var bottomPadding: CGFloat { 40 }
+
+    /// Switches to a sheet as tall as the content when the usual one hides part
+    /// of it. The empty bottom padding may stay below the fold.
+    private func updateSheetHeight() {
+        guard contentHeight > 0, visibleHeight > 0, contentHeight - bottomPadding > visibleHeight else { return }
+        isTallerThanUsualSheet = true
     }
 
     @ViewBuilder private var headerView: some View {
@@ -621,10 +653,9 @@ struct BorrowingProgressRow: View {
     }
 }
 
-/// The sheet's content can be taller than the sheet: the medium height on a
-/// 375 by 667 point phone is about 351 points, at any text size. A sheet
-/// centres content that does not fit and cuts off its top and bottom, so the
-/// content scrolls instead. It does not bounce when it fits.
+/// The sheet's content can be taller than the screen, at larger text sizes or
+/// in landscape. A sheet centres content that does not fit and cuts off its top
+/// and bottom, so the content scrolls instead. It does not bounce when it fits.
 struct ScrollsWhenTallerThanSheet: ViewModifier {
     func body(content: Content) -> some View {
         ScrollView { content }

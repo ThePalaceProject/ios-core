@@ -135,6 +135,149 @@ class CarPlayTests: XCTestCase {
         withExtendedLifetime(placeholder) {}
     }
 
+    /// A book that holds only its thumbnail gets artwork from the full cover. The
+    /// artwork is cached, so one drawn from the thumbnail would stay blurred.
+    func testCarPlayArtwork_withOnlyAThumbnailInMemory_usesTheLoadedCover() async throws {
+        let result = await artwork(thumbnail: Self.solid(.blue), loaderReturns: Self.solid(.red))
+        XCTAssertGreaterThan(try XCTUnwrap(result.image).centerPixel.red, 0.9)
+        XCTAssertTrue(result.isCached)
+    }
+
+    /// With no cover to load, the thumbnail is still better than a placeholder. It
+    /// is not cached, so the cover is asked for again the next time.
+    func testCarPlayArtwork_whenTheCoverCannotLoad_usesTheThumbnail() async throws {
+        let placeholder = Self.solid(.green)
+        placeholder.isGeneratedCoverPlaceholder = true
+        let result = await artwork(thumbnail: Self.solid(.red), loaderReturns: placeholder)
+        XCTAssertGreaterThan(try XCTUnwrap(result.image).centerPixel.red, 0.9)
+        XCTAssertFalse(result.isCached)
+    }
+
+    func testCarPlayArtwork_whenTheLoaderFallsBackToAThumbnail_isNotCached() async throws {
+        let fallback = Self.solid(.green)
+        fallback.isThumbnailFallback = true
+        let result = await artwork(thumbnail: Self.solid(.red), loaderReturns: fallback)
+        XCTAssertGreaterThan(try XCTUnwrap(result.image).centerPixel.red, 0.9)
+        XCTAssertFalse(result.isCached)
+    }
+
+    /// With the app's own loader. A thumbnail read back from disk is not the object
+    /// the book holds, so comparing the two would not tell it from a cover.
+    func testCarPlayArtwork_whenTheCoverIsMissing_doesNotCacheTheThumbnail() async throws {
+        ScriptedCoverURLProtocol.reset()
+        let previousLoader = TPPBookImageContext.imageLoaderProvider
+        defer {
+            TPPBookImageContext.imageLoaderProvider = previousLoader
+            ScriptedCoverURLProtocol.reset()
+        }
+        let silent = MockImageLoader()
+        TPPBookImageContext.imageLoaderProvider = { silent }
+        let book = Self.makeBookWithoutCover(thumbnailURL: true)
+        await drainMainQueueAsync()
+        book.thumbnailImage = Self.solid(.red)
+        ScriptedCoverURLProtocol.script(try XCTUnwrap(book.imageURL), status: 404, body: Data())
+        let cache = MockImageCache()
+        cache.set(Self.solid(.red), for: "\(book.identifier)_thumbnail", expiresIn: nil)
+        let loader = ImageLoader(registry: TPPBookCoverRegistry(
+            imageCache: cache,
+            urlSession: ScriptedCoverURLProtocol.makeSession()
+        ))
+        var images: [UIImage?] = []
+
+        CarPlayImageProvider(imageLoader: loader).artwork(for: book) { images.append($0) }
+        await awaitConditionAsync { images.count == 2 }
+
+        XCTAssertGreaterThan(try XCTUnwrap(images.last ?? nil).centerPixel.red, 0.9)
+        XCTAssertFalse(cache.setKeys.contains("carplay_\(book.identifier)"))
+        XCTAssertFalse(cache.setKeys.contains("\(book.identifier)_cover"))
+    }
+
+    /// The loader can take seconds to answer, and the row would show only an icon.
+    func testCarPlayArtwork_whileTheCoverLoads_showsTheThumbnailAtOnce() async throws {
+        let previousLoader = TPPBookImageContext.imageLoaderProvider
+        defer { TPPBookImageContext.imageLoaderProvider = previousLoader }
+        let silent = MockImageLoader()
+        TPPBookImageContext.imageLoaderProvider = { silent }
+        let book = Self.makeBookWithoutCover(thumbnailURL: true)
+        await drainMainQueueAsync()
+        book.thumbnailImage = Self.solid(.red)
+        let loader = MockImageLoader()
+        loader.stubbedCoverImage = Self.solid(.green)
+        var images: [UIImage?] = []
+
+        CarPlayImageProvider(imageLoader: loader).artwork(for: book) { images.append($0) }
+
+        XCTAssertEqual(loader.coverCalls, [], "precondition: the loader has not been asked yet")
+        let shown = try XCTUnwrap(images.first ?? nil)
+        XCTAssertGreaterThan(shown.centerPixel.red, 0.9)
+        XCTAssertEqual(loader.setKeys, [])
+        await awaitConditionAsync { images.count == 2 }
+    }
+
+    /// A memory warning can release the book's images while its cover loads.
+    func testCarPlayArtwork_whenTheThumbnailIsReleasedAndTheCoverFails_keepsTheThumbnail() async throws {
+        let previousLoader = TPPBookImageContext.imageLoaderProvider
+        defer { TPPBookImageContext.imageLoaderProvider = previousLoader }
+        let silent = MockImageLoader()
+        TPPBookImageContext.imageLoaderProvider = { silent }
+        let book = Self.makeBookWithoutCover(thumbnailURL: true)
+        await drainMainQueueAsync()
+        book.thumbnailImage = Self.solid(.red)
+        let placeholder = Self.solid(.green)
+        placeholder.isGeneratedCoverPlaceholder = true
+        let loader = MockImageLoader()
+        loader.stubbedCoverImage = placeholder
+        var images: [UIImage?] = []
+
+        CarPlayImageProvider(imageLoader: loader).artwork(for: book) { images.append($0) }
+        book.thumbnailImage = nil
+        await awaitConditionAsync { images.count == 2 }
+
+        XCTAssertGreaterThan(try XCTUnwrap(images.last ?? nil).centerPixel.red, 0.9)
+        XCTAssertFalse(loader.setKeys.contains("carplay_\(book.identifier)"))
+    }
+
+    /// A book shown in a lane can hold the lane's thumbnail as its cover.
+    func testCarPlayArtwork_withALaneCoverInMemory_usesTheLoadedCover() async throws {
+        let result = await artwork(cover: Self.solid(.blue), thumbnail: Self.solid(.blue), loaderReturns: Self.solid(.red))
+        XCTAssertGreaterThan(try XCTUnwrap(result.image).centerPixel.red, 0.9)
+        XCTAssertTrue(result.isCached)
+    }
+
+    func testCarPlayArtwork_withTheFullCoverInMemory_isCachedWithoutTheLoader() async throws {
+        let full = Self.solid(.red)
+        let result = await artwork(fullCover: full, thumbnail: Self.solid(.blue), loaderReturns: Self.solid(.green))
+        XCTAssertGreaterThan(try XCTUnwrap(result.image).centerPixel.red, 0.9)
+        XCTAssertTrue(result.isCached)
+    }
+
+    private func artwork(fullCover: UIImage? = nil, cover: UIImage? = nil, thumbnail: UIImage, loaderReturns loaded: UIImage) async -> (image: UIImage?, isCached: Bool) {
+        let previousLoader = TPPBookImageContext.imageLoaderProvider
+        defer { TPPBookImageContext.imageLoaderProvider = previousLoader }
+        let silent = MockImageLoader()
+        TPPBookImageContext.imageLoaderProvider = { silent }
+        let book = Self.makeBookWithoutCover(thumbnailURL: true)
+        await drainMainQueueAsync()
+        book.thumbnailImage = thumbnail
+        book.coverImage = cover
+        if let fullCover {
+            silent.stubbedCoverImage = fullCover
+            book.fetchCoverImage(forDisplayHeight: 150)
+            await awaitConditionAsync { book.fullCoverImage === fullCover }
+        }
+        let loader = MockImageLoader()
+        loader.stubbedCoverImage = loaded
+        let provider = CarPlayImageProvider(imageLoader: loader)
+
+        // The last image is the loaded one; a book that already holds an image
+        // gets that first.
+        let expected = fullCover == nil ? 2 : 1
+        var images: [UIImage?] = []
+        provider.artwork(for: book) { images.append($0) }
+        await awaitConditionAsync { images.count == expected }
+        return (images.last ?? nil, loader.setKeys.contains("carplay_\(book.identifier)"))
+    }
+
     private static func solid(_ color: UIColor) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

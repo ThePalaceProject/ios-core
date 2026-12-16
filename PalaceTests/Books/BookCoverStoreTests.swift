@@ -40,6 +40,7 @@ final class BookCoverStoreTests: XCTestCase {
         let cover = UIImage()
         let cache = CountingCache(hits: ["id-a": cover])
         let first = Self.makeBook("id-a", cache: cache, store: store)
+        first.fetchCoverImage(forDisplayHeight: 160)
         await awaitConditionAsync(timeout: 3) { first.coverImage === cover && first.dominantUIColor == .red }
         XCTAssertEqual(extractor.count, 1)
         let readsBefore = cache.totalReads
@@ -191,6 +192,7 @@ final class BookCoverStoreTests: XCTestCase {
         loader.stubbedCoverImage = large
         TPPBookImageContext.imageLoaderProvider = { loader }
         let header = Self.makeBook("id-l", cache: cache, store: store)
+        header.fetchCoverImage(forDisplayHeight: 160)
         await awaitConditionAsync(timeout: 3) { header.coverImage === small }
         header.fetchCoverImage(forDisplayHeight: 280)
         await awaitConditionAsync(timeout: 3) { header.coverImage === large && !header.isCoverLoading }
