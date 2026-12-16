@@ -129,10 +129,17 @@ def test_row_ids_are_unique(rows):
 
 def test_p0_rows_are_the_critical_path_and_the_upgrade(rows):
     p0 = {r["id"] for r in rows if r["tier"] == "P0"}
-    for rid in ("A1", "A8", "B1", "B9", "UP1", "MDM1", "AxD-1", "AxD-9"):
+    for rid in ("A1", "A8", "B1", "B9", "UP1", "MDM1", "AxD-1", "AxD-9",
+                "RG1", "RG17", "FV8", "FV10"):
         assert rid in p0, f"{rid} must be P0"
     # Deltas of earlier releases are kept for reference, not signed off again.
     assert "FV1" not in p0 and "PR1" not in p0
+
+
+def test_rows_for_oauth_through_an_intermediary_are_gone(rows):
+    # No library offers this sign-in type, so neither row can be run.
+    ids = {r["id"] for r in rows}
+    assert "A3-OAuth" not in ids and "AxD-8" not in ids
 
 
 def test_the_parser_finds_references(rows):
