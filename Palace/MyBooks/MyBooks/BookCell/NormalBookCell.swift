@@ -85,7 +85,7 @@ struct NormalBookCell: View {
                         downloadProgressView
                         buttons
                             // A tall row offers its parts less height than they need;
-                            // the buttons and the hold text keep their full height.
+                            // the buttons and the texts below the title keep their full height.
                             .fixedSize(horizontal: false, vertical: true)
                             // One-shot scale pulse when the download completes.
                             .scaleEffect(readButtonPulseActive ? 1.06 : 1.0)
@@ -254,6 +254,7 @@ struct NormalBookCell: View {
             Text(Strings.BookCell.downloadFailedMessage)
                 .palaceFont(size: 11)
                 .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 4)
                 .transition(.opacity)
         }
@@ -331,6 +332,7 @@ struct NormalBookCell: View {
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             loanTermsInfoView
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

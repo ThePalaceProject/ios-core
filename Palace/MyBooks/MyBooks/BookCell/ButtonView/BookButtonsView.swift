@@ -10,6 +10,8 @@ protocol BookButtonProvider: ObservableObject {
     var buttonTypes: [BookButtonType] { get }
     func handleAction(for type: BookButtonType)
     func isProcessing(for type: BookButtonType) -> Bool
+    /// A point for tests to show long titles. The app uses the default below: a list row's
+    /// VoiceOver actions read `title(for:)`, so another title here would differ from the spoken one.
     func buttonTitle(for type: BookButtonType) -> String
 }
 

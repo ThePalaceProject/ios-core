@@ -80,6 +80,38 @@ final class BookRowWidthTests: XCTestCase {
         }
     }
 
+    /// The list gives a row with stacked buttons the height for its whole loan line and failure text.
+    /// The narrow screen makes the English buttons stack, as the German ones do at 375 points.
+    func testRowInTheList_WithStackedButtons_ShowsItsTextsAtFullHeight() throws {
+        for state in [TPPBookState.downloadNeeded, .downloadFailed] {
+            for screenWidth in [CGFloat(375), 320] {
+                for textSize in [DynamicTypeSize.large, .xxxLarge] {
+                    let name = "\(state) \(screenWidth) \(textSize)"
+                    let (book, container) = makeLoan(in: state)
+                    let model = container.bookCellModelCache.model(for: book)
+                    let row = try listRowFrame(book, container, screenWidth: screenWidth, at: textSize)
+
+                    // The list shows a row as one element, so its parts are read from a row of the same size
+                    // and compared with a row that has height to spare.
+                    let cell = NormalBookCell(model: model, previewEnabled: true)
+                    let roomy = labeledFrames(in: cell.frame(height: row.height + 200), width: row.width, at: textSize)
+                    let listed = labeledFrames(in: cell.frame(height: row.height), width: row.width, at: textSize)
+
+                    let buttons = model.buttonTypes.compactMap { listed[model.buttonTitle(for: $0)] }
+                    XCTAssertEqual(buttons.count, 2, name)
+                    if screenWidth == 320 {
+                        XCTAssertGreaterThanOrEqual(buttons.last?.minY ?? 0, buttons.first?.maxY ?? .infinity, "\(name): not stacked")
+                    }
+                    XCTAssertEqual(roomy[Strings.BookCell.downloadFailedMessage] != nil, state == .downloadFailed, name)
+                    XCTAssertGreaterThanOrEqual(roomy.count, state == .downloadFailed ? 7 : 6, "\(name): \(roomy.keys)")
+                    for (text, frame) in roomy {
+                        XCTAssertEqual(listed[text]?.height ?? 0, frame.height, accuracy: 0.5, "\(name): \(text)")
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - The buttons in each language
 
     /// Every loan and hold button lies inside the space beside the cover, in the order shown, in each language.
@@ -200,24 +232,49 @@ final class BookRowWidthTests: XCTestCase {
     }
 
     /// Only the list row stacks: book detail and the loan sheet size their heights for one line of buttons.
-    func testOnlyTheListRow_StacksItsButtons() throws {
-        let provider = StubTitleProvider(types: [.download, .return],
-                                         titles: [.download: "Herunterladen", .return: "Zurückgeben"])
-        let byDefault = size(of: BookButtonsView(provider: provider, size: .medium), width: columnWidth, at: .large)
-        XCTAssertEqual(byDefault.height, size(of: rowButtons(provider), width: 1_000).height, accuracy: 0.5)
+    func testBookDetailAndLoanSheet_TooNarrowForTheButtons_KeepOneLine() {
+        let width: CGFloat = 150
+        let (book, container) = makeLoan(in: .downloadNeeded)
+        let model = container.bookCellModelCache.model(for: book)
+        let sheet = HalfSheetView(viewModel: model, backgroundColor: .white, coverImage: .constant(nil))
+        let detail = NavigationStack { BookDetailView(book: book) }.environment(\.appContainer, container)
 
-        let app = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Palace")
-        for (path, turnsItOn) in [
-            ("MyBooks/MyBooks/BookCell/NormalBookCell.swift", true),
-            ("Book/UI/BookDetail/BookDetailView.swift", false),
-            ("Book/UI/BookDetail/HalfSheetview.swift", false)
-        ] {
-            let source = try String(contentsOf: app.appendingPathComponent(path), encoding: .utf8)
-            XCTAssertTrue(source.contains("BookButtonsView("), "\(path) no longer shows the buttons")
-            XCTAssertEqual(source.contains("stacksWhenTooWide: true"), turnsItOn, path)
+        let sheetFrames = labeledFrames(in: sheet, width: width, at: .large)
+        let detailFrames = labeledFrames(in: detail, width: width, at: .large)
+
+        for (name, frames, types) in [("loan sheet", sheetFrames, model.buttonTypes),
+                                      ("book detail", detailFrames, [BookButtonType.get, .sample])] {
+            let buttons = types.compactMap { frames[$0.title(for: book)] }
+            XCTAssertEqual(buttons.count, 2, "\(name): \(frames.keys)")
+            XCTAssertGreaterThan((buttons.last?.maxX ?? 0) - (buttons.first?.minX ?? 0), width, "\(name): the buttons fit")
+            XCTAssertEqual(buttons.first?.midY ?? 0, buttons.last?.midY ?? 1, accuracy: 0.5, name)
         }
+    }
+
+    // MARK: - The layout
+
+    /// Buttons of unequal height are centered on one line; in a stack the smaller gap separates them.
+    func testFittingButtonLayout_PlacesButtonsOfUnequalHeight() {
+        let buttons = FittingButtonLayout(spacing: 16, stackedSpacing: 8) {
+            Color.red.frame(width: 60, height: 20).accessibilityElement().accessibilityLabel("short")
+            Color.red.frame(width: 60, height: 44).accessibilityElement().accessibilityLabel("tall")
+        }
+
+        let line = labeledFrames(in: buttons, width: 200, at: .large)
+        let stack = labeledFrames(in: buttons, width: 100, at: .large)
+
+        XCTAssertEqual(line["short"]?.midY ?? 0, line["tall"]?.midY ?? 1, accuracy: 0.5)
+        XCTAssertEqual((stack["tall"]?.minY ?? 0) - (stack["short"]?.maxY ?? 0), 8, accuracy: 0.5)
+    }
+
+    /// A container with no width yet gets a stack, not a failure.
+    func testFittingButtonLayout_WithZeroWidth_Stacks() {
+        let layout = FittingButtonLayout(spacing: 16, stackedSpacing: 8) {
+            Color.red.frame(width: 60, height: 20)
+            Color.red.frame(width: 60, height: 44)
+        }
+
+        XCTAssertEqual(size(of: layout, width: 0), CGSize(width: 60, height: 72))
     }
 
     // MARK: - Helpers
@@ -243,16 +300,41 @@ final class BookRowWidthTests: XCTestCase {
         frames(of: provider, in: rowButtons(provider), width: columnWidth, alignment: .leading, at: textSize)
     }
 
+    /// The frame of the book's row in the list on a screen this wide.
+    private func listRowFrame(_ book: TPPBook, _ container: AppContainer, screenWidth: CGFloat,
+                              at textSize: DynamicTypeSize) throws -> CGRect {
+        let list = ScrollView { BookListView(books: [book], isLoading: .constant(false), onSelect: { _ in }) }
+            .environment(\.appContainer, container)
+        let mounted = mount(list, size: CGSize(width: screenWidth, height: 667), at: textSize)
+        // The row appears with an animation that scales its frame.
+        mounted.settle(1)
+        return try XCTUnwrap(labeledFrames(in: mounted)[book.voiceOverLabel])
+    }
+
+    /// The frames of the elements in a view this wide, by label.
+    private func labeledFrames(in view: some View, width: CGFloat, at textSize: DynamicTypeSize) -> [String: CGRect] {
+        labeledFrames(in: mount(view.frame(width: width), size: CGSize(width: 375, height: 667), at: textSize))
+    }
+
+    private func labeledFrames(in host: AccessibilityAuditHost) -> [String: CGRect] {
+        let elements = AccessibilityTraversalAudit.traverse(host.window).filter { !$0.label.isEmpty }
+        return Dictionary(elements.map { ($0.label, $0.frame) }) { first, _ in first }
+    }
+
+    private func mount(_ view: some View, size: CGSize, at textSize: DynamicTypeSize) -> AccessibilityAuditHost {
+        host?.tearDown()
+        let mounted = AccessibilityAuditHost(UIHostingController(rootView: view.environment(\.dynamicTypeSize, textSize)), size: size)
+        host = mounted
+        return mounted
+    }
+
     private func frames<Provider: BookButtonProvider>(
         of provider: Provider, in view: some View, width: CGFloat, alignment: Alignment, at textSize: DynamicTypeSize
     ) -> [CGRect] {
-        host?.tearDown()
         let screen = view
             .frame(width: width, alignment: alignment)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .environment(\.dynamicTypeSize, textSize)
-        let mounted = AccessibilityAuditHost(UIHostingController(rootView: screen), size: CGSize(width: 375, height: 667))
-        host = mounted
+        let mounted = mount(screen, size: CGSize(width: 375, height: 667), at: textSize)
         return buttonFrames(of: provider, in: mounted)
     }
 
@@ -292,19 +374,8 @@ final class BookRowWidthTests: XCTestCase {
         let container = makeTestAppContainer()
         let registry = TPPBookRegistryMock()
         let imageCache = MockImageCache()
-        let acquisition = TPPOPDSAcquisition(
-            relation: .generic,
-            type: DistributorType.EpubZip.rawValue,
-            hrefURL: URL(string: "https://example.com/hold")!,
-            indirectAcquisitions: [],
-            availability: TPPOPDSAcquisitionAvailabilityReserved(holdPosition: 1016, copiesTotal: 5, since: nil, until: nil)
-        )
-        let book = TPPBook(
-            acquisitions: [acquisition], authors: [TPPBookAuthor(authorName: "Row Author", relatedBooksURL: nil)],
-            categoryStrings: [], distributor: nil, identifier: "row-width-hold", imageURL: nil, imageThumbnailURL: nil,
-            published: nil, publisher: nil, subtitle: nil, summary: nil, title: "Row Title", updated: Date(),
-            annotationsURL: nil, analyticsURL: nil, alternateURL: nil, relatedWorksURL: nil, previewLink: acquisition,
-            seriesURL: nil, revokeURL: nil, reportURL: nil, timeTrackingURL: nil, contributors: [:], bookDuration: nil,
+        let book = makeBook(
+            TPPOPDSAcquisitionAvailabilityReserved(holdPosition: 1016, copiesTotal: 5, since: nil, until: nil),
             imageCache: imageCache
         )
         registry.addBook(book, state: .holding)
@@ -313,6 +384,36 @@ final class BookRowWidthTests: XCTestCase {
             accountsManager: container.accountsManager, samplePreviewManager: container.samplePreviewManager,
             readerService: container.readerService, reachability: MockReachability(initiallyConnected: true),
             bookOpenDependencies: .testDouble()
+        )
+    }
+
+    /// A loan with 15 days left, and a container whose registry holds it.
+    private func makeLoan(in state: TPPBookState) -> (book: TPPBook, container: AppContainer) {
+        let until = Date().addingTimeInterval(15.5 * 24 * 60 * 60)
+        let book = makeBook(
+            TPPOPDSAcquisitionAvailabilityLimited(copiesAvailable: 1, copiesTotal: 5, since: nil, until: until),
+            imageCache: MockImageCache()
+        )
+        let registry = TPPBookRegistryMock()
+        registry.addBook(book, state: state)
+        return (book, makeTestAppContainer(bookRegistry: registry))
+    }
+
+    private func makeBook(_ availability: TPPOPDSAcquisitionAvailability, imageCache: MockImageCache) -> TPPBook {
+        let acquisition = TPPOPDSAcquisition(
+            relation: .generic,
+            type: DistributorType.EpubZip.rawValue,
+            hrefURL: URL(string: "https://example.com/book")!,
+            indirectAcquisitions: [],
+            availability: availability
+        )
+        return TPPBook(
+            acquisitions: [acquisition], authors: [TPPBookAuthor(authorName: "Row Author", relatedBooksURL: nil)],
+            categoryStrings: [], distributor: nil, identifier: "row-width-book", imageURL: nil, imageThumbnailURL: nil,
+            published: nil, publisher: nil, subtitle: nil, summary: nil, title: "Row Title", updated: Date(),
+            annotationsURL: nil, analyticsURL: nil, alternateURL: nil, relatedWorksURL: nil, previewLink: acquisition,
+            seriesURL: nil, revokeURL: nil, reportURL: nil, timeTrackingURL: nil, contributors: [:], bookDuration: nil,
+            imageCache: imageCache
         )
     }
 }
