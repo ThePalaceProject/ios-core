@@ -67,6 +67,15 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
         try assertSpeaksTheWholePageInOrder(textSize: "UICTContentSizeCategoryAccessibilityXL")
     }
 
+    /// On its side a phone shows the title and the button beside the cover. The order stays the same.
+    func testBookDetail_OnItsSideAtDefaultText_SpeaksTheWholePageInOrder() throws {
+        try assertSpeaksTheWholePageInOrder(textSize: "UICTContentSizeCategoryL", onItsSide: true)
+    }
+
+    func testBookDetail_OnItsSideAtLargestText_SpeaksTheWholePageInOrder() throws {
+        try assertSpeaksTheWholePageInOrder(textSize: "UICTContentSizeCategoryAccessibilityXXXL", onItsSide: true)
+    }
+
     /// The fixture's short description fits, so no More button is read, and the
     /// collapsed header's hidden copy of the title is never a stop.
     func testBookDetail_ShortDescription_SpeaksTitleOnceAndNoMoreButton() throws {
@@ -170,8 +179,16 @@ final class BookDetailSpeechTests: VoiceOverSpeechTestCase {
 
     /// Reads down to the tab bar and back up. A second copy of the title, author or button, such as the
     /// small header's, is heard only on the way up.
-    private func assertSpeaksTheWholePageInOrder(textSize: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    private func assertSpeaksTheWholePageInOrder(
+        textSize: String, onItsSide: Bool = false, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
         openLongTitleBook(textSize: textSize)
+        if onItsSide {
+            addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+            XCUIDevice.shared.orientation = .landscapeLeft
+            waitUntil(NSPredicate { [app] _, _ in app.map { $0.frame.width > $0.frame.height } ?? false },
+                      on: self, "the app did not rotate")
+        }
         let top = [
             LongTitleBook.title + " Heading", SpokenText.BookDetail.author, SpokenText.BookDetail.borrow,
             SpokenText.BookDetail.descriptionHeading, LongTitleBook.description, SpokenText.BookDetail.informationHeading,
