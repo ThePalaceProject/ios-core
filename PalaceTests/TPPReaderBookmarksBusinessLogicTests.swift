@@ -71,7 +71,10 @@ class TPPReaderBookmarksBusinessLogicTests: XCTestCase {
             r2Publication: pub,
             drmDeviceID: "fakeDeviceID",
             bookRegistryProvider: bookRegistryMock,
-            currentLibraryAccountProvider: libraryAccountMock)
+            currentLibraryAccountProvider: libraryAccountMock,
+            // The tests share one book ID and reuse annotation IDs, so a deletion
+            // left in the shared log would make a later sync drop its bookmark.
+            deletionLog: TPPBookmarkDeletionLog(defaults: Self.testUserDefaults()))
         bookmarkCounter = 0
     }
 

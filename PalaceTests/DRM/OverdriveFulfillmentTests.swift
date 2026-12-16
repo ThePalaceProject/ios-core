@@ -505,7 +505,8 @@ final class OverdriveFulfillmentTests: XCTestCase {
 
     private func firstTrackURL(loadingManifestWithHref href: String) async throws -> String? {
         let spy = ManifestSpyAdapter(manifestJSON: openAccessManifest(firstTrackHref: href))
-        let loader = AudiobookLoader(adapters: [spy])
+        let account = TPPUserAccountTestFactory.makeIsolated()
+        let loader = AudiobookLoader(adapters: [spy], currentUserAccount: { account })
         var url: String?
         if case .success(let loaded) = await loader.load(makeOverdriveBook()) {
             url = loaded.audiobook.tableOfContents.allTracks.first?.urls?.first?.absoluteString
@@ -514,12 +515,6 @@ final class OverdriveFulfillmentTests: XCTestCase {
     }
 
     func testRefulfill_freshManifestURL_isConsumedIntoBuiltAudiobook() async throws {
-        try KeychainAvailability.skipIfUnavailable()
-        // The loader's refreshTokenIfNeeded reads the production shared account
-        // BEFORE the adapter chain; clear it so a leftover expired token doesn't
-        // fail the load before the spy resolves.
-        AppContainer.production().accountsManager.currentUserAccount.removeAll() // MIGRATED-DEFERRED: hermetic reset must target the production shared currentUserAccount the loader's token gate reads
-
         let freshURL = "https://od.test/FRESH/track-1.mp3"
         let staleURL = "https://od.test/STALE/track-1.mp3"
 

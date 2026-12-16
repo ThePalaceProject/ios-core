@@ -250,7 +250,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
             metadata: Metadata(title: "Reader Chrome Fixture", languages: ["en"]),
             readingOrder: [Link(href: "chapter1.xhtml", mediaType: .xhtml)]
         ))
-        let reader = try TPPEPUBViewController(
+        let reader = try ChapterTapRecordingReader(
             publication: publication,
             book: TPPBookMocker.snapshotEPUB(),
             initialLocation: nil,
@@ -267,6 +267,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         reader.updateViewsForVoiceOver(isRunning: true)
         host.settle(0.6)
         reader.manualNavigationPending = false
+        reader.didStartManualNavigation = false
 
         let bookmarkStrings = Strings.TPPBaseReaderViewController.self
         assertEveryControlIsReachableAndActivates(
@@ -276,9 +277,11 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
                 // Previous/next chapter hand off to the Readium navigator
                 // asynchronously; their handlers mark a manual navigation
                 // before doing so, which is the witness (the one-chapter
-                // fixture has nowhere to turn to).
-                bookmarkStrings.previousChapter: { reader.manualNavigationPending },
-                bookmarkStrings.nextChapter: { reader.manualNavigationPending },
+                // fixture has nowhere to turn to). The reader clears that mark
+                // on every location change, and its first one can arrive during
+                // this check, so the witness is the recorded mark.
+                bookmarkStrings.previousChapter: { reader.didStartManualNavigation },
+                bookmarkStrings.nextChapter: { reader.didStartManualNavigation },
                 Strings.Generic.goBack: { coordinator.path.isEmpty },
                 Strings.Generic.searchInBook: { reader.presentedViewController != nil },
                 Strings.Generic.tableOfContents: { nav.viewControllers.count == 2 },
@@ -296,6 +299,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
             ],
             resetAfterActivation: {
                 reader.manualNavigationPending = false
+                reader.didStartManualNavigation = false
                 host.dismissPresented()
                 nav.popToRootViewController(animated: false)
                 host.settle(0.2)
@@ -310,8 +314,8 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
                 reader.updateViewsForVoiceOver(isRunning: true)
             },
             stateWhenNotObserved: {
-                // These checks have failed on busy CI machines for a reason that
-                // is not known, so a failure reports what the reader had reached.
+                // The Add Bookmark check has failed on busy CI machines for a reason
+                // that is not known, so a failure reports what the reader had reached.
                 let presented = nav.presentedViewController.map { "\(type(of: $0))" } ?? "nothing"
                 let showsRemoveBookmark = AccessibilityTraversalAudit.traverse(host.window)
                     .contains { $0.label == bookmarkStrings.removeBookmark }
@@ -645,5 +649,17 @@ private extension UIView {
             if let match = subview as? T ?? subview.firstSubview(of: type) { return match }
         }
         return nil
+    }
+}
+
+/// Remembers that a control started a manual navigation after the reader has
+/// cleared `manualNavigationPending`.
+private final class ChapterTapRecordingReader: TPPEPUBViewController {
+    var didStartManualNavigation = false
+
+    override var manualNavigationPending: Bool {
+        didSet {
+            if manualNavigationPending { didStartManualNavigation = true }
+        }
     }
 }

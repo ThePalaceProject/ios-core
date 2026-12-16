@@ -18,26 +18,17 @@ import PalaceBookModel
 @MainActor
 final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
 
-    // MARK: - Hermetic auth-state guard
-    //
-    // AudiobookLoader.load() runs refreshTokenIfNeeded() BEFORE the adapter
-    // chain; that gate reads AppContainer.production().accountsManager
-    // .currentUserAccount. A leftover EXPIRED token in the sim keychain (e.g.
-    // inherited from a suite killed mid-run, between a writer test's
-    // setAuthToken(expired) and its removeAll()) makes authTokenHasExpired==true,
-    // so the gate fails and the adapter chain is skipped → every spy's
-    // resolveCallCount stays 0 and the routing assertions fail "0 != 1". Clearing
-    // the shared account's credentials in setUp makes the gate deterministically
-    // pass, so these tests assert routing regardless of inherited sim state.
+    /// The account whose token the loader checks before it asks an adapter. Isolated, so a
+    /// token left on the simulator's own account cannot stop the load, and no test clears it.
+    private var account: TPPUserAccount!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        try KeychainAvailability.skipIfUnavailable()
-        AppContainer.production().accountsManager.currentUserAccount.removeAll() // MIGRATED-DEFERRED: hermetic reset must target the production shared currentUserAccount that AudiobookLoader's token gate reads
+        account = TPPUserAccountTestFactory.makeIsolated()
     }
 
     override func tearDown() {
-        AppContainer.production().accountsManager.currentUserAccount.removeAll() // MIGRATED-DEFERRED: hermetic reset must target the production shared currentUserAccount that AudiobookLoader's token gate reads
+        account = nil
         super.tearDown()
     }
 
@@ -204,7 +195,7 @@ final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
     /// Drive `load()` and tolerate downstream `build()` failure — we only
     /// care which adapter's `resolveManifest` is invoked.
     private func runLoad(book: TPPBook, chain: [AudiobookVendorAdapter]) async {
-        let loader = AudiobookLoader(adapters: chain)
+        let loader = AudiobookLoader(adapters: chain, currentUserAccount: { [account] in account! })
         _ = await loader.load(book)
     }
 
@@ -369,33 +360,23 @@ final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
                        "Plain open-access book must route to OpenAccessAdapter (chain fallback)")
     }
 
-    // MARK: - Red-first hermetic-guard proof
-    //
-    // Pins the mechanism the setUp guard relies on: an EXPIRED token in the
-    // shared account trips AudiobookLoader's pre-chain token gate (skipping the
-    // adapter chain → resolveCallCount 0), and clearing it via the production
-    // removeAll() restores routing. Stub the clear to a no-op and this test goes
-    // red (authTokenHasExpired stays true + resolveCallCount 0) — that's the
-    // red-first guarantee that the hermetic reset is load-bearing.
-    func testHermeticGuard_clearingExpiredToken_unblocksAdapterRouting() async {
-        let account = AppContainer.production().accountsManager.currentUserAccount // MIGRATED-DEFERRED: hermetic guard reads the production shared currentUserAccount that AudiobookLoader's token gate reads
-        account.setAuthToken("stale-token", barcode: "b", pin: "p",
-                             expirationDate: Date(timeIntervalSinceNow: -3600)) // expired 1h ago
-        XCTAssertTrue(account.authTokenHasExpired,
-                      "Precondition: an expired token is present (the inherited-dirty-start condition)")
+    // MARK: - Token check before routing
 
-        // The guard under test — the production sign-out/clear API.
-        account.removeAll()
-
-        XCTAssertFalse(account.authTokenHasExpired,
-                       "removeAll() must clear the expired token so the token gate no longer trips")
-
+    /// An expired token that cannot be refreshed stops the load before any adapter is asked;
+    /// once the account is cleared the same book routes.
+    func testLoad_WhenTheTokenIsExpired_AsksNoAdapterUntilTheAccountIsCleared() async throws {
+        try KeychainAvailability.skipIfUnavailable()
         let book = makeBook(acquisitions: [acquisition(type: openAccessAudiobookMIME)])
         let spies = makeProductionChainSpies()
-        await runLoad(book: book, chain: spies.chain)
+        account.setAuthToken("stale-token", barcode: "b", pin: "p",
+                             expirationDate: Date(timeIntervalSinceNow: -3600))
 
-        XCTAssertEqual(spies.openAccess.resolveCallCount, 1,
-                       "With auth state cleared, the loader's token gate passes and the adapter chain routes (no longer skipped)")
+        await runLoad(book: book, chain: spies.chain)
+        XCTAssertEqual(spies.openAccess.resolveCallCount, 0, "an expired token stops the load before the adapters")
+
+        account.removeAll()
+        await runLoad(book: book, chain: spies.chain)
+        XCTAssertEqual(spies.openAccess.resolveCallCount, 1, "without the expired token the book routes")
     }
 
     // MARK: - Token-refresh-in-progress classifier
