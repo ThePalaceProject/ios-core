@@ -40,6 +40,32 @@ final class PalaceSeekSliderAccessibilityTests: XCTestCase {
                       "traits were \(slider.traits.rawValue)")
     }
 
+    /// VoiceOver focuses and adjusts one element: the bar exposes exactly one
+    /// element, and it is the adjustable one that increments and decrements.
+    func testSeekSlider_isOneAdjustableElementThatSteps() throws {
+        _ = try mountSlider(at: 0.5, chapterDuration: 600, forward: 30, back: 15)
+        let window = try XCTUnwrap(host?.window)
+
+        let elements = AccessibilityTraversalAudit.traverse(window)
+        XCTAssertEqual(elements.count, 1, "elements: \(elements.map(\.displayName))")
+        let slider = try XCTUnwrap(elements.first { $0.isAdjustable })
+        slider.object.accessibilityIncrement()
+        host?.settle(0.1)
+        try liveSlider().object.accessibilityDecrement()
+        host?.settle(0.1)
+
+        XCTAssertEqual(seeks.count, 2)
+        XCTAssertEqual(seeks.first ?? -1, 0.55, accuracy: 0.000_001)
+        XCTAssertEqual(seeks.last ?? -1, 0.525, accuracy: 0.000_001)
+    }
+
+    /// With VoiceOver on, a touch must not open a drag: an open drag ignores
+    /// steps and live ticks, so the bar froze. Without VoiceOver the drag works.
+    func testDragGesture_isOffWithVoiceOverAndOnWithout() {
+        XCTAssertEqual(PalaceSeekSliderView.dragGestureMask(voiceOverEnabled: true), .subviews)
+        XCTAssertEqual(PalaceSeekSliderView.dragGestureMask(voiceOverEnabled: false), .all)
+    }
+
     /// 600 s chapter, 30 s forward step: one swipe up from the middle seeks
     /// to 0.55 through `onChange`, the commit a drag ends with.
     func testIncrement_seeksForwardByTheForwardStepThroughTheDragCommitPath() throws {

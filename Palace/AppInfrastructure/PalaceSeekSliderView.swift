@@ -29,7 +29,10 @@ import PalaceUtilities
 /// position by `forwardStepSeconds` / `backStepSeconds` of the chapter,
 /// clamped to its start and end, and commits through the same path as the end
 /// of a drag, so the player seeks. `spokenValue` renders the value VoiceOver
-/// reads for the displayed position.
+/// reads for the displayed position. While VoiceOver runs the drag gesture is
+/// off: a touch delivered to it with VoiceOver on opened a drag that never
+/// ended, and an open drag ignores steps and live ticks, so the bar froze at
+/// the touch. A drag the system cancels is dropped without a seek.
 @MainActor
 struct PalaceSeekSliderView: View {
     @Binding var value: Double
@@ -50,6 +53,12 @@ struct PalaceSeekSliderView: View {
         abs(live - target) <= min(0.01, abs(target - origin) / 2)
     }
 
+    /// Where the drag gesture applies. With VoiceOver on it is off, and the
+    /// adjustable action moves the position.
+    nonisolated static func dragGestureMask(voiceOverEnabled: Bool) -> GestureMask {
+        voiceOverEnabled ? .subviews : .all
+    }
+
     /// Step used when the chapter length is not known yet: 5% of the chapter.
     nonisolated static let fallbackStepFraction = 0.05
 
@@ -68,6 +77,10 @@ struct PalaceSeekSliderView: View {
     }
 
     @State private var hold = SeekSliderHold()
+    /// True while a finger is down. SwiftUI resets it when the gesture ends or
+    /// is cancelled, and calls `onEnded` only for an end.
+    @GestureState private var isTouching = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     private let trackRest: CGFloat = 4
     private let trackActive: CGFloat = 6
@@ -106,6 +119,7 @@ struct PalaceSeekSliderView: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($isTouching) { _, touching, _ in touching = true }
                     .onChanged { gesture in
                         if !hold.isDragging {
                             withAnimation(.easeOut(duration: 0.15)) { hold.beginDrag() }
@@ -117,8 +131,15 @@ struct PalaceSeekSliderView: View {
                             hold.endDrag(live: value)
                         }
                         if let commit { send(commit) }
-                    }
+                    },
+                including: Self.dragGestureMask(voiceOverEnabled: voiceOverEnabled)
             )
+            .onChange(of: isTouching) { touching in
+                guard !touching else { return }
+                // A lift has run `onEnded` by the next turn of the main queue,
+                // so a drag still open then was cancelled.
+                DispatchQueue.main.async { hold.cancelDrag() }
+            }
             // A live playback value that reaches the held target releases the
             // hold (the async seek has landed and the player is republishing
             // from the new position).
@@ -239,6 +260,14 @@ struct SeekSliderHold: Equatable {
         phase = .idle
         guard let position else { return nil }
         return commit(position, from: live)
+    }
+
+    /// The gesture was cancelled with the finger down: drop the drag without a
+    /// seek, so the thumb follows playback again. Only a drag ends; a hold for
+    /// a seek still landing is left as it is.
+    mutating func cancelDrag() {
+        guard isDragging else { return }
+        phase = .idle
     }
 
     /// A VoiceOver step to `target`, from the displayed position. Ignored while

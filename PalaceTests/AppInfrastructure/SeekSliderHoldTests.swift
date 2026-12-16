@@ -4,7 +4,7 @@
 //
 //  The scrubber's position hold, cell by cell: idle, dragging and
 //  holding (after a drag or a VoiceOver step) against drag start, move, lift,
-//  step, live tick and safety timer. `live` is the player's chapter progress,
+//  cancel, step, live tick and safety timer. `live` is the player's chapter progress,
 //  which a commit never writes, because the slider's binding setter is a no-op.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
@@ -186,6 +186,62 @@ final class SeekSliderHoldTests: XCTestCase {
         XCTAssertEqual(hold.displayed(live: 0.2), 0.6)
         hold.liveTick(0.595) // within 1% of a 0.4 move from the live 0.2
         XCTAssertNil(hold.heldPosition)
+    }
+
+    // MARK: - Cancel (the gesture ended without a lift)
+
+    /// A drag the system cancels, as VoiceOver does with a touch, seeks
+    /// nowhere and hands the thumb back to playback.
+    func testDragging_cancel_dropsTheDragWithoutASeekAndFollowsPlayback() {
+        var hold = SeekSliderHold()
+        hold.beginDrag()
+        hold.drag(to: 0.5)
+
+        hold.cancelDrag()
+
+        XCTAssertNil(hold.heldPosition)
+        XCTAssertEqual(hold.displayed(live: 0.2), 0.2)
+        XCTAssertNil(hold.endDrag(live: 0.2), "a late lift after the cancel must not seek")
+    }
+
+    /// After a cancelled drag VoiceOver steps work again, from the live position.
+    func testDragging_cancel_thenStep_seeksFromThePlaybackPosition() throws {
+        var hold = SeekSliderHold()
+        hold.beginDrag()
+        hold.drag(to: 0.5)
+        hold.cancelDrag()
+
+        let commit = try XCTUnwrap(hold.step(to: 0.25, live: 0.2))
+
+        XCTAssertEqual(commit.target, 0.25)
+        XCTAssertEqual(hold.heldPosition, 0.25)
+    }
+
+    func testDraggingBeforeTheFirstPosition_cancel_returnsToIdle() {
+        var hold = SeekSliderHold()
+        hold.beginDrag()
+
+        hold.cancelDrag()
+
+        XCTAssertFalse(hold.isDragging)
+        XCTAssertEqual(hold.displayed(live: 0.3), 0.3)
+    }
+
+    func testIdle_cancel_holdsNothing() {
+        var hold = SeekSliderHold()
+
+        hold.cancelDrag()
+
+        XCTAssertEqual(hold, SeekSliderHold())
+    }
+
+    /// A cancel only ends a drag: a seek still landing keeps its hold.
+    func testHolding_cancel_keepsTheHold() {
+        var hold = Self.holding(afterDragTo: 0.6, live: 0.2)
+
+        hold.cancelDrag()
+
+        XCTAssertEqual(hold.heldPosition, 0.6)
     }
 
     // MARK: - Holding (after a drag and after a step)
