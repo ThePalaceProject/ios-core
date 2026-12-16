@@ -355,7 +355,10 @@ class PalaceSingletonResetObserver: NSObject, XCTestObservation {
     func testBundleDidFinish(_ testBundle: Bundle) {
         // MISSING-001-OK: XCTestObservation callback, not a test method.
         LCPStreamingTestPin.restore(PalaceTestSetup.streamingOverrideAtLaunch.value, to: .standard)
-        LeftoverTestDefaultsSweep.run()
+        let clock = ContinuousClock()
+        var deleted = 0
+        let duration = clock.measure { deleted = LeftoverTestDefaultsSweep.run() }
+        print("Deleted \(deleted) empty test preference files in \(duration)")
     }
 
     func testCaseWillStart(_ testCase: XCTestCase) {
