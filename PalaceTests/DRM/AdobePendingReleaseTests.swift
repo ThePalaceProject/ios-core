@@ -1,6 +1,6 @@
 //  AdobePendingReleaseTests.swift
 //
-//  The record of Adobe activations that sign-out could not release: every
+//  The record of Adobe activations that could not be released: every
 //  (state, event) cell of the reducer, persistence across a relaunch, and the
 //  retry run (released, failed, timed out, in use, other library, coalesced).
 
@@ -156,6 +156,237 @@ final class AdobePendingReleaseTests: XCTestCase {
         defaults.set(Data("not json".utf8), forKey: AdobePendingReleaseLedger.defaultsKey)
 
         XCTAssertEqual(ledger.records, [])
+    }
+
+    // MARK: - First release
+
+    /// Runs a block during the next read, while the ledger holds its lock.
+    private final class InterruptedDefaults: UserDefaults, @unchecked Sendable {
+        var onNextRead: (() -> Void)?
+
+        override func data(forKey defaultName: String) -> Data? {
+            let work = onNextRead
+            onNextRead = nil
+            work?()
+            return super.data(forKey: defaultName)
+        }
+    }
+
+    private var expectedRecord: [AdobePendingRelease] {
+        [AdobePendingRelease(libraryUUID: library, userID: userID, deviceID: deviceID, failedRetries: 0)]
+    }
+
+    /// Sends a release whose answer waits for `completeDeferredDeauthorize`.
+    /// - Returns: the timeout it armed.
+    private func startRelease(
+        _ ledger: AdobePendingReleaseLedger,
+        userID: String = "urn:uuid:user-1",
+        deviceID: String = "urn:uuid:device-1",
+        onAnswer: @escaping @Sendable (AdobeDeauthorization.Outcome) -> Void = { _ in }
+    ) -> @Sendable () -> Void {
+        adept.shouldDeferDeauthorize = true
+        var timeout: (@Sendable () -> Void)?
+        ledger.release(AdobeDeauthorization.Attempt(username: "user", password: "password", userID: userID,
+                                                    deviceID: deviceID, canReleaseServerSlot: true),
+                       libraryUUID: library, authorizer: adept, timeout: 1,
+                       schedule: { _, work in timeout = work }, onAnswer: onAnswer)
+        return timeout!
+    }
+
+    /// Starts `work` on another thread during the ledger's next read. The read
+    /// goes on when that thread runs and has had time to reach the lock. Too
+    /// little time makes the test pass, not fail.
+    /// - Returns: a stream that ends when `work` has run.
+    private func interruptNextRead(of defaults: InterruptedDefaults,
+                                   with work: @escaping @Sendable () -> Void) -> AsyncStream<Void> {
+        let (workDone, done) = AsyncStream.makeStream(of: Void.self)
+        defaults.onNextRead = {
+            let isRunning = DispatchSemaphore(value: 0)
+            Thread.detachNewThread {
+                isRunning.signal()
+                work()
+                done.finish()
+            }
+            XCTAssertEqual(isRunning.wait(timeout: .now() + 10), .success, "the other thread did not start")
+            Thread.sleep(forTimeInterval: 0.2) // FLAKE-001-OK: nothing signals that a thread waits for a lock
+        }
+        return workDone
+    }
+
+    /// Waits for the work of `interruptNextRead`. The release has already
+    /// returned, so a read that has not come by now never comes: this fails
+    /// instead of waiting for it.
+    private func finish(_ workDone: AsyncStream<Void>, startedBy defaults: InterruptedDefaults,
+                        file: StaticString = #filePath, line: UInt = #line) async {
+        guard defaults.onNextRead == nil else {
+            defaults.onNextRead = nil
+            XCTFail("the release did not read the records, so the other thread never started",
+                    file: file, line: line)
+            return
+        }
+        for await _ in workDone {}
+    }
+
+    func testRelease_TimeoutFiresWhileTheAnswerIsApplied_RecordsNothing() async {
+        let interrupted = InterruptedDefaults(suiteName: suiteName)!
+        let ledger = AdobePendingReleaseLedger(defaults: interrupted)
+        let timeout = startRelease(ledger)
+        let workDone = interruptNextRead(of: interrupted, with: timeout)
+
+        adept.completeDeferredDeauthorize(success: true)
+        await finish(workDone, startedBy: interrupted)
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    /// A guard: a late release clears the record with or without the lock.
+    func testRelease_AnswerArrivesWhileTheTimeoutIsApplied_ClearsTheRecord() async {
+        let interrupted = InterruptedDefaults(suiteName: suiteName)!
+        let ledger = AdobePendingReleaseLedger(defaults: interrupted)
+        let timeout = startRelease(ledger)
+        let workDone = interruptNextRead(of: interrupted, with: { [adept] in
+            adept!.completeDeferredDeauthorize(success: true)
+        })
+
+        timeout()
+        await finish(workDone, startedBy: interrupted)
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    /// The connector's answer when its list does not have the activation. The
+    /// list is also empty when RMSDK cannot read the keychain, for example
+    /// while the phone is locked, so the answer does not prove a release.
+    private var notListed: NSError {
+        NSError(domain: "org.nypl.labs.ADEPTErrorDomain", code: 3)
+    }
+
+    func testRelease_ActivationIsNotListed_RecordsTheActivation() {
+        _ = startRelease(ledger)
+
+        adept.completeDeferredDeauthorize(success: false, error: notListed)
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    func testRelease_ActivationIsNotListedAfterTheTimeout_KeepsTheRecord() {
+        let timeout = startRelease(ledger)
+        timeout()
+
+        adept.completeDeferredDeauthorize(success: false, error: notListed)
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    private typealias Answer = (Bool, Error?) -> Void
+
+    /// Two releases of one activation, for example by sign-out and Full Reset,
+    /// both sent before Adobe answers either.
+    private func startTwoReleases() -> (first: Answer, second: Answer, secondTimeout: @Sendable () -> Void) {
+        _ = startRelease(ledger)
+        let first = adept.deferredDeauthCompletion!
+        let secondTimeout = startRelease(ledger)
+        return (first, adept.deferredDeauthCompletion!, secondTimeout)
+    }
+
+    func testRelease_TheOtherReleaseSucceeds_NotListedRecordsNothing() {
+        let releases = startTwoReleases()
+
+        releases.first(true, nil)
+        releases.second(false, notListed)
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testRelease_TheOtherReleaseSucceedsAfterTheTimeout_NotListedClearsTheRecord() {
+        let releases = startTwoReleases()
+        releases.first(true, nil)
+        releases.secondTimeout()
+        XCTAssertEqual(ledger.records, expectedRecord, "the timeout must record the activation first")
+
+        releases.second(false, notListed)
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testRelease_BothReleasesAreNotListed_RecordsTheActivation() {
+        let releases = startTwoReleases()
+
+        releases.first(false, notListed)
+        releases.second(false, notListed)
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    /// Adobe can give a new activation the same identifiers, so an earlier
+    /// release proves nothing about a release sent after it. When there was no
+    /// new activation, the extra record costs only failed retries.
+    func testRelease_SentAfterTheOtherSucceeded_NotListedRecordsTheActivation() {
+        _ = startRelease(ledger)
+        adept.completeDeferredDeauthorize(success: true)
+        _ = startRelease(ledger)
+
+        adept.completeDeferredDeauthorize(success: false, error: notListed)
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    func testRelease_OtherActivationsAreReleasedMeanwhile_NotListedRecordsTheActivation() {
+        _ = startRelease(ledger)
+        let answer = adept.deferredDeauthCompletion!
+        _ = startRelease(ledger, deviceID: "urn:uuid:device-2")
+        adept.completeDeferredDeauthorize(success: true)
+        _ = startRelease(ledger, userID: "urn:uuid:user-2")
+        adept.completeDeferredDeauthorize(success: true)
+
+        answer(false, notListed)
+
+        XCTAssertEqual(ledger.records, expectedRecord)
+    }
+
+    func testRelease_ARetrySucceedsMeanwhile_NotListedRecordsNothing() async {
+        ledger.recordSignOutNotReleased(libraryUUID: library, userID: userID, deviceID: deviceID)
+        _ = startRelease(ledger)
+        let answer = adept.deferredDeauthCompletion!
+        adept.shouldDeferDeauthorize = false
+        await retry()
+        XCTAssertEqual(ledger.records, [], "the retry must release the activation first")
+
+        answer(false, notListed)
+
+        XCTAssertEqual(ledger.records, [])
+    }
+
+    func testRelease_AnyOtherFailureAfterTheOtherReleaseSucceeds_RecordsTheActivation() {
+        let failures: [NSError?] = [
+            nil,
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet),
+            NSError(domain: NSURLErrorDomain, code: 3),
+            NSError(domain: "org.nypl.labs.ADEPTErrorDomain", code: 0),
+            // Adobe's own code: the answer came from Adobe, not from the list.
+            NSError(domain: "org.nypl.labs.ADEPTErrorDomain", code: 3,
+                    userInfo: ["originalCode": "E_ADEPT_CORE_USER_NOT_ACTIVATED"])
+        ]
+        for failure in failures {
+            let releases = startTwoReleases()
+            releases.first(true, nil)
+
+            releases.second(false, failure)
+
+            XCTAssertEqual(ledger.records, expectedRecord, "\(String(describing: failure))")
+        }
+    }
+
+    func testRelease_AdobeAnswers_ReportsTheOutcomeToTheCaller() async {
+        let (answers, answer) = AsyncStream.makeStream(of: AdobeDeauthorization.Outcome.self)
+        _ = startRelease(ledger, onAnswer: { answer.yield($0) })
+
+        adept.completeDeferredDeauthorize(success: true)
+        answer.finish()
+
+        var reported: [AdobeDeauthorization.Outcome] = []
+        for await outcome in answers { reported.append(outcome) }
+        XCTAssertEqual(reported, [.freed])
     }
 
     // MARK: - Ledger: retry

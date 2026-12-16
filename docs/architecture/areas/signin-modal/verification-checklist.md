@@ -48,7 +48,7 @@ Found with `git grep -n "presentSignInModalForCurrentAccount" -- Palace`. Every 
 
 ### 1b. Modal dismissal paths
 
-- **Success:** `SignInModalView` observes `UserAccountPublisher.authState`; when `SignInModalView.shouldAutoDismiss` is true it calls `SignInModalDismisser.dismissWhenSettled()`. The hosting controller (`SignInModalDismissalHosting`, fileprivate in `SignInModalView.swift`) fires `onDidFullyDismiss` from `viewDidDisappear` once `presentingViewController == nil`. `SignInModalPresenter.presentSignInModal` clears `isPresenting` in that callback before it runs the caller's completion.
+- **Success:** when a sign-in made in the sheet ends, `AccountDetailViewModel` calls `onSignInCompleted` with the library's auth state, and `SignInModalView` passes it to `SignInModalDismisser.signInCompleted(authState:)`. That calls `dismissWhenSettled()` when `SignInModalView.shouldAutoDismiss` is true. Other changes of the account to signed in do not close the sheet. The hosting controller (`SignInModalDismissalHosting`, fileprivate in `SignInModalView.swift`) fires `onDidFullyDismiss` from `viewDidDisappear` once `presentingViewController == nil`. `SignInModalPresenter.presentSignInModal` clears `isPresenting` in that callback before it runs the caller's completion.
 - **User cancel:** Cancel button → `dismissWhenSettled()` → the same `onDidFullyDismiss` → completion runs. Callers check `hasCredentials()` / `authState` to tell success from cancel.
 - **Settled dismissal:** `SignInModalDismisser` waits until no presentation or dismissal is in flight in the sheet's chain (bounded by `maxChecks`), then dismisses from the presenter, so an alert the sheet raised while appearing does not crash the dismissal.
 

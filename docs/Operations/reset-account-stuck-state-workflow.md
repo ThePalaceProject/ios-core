@@ -71,7 +71,7 @@ Full Reset:
 [RESET_ACCOUNT] start — libraryAccountID=<uuid>
 [RESET_ACCOUNT] step 1 ok — FCM token DELETE dispatched (fire-and-forget); hasUpdatedToken cleared
 [RESET_ACCOUNT] step 2 ok — bookDownloadsCenter + bookRegistry reset for <uuid>
-[RESET_ACCOUNT] step 2.5 — dispatching DRM deauthorize (fire-and-forget)
+[RESET_ACCOUNT] step 2.5 — dispatching DRM deauthorize (the reset does not wait for it)
 [RESET_ACCOUNT] step 3 ok — userAccount.removeAll, selectedIDP=nil, samlHelper.clearState
 [RESET_ACCOUNT] step 4 ok — networkExecutor cache cleared
 [RESET_ACCOUNT] step 5 ok — nextOIDCSessionEphemeral flag set
@@ -79,7 +79,15 @@ Full Reset:
 [RESET_ACCOUNT] complete — patron should be returned to sign-in flow
 ```
 
-A "step 1 skipped" or "step 2.5 skipped" line is fine: there was no account row or no Adobe activation to clear.
+A "step 1 skipped" line is fine: there was no account row.
+
+Step 2.5 also logs how the Adobe release ended:
+
+- "Adobe activation released": the slot is free.
+- "Adobe did not confirm the activation release" with "org.nypl.labs.ADEPTErrorDomain 3": the activation is not in the device's list. If no "recorded to release" line follows, a sign-out just before the reset already released it, and there is nothing to do. If that line follows, treat the slot as still in use, as below.
+- "Adobe did not confirm the activation release" with any other reason, "not sent", or "Adobe deauthorization did not answer in time": the slot is still in use. The app recorded the activation ("recorded to release at the next sign-in or activation"). Ask the patron to sign in to the same library again, then look for "Pending Adobe activation released". That is an info line: it is in the device's system log, not in `palace_error.log`.
+- "step 2.5 skipped": nothing was released or recorded. That is fine when the reason is that the account has no Adobe licensor. Any other reason in the line can mean that a slot is still in use.
+- None of these: the app was closed before Adobe answered, so nothing was recorded.
 
 ### Step 5 — If the reset fixed it
 
@@ -141,7 +149,7 @@ For reference when escalating to engineering — implementation in `TPPSignInBus
 
 1. FCM device token DELETE on the Circulation Manager (best-effort, never gates)
 2. `bookDownloadsCenter` + `bookRegistry` state for the selected library
-3. Adobe DRM device deauthorize (fire-and-forget; when Adobe cannot be reached the release fails and RMSDK keeps the activation on the device)
+3. Adobe DRM device deauthorize (the reset does not wait for it). When Adobe refuses, cannot be reached or does not answer in time, RMSDK keeps the activation on the device and the app records it; the release is tried again at the next sign-in to that library or before the next Adobe activation
 4. Keychain credentials (`userAccount.removeAll`), `selectedIDP`, `samlHelper.clearState`
 5. `NetworkExecutor` cache + `URLCache.shared.removeAllCachedResponses()` — **this is the step that addresses CFNetwork-cached stale fulfillment URLs surviving uninstall**
 6. One-shot flag for next OIDC sign-in to force `prefersEphemeralWebBrowserSession = true` (defeats Safari shared-cookie reuse)

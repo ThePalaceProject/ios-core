@@ -57,7 +57,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         let host = mount(UIHostingController(rootView: lane))
 
         let moreLabel = String(format: Strings.Generic.moreBooksInLane, "Staff Picks")
-        let report = auditScreen(
+        let report = assertEveryControlIsReachableAndActivates(
             "Catalog lane",
             host: host,
             witnesses: [
@@ -91,7 +91,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         host.settle(0.6)
 
         let helpLabel = "Get Help — chat with our support bot"
-        auditScreen(
+        assertEveryControlIsReachableAndActivates(
             "Book detail",
             host: host,
             witnesses: [
@@ -250,13 +250,14 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
             metadata: Metadata(title: "Reader Chrome Fixture", languages: ["en"]),
             readingOrder: [Link(href: "chapter1.xhtml", mediaType: .xhtml)]
         ))
-        let reader = try TPPEPUBViewController(
+        let reader = try ChapterTapRecordingReader(
             publication: publication,
             book: TPPBookMocker.snapshotEPUB(),
             initialLocation: nil,
             navigationHub: hub
         )
         let nav = UINavigationController(rootViewController: reader)
+        let mountedAt = Date()
         let host = mount(nav)
         // A sighted tap reveals the navigation bar; VoiceOver adds the
         // previous/next chapter toolbar. `UIAccessibility.isVoiceOverRunning`
@@ -266,18 +267,21 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         reader.updateViewsForVoiceOver(isRunning: true)
         host.settle(0.6)
         reader.manualNavigationPending = false
+        reader.didStartManualNavigation = false
 
         let bookmarkStrings = Strings.TPPBaseReaderViewController.self
-        auditScreen(
+        assertEveryControlIsReachableAndActivates(
             "EPUB reader chrome",
             host: host,
             witnesses: [
                 // Previous/next chapter hand off to the Readium navigator
                 // asynchronously; their handlers mark a manual navigation
                 // before doing so, which is the witness (the one-chapter
-                // fixture has nowhere to turn to).
-                bookmarkStrings.previousChapter: { reader.manualNavigationPending },
-                bookmarkStrings.nextChapter: { reader.manualNavigationPending },
+                // fixture has nowhere to turn to). The reader clears that mark
+                // on every location change, and its first one can arrive during
+                // this check, so the witness is the recorded mark.
+                bookmarkStrings.previousChapter: { reader.didStartManualNavigation },
+                bookmarkStrings.nextChapter: { reader.didStartManualNavigation },
                 Strings.Generic.goBack: { coordinator.path.isEmpty },
                 Strings.Generic.searchInBook: { reader.presentedViewController != nil },
                 Strings.Generic.tableOfContents: { nav.viewControllers.count == 2 },
@@ -295,6 +299,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
             ],
             resetAfterActivation: {
                 reader.manualNavigationPending = false
+                reader.didStartManualNavigation = false
                 host.dismissPresented()
                 nav.popToRootViewController(animated: false)
                 host.settle(0.2)
@@ -307,6 +312,20 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
                     host.settle(0.1)
                 }
                 reader.updateViewsForVoiceOver(isRunning: true)
+            },
+            stateWhenNotObserved: {
+                // The Add Bookmark check has failed on busy CI machines for a reason
+                // that is not known, so a failure reports what the reader had reached.
+                let presented = nav.presentedViewController.map { "\(type(of: $0))" } ?? "nothing"
+                let showsRemoveBookmark = AccessibilityTraversalAudit.traverse(host.window)
+                    .contains { $0.label == bookmarkStrings.removeBookmark }
+                return """
+                has a location: \(reader.navigator.currentLocation != nil), \
+                shows Remove Bookmark: \(showsRemoveBookmark), \
+                presents: \(presented), \
+                chapter change pending: \(reader.manualNavigationPending), \
+                seconds since mount: \(String(format: "%.1f", Date().timeIntervalSince(mountedAt)))
+                """
             }
         )
     }
@@ -320,7 +339,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         host.settle(0.8)
 
         let generic = Strings.Generic.self
-        auditScreen(
+        assertEveryControlIsReachableAndActivates(
             "Audiobook player (full)",
             host: host,
             checkTouchTargets: true,
@@ -357,7 +376,7 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         let generic = Strings.Generic.self
         let book = TPPBookMocker.snapshotAudiobook()
         let nowPlaying = String(format: generic.nowPlayingLabelTitleAndAuthor, book.title, book.authors ?? "")
-        let report = auditScreen(
+        let report = assertEveryControlIsReachableAndActivates(
             "Audiobook player (mini)",
             host: host,
             checkTouchTargets: true,
@@ -493,18 +512,22 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
     ///     reachability, label and frame but not activated.
     ///   - resetAfterActivation: returns the screen to its audited state so
     ///     the next element is still on screen.
+    ///   - stateWhenNotObserved: describes the screen for the failure message,
+    ///     read right after a witness did not observe its effect.
     @discardableResult
-    private func auditScreen(
+    private func assertEveryControlIsReachableAndActivates(
         _ screen: String,
         host: AccessibilityAuditHost,
         checkTouchTargets: Bool = false,
         witnesses: [String: () -> Bool],
         notFired: Set<String> = [],
         resetAfterActivation: @escaping () -> Void = {},
+        stateWhenNotObserved: (() -> String)? = nil,
         file: StaticString = #filePath,
         line: UInt = #line
     ) -> AXAuditReport {
         var observed: [String: Bool] = [:]
+        var stateAtMiss: [String: String] = [:]
         let report = AccessibilityTraversalAudit.audit(
             screen: screen,
             root: host.window,
@@ -514,7 +537,9 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
             afterEachActivation: { element in
                 host.settle(0.3)
                 if let witness = witnesses[element.label] {
-                    observed[element.label] = witness()
+                    let wasObserved = witness()
+                    observed[element.label] = wasObserved
+                    if !wasObserved { stateAtMiss[element.label] = stateWhenNotObserved?() }
                 }
                 resetAfterActivation()
                 host.settle(0.3)
@@ -535,7 +560,8 @@ final class CriticalScreensVoiceOverAuditTests: XCTestCase {
         }
 
         for label in witnesses.keys.sorted() where reachable.contains(label) && observed[label] != true {
-            XCTFail("[\(screen)] double-tap on \"\(label)\" did not produce its effect", file: file, line: line)
+            let state = stateAtMiss[label].map { " (\($0))" } ?? ""
+            XCTFail("[\(screen)] double-tap on \"\(label)\" did not produce its effect\(state)", file: file, line: line)
         }
         return report
     }
@@ -623,5 +649,17 @@ private extension UIView {
             if let match = subview as? T ?? subview.firstSubview(of: type) { return match }
         }
         return nil
+    }
+}
+
+/// Remembers that a control started a manual navigation after the reader has
+/// cleared `manualNavigationPending`.
+private final class ChapterTapRecordingReader: TPPEPUBViewController {
+    var didStartManualNavigation = false
+
+    override var manualNavigationPending: Bool {
+        didSet {
+            if manualNavigationPending { didStartManualNavigation = true }
+        }
     }
 }

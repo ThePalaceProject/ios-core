@@ -120,4 +120,12 @@ enum SpokenText {
         /// What the reader announces once the link has returned focus.
         static let returnAnnouncement = "Back to text"
     }
+
+    enum AudiobookPlayer {
+        static let seekBarLabel = "Playback position"
+        /// The seek bar's utterance starts with its label; the value follows.
+        static let seekBarPrefix = "Playback position "
+        static let pauseLabel = "Pause"
+        static let playLabel = "Play"
+    }
 }

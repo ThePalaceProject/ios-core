@@ -11,8 +11,6 @@ import XCTest
 
 private enum FixtureAudiobook {
     static let scenario = "journey_audiobook_close_mid_load"
-    static let bookID = "urn:palace-fixtures:book:still-water"
-    static let title = "Still Water"
     /// The scenario holds the first open's fulfil request this long.
     static let holdSeconds: TimeInterval = 15
 }
@@ -25,17 +23,15 @@ final class AudiobookCloseMidLoadJourneyTests: JourneyTestCase {
     /// exit is out of reach here; `AudiobookLoaderReleasedMidLoadTests` covers it.
     func testClosingThePlayerWhileItLoads_LeavesTheBookReadyToOpenAgain() {
         // The loading shell and its close button belong to the in-app player.
-        // The override is read `as? Bool`, so it must arrive as a plist boolean,
-        // not the string "YES"; without it the remote config decides.
         launch(scenario: FixtureAudiobook.scenario, resetState: true,
-               arguments: ["-RemoteFeatureFlags.inAppPlaybackNavLocalOverride", "<true/>"])
+               arguments: FixtureLibraryAudiobook.inAppPlayerArguments)
         signInWithLibraryCard()
         borrowAudiobookFromDetailPage()
 
         step("Open the audiobook from My Books; it is still loading") {
             openTab(AccessibilityID.TabBar.myBooksTab)
-            waitUntil(NSPredicate(format: "enabled == true"), on: listenButton(), "the shelf's Listen button is not ready")
-            listenButton().tap()
+            waitUntil(NSPredicate(format: "enabled == true"), on: shelfListenButton(), "the shelf's Listen button is not ready")
+            shelfListenButton().tap()
             waitFor(app.descendants(matching: .any)[playerLoadingLabel], "the player never showed its loading state")
         }
 
@@ -48,7 +44,7 @@ final class AudiobookCloseMidLoadJourneyTests: JourneyTestCase {
         }
 
         step("My Books is usable again, with no spinner or error") {
-            let listen = listenButton()
+            let listen = shelfListenButton()
             waitUntil(NSPredicate(format: "enabled == true"), on: listen,
                       "the Listen button stayed busy after the player closed",
                       timeout: FixtureAudiobook.holdSeconds + Self.defaultTimeout)
@@ -61,15 +57,15 @@ final class AudiobookCloseMidLoadJourneyTests: JourneyTestCase {
         // open; it cannot tell a finished load from a quietly cancelled one.
         // AudiobookSessionManagerStopDuringLoadTests covers those late results.
         step("Opening the book again leaves a usable shelf with no error") {
-            listenButton().tap()
+            shelfListenButton().tap()
             // The scenario holds this open briefly too, so the loading player is
             // reliably on screen and proves the tap started an open.
             let loading = app.descendants(matching: .any)[playerLoadingLabel]
             waitFor(loading, "the second open never showed the loading player")
             waitUntil(NSPredicate(format: "exists == false"), on: loading, "the second open's loading player never cleared")
             dismissAudiobookUnavailableAlerts()
-            waitUntil(NSPredicate(format: "enabled == true"), on: listenButton(), "the Listen button stayed busy after the second open")
-            XCTAssertEqual(listenButton().activityIndicators.count, 0, "the Listen button still shows a spinner")
+            waitUntil(NSPredicate(format: "enabled == true"), on: shelfListenButton(), "the Listen button stayed busy after the second open")
+            XCTAssertEqual(shelfListenButton().activityIndicators.count, 0, "the Listen button still shows a spinner")
             assertNoLoadErrorShown()
         }
     }
@@ -77,15 +73,6 @@ final class AudiobookCloseMidLoadJourneyTests: JourneyTestCase {
     // MARK: - Steps
 
     private let playerLoadingLabel = "Loading…"
-
-    /// The shelf row's Listen button. The open starts here rather than on the
-    /// detail page, which in the DRM build first activates Adobe DRM and stops
-    /// when the fixture library cannot.
-    private func listenButton() -> XCUIElement {
-        let shelf = waitFor(app.descendants(matching: .any)[AccessibilityID.MyBooks.gridView], "My Books shows no shelf")
-        let listen = shelf.buttons.matching(identifier: AccessibilityID.BookDetail.listenButton).firstMatch
-        return waitFor(listen, "the shelf offers no Listen button")
-    }
 
     /// Test artefact, not the behaviour under test: AVPlayer cannot fetch the
     /// fixture audio, so the bound player fails. That ends in zero or more
@@ -112,38 +99,5 @@ final class AudiobookCloseMidLoadJourneyTests: JourneyTestCase {
             XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists,
                            "the screen reports '\(text)'")
         }
-    }
-
-    private func borrowAudiobookFromDetailPage() {
-        step("Borrow the audiobook from its detail page") {
-            openTab(AccessibilityID.TabBar.catalogTab)
-            dismissSavePasswordPromptIfShown()
-            let row = waitFor(app.buttons[AccessibilityID.BookList.cell(FixtureAudiobook.bookID)],
-                              "the catalog does not list the audiobook")
-            // An audiobook row reads its title as "Still Water. Audiobook."
-            tapWhenHittable(row.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", FixtureAudiobook.title)).firstMatch,
-                            "the catalog row's title takes no taps")
-            waitFor(app.staticTexts[AccessibilityID.BookDetail.title], "the book detail page did not open")
-            XCTAssertTrue(app.staticTexts[AccessibilityID.BookDetail.title].label.hasPrefix(FixtureAudiobook.title),
-                          "the detail page shows '\(app.staticTexts[AccessibilityID.BookDetail.title].label)'")
-            let get = app.buttons.matching(identifier: AccessibilityID.BookDetail.getButton)
-            waitFor(get.firstMatch, "the audiobook offers no Get button")
-            hittable(get, "the detail page's Get button is not on screen").tap()
-            waitFor(app.buttons[AccessibilityID.BookDetail.listenButton],
-                    "the borrowed audiobook never became listenable", timeout: 60)
-        }
-
-        step("Dismiss the loan sheet") {
-            let borrowedUntil = loanSheetText("Borrowed until")
-            waitFor(borrowedUntil, "no loan confirmation after the borrow")
-            let title = loanSheetText(FixtureAudiobook.title).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            title.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
-            waitUntil(NSPredicate(format: "exists == false"), on: borrowedUntil, "the loan sheet did not dismiss")
-        }
-    }
-
-    private func loanSheetText(_ label: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
-                                             AccessibilityID.BookDetail.halfSheet, label)).firstMatch
     }
 }

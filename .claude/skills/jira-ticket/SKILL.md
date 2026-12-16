@@ -131,6 +131,14 @@ Every iOS ticket carries:
 3. **An area label**, only when the ticket clearly sits in one area: `accounts`, `sign-in`,
    `borrow`, `downloads`, `drm`, `audiobooks`, `reader`, `pdf`, `catalog`, `my-books`,
    `carplay`, `mdm`, `settings`.
+4. **`user-facing`**, when a patron or a tester can see, hear or tap the change in the app. It
+   goes next to the kind label and does not replace it. A crash that closes the app counts. Do
+   not add it to CI, docs, refactors, or performance work with no visible effect. When in doubt,
+   add it: QA uses this label to choose what to test end to end in a release, so a missing label
+   can mean a change that is not tested.
+
+   The test list for a release is
+   `project = PP AND component = iOS AND labels = "user-facing" AND fixVersion = "iOS X.Y.Z"`.
 
 Use the existing spellings: `tech-debt`, not `TechDebt`. Labels are case-sensitive, so
 `ios` and `iOS` are two different labels. A sub-task carries its story's kind label unless
@@ -252,7 +260,7 @@ reader must know or do something that the description and the status do not say.
 - [ ] Real newlines in descriptions (not literal backslash-n).
 - [ ] Issue read back with `jira_get_issue` and DIFFED against what was sent (the create echo is not the stored text).
 - [ ] Description written in Markdown (`##`, `-`) and the rendered page LOOKED AT in a browser — the diff above cannot tell a heading from literal `###`.
-- [ ] Labels set: `iOS`, at least one kind label, and an area label if the area is clear.
+- [ ] Labels set: `iOS`, at least one kind label, an area label if the area is clear, and `user-facing` if a patron or a tester can notice the change.
 - [ ] Pointed with a Fibonacci value on `customfield_10033`; assigned; parent Story in the active sprint.
 - [ ] Statuses reflect reality (In Progress / Code Review set as work moves; QA/Review at merge; Done by QA).
 - [ ] No progress comments; any new comment is a question, a decision or an answer.
