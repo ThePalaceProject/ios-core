@@ -125,25 +125,17 @@ final class BookReturnAlertCompletionTests: XCTestCase {
 
     // MARK: - Alert gone without a tap
 
-    /// The sheet or tab under the alert can be closed by a sync or a deep link.
-    func testReturn_WhenTheAlertIsDismissedWithoutATap_CompletesOnce() async {
+    /// A sync, a deep link or a tapped notification can close the alert. In a test
+    /// process UIKit can keep a closed alert, so the test releases it itself.
+    func testReturn_WhenTheAlertIsReleasedWithoutATap_CompletesOnce() async {
         for error in [Self.offline, Self.serverError] {
             completions.value = 0
-            let root = makeRoot()
-            // Only UIKit holds the alert, as in the app.
-            let service = makeService(errors: [error]) { [event] alert in
-                root.present(alert, animated: false) { Self.signal(event) }
-            }
-            await waitForEvent {
-                service.returnBook(withIdentifier: book.identifier) { [completions, event] in
-                    completions.withValue { $0 += 1 }
-                    Self.signal(event)
-                }
-            }
+            let service = makeService(errors: [error])
+            await startReturn(service)
             await settle()
             XCTAssertEqual(completions.value, 0, "\(error.code): the alert is still shown")
 
-            await waitForEvent { root.dismiss(animated: false) }
+            alerts = []
             await settle()
             XCTAssertEqual(completions.value, 1, "\(error.code)")
         }
