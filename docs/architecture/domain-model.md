@@ -381,9 +381,13 @@ focuses the book title. A waiting sheet that never shows Read or Listen
 no focus. Every phase and event pair is pinned by
 `BorrowSheetFocusSequencerTests`; the spoken result by
 `BookDetailSpeechTests.testBorrow_WithVoiceOver_FocusLandsOnReadAfterStatus`.
-The sheet's content scrolls at every text size (`ScrollsWhenTallerThanSheet`):
-on a 375 by 667 point phone the medium sheet is shorter than the content even
-at the default size, so the focused title or button may sit below the fold.
+The medium sheet is shorter than the content on a 375 by 667 point phone even
+at the default size, so `HalfSheetView.detents` then takes the content's height,
+and the focused title or button is on screen when the sheet opens. Once the
+content has been too tall, the sheet follows the content's height for as long as
+it is open. At accessibility text sizes it always opens at full height. The
+content still scrolls (`ScrollsWhenTallerThanSheet`) when it is taller than the
+screen.
 Pinned by `LoanSheetSmallPhoneLayoutTests`.
 
 ### Reader footnote focus and way back
