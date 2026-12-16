@@ -39,18 +39,22 @@ final class BookContentResetServiceTests: XCTestCase {
         )
         localContent = SpyLocalContentService()
 
-        service = BookContentResetService(
+        service = makeService(offlineActionRemover: { [removedOfflineLibraries] libraryID in
+            removedOfflineLibraries.withValue { $0.append(libraryID) }
+        })
+        removedOfflineLibraries.value = []
+    }
+
+    private func makeService(offlineActionRemover: @escaping @Sendable (String) -> Void) -> BookContentResetService {
+        BookContentResetService(
             bookRegistry: registry,
             accountsManager: AppContainer.production().accountsManager,
             stateManager: stateManager,
             bookFileManager: bookFileManager,
             progressReporter: reporter,
             localContentService: localContent,
-            offlineActionRemover: { [removedOfflineLibraries] libraryID in
-                removedOfflineLibraries.withValue { $0.append(libraryID) }
-            }
+            offlineActionRemover: offlineActionRemover
         )
-        removedOfflineLibraries.value = []
     }
 
     override func tearDownWithError() throws {
@@ -121,9 +125,70 @@ final class BookContentResetServiceTests: XCTestCase {
 
         XCTAssertEqual(removedOfflineLibraries.value, [account])
     }
+
+    /// Full Reset signs out the selected library, so its queued returns must not
+    /// run for the next patron. Another library keeps its sign-in and its returns.
+    func testFullReset_removesQueuedReturnsOfTheSelectedLibraryOnly() async {
+        let savedDefaults = TPPSignInBusinessLogic.forceResetUserDefaults
+        TPPSignInBusinessLogic.forceResetUserDefaults = Self.testUserDefaults()
+        defer { TPPSignInBusinessLogic.forceResetUserDefaults = savedDefaults }
+        let queue = OfflineQueueService(userDefaults: Self.testUserDefaults(), monitorsNetwork: false)
+        for library in ["selected-library", "other-library"] {
+            await queue.save(OfflineAction(type: .return, bookID: "book-of-\(library)",
+                                           bookTitle: "Book", libraryID: library))
+        }
+        let removals = LockIsolated<[Task<Void, Never>]>([])
+        let downloads = DownloadsResetter(service: makeService(offlineActionRemover: { libraryID in
+            removals.withValue { $0.append(Task { await queue.removeActions(forLibrary: libraryID) }) }
+        }))
+        let logic = makeBusinessLogic(libraryID: "selected-library", downloads: downloads)
+
+        await withCheckedContinuation { done in logic.performForceReset { done.resume() } }
+        for removal in removals.value { await removal.value }
+
+        let pending = await queue.actions(withState: .pending)
+        XCTAssertEqual(pending.map(\.bookID), ["book-of-other-library"])
+    }
+
+    private func makeBusinessLogic(libraryID: String, downloads: TPPBookDownloadsDeleting) -> TPPSignInBusinessLogic {
+        let provider = LibraryAccountWithoutRowMock()
+        provider.userAccountResolver = { (uuid: String) in TPPUserAccountMock(libraryUUID: uuid) }
+        let logic = TPPSignInBusinessLogic(
+            libraryAccountID: libraryID,
+            libraryAccountsProvider: provider,
+            urlSettingsProvider: TPPURLSettingsProviderMock(),
+            bookRegistry: registry,
+            bookDownloadsCenter: downloads,
+            userAccountProvider: TPPUserAccountMock.self,
+            networkExecutor: TPPRequestExecutorMock(),
+            uiDelegate: nil,
+            drmAuthorizer: nil,
+            appNetwork: SignInAppNetworkSpy(),
+            websiteDataClearing: WebsiteDataClearingSpy(completesImmediately: true))
+        logic.adobeUnrecordedRelease.libraryIDsOnDevice = { [] }
+        return logic
+    }
 }
 
 // MARK: - Spies
+
+/// Has no account row, so the reset skips the push-token request.
+private final class LibraryAccountWithoutRowMock: TPPLibraryAccountMock, @unchecked Sendable {
+    override func account(_ uuid: String) -> Account? { nil }
+}
+
+/// Runs the real content reset, as `MyBooksDownloadCenter` does.
+private final class DownloadsResetter: TPPBookDownloadsDeleting {
+    private let service: BookContentResetService
+
+    init(service: BookContentResetService) {
+        self.service = service
+    }
+
+    func reset(_ libraryID: String!) {
+        service.reset(account: libraryID)
+    }
+}
 
 private final class SpyBookFileManager: BookFileManager {
     private let tempDir: URL
