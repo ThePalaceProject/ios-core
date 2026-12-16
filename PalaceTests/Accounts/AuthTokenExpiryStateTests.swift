@@ -116,6 +116,20 @@ final class AuthTokenExpiryStateTests: XCTestCase {
         XCTAssertEqual(account.authState, .loggedIn,
                        "the two nil-expiry re-auth callers must still clear the flag")
     }
+
+    // MARK: - Marking stale while signed out
+
+    /// A 401 can arrive after sign-out. It must not be kept for the next
+    /// sign-in, which would then show fresh credentials as expired.
+    func testMarkingCredentialsStaleWhileSignedOut_doesNotMakeTheNextSignInStale() {
+        account.markCredentialsStale()
+        XCTAssertEqual(account.authState, .loggedOut)
+
+        account.setBarcode("12345", PIN: "0000")
+
+        XCTAssertEqual(account.authState, .loggedIn)
+    }
+
     // MARK: - markLoggedIn must not undo the setAuthToken guard
 
     /// The second half of this ticket's scope. `markLoggedIn()` was a bare
