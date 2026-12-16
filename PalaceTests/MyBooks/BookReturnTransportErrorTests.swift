@@ -193,7 +193,7 @@ final class BookReturnTransportErrorTests: XCTestCase {
             withIdentifier: book.identifier,
             origin: fromQueue ? .offlineQueue(unreachable: { unreachableCalls.withValue { $0 += 1 } }) : .patron
         ) { finished.fulfill() }
-        await fulfillment(of: [finished], timeout: 15)  // FLAKE-003-OK: ends at the event; the limit is for one that never comes
+        await fulfillment(of: [finished], timeout: 15)  // STARVE-001-OK: signalled by the completion, not polled // FLAKE-003-OK: the limit only bounds a completion that never comes
 
         return ReturnResult(
             bookID: book.identifier,

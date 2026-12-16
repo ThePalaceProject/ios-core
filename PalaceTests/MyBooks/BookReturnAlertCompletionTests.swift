@@ -240,7 +240,7 @@ final class BookReturnAlertCompletionTests: XCTestCase {
         let happened = expectation(description: "an alert was shown or the return completed")
         event.value = happened
         start()
-        await fulfillment(of: [happened], timeout: 15)  // FLAKE-003-OK: ends at the event; the limit is for one that never comes
+        await fulfillment(of: [happened], timeout: 15)  // STARVE-001-OK: signalled by the completion, not polled // FLAKE-003-OK: the limit only bounds a completion that never comes
         event.value = nil
     }
 
