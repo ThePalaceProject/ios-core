@@ -225,11 +225,19 @@ final class MockBackendURLProtocol: URLProtocol, @unchecked Sendable {
         }
 
         // Load fixture data
-        guard let fixtureData = loadFixture(route: route) else {
+        guard let wholeFixture = loadFixture(route: route) else {
             deliverError(NSError(domain: "MockBackend", code: -2,
                                  userInfo: [NSLocalizedDescriptionKey: "Fixture \(route.fixtureName) not found"]))
             return
         }
+        let ranged = Self.byteRangeAnswer(
+            statusCode: route.statusCode,
+            rangeHeader: request.value(forHTTPHeaderField: "Range"),
+            data: wholeFixture
+        )
+        let fixtureData = ranged.data
+        let statusCode = ranged.statusCode
+        let headers = (route.headers ?? [:]).merging(ranged.headers) { _, range in range }
 
         // Deliver with optional delay
         let delay = route.delayMs.map { Double($0) / 1000.0 } ?? 0
@@ -238,23 +246,75 @@ final class MockBackendURLProtocol: URLProtocol, @unchecked Sendable {
             DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
                 clientThread.perform {
                     self?.deliverResponse(on: clientThread,
-                                          statusCode: route.statusCode,
+                                          statusCode: statusCode,
                                           contentType: route.contentType,
                                           data: fixtureData,
-                                          additionalHeaders: route.headers)
+                                          additionalHeaders: headers)
                 }
             }
         } else {
             deliverResponse(on: clientThread,
-                           statusCode: route.statusCode,
+                           statusCode: statusCode,
                            contentType: route.contentType,
                            data: fixtureData,
-                           additionalHeaders: route.headers)
+                           additionalHeaders: headers)
         }
     }
 
     override func stopLoading() {
         // Nothing to cancel — responses are delivered synchronously or via short delay
+    }
+
+    // MARK: - Byte ranges
+
+    /// The answer to a request with a `Range` header. AVFoundation streams
+    /// media in byte ranges and stops with -11850 when a range is answered with
+    /// the whole file. Only a successful route is ranged, and only for a single
+    /// `bytes=` range; any other header is ignored, as HTTP allows.
+    nonisolated static func byteRangeAnswer(
+        statusCode: Int,
+        rangeHeader: String?,
+        data: Data
+    ) -> (statusCode: Int, data: Data, headers: [String: String]) {
+        guard statusCode == 200, let rangeHeader,
+              let (first, last) = requestedRange(rangeHeader) else {
+            return (statusCode, data, [:])
+        }
+        let count = data.count
+        let start: Int
+        let end: Int
+        if let first {
+            start = first
+            end = min(last ?? count - 1, count - 1)
+        } else {
+            // A suffix range, "bytes=-N": the last N bytes.
+            start = max(count - (last ?? 0), 0)
+            end = count - 1
+        }
+        guard start < count, start <= end else {
+            return (416, Data(), ["Content-Range": "bytes */\(count)"])
+        }
+        return (206, data.subdata(in: start..<(end + 1)),
+                ["Content-Range": "bytes \(start)-\(end)/\(count)", "Accept-Ranges": "bytes"])
+    }
+
+    /// The bounds of a single `bytes=first-last` range. `first` is nil for a
+    /// suffix range and `last` is nil for an open-ended one; nil for anything else.
+    private nonisolated static func requestedRange(_ header: String) -> (Int?, Int?)? {
+        // The unit is case-insensitive; a bound is digits only, so a sign makes
+        // the header unreadable rather than a negative offset.
+        guard header.lowercased().hasPrefix("bytes=") else { return nil }
+        let spec = header.dropFirst("bytes=".count)
+        let bounds = spec.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        guard bounds.count == 2,
+              bounds.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return nil }
+        let first = bounds[0].isEmpty ? nil : Int(bounds[0])
+        let last = bounds[1].isEmpty ? nil : Int(bounds[1])
+        if !bounds[0].isEmpty && first == nil { return nil }
+        if !bounds[1].isEmpty && last == nil { return nil }
+        if first == nil && last == nil { return nil }
+        if let first, let last, last < first { return nil }
+        return (first, last)
     }
 
     // MARK: - Fixture Loading

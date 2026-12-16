@@ -137,7 +137,12 @@ runtime), move focus, and assert what VoiceOver says.
 The service has no "activate" or rotor call. A test focuses an element with a tap and
 activates it with a double tap, as a patron does with VoiceOver on. A
 one-finger swipe down on the focused element (`swipeDown()`) moves to its next
-custom action, and `current()` then returns the action's name. The double
+custom action, and `current()` then returns the action's name. To adjust an
+adjustable element, swipe the whole window (`app.swipeUp()`, `app.swipeDown()`):
+a swipe that starts on a 44 pt element is too short for VoiceOver, and it
+leaves even the native playback speed slider unchanged.
+`AudiobookPlayerSpeechTests` adjusts the audiobook seek bar this way, playing
+and paused. The double
 tap lands on the element's centre, so `ReaderFootnoteSpeechTests` also checks
 that a followed note sits below the reader's navigation bar, which VoiceOver
 keeps shown.
@@ -158,6 +163,7 @@ xcodebuild test -project Palace.xcodeproj -scheme PalaceUITests \
   -only-testing:PalaceUITests/SignInSpeechTests \
   -only-testing:PalaceUITests/MyBooksSpeechTests \
   -only-testing:PalaceUITests/ReaderFootnoteSpeechTests \
+  -only-testing:PalaceUITests/AudiobookPlayerSpeechTests \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=""
 ```
 
@@ -167,10 +173,9 @@ run is killed, turn it off in the simulator's Settings > Accessibility.
 ## Gaps
 
 - The PDF reader and the audiobook player are not in the runtime audit: the
-  fixtures have no PDF, and the fixture audiobook cannot play (AVFoundation
-  loads its audio outside `URLSession`, where the mock backend cannot answer),
-  so the player ends in an error alert. Adding either screen also needs a CI
-  run to record its baseline. Until then the audiobook player's controls are
+  fixtures have no PDF, and only the `journey_audiobook_playback` scenario
+  plays the fixture audiobook (the speech tests use it). Adding either screen
+  also needs a CI run to record its baseline. Until then the audiobook player's controls are
   checked in process by `CriticalScreensVoiceOverAuditTests`, the PDF reader's
   VoiceOver page controls by `PDFAccessibilityToolbarTests`, and both screens
   by hand in the simulator with a test library's titles.
