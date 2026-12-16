@@ -1378,6 +1378,7 @@
 		A09A4DBB05DE7696AD04C285 /* LoanStillHeldWriterLintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00911EF71D733E4382C1E4C3 /* LoanStillHeldWriterLintTests.swift */; };
 		A0DBDAD21344C4580CFFAD31 /* CountedCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A640F150F25DF36503EE75EE /* CountedCacheTests.swift */; };
 		A0DE975D2863454714CF6246 /* BookListColumnsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A1F195EBE1A022084B7F9EF /* BookListColumnsTests.swift */; };
+		A0F5FFF17F8A393720950C5C /* CatalogSearchLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 695E9A676B5358617CF6A098 /* CatalogSearchLayoutTests.swift */; };
 		A135764473E7ED860F338914 /* TearDownRequiredLintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EF195BFDD71F9F64A017579 /* TearDownRequiredLintTests.swift */; };
 		A13C8D49AA4E32D6E2726F9C /* LCPAudiobooks+PartialArchiveStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D28D19CE718BA61430AB1EDB /* LCPAudiobooks+PartialArchiveStore.swift */; };
 		A16FA6CFFD6A5856FC75B4BA /* AccountReconnectReloadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67C4FF729A2FACFC9D387361 /* AccountReconnectReloadTests.swift */; };
@@ -3421,6 +3422,7 @@
 		68E0A5661D94D658E8CDD19F /* BundledRegistrySnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BundledRegistrySnapshot.swift; sourceTree = "<group>"; };
 		68ED2DDADA1F118B3AD47D1C /* SignInModalRequestGate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SignInModalRequestGate.swift; sourceTree = "<group>"; };
 		692DF9B78A5B64F59033D35C /* CatalogCrawlScheduler.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CatalogCrawlScheduler.swift; sourceTree = "<group>"; };
+		695E9A676B5358617CF6A098 /* CatalogSearchLayoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CatalogSearchLayoutTests.swift; sourceTree = "<group>"; };
 		69F2F32169B5566EAC6964D6 /* AudiobookPlaybackRecoveryDecisionTableTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudiobookPlaybackRecoveryDecisionTableTests.swift; sourceTree = "<group>"; };
 		6A1A62985AD3403F8B47198A /* BrowserAuthReborrowTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowserAuthReborrowTests.swift; sourceTree = "<group>"; };
 		6A22DE3D5F33CB829C03D10A /* TPPNetworkExecutor+Egress.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "TPPNetworkExecutor+Egress.swift"; sourceTree = "<group>"; };
@@ -5062,6 +5064,7 @@
 				07FBE7800BB7DBFE986F5782 /* VerbatimTextFieldTests.swift */,
 				E31B7F347E62FDDBE0A26169 /* CatalogFiltersButtonLabelTests.swift */,
 				670809674793F9D87B3F1935 /* CatalogSearchAnnouncerWiringTests.swift */,
+				695E9A676B5358617CF6A098 /* CatalogSearchLayoutTests.swift */,
 			);
 			path = CatalogUI;
 			sourceTree = "<group>";
@@ -10123,6 +10126,7 @@
 				29A80C9DE59CA8EAEDF305CE /* MiniPlayerContentRoomTests.swift in Sources */,
 				719DA28F2EFCA23CF8B6A7E9 /* BookDetailPageEndTests.swift in Sources */,
 				AF9EE9D47116AB2E4BD6FDB0 /* BookRowWidthTests.swift in Sources */,
+				A0F5FFF17F8A393720950C5C /* CatalogSearchLayoutTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

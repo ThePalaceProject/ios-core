@@ -67,6 +67,9 @@ struct VerbatimTextField: UIViewRepresentable {
     /// cannot be called from a test.
     static func applyFieldSizing(to field: UITextField) {
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        // A text wider than the field scrolls inside it. At the default priority the field grows
+        // with its text and pushes the rest of the screen off both sides.
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setContentHuggingPriority(.defaultHigh, for: .vertical)
         field.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
     }
