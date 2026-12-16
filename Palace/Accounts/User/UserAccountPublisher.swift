@@ -7,7 +7,6 @@
 
 import Foundation
 import Combine
-import PalaceLogging
 
 /// Modern Combine-based user account state publisher
 /// Replaces notification-based patterns with type-safe publishers
@@ -55,47 +54,11 @@ final class UserAccountPublisher: ObservableObject {
 
     // MARK: - Publishers
 
-    /// Publishes when account credentials change (sign in/out)
-    var credentialsDidChangePublisher: AnyPublisher<Bool, Never> {
-        $hasCredentials
-            .removeDuplicates()
-            .eraseToAnyPublisher()
-    }
-
-    /// Publishes when user signs out
-    var didSignOutPublisher: AnyPublisher<Void, Never> {
-        $isSigningOut
-            .filter { $0 }
-            .map { _ in () }
-            .eraseToAnyPublisher()
-    }
-
-    /// Publishes when credentials become stale (e.g., after receiving a 401).
-    /// UI can observe this to prompt the user to re-authenticate.
-    var credentialsStalePublisher: AnyPublisher<Void, Never> {
-        $authState
-            .removeDuplicates()
-            .filter { $0 == .credentialsStale }
-            .map { _ in () }
-            .eraseToAnyPublisher()
-    }
-
     /// Publishes auth state changes
     var authStateDidChangePublisher: AnyPublisher<TPPAccountAuthState, Never> {
         $authState
             .removeDuplicates()
             .eraseToAnyPublisher()
-    }
-
-    /// Publishes any account state change
-    var accountDidChangePublisher: AnyPublisher<Void, Never> {
-        Publishers.Merge4(
-            $hasCredentials.map { _ in () },
-            $authToken.map { _ in () },
-            $barcode.map { _ in () },
-            $patronName.map { _ in () }
-        )
-        .eraseToAnyPublisher()
     }
 
     // MARK: - Internal Update Methods
@@ -106,30 +69,6 @@ final class UserAccountPublisher: ObservableObject {
         barcode = account.barcode
         patronName = account.patronFullName
         authState = account.authState
-    }
-
-    /// Marks the current account's credentials as stale.
-    /// This should be called when a 401 is received for an authenticated request.
-    /// The account retains its Adobe DRM activation but needs re-authentication.
-    func markCredentialsStale() {
-        guard authState == .loggedIn else {
-            Log.debug(#file, "Cannot mark credentials stale - current state is \(authState)")
-            return
-        }
-
-        Log.info(#file, "Marking credentials as stale (Adobe activation preserved)")
-        authState = .credentialsStale
-
-        // Also update the persisted state in TPPUserAccount
-        AppContainer.production().accountsManager.currentUserAccount.setAuthState(.credentialsStale)
-    }
-
-    /// Marks the account as fully logged in.
-    /// This should be called after successful authentication.
-    func markLoggedIn() {
-        Log.info(#file, "Marking account as logged in")
-        authState = .loggedIn
-        hasCredentials = true
     }
 
     func signOut() {
