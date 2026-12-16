@@ -29,7 +29,20 @@ final class ScriptedCoverURLProtocol: URLProtocol {
         counts.value[url.absoluteString] ?? 0
     }
 
+    private static let held = LockIsolated<[String: [(URLError?) -> Void]]>([:])
+
+    /// Counts requests for `url` but does not answer them until `release(_:)`.
+    static func hold(_ url: URL) {
+        held.withValue { $0[url.absoluteString] = [] }
+    }
+
+    static func release(_ url: URL, failingWith error: URLError? = nil) {
+        let answers = held.withValue { $0.removeValue(forKey: url.absoluteString) } ?? []
+        answers.forEach { $0(error) }
+    }
+
     static func reset() {
+        held.withValue { $0.removeAll() }
         state.withValue { $0.removeAll() }
         counts.withValue { $0.removeAll() }
     }
@@ -59,7 +72,20 @@ final class ScriptedCoverURLProtocol: URLProtocol {
             return
         }
         Self.counts.withValue { $0[url.absoluteString, default: 0] += 1 }
+        let isHeld = Self.held.withValue { held in
+            held[url.absoluteString]?.append { error in
+                if let error {
+                    self.client?.urlProtocol(self, didFailWithError: error)
+                } else {
+                    self.answer(url, with: scripted)
+                }
+            }
+            return held[url.absoluteString] != nil
+        }
+        if !isHeld { answer(url, with: scripted) }
+    }
 
+    private func answer(_ url: URL, with scripted: Response) {
         let response = HTTPURLResponse(
             url: url,
             statusCode: scripted.status,
@@ -295,17 +321,7 @@ final class CoverSourceBadResponseCacheTests: XCTestCase {
     ///
     /// This asserts recovery after TWO strikes specifically — the widened
     /// window is where a too-eager backoff would strand a cover that came back.
-    ///
-    /// It deliberately stops at recovery. The obvious next assertion — that a
-    /// LATER failure on the same URL starts from the base interval again —
-    /// cannot be written against this seam: the successful fetch stores the
-    /// bytes in the registry's `sourceCache`, so every subsequent
-    /// request for that URL is served from cache and never reaches the network.
-    /// A test that scripts a later failure therefore measures the positive
-    /// cache, not the backoff, and passes whether or not `clearBadResponse`
-    /// exists. The reset is still correct and still needed — it matters once
-    /// that entry is gone — but its effect is not observable
-    /// here, and asserting it would be theatre.
+    /// The reset of the strike count is tested in `CoverDecodeBackoffTests`.
     func testRecoveryAfterTwoStrikes_isNotSuppressedByTheWidenedWindow() async throws {
         let url = try XCTUnwrap(URL(string: "https://covers.test/recovers.jpg"))
         ScriptedCoverURLProtocol.script(url, status: 500, body: Data("err".utf8))

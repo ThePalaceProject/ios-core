@@ -89,4 +89,26 @@ final class StringHTMLEntitiesTests: XCTestCase {
     XCTAssertEqual(mixed as String, "5 & 6 > 4",
                    "NSString bridge must handle mixed content, not just single-entity inputs")
   }
+
+  // MARK: - Plain ampersands
+
+  func testEntityAfterAPlainAmpersand_isDecoded() {
+    XCTAssertEqual("Tom & Jerry&#39;s".stringByDecodingHTMLEntities, "Tom & Jerry's")
+    XCTAssertEqual("AT&T &mdash; x".stringByDecodingHTMLEntities, "AT&T — x")
+    XCTAssertEqual("&&amp;&foo&lt;&".stringByDecodingHTMLEntities, "&&&foo<&")
+  }
+
+  /// A query string is not an entity, even when a parameter has an entity's name.
+  func testAmpersandInAnAddress_isUnchanged() {
+    XCTAssertEqual("?a=1&copy=2;&lt=3".stringByDecodingHTMLEntities, "?a=1&copy=2;&lt=3")
+  }
+
+  func testDecodedText_isNotDecodedAgain() {
+    XCTAssertEqual("&amp;lt;".stringByDecodingHTMLEntities, "&lt;")
+  }
+
+  /// HTML gives these numbers their Windows-1252 meaning, which older descriptions use.
+  func testNumbers128To159_areReadAsWindows1252() {
+    XCTAssertEqual("Don&#146;t &#x93;go&#148;".stringByDecodingHTMLEntities, "Don’t “go”")
+  }
 }
