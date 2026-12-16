@@ -77,6 +77,20 @@ final class BookDetailCoverClearanceTests: XCTestCase {
         XCTAssertEqual(padding, 440)
     }
 
+    /// A turned iPad keeps its scroll position, so the cover of an open header would lie on the title.
+    func testStartsCollapsed_WhenTheStackedLayoutOpensScrolled_IsTrue() {
+        XCTAssertTrue(BookDetailView.startsCollapsed(isFullSize: false, contentTop: -60))
+    }
+
+    func testStartsCollapsed_WhenTheStackedLayoutOpensAtTheTop_KeepsTheHeaderOpen() {
+        XCTAssertFalse(BookDetailView.startsCollapsed(isFullSize: false, contentTop: 0))
+    }
+
+    /// The side-by-side header scrolls with the page and has no collapsed form.
+    func testStartsCollapsed_WhenTheSideBySideLayoutOpensScrolled_KeepsTheHeaderOpen() {
+        XCTAssertFalse(BookDetailView.startsCollapsed(isFullSize: true, contentTop: -60))
+    }
+
     /// The screen itself, under a top bar tall enough to push the cover past the fixed title
     /// offset: the title still starts below the cover, so the cover never covers it.
     func testBookDetail_UnderATallTopBar_StartsTheTitleBelowTheCover() throws {

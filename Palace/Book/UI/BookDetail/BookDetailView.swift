@@ -28,6 +28,8 @@ struct BookDetailView: View {
     /// Measured height of the collapsed header, which grows with the text size.
     @State private var collapsedHeaderHeight: CGFloat = 0
     @State private var lastOffset: CGFloat = 0
+    /// Top of the page content on screen: 0 at rest, negative while the page is scrolled.
+    @State private var contentTop: CGFloat = 0
     /// Height the audiobook sample bar covers at the end of the page; 0 while it is closed.
     @State private var sampleBarHeight: CGFloat = 0
     @State private var imageScale: CGFloat = 1.0
@@ -84,6 +86,7 @@ struct BookDetailView: View {
                             .background(GeometryReader { proxy in
                                 Color.clear
                                     .onChange(of: proxy.frame(in: .global).minY) { _, newValue in
+                                        contentTop = newValue
                                         updateHeaderHeight(for: newValue)
                                     }
                             })
@@ -132,9 +135,12 @@ struct BookDetailView: View {
                 handleOrientationChange()
             }
             // A phone keeps its header, open or collapsed, through a rotation.
-            // An iPad changes layout, and the new layout starts with an open header.
-            .onChange(of: viewModel.isFullSize) { _, _ in
-                accessibleWithAnimation(.easeInOut(duration: 0.3)) { expandHeader() }
+            // An iPad changes layout, and the page stays scrolled.
+            .onChange(of: viewModel.isFullSize) { _, isFullSize in
+                accessibleWithAnimation(.easeInOut(duration: 0.3)) {
+                    expandHeader()
+                    if Self.startsCollapsed(isFullSize: isFullSize, contentTop: contentTop) { collapseHeader() }
+                }
             }
             .onReceive(viewModel.book.dominantUIColorPublisher) { newColor in
                 // Don't update while half sheet is showing to prevent unnecessary re-renders
@@ -894,6 +900,23 @@ struct BookDetailView: View {
         imageOpacity = 1.0
         titleOpacity = 1.0
         lastOffset = 0
+    }
+
+    /// Whether a new layout starts with the collapsed header. Over a scrolled page the
+    /// open header's cover lies on the title and the buttons. The side-by-side layout
+    /// scrolls its header with the page, so it never collapses.
+    static func startsCollapsed(isFullSize: Bool, contentTop: CGFloat) -> Bool {
+        !isFullSize && contentTop < 0
+    }
+
+    /// The state `updateHeaderHeight(for:)` reaches at the end of a scroll.
+    private func collapseHeader() {
+        showCompactHeader = true
+        headerHeight = minHeaderHeight
+        imageScale = 0
+        imageOpacity = 0
+        titleOpacity = 0
+        lastOffset = contentTop
     }
 
     private func updateHeaderHeight(for offset: CGFloat) {
