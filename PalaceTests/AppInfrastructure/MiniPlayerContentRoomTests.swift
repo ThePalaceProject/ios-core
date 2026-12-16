@@ -121,10 +121,19 @@ final class MiniPlayerContentRoomTests: XCTestCase {
         settle()
     }
 
-    /// Distance from the window's bottom edge to the card's top. The card floats above
-    /// a 49-point tab bar, also on iPad, where the tabs are at the top of the screen.
+    /// Distance from the window's bottom edge to the card's top. The card floats above the
+    /// tab bar, or above 49 points on iPad, where the tabs are at the top of the screen.
     private var cardTop: CGFloat {
-        window.safeAreaInsets.bottom + 49 + TabBarModern.miniMargin + 74
+        max(window.safeAreaInsets.bottom + 49, bottomTabBarHeight(in: window)) + TabBarModern.miniMargin + 74
+    }
+
+    /// Taller than 49 points on a phone without a home indicator when the app is built with the iOS 27 SDK.
+    private func bottomTabBarHeight(in view: UIView) -> CGFloat {
+        if let bar = view as? UITabBar {
+            let frame = bar.convert(bar.bounds, to: window)
+            return abs(frame.maxY - window.bounds.maxY) < 1 ? frame.height : 0
+        }
+        return view.subviews.map(bottomTabBarHeight(in:)).max() ?? 0
     }
 
     private func showMiniPlayer() {
