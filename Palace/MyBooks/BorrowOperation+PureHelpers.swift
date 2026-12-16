@@ -32,6 +32,11 @@ extension BorrowOperation {
         }
     }
 
+    /// The problem document to show for a failed borrow: the given one, else the error's own.
+    static func borrowProblemDocument(_ given: TPPProblemDocument?, from error: Error?) -> TPPProblemDocument? {
+        given ?? (error as NSError?)?.problemDocument
+    }
+
     /// Maps a borrow/place-hold response to a registry state and optional error.
     /// Delegates to `BorrowReducerCore.responseState`.
     static func borrowResponseState(

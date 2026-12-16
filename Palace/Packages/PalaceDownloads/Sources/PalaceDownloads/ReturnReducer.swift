@@ -6,7 +6,7 @@
 //  processing flag, bookmark deletion, sync, reauth, alerts); this decides:
 //    - `startRoute`: no-revokeURL cleanup vs. network revoke.
 //    - `classifyError`: parse-fail-as-success / loan-gone / reauth /
-//      offline-enqueue / generic.
+//      cancelled / offline-enqueue / generic.
 //    - `cleanupEffects`: the ordered treat-as-success teardown, shared by every
 //      success path so they cannot diverge.
 //  No singletons, network, `Task`, `Date`, or feature flags.
@@ -56,6 +56,10 @@ public enum ReturnReducer {
         /// A genuine offline / no-connection `NSURLError`.
         // PUBLIC_INTENT: BookReturnService (app target) runs this plan.
         public let isOffline: Bool
+        /// The app cancelled the revoke request itself, on a library switch or
+        /// when the session ended.
+        // PUBLIC_INTENT: BookReturnService (app target) runs this plan.
+        public let isCancelled: Bool
         /// An offline-return enqueuer is wired (production reliability path).
         // PUBLIC_INTENT: BookReturnService (app target) runs this plan.
         public let hasOfflineEnqueuer: Bool
@@ -67,6 +71,7 @@ public enum ReturnReducer {
             isLoanTermLimitReached: Bool,
             isAuthError: Bool,
             isOffline: Bool,
+            isCancelled: Bool,
             hasOfflineEnqueuer: Bool
         ) {
             self.isOPDSParseFailure = isOPDSParseFailure
@@ -74,6 +79,7 @@ public enum ReturnReducer {
             self.isLoanTermLimitReached = isLoanTermLimitReached
             self.isAuthError = isAuthError
             self.isOffline = isOffline
+            self.isCancelled = isCancelled
             self.hasOfflineEnqueuer = hasOfflineEnqueuer
         }
     }
@@ -85,6 +91,9 @@ public enum ReturnReducer {
         case treatAsSuccessCleanup
         /// Invalid credentials — re-authenticate and retry the return.
         case reauthAndRetry
+        /// The app cancelled the request — end the return, keep the book and
+        /// show no alert.
+        case endQuietly
         /// Offline — enqueue for later drain; do NOT clean up locally.
         case enqueueOffline
         /// Everything else — present the return-failure alert.
@@ -92,7 +101,7 @@ public enum ReturnReducer {
     }
 
     /// Mirrors the `handleRevokeError` ladder order: parse-fail → loan-gone →
-    /// auth-error → offline → generic. Parse-fail and loan-gone collapse to the
+    /// auth-error → cancelled → offline → generic. Parse-fail and loan-gone collapse to the
     /// same cleanup outcome (both mean "the server no longer holds this loan").
     // PUBLIC_INTENT: BookReturnService (app target) runs this plan.
     public static func classifyError(_ facts: ErrorFacts) -> ErrorRoute {
@@ -101,6 +110,9 @@ public enum ReturnReducer {
         }
         if facts.isAuthError {
             return .reauthAndRetry
+        }
+        if facts.isCancelled {
+            return .endQuietly
         }
         if facts.isOffline && facts.hasOfflineEnqueuer {
             return .enqueueOffline
@@ -136,7 +148,7 @@ public enum ReturnReducer {
     /// - `useUpdateAndRemove`: the normal network-success path supplies a parsed
     ///   returned book and uses `updateAndRemoveBook` THEN `setState`; the
     ///   treat-as-success cleanup paths (no parsed book) use `setState` THEN
-    ///   `removeBook`. Matches `BookReturnService.swift` :364-365 vs :402-403.
+    ///   `removeBook`.
     // PUBLIC_INTENT: BookReturnService (app target) runs this plan.
     public static func cleanupEffects(downloaded: Bool, useUpdateAndRemove: Bool = false) -> [Effect] {
         var effects: [Effect] = []

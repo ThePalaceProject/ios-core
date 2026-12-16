@@ -5,7 +5,8 @@
 //  Supplies `OfflineQueueService`'s executor, dispatching queued actions:
 //    .return / .cancelHold -> BookReturnService revoke (via MBDC.returnQueuedBook)
 //    .borrow  / .hold      -> MyBooksDownloadCenter.startBorrow
-//  Deduped by `bookID`+`type` so a succeeded return is not re-applied. Reports
+//  Deduped by `bookID`+`type` so a succeeded return is not re-applied to the
+//  same loan. Drops queued returns whose loan ended another way. Reports
 //  `.confirmed` only on server-confirmed success. Registered once from `AppContainer`.
 //
 //  Copyright © 2026 The Palace Project. All rights reserved.
@@ -19,14 +20,16 @@ import PalaceBookRegistry
 // MARK: - OfflineExecutorRegistering
 
 /// Narrow seam the coordinator needs from the queue: install the single
-/// executor closure and the reader that scopes it, and start a drain when a
-/// library becomes runnable, without pulling in the full queue surface.
+/// executor closure and the reader that scopes it, start a drain when a
+/// library becomes runnable, and drop the actions of an ended loan, without
+/// pulling in the full queue surface.
 protocol OfflineExecutorRegistering: Sendable {
     func setExecutor(
         _ executor: @escaping OfflineActionExecutor,
         currentLibraryID: @escaping @Sendable () -> String?
     ) async
     func drainIfOnline() async
+    func removeActions(whoseLoanEnded loanEnded: @Sendable (OfflineAction) -> Bool) async
 }
 
 extension OfflineQueueService: OfflineExecutorRegistering {}
@@ -73,6 +76,8 @@ final class OfflineQueueCoordinator: @unchecked Sendable {
     private let dedupe: DedupeBox
     private let runnableLibraryID: @Sendable () -> String?
     private let libraryReady: AnyPublisher<Void, Never>
+    private let shelfChanged: AnyPublisher<Void, Never>
+    private let loanEnded: @Sendable (OfflineAction) -> Bool
     private let readyDrains = ReadyDrainBox()
 
     /// - Parameters:
@@ -85,11 +90,15 @@ final class OfflineQueueCoordinator: @unchecked Sendable {
     ///   - runnableLibraryID: the library whose actions may run now, or nil;
     ///     the queue hands over only that library's actions.
     ///   - libraryReady: fires when a library becomes runnable, to start its drain.
+    ///   - shelfChanged: fires when a loan may have ended, to drop its actions.
+    ///   - loanEnded: whether an action's loan has left its library's shelf.
     init(
         queue: OfflineExecutorRegistering,
         handlers: Handlers,
         runnableLibraryID: @escaping @Sendable () -> String?,
         libraryReady: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher(),
+        shelfChanged: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher(),
+        loanEnded: @escaping @Sendable (OfflineAction) -> Bool = { _ in false },
         dedupeTTL: TimeInterval = 300,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -97,6 +106,8 @@ final class OfflineQueueCoordinator: @unchecked Sendable {
         self.handlers = handlers
         self.runnableLibraryID = runnableLibraryID
         self.libraryReady = libraryReady
+        self.shelfChanged = shelfChanged
+        self.loanEnded = loanEnded
         self.dedupe = DedupeBox(ttl: dedupeTTL, now: now)
     }
 
@@ -110,11 +121,14 @@ final class OfflineQueueCoordinator: @unchecked Sendable {
         }, currentLibraryID: runnableLibraryID)
         let queue = self.queue
         let readyDrains = self.readyDrains
-        // Weak: the box owns this subscription, so a strong capture would keep
+        // Weak: the box owns these subscriptions, so a strong capture would keep
         // both alive after the coordinator is released.
         readyDrains.set(libraryReady.sink { [weak readyDrains] _ in
             guard let readyDrains else { return }
             readyDrains.track(Task { await queue.drainIfOnline() })
+        }, shelfChanged.sink { [weak readyDrains, loanEnded] _ in
+            guard let readyDrains else { return }
+            readyDrains.track(Task { await queue.removeActions(whoseLoanEnded: loanEnded) })
         })
         // A library that became runnable before registration has no pending trigger.
         await queue.drainIfOnline()
@@ -128,7 +142,7 @@ final class OfflineQueueCoordinator: @unchecked Sendable {
         // Collapse a duplicate (same bookID+type) that already
         // succeeded or is in-flight. Treat it as already-done so
         // the queue removes it without re-applying the side effect.
-        guard await dedupe.begin(key) else {
+        guard await dedupe.begin(key, startedAt: action.startedAt) else {
             return .confirmed
         }
 
@@ -217,10 +231,10 @@ final class OfflineQueueCoordinator: @unchecked Sendable {
 /// failure so the queue's retry can re-attempt it.
 private actor DedupeBox {
     private var inFlight: Set<String> = []
-    /// Completed keys with the timestamp of completion. A key blocks a
-    /// duplicate only while within `ttl` of its completion, so a book's
-    /// legitimate later same-type action isn\'t permanently suppressed.
-    private var completed: [String: Date] = [:]
+    /// Completed keys with the timestamp of completion. A key blocks an action
+    /// only within `ttl` of its completion, and only one started before it: an
+    /// action started later is for a new loan of the same book.
+    private var completed: [String: (date: Date, instant: ContinuousClock.Instant)] = [:]
     private let ttl: TimeInterval
     private let now: @Sendable () -> Date
 
@@ -229,12 +243,14 @@ private actor DedupeBox {
         self.now = now
     }
 
-    func begin(_ key: String) -> Bool {
+    /// - Parameter startedAt: nil for an action from an earlier launch.
+    func begin(_ key: String, startedAt: ContinuousClock.Instant?) -> Bool {
         // In-flight is always a hard block (no concurrent double-apply).
         if inFlight.contains(key) { return false }
         // Completed blocks only within the TTL window; prune stale entries.
-        if let completedAt = completed[key] {
-            if now().timeIntervalSince(completedAt) < ttl {
+        if let completion = completed[key] {
+            let startedBefore = startedAt.map { $0 < completion.instant } ?? true
+            if startedBefore, now().timeIntervalSince(completion.date) < ttl {
                 return false
             }
             completed[key] = nil
@@ -245,7 +261,7 @@ private actor DedupeBox {
 
     func complete(_ key: String) {
         inFlight.remove(key)
-        completed[key] = now()
+        completed[key] = (now(), .now)
     }
 
     func rollback(_ key: String) {
@@ -290,6 +306,25 @@ extension OfflineQueueCoordinator {
             .filter { $0 == .loaded }
             .map { _ in () }
             .eraseToAnyPublisher()
+        // A finished return announces the book; a sync that drops one announces
+        // only itself. Both come after the shelf has changed.
+        let shelfChanged = bookRegistry.bookStatePublisher
+            .filter { $0.1 == .unregistered }
+            .map { _ in () }
+            .merge(with: bookRegistry.registryStatePublisher.filter { $0 == .synced }.map { _ in () })
+            .eraseToAnyPublisher()
+        // Reads the shelf between two checks of whose shelf it is. A returned
+        // book stays in the registry as `.unregistered`; a sync removes it. A hold
+        // that became a loan has ended too, and the same request would return it.
+        let loanEnded: @Sendable (OfflineAction) -> Bool = { action in
+            guard action.type == .return || action.type == .cancelHold,
+                  action.belongs(toLibrary: runnableLibraryID()) else { return false }
+            let state = bookRegistry.state(for: action.bookID)
+            let hasEnded = Self.isReturnConfirmed(
+                state: state, bookPresent: bookRegistry.book(forIdentifier: action.bookID) != nil)
+                || (action.type == .cancelHold && state != .holding)
+            return hasEnded && action.belongs(toLibrary: runnableLibraryID())
+        }
 
         let performReturn: @Sendable (OfflineAction) async -> OfflineActionOutcome = { action in
             let bookID = action.bookID
@@ -300,8 +335,13 @@ extension OfflineQueueCoordinator {
                         continuation.resume(returning: .failed)
                         return
                     }
+                    guard !loanEnded(action) else {
+                        continuation.resume(returning: .confirmed)
+                        return
+                    }
                     downloadCenter.returnQueuedBook(withIdentifier: bookID, unreachable: {
-                        continuation.resume(returning: .deferred)
+                        // The loan can end during the send. Nothing is left to retry then.
+                        continuation.resume(returning: loanEnded(action) ? .confirmed : .deferred)
                     }) {
                         // Server-confirmed if the registry no longer holds
                         // the book as an active downloaded loan.
@@ -373,7 +413,9 @@ extension OfflineQueueCoordinator {
                 performCancelHold: performCancelHold
             ),
             runnableLibraryID: runnableLibraryID,
-            libraryReady: libraryReady
+            libraryReady: libraryReady,
+            shelfChanged: shelfChanged,
+            loanEnded: loanEnded
         )
     }
 }
@@ -397,17 +439,17 @@ private final class ResumeOnce<Value: Sendable>: @unchecked Sendable {
     }
 }
 
-/// Holds the registry-load subscription for the coordinator's lifetime and,
-/// under XCTest only, the drain Tasks it starts so a test can join them.
+/// Holds the registry subscriptions for the coordinator's lifetime and, under
+/// XCTest only, the queue Tasks they start so a test can join them.
 private final class ReadyDrainBox: @unchecked Sendable {
     private static let retainsTasks =
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     private let lock = NSLock()
-    private var cancellable: AnyCancellable?
+    private var cancellables: [AnyCancellable] = []
     private var tasks: [Task<Void, Never>] = []
 
-    func set(_ cancellable: AnyCancellable) {
-        lock.withLock { self.cancellable = cancellable }
+    func set(_ cancellables: AnyCancellable...) {
+        lock.withLock { self.cancellables = cancellables }
     }
 
     func track(_ task: Task<Void, Never>) {

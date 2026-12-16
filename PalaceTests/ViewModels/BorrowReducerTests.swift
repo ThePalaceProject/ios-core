@@ -257,7 +257,7 @@ final class BorrowReducerTests: XCTestCase {
     func testReturnFinished_whileReturnStillShowing_endsOnUnregistered() {
         var state = makeState(bookState: .returning, override: .returning, processing: [.returning, .return])
 
-        _ = BorrowReducer.reduce(&state, .returnFinished)
+        _ = BorrowReducer.reduce(&state, .returnFinished(registryState: .unregistered))
 
         XCTAssertEqual(state.bookState, .unregistered)
         XCTAssertNil(state.localBookStateOverride)
@@ -269,7 +269,7 @@ final class BorrowReducerTests: XCTestCase {
     func testReturnFinished_withArmedOverrideOnUnregistered_disarmsIt() {
         var state = makeState(bookState: .unregistered, override: .returning)
 
-        _ = BorrowReducer.reduce(&state, .returnFinished)
+        _ = BorrowReducer.reduce(&state, .returnFinished(registryState: .unregistered))
 
         XCTAssertEqual(state.bookState, .unregistered)
         XCTAssertNil(state.localBookStateOverride)
@@ -278,7 +278,7 @@ final class BorrowReducerTests: XCTestCase {
     func testReturnFinished_withReturningStateButNoOverride_endsOnUnregistered() {
         var state = makeState(bookState: .returning, override: nil)
 
-        _ = BorrowReducer.reduce(&state, .returnFinished)
+        _ = BorrowReducer.reduce(&state, .returnFinished(registryState: .unregistered))
 
         XCTAssertEqual(state.bookState, .unregistered)
     }
@@ -288,11 +288,25 @@ final class BorrowReducerTests: XCTestCase {
     func testReturnFinished_withArmedOverrideOverALoanState_endsOnUnregistered() {
         var state = makeState(bookState: .downloadNeeded, override: .returning, processing: [.returning])
 
-        _ = BorrowReducer.reduce(&state, .returnFinished)
+        _ = BorrowReducer.reduce(&state, .returnFinished(registryState: .unregistered))
 
         XCTAssertEqual(state.bookState, .unregistered)
         XCTAssertNil(state.localBookStateOverride)
         XCTAssertFalse(state.processingButtons.contains(.returning))
+    }
+
+    /// A failed or queued return keeps the loan, so the sheet shows it again. A
+    /// registry that still reads `.returning` must not leave the spinner up.
+    func testReturnFinished_whileReturnStillShowing_endsOnTheRegistryState() {
+        for registryState in TPPBookState.allCases {
+            var state = makeState(bookState: .returning, override: .returning, processing: [.returning])
+
+            _ = BorrowReducer.reduce(&state, .returnFinished(registryState: registryState))
+
+            XCTAssertEqual(state.bookState, registryState == .returning ? .unregistered : registryState)
+            XCTAssertNil(state.localBookStateOverride)
+            XCTAssertFalse(state.processingButtons.contains(.returning))
+        }
     }
 
     /// A completion held by the post-return sync arrives after a
@@ -301,7 +315,7 @@ final class BorrowReducerTests: XCTestCase {
         for loanState in [TPPBookState.downloadNeeded, .downloading, .downloadSuccessful, .holding] {
             var state = makeState(bookState: loanState, override: nil, processing: [.returning])
 
-            _ = BorrowReducer.reduce(&state, .returnFinished)
+            _ = BorrowReducer.reduce(&state, .returnFinished(registryState: .unregistered))
 
             XCTAssertEqual(state.bookState, loanState)
             XCTAssertNil(state.localBookStateOverride)

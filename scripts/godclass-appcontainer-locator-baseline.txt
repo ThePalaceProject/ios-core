@@ -84,4 +84,6 @@
 #   AppContainer.production() reads.
 # 189 -> 188: PP-5817 moves BookCellModel's two sign-in presenter reads into
 #   one read in BookCellSignInGate.live.
-188
+# 188 -> 187: removes the unused TPPOPDSFeed.withURL overload that read the
+#   network executor from AppContainer.production(); callers pass their own.
+187
