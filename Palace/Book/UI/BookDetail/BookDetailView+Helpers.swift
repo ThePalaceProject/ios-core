@@ -20,8 +20,12 @@ extension BookDetailView {
     /// Height of the colored header background behind the top of the screen.
     /// While the collapsed header shows, the background is at least as tall as
     /// that header, which grows past the collapsed height at large text sizes.
-    static func headerBackgroundHeight(headerHeight: CGFloat, collapsedHeaderHeight: CGFloat, showsCollapsedHeader: Bool) -> CGFloat {
-        showsCollapsedHeader ? max(headerHeight, collapsedHeaderHeight) : headerHeight
+    /// Where the title block stays in the page instead, it ends under the top bar.
+    static func headerBackgroundHeight(
+        headerHeight: CGFloat, collapsedHeaderHeight: CGFloat, isCollapsed: Bool, keepsTitleInPlace: Bool
+    ) -> CGFloat {
+        guard isCollapsed else { return headerHeight }
+        return keepsTitleInPlace ? 0 : max(headerHeight, collapsedHeaderHeight)
     }
 
     /// Height of the cover while the header is expanded.

@@ -161,6 +161,11 @@ xcodebuild test -project Palace.xcodeproj -scheme PalaceUITests \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=""
 ```
 
+Run `BookDetailSpeechTests` on an iPhone SE (3rd generation) too. Its
+long-title tests pin that VoiceOver keeps its place while the book page's header
+collapses. On an iPhone 17e the title block fits at the default
+size, xxxLarge and AX3, and those tests pass without that behavior.
+
 Each test turns VoiceOver on in the simulator and off again in teardown. If a
 run is killed, turn it off in the simulator's Settings > Accessibility.
 
