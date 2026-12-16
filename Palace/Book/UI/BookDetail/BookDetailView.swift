@@ -947,9 +947,10 @@ struct BookDetailView: View {
 
         let compactThreshold = minHeaderHeight + (maxHeaderHeight - minHeaderHeight) * 0.3
 
-        // In both directions: the header also shrinks while a short drag springs back.
+        // In both directions: the header also shrinks while a short drag springs back. All of the open
+        // header goes at once, because the page can stop here.
         if adjustedHeight <= compactThreshold && !showCompactHeader {
-            showCompactHeader = true
+            collapseHeader()
         }
     }
 

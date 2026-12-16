@@ -118,27 +118,61 @@ final class BookDetailPageEndTests: XCTestCase {
         XCTAssertGreaterThan(endOffset(of: page), 0)
     }
 
-    /// A short drag on a page that fits under the collapsed header springs back to a place just below the
-    /// top. One of the two headers must show there, not an empty bar.
-    func testPageEnd_AfterAShortDragOnAShortPage_KeepsATitleAndBorrowButton() throws {
+    /// A page that fits under the collapsed header comes to rest just below its top after a short drag.
+    func testHeader_WhereverAScrollStopsOnAShortPage_ShowsOneTitleAndBorrowButton() throws {
         book.summary = nil
-        let host = showPage(bottomSafeArea: 34, size: CGSize(width: 375, height: 760))
-        let page = try XCTUnwrap(scrollView(in: host.window))
+        try assertOneHeaderAtEveryStop(showPage(bottomSafeArea: 34, size: CGSize(width: 375, height: 760)))
+    }
 
-        let springBack = stride(from: CGFloat(16), through: 10, by: -0.5)
-        for offset in [5, 10] + springBack {
-            page.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-            host.settle(0.05)
-        }
-        host.settle(0.6)
-
-        XCTAssertEqual(page.contentOffset.y, 10, accuracy: 1, "the page must rest just below its top")
-        let labels = AccessibilityTraversalAudit.traverse(host.window).map(\.label)
-        XCTAssertEqual(labels.filter { $0 == book.title }.count, 1, "titles in \(labels)")
-        XCTAssertEqual(labels.filter { $0 == Strings.BookButton.borrow }.count, 1, "Borrow buttons in \(labels)")
+    func testHeader_WhereverAScrollStopsOnALongPage_ShowsOneTitleAndBorrowButton() throws {
+        try assertOneHeaderAtEveryStop(showPage(bottomSafeArea: 83))
     }
 
     // MARK: - Helpers
+
+    /// Scrolls down and back in small steps and lets the page stop after each one. A patron always has one
+    /// title and one Borrow button, and nothing of the open header stays behind the collapsed one.
+    private func assertOneHeaderAtEveryStop(
+        _ host: AccessibilityAuditHost, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let page = try XCTUnwrap(scrollView(in: host.window), file: file, line: line)
+        func stop(at offset: CGFloat) {
+            page.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            host.settle(0.45)
+        }
+        for offset: CGFloat in [40, 80, 120, 80, 40] { stop(at: offset) }
+        let collapsed = headerPixels(host)
+        stop(at: 0)
+        XCTAssertNotEqual(headerPixels(host), collapsed, "the header must be open at the top", file: file, line: line)
+
+        var collapsedStops = 0
+        for peak: CGFloat in [16, 30] {
+            let down = Array(stride(from: CGFloat(0), through: peak, by: 2))
+            for offset in down + down.reversed() {
+                stop(at: offset)
+                let elements = AccessibilityTraversalAudit.traverse(host.window)
+                let titles = elements.filter { $0.label == book.title }
+                let place = "at \(offset) in a scroll to \(peak)"
+                XCTAssertEqual(titles.count, 1, "titles \(place)", file: file, line: line)
+                XCTAssertEqual(elements.filter { $0.label == Strings.BookButton.borrow }.count, 1,
+                               "Borrow buttons \(place)", file: file, line: line)
+                guard titles.contains(where: { $0.frame.minY < 150 }) else { continue }
+                collapsedStops += 1
+                XCTAssertEqual(headerPixels(host), collapsed, "the open header left a part behind \(place)",
+                               file: file, line: line)
+            }
+        }
+        XCTAssertGreaterThan(collapsedStops, 0, "the header never collapsed", file: file, line: line)
+    }
+
+    /// The header's picture, down to just above the collapsed header's lower edge.
+    private func headerPixels(_ host: AccessibilityAuditHost) -> Data? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: host.window.bounds.width, height: 130), format: format)
+            .image { _ in host.window.drawHierarchy(in: host.window.bounds, afterScreenUpdates: true) }
+            .pngData()
+    }
 
     private func showPage(bottomSafeArea: CGFloat, size: CGSize? = nil) -> AccessibilityAuditHost {
         let controller = UIHostingController(
