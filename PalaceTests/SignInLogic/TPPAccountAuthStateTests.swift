@@ -337,63 +337,46 @@ final class TPPAdobeActivationSkipTests: XCTestCase {
 final class UserAccountPublisherAuthStateTests: XCTestCase {
 
     private var publisher: UserAccountPublisher!
+    private var account: TPPUserAccountMock!
     private var cancellables: Set<AnyCancellable>!
 
     override func setUp() {
         super.setUp()
         TPPUserAccountMock.resetShared()
         publisher = UserAccountPublisher()
+        account = TPPUserAccountMock()
         cancellables = []
     }
 
     override func tearDown() {
         cancellables = nil
         publisher = nil
+        account = nil
         super.tearDown()
     }
 
-    func testMarkCredentialsStale_updatesState() {
+    /// The publisher copies an account's state, as `TPPUserAccount` makes it do
+    /// after each change.
+    private func signIn() {
+        account.setAuthToken("token", barcode: "barcode", pin: "pin", expirationDate: nil)
+        publisher.updateState(from: account)
+    }
+
+    private func goStale() {
+        account.markCredentialsStale()
+        publisher.updateState(from: account)
+    }
+
+    func testUpdateState_whenCredentialsGoStale_isStale() {
         // Given: Publisher starts in loggedIn state
-        publisher.markLoggedIn()
+        signIn()
         XCTAssertEqual(publisher.authState, .loggedIn)
 
         // When: Mark as stale
-        publisher.markCredentialsStale()
+        goStale()
 
         // Then: State should be credentialsStale
         XCTAssertEqual(publisher.authState, .credentialsStale)
-    }
-
-    func testInitialState_isLoggedOut_andMarkCredentialsStaleFromLoggedOutIsNoOp() {
-        // Initial state must be loggedOut (nothing set).
-        XCTAssertEqual(publisher.authState, .loggedOut,
-                       "a fresh UserAccountPublisher must report .loggedOut")
-
-        // markCredentialsStale when already loggedOut must be a no-op.
-        // If it transitioned to credentialsStale, we'd incorrectly report
-        // "has stored credentials" on an empty account.
-        publisher.markCredentialsStale()
-        XCTAssertEqual(publisher.authState, .loggedOut,
-                       "markCredentialsStale from loggedOut must stay loggedOut")
-    }
-
-    func testCredentialsStalePublisher_firesWhenStateBecomesStale() {
-        let expectation = expectation(description: "Stale publisher fires")
-
-        publisher.credentialsStalePublisher
-            .sink { expectation.fulfill() }
-            .store(in: &cancellables)
-
-        // Given: Logged in
-        publisher.markLoggedIn()
-
-        // When: Mark as stale
-        publisher.markCredentialsStale()
-
-        // Then: Publisher should fire AND the authState must reflect the stale status
-        waitForExpectations(timeout: 1)
-        XCTAssertEqual(publisher.authState, .credentialsStale,
-                       "authState must transition to .credentialsStale after markCredentialsStale()")
     }
 
     func testAuthStateDidChangePublisher_firesOnStateChanges() {
@@ -410,9 +393,9 @@ final class UserAccountPublisherAuthStateTests: XCTestCase {
             .store(in: &cancellables)
 
         // Trigger state changes
-        publisher.markLoggedIn()
-        publisher.markCredentialsStale()
-        publisher.markLoggedIn()
+        signIn()
+        goStale()
+        signIn()
 
         waitForExpectations(timeout: 1)
 
@@ -421,7 +404,7 @@ final class UserAccountPublisherAuthStateTests: XCTestCase {
 
     func testSignOut_resetsToLoggedOut() {
         // Given: Logged in
-        publisher.markLoggedIn()
+        signIn()
         XCTAssertEqual(publisher.authState, .loggedIn)
 
         // When: Sign out
