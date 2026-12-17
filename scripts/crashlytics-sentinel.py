@@ -7,7 +7,7 @@ Background:
     Actions) and compares the current top-10 issues from Firebase Crashlytics
     against config/ci/crashlytics-baseline.json. Any signature that newly
     entered the top 10 since the baseline is surfaced as YAML on stdout, and
-    the script exits 1 so the calling workflow opens a GitHub Issue.
+    the script exits 1 and the workflow reports a count only.
 
 Auth strategy:
     The Firebase Admin SDK / Crashlytics REST API needs a service account
@@ -22,8 +22,8 @@ Auth strategy:
 
 Failure mode:
     If Firebase access fails (no credentials, REST 5xx, etc.) the script
-    prints a warning and exits 0 — the cron must not pager-page on transient
-    auth issues. Only NEW top-10 entries trigger exit 1.
+    exits 2, so the job fails and a broken alarm is visible. NEW top-10
+    entries exit 1.
 
 Output (on detection):
     YAML block — list of issue dicts, one per newly-entered top-10 item.
@@ -86,8 +86,7 @@ def fetch_top_issues_from_firebase(days: int = 7, page_size: int = 10) -> list[d
     """Pull top FATAL issues over the last `days` from Crashlytics Reporting API.
 
     Falls back to returning [] (with a warning) on any auth or network error.
-    The caller treats [] as "could not refresh" and exits 0 — never page on
-    transient Firebase outages.
+    The caller treats [] as a failed fetch and exits 2.
 
     Endpoint: firebase Crashlytics Reporting API
       POST /v1/projects/{project}/apps/{app}/reports:get
@@ -350,10 +349,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
 
     if not current:
-        # Already warned above. Cron contract: do not pager-page on Firebase
-        # outage — only on new crash signatures.
-        info("No current top-10 data available; nothing to compare.")
-        return 0
+        # No data means the sign-in or the API call failed. Exit 2 so the job
+        # goes red; a quiet pass would hide a broken alarm.
+        info("No current top-10 data available; the fetch failed.")
+        return 2
 
     if args.refresh_baseline:
         save_baseline(args.baseline, current)
