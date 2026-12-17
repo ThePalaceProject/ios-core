@@ -74,7 +74,7 @@ Continuous integration is enabled on merge events on `develop` branch. Palace de
 
 # Support tooling
 
-Helping a patron whose Palace app is in a stuck state that sign-out + uninstall + reinstall does **not** clear? See the [Reset Library Account support workflow](https://thepalaceproject.github.io/ios-core/operations/reset-account.html) — an interactive console with the recovery steps, an inline Device-ID → Firebase Remote Config parameter generator, and a sysdiagnose log verifier. Ships in Palace iOS 3.1.0+.
+Patrons can recover a stuck library account themselves from **Settings → Advanced → Data & Reset** (**Reset This Library**, or **Full Reset (All Libraries)**). What each reset clears is described in [`docs/Operations/reset-account-stuck-state-workflow.md`](./docs/Operations/reset-account-stuck-state-workflow.md). Support staff keep their step-by-step playbooks in the Palace Project's internal support wiki.
 
 # Contributing
 
