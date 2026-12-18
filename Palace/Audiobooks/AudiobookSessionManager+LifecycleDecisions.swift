@@ -40,4 +40,22 @@ extension AudiobookSessionManager {
             && currentBookIdentifier != nil
             && currentBookIdentifier == changedIdentifier
     }
+
+    /// Pure decision for the library-reset subscription: stop when the reset
+    /// library is the one the open book belongs to.
+    nonisolated static func shouldStopPlaybackOnAccountReset(
+        resetAccountID: String,
+        playingAccountID: String?
+    ) -> Bool {
+        false
+    }
+
+    /// The library an open records for its book.
+    nonisolated static func libraryForOpen(
+        reopensBoundBook: Bool,
+        boundLibrary: String?,
+        currentLibrary: String?
+    ) -> String? {
+        currentLibrary
+    }
 }

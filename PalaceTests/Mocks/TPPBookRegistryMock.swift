@@ -41,6 +41,7 @@ class TPPBookRegistryMock: NSObject, TPPBookRegistryProvider, @unchecked Sendabl
     // MARK: - Publishers
     private let registrySubject = CurrentValueSubject<[String: TPPBookRegistryRecord], Never>([:])
     private let bookStateSubject = CurrentValueSubject<(String, TPPBookState), Never>(("", .unregistered))
+    private let accountResetSubject = PassthroughSubject<String, Never>()
 
     private var _isSyncing: Bool = false
     var isSyncing: Bool {
@@ -80,6 +81,15 @@ class TPPBookRegistryMock: NSObject, TPPBookRegistryProvider, @unchecked Sendabl
 
     var bookStatePublisher: AnyPublisher<(String, TPPBookState), Never> {
         bookStateSubject.eraseToAnyPublisher()
+    }
+
+    var accountResetPublisher: AnyPublisher<String, Never> {
+        accountResetSubject.eraseToAnyPublisher()
+    }
+
+    /// Sends what `reset(_:)` sends for `accountID`, without clearing records.
+    func simulateAccountReset(_ accountID: String) {
+        accountResetSubject.send(accountID)
     }
 
     /// Delivered on the main queue after a hop, as production delivers: a test

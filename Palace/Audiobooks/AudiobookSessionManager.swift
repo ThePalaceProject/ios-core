@@ -118,6 +118,8 @@ public final class AudiobookSessionManager: ObservableObject {
 
     @Published public private(set) var state: AudiobookSessionState = .idle
     @Published public private(set) var currentBook: TPPBook?
+    /// The library the open book belongs to.
+    private(set) var currentBookAccountID: String?
     @Published public private(set) var currentChapters: [Chapter] = []
     @Published public private(set) var currentChapter: Chapter?
     @Published public private(set) var currentPosition: TrackPosition?

@@ -130,6 +130,7 @@ private final class RecordingResumeRegistry: NSObject, TPPBookRegistryProvider, 
 
     var registryPublisher: AnyPublisher<[String: TPPBookRegistryRecord], Never> { inner.registryPublisher }
     var bookStatePublisher: AnyPublisher<(String, TPPBookState), Never> { inner.bookStatePublisher }
+    var accountResetPublisher: AnyPublisher<String, Never> { inner.accountResetPublisher }
     var registryState: TPPBookRegistry.RegistryState { inner.registryState }
     var syncEventPublisher: AnyPublisher<RegistrySyncEvent, Never> { inner.syncEventPublisher }
     var registryDidChangePublisher: AnyPublisher<Void, Never> { inner.registryDidChangePublisher }
