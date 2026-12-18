@@ -107,6 +107,19 @@ final class ContrastAndDifferentiateWithoutColorTests: XCTestCase {
         }
     }
 
+    /// The header's buttons and its title have the same color, so both can be read on every cover.
+    func testHeaderButtons_AcrossCoverColors_UseTheColorOfTheTitle() {
+        for cover: UInt32 in [0x000000, 0xFFFFFF, 0xB87066, 0x787878, 0xF4E9D0] {
+            for scheme in [ColorScheme.light, .dark] {
+                let title = BookDetailHeaderStyle.foreground(
+                    headerColor: hex(cover), colorScheme: scheme, opacities: BookDetailHeaderStyle.collapsedHeaderOpacities)
+                let background = BookDetailHeaderStyle.buttonBackground(on: Color(hex(cover)), scheme)
+                let button = BookButtonType.sample.buttonTextColor(background.isDark)
+                XCTAssertEqual(button, title == .white ? .white : .black, "cover \(String(cover, radix: 16)) in \(scheme)")
+            }
+        }
+    }
+
     // MARK: - Book detail description
 
     /// The collapsed description fades its last lines only when the text runs

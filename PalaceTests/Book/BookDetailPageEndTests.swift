@@ -136,20 +136,20 @@ final class BookDetailPageEndTests: XCTestCase {
         _ host: AccessibilityAuditHost, file: StaticString = #filePath, line: UInt = #line
     ) throws {
         let page = try XCTUnwrap(scrollView(in: host.window), file: file, line: line)
-        func stop(at offset: CGFloat) {
+        func stop(at offset: CGFloat) throws {
             page.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-            waitUntilStill(host, "at \(offset)", file: file, line: line)
+            try host.waitUntilStill("at \(offset)", file: file, line: line)
         }
-        for offset: CGFloat in [40, 80, 120, 80, 40] { stop(at: offset) }
+        for offset: CGFloat in [40, 80, 120, 80, 40] { try stop(at: offset) }
         let collapsed = headerPixels(host)
-        stop(at: 0)
+        try stop(at: 0)
         XCTAssertNotEqual(headerPixels(host), collapsed, "the header must be open at the top", file: file, line: line)
 
         var collapsedStops = 0
         for peak: CGFloat in [16, 30] {
             let down = Array(stride(from: CGFloat(0), through: peak, by: 2))
             for offset in down + down.reversed() {
-                stop(at: offset)
+                try stop(at: offset)
                 let elements = AccessibilityTraversalAudit.traverse(host.window)
                 let titles = elements.filter { $0.label == book.title }
                 let place = "at \(offset) in a scroll to \(peak)"
@@ -163,26 +163,6 @@ final class BookDetailPageEndTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(collapsedStops, 0, "the header never collapsed", file: file, line: line)
-    }
-
-    /// Waits until the window looks the same in three pictures in a row, so a slow machine gets the time it
-    /// needs to finish the header's animation.
-    private func waitUntilStill(
-        _ host: AccessibilityAuditHost, _ place: String, file: StaticString, line: UInt
-    ) {
-        let deadline = Date().addingTimeInterval(10)
-        var last: Data?
-        var samePictures = 0
-        while samePictures < 2 {
-            guard Date() < deadline else {
-                XCTFail("the page did not come to rest \(place)", file: file, line: line)
-                return
-            }
-            host.settle(0.04)
-            let picture = pixels(host, height: host.window.bounds.height)
-            samePictures = picture == last ? samePictures + 1 : 0
-            last = picture
-        }
     }
 
     /// The header's picture, down to just above the collapsed header's lower edge.

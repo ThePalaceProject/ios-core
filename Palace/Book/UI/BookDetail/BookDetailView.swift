@@ -23,12 +23,13 @@ struct BookDetailView: View {
     @State private var isExpanded: Bool = false
     @State private var descriptionHeight: CGFloat = 0
     private let collapsedDescriptionHeight: CGFloat = 150
-    @State private var headerHeight: CGFloat = UIDevice.current.isIpad ? 300 : 225
+    @State private var headerHeight: CGFloat = 225
     @State private var showCompactHeader: Bool = false
     /// Measured height of the collapsed header, which grows with the text size.
     @State private var collapsedHeaderHeight: CGFloat = 0
     /// Top of the page content on screen: 0 at rest, negative while the page is scrolled.
     @State private var contentTop: CGFloat = 0
+    @State private var wideHeaderPosition = WideHeaderPosition.open
     /// Height the audiobook sample bar covers at the end of the page; 0 while it is closed.
     @State private var sampleBarHeight: CGFloat = 0
     @State private var imageScale: CGFloat = 1.0
@@ -38,7 +39,10 @@ struct BookDetailView: View {
     /// loses its place on a view that fades out, and skips lines when the page moves more than it scrolled.
     /// The small header, which repeats the block, is not drawn then.
     @Environment(\.accessibilityVoiceOverEnabled) private var keepsTitleInPlace
-    private var showsSmallHeader: Bool { showCompactHeader && !keepsTitleInPlace }
+    /// The bar lies on the colored area, except over a scrolled wide page without the small header.
+    private var barNeedsBackground: Bool {
+        wideHeaderPosition.barNeedsBackground(keepsTitleInPlace: keepsTitleInPlace)
+    }
     @State private var dragOffset: CGFloat = 0
     @State private var imageBottomPosition: CGFloat = 400
     /// The cover's top edge in screen coordinates. The cover sits below the
@@ -73,6 +77,46 @@ struct BookDetailView: View {
     }
 
     var body: some View {
+        BookPageReader { page in
+            pageContent(page)
+        }
+        .offset(x: dragOffset)
+        .accessibleAnimation(.interactiveSpring(), value: dragOffset)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button(action: {
+                    if let coordinator = coordinator {
+                        coordinator.pop()
+                    } else {
+                        dismiss()
+                    }
+                }, label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left")
+                            .font(.body.weight(.semibold))
+                            .accessibilityHidden(true)
+                        Text(Strings.Generic.back)
+                            .palaceFont(.body)
+                    }
+                    .foregroundStyle(toolbarForeground)
+                })
+                .accessibilityLabel(Strings.Generic.goBack)
+            }
+            // Flag-gated Help entry point. Vanishes with the triage-bot
+            // kill-switch via HelpEntryPointPolicy; monochrome per Palace chrome.
+            ToolbarItem(placement: .navigationBarTrailing) {
+                HelpButton(entryPoint: .bookDetail)
+                    .foregroundStyle(toolbarForeground)
+            }
+        }
+        .toolbarBackground(barNeedsBackground ? .visible : .hidden, for: .navigationBar)
+        .modifier(BookStateModifier(viewModel: viewModel, showHalfSheet: $viewModel.showHalfSheet))
+        .onDisappear { appContainer.samplePreviewManager.close() }
+    }
+
+    private func pageContent(_ page: BookPage) -> some View {
         ZStack(alignment: .top) {
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
@@ -80,23 +124,17 @@ struct BookDetailView: View {
                         // A page that fits under the collapsed header stays scrolled a little. At its top
                         // the header would open and push the last rows off the screen. The view is always
                         // here and does not depend on the header: a turned iPad would lose its place.
-                        Color.clear.containerRelativeFrame(.vertical) { height, _ in viewModel.isFullSize ? 0 : height + 10 }
-
-                        if viewModel.isFullSize {
-                            VStack {
-                                backgroundView
-                                    .frame(height: headerHeight)
-                                Spacer()
-                            }
+                        Color.clear.containerRelativeFrame(.vertical) { height, _ in
+                            page.layout.collapsesHeader ? height + 10 : 0
                         }
 
-                        mainView
+                        mainView(page)
                             .padding(.bottom, 20 + sampleBarHeight)
                             .background(GeometryReader { proxy in
                                 Color.clear
                                     .onChange(of: proxy.frame(in: .global).minY) { _, newValue in
                                         contentTop = newValue
-                                        updateHeaderHeight(for: newValue)
+                                        if page.layout.collapsesHeader { updateHeaderHeight(for: newValue) }
                                     }
                             })
                     }
@@ -143,13 +181,11 @@ struct BookDetailView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
                 handleOrientationChange()
             }
-            // A phone keeps its header, open or collapsed, through a rotation.
-            // An iPad changes layout, and the page stays scrolled.
-            .onChange(of: viewModel.isFullSize) { _, isFullSize in
-                accessibleWithAnimation(.easeInOut(duration: 0.3)) {
-                    expandHeader()
-                    if Self.startsCollapsed(isFullSize: isFullSize, contentTop: contentTop) { collapseHeader() }
-                }
+            // The page stays scrolled when its layout changes, so the upright header starts as the scroll left it.
+            .onChange(of: page.layout) { _, layout in
+                guard let header = layout.headerAfterChange(isAtTop: Self.isAtTop(contentTop)) else { return }
+                wideHeaderPosition = header.wideHeader
+                if header.isCollapsed { collapseHeader() } else { expandHeader() }
             }
             .onReceive(viewModel.book.dominantUIColorPublisher) { newColor in
                 // Don't update while half sheet is showing to prevent unnecessary re-renders
@@ -213,17 +249,20 @@ struct BookDetailView: View {
                 }
             }
 
-            if !viewModel.isFullSize {
-                backgroundView
+            let isCollapsed = page.layout.collapsesHeader ? showCompactHeader : wideHeaderPosition == .gone
+            if page.layout.collapsesHeader || isCollapsed {
+                backgroundView()
                     .frame(height: Self.headerBackgroundHeight(
-                        headerHeight: headerHeight,
+                        headerHeight: page.layout.collapsesHeader ? headerHeight : minHeaderHeight,
                         collapsedHeaderHeight: collapsedHeaderHeight,
-                        isCollapsed: showCompactHeader,
+                        isCollapsed: isCollapsed,
                         keepsTitleInPlace: keepsTitleInPlace
                     ))
                     .accessibleAnimation(scaleAnimation, value: headerHeight)
-                    .accessibleAnimation(scaleAnimation, value: showCompactHeader)
+                    .accessibleAnimation(scaleAnimation, value: isCollapsed)
+            }
 
+            if page.layout.collapsesHeader {
                 imageView
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { coverTopInScreen = $0 }
                     .padding(.top, 50)
@@ -234,85 +273,57 @@ struct BookDetailView: View {
             // test element tree, where the accessibility audit read it as
             // invisible text over the header color.
             ZStack(alignment: .top) {
-                if showsSmallHeader {
+                if isCollapsed && !keepsTitleInPlace {
                     compactHeaderContent
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { collapsedHeaderHeight = $0 }
                         .transition(.opacity)
                 }
             }
-            .accessibleAnimation(scaleAnimation, value: showCompactHeader)
+            .accessibleAnimation(scaleAnimation, value: isCollapsed)
 
             SamplePreviewBarView(manager: appContainer.samplePreviewManager) { sampleBarHeight = $0 }
         }
-        .offset(x: dragOffset)
-        .accessibleAnimation(.interactiveSpring(), value: dragOffset)
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button(action: {
-                    if let coordinator = coordinator {
-                        coordinator.pop()
-                    } else {
-                        dismiss()
-                    }
-                }, label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left")
-                            .font(.body.weight(.semibold))
-                            .accessibilityHidden(true)
-                        Text(Strings.Generic.back)
-                            .palaceFont(.body)
-                    }
-                    .foregroundStyle(toolbarForeground)
-                })
-                .accessibilityLabel(Strings.Generic.goBack)
-            }
-            // Flag-gated Help entry point. Vanishes with the triage-bot
-            // kill-switch via HelpEntryPointPolicy; monochrome per Palace chrome.
-            ToolbarItem(placement: .navigationBarTrailing) {
-                HelpButton(entryPoint: .bookDetail)
-                    .foregroundStyle(toolbarForeground)
-            }
-        }
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .modifier(BookStateModifier(viewModel: viewModel, showHalfSheet: $viewModel.showHalfSheet))
-        .onDisappear { appContainer.samplePreviewManager.close() }
     }
 
     // MARK: - View Components
 
     private var toolbarForeground: Color {
-        BookDetailHeaderStyle.foreground(on: headerColor, colorScheme, BookDetailHeaderStyle.toolbarOpacities)
+        barNeedsBackground ? .primary : BookDetailHeaderStyle.foreground(on: headerColor, colorScheme, BookDetailHeaderStyle.toolbarOpacities)
     }
 
     private var collapsedHeaderForeground: Color {
         BookDetailHeaderStyle.foreground(on: headerColor, colorScheme, BookDetailHeaderStyle.collapsedHeaderOpacities)
     }
 
-    @ViewBuilder private var mainView: some View {
-        if viewModel.isFullSize {
-            fullView
-        } else {
+    @ViewBuilder private func mainView(_ page: BookPage) -> some View {
+        if page.layout.collapsesHeader {
             compactView
+        } else {
+            wideView(page)
         }
     }
 
-    private var fullView: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 30) {
-                HStack(alignment: .top, spacing: 25) {
-                    imageView
-                    titleView
-                        .padding(.top, 20)
-                }
-                .padding(.top, 110)
+    private func wideView(_ page: BookPage) -> some View {
+        VStack(alignment: .leading, spacing: 30) {
+            WideBookHeader(page: page) {
+                BookImageView(book: viewModel.book, height: page.coverHeight)
+                    .accessibilityIdentifier(AccessibilityID.BookDetail.coverImage)
+                    .adaptiveShadow()
+            } details: {
+                titleView(isWide: true)
+                    .onGeometryChange(for: WideHeaderPosition.self) {
+                        let details = $0.frame(in: .global)
+                        return .at(coverTop: details.minY - page.coverAboveDetails, detailsBottom: details.maxY, barBottom: page.topInset)
+                    } action: { wideHeaderPosition = $0 }
+            } background: {
+                backgroundView(ignoring: [.top, .horizontal])
+            }
 
+            VStack(alignment: .leading, spacing: 30) {
                 descriptionView
                 informationView
-                Spacer()
             }
-            .padding(30)
+            .padding(.horizontal, 30)
 
             relatedBooksView
         }
@@ -322,7 +333,7 @@ struct BookDetailView: View {
         VStack(spacing: 10) {
             VStack {
                 let titleOpacity = keepsTitleInPlace ? 1 : titleOpacity
-                titleView
+                titleView(isWide: false)
                     .opacity(titleOpacity)
                     .scaleEffect(max(0.8, titleOpacity))
                     .offset(y: (1 - titleOpacity) * -10)
@@ -362,13 +373,15 @@ struct BookDetailView: View {
             })
     }
 
-    private var titleView: some View {
-        VStack(alignment: viewModel.isFullSize ? .leading : .center, spacing: 8) {
+    private func titleView(isWide: Bool) -> some View {
+        VStack(alignment: isWide ? .leading : .center, spacing: 8) {
             Text(viewModel.book.title)
                 .font(.title3)
                 .lineLimit(nil)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, alignment: viewModel.isFullSize ? .leading : .center)
+                .multilineTextAlignment(isWide ? .leading : .center)
+                // On an iPad the buttons below share the column's height, which cut the title to the lines left over.
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: isWide ? .leading : .center)
                 .accessibilityIdentifier(AccessibilityID.BookDetail.title)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($isTitleFocused)
@@ -376,12 +389,14 @@ struct BookDetailView: View {
             if let authors = viewModel.book.authors, !authors.isEmpty {
                 Text(authors)
                     .font(.subheadline)
+                    .multilineTextAlignment(isWide ? .leading : .center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier(AccessibilityID.BookDetail.author)
             }
 
             BookButtonsView(
                 provider: viewModel,
-                backgroundColor: viewModel.isFullSize ? headerColor : (colorScheme == .dark ? .black : .white)
+                backgroundColor: isWide ? BookDetailHeaderStyle.buttonBackground(on: headerColor, colorScheme) : (colorScheme == .dark ? .black : .white)
             ) { type in
                 handleButtonAction(type)
             }
@@ -391,14 +406,14 @@ struct BookDetailView: View {
                     .padding(.top)
             }
         }
-        .foregroundStyle(viewModel.isFullSize ? collapsedHeaderForeground : Color(UIColor.label))
+        .foregroundStyle(isWide ? collapsedHeaderForeground : Color(UIColor.label))
         .accessibleAnimation(scaleAnimation, value: imageScale)
     }
 
-    private var backgroundView: some View {
+    private func backgroundView(ignoring edges: Edge.Set = .all) -> some View {
         ZStack(alignment: .top) {
             Color.primary
-                .ignoresSafeArea()
+                .ignoresSafeArea(edges: edges)
 
             LinearGradient(
                 gradient: Gradient(colors: [
@@ -408,7 +423,7 @@ struct BookDetailView: View {
                 startPoint: .bottom,
                 endPoint: .top
             )
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: edges)
         }
     }
 
@@ -418,7 +433,7 @@ struct BookDetailView: View {
             authors: viewModel.book.authors,
             foreground: collapsedHeaderForeground
         ) {
-            BookButtonsView(provider: viewModel, backgroundColor: headerColor, size: .small) { type in
+            BookButtonsView(provider: viewModel, backgroundColor: BookDetailHeaderStyle.buttonBackground(on: headerColor, colorScheme), size: .small) { type in
                 handleButtonAction(type)
             }
         }
@@ -888,17 +903,10 @@ struct BookDetailView: View {
     /// the top, so the header must match).
     private func expandHeader() {
         showCompactHeader = false
-        headerHeight = viewModel.isFullSize ? 300 : 225
+        headerHeight = maxHeaderHeight
         imageScale = 1.0
         imageOpacity = 1.0
         titleOpacity = 1.0
-    }
-
-    /// Whether a new layout starts with the collapsed header. Over a scrolled page the
-    /// open header's cover lies on the title and the buttons. The side-by-side layout
-    /// scrolls its header with the page, so it never collapses.
-    static func startsCollapsed(isFullSize: Bool, contentTop: CGFloat) -> Bool {
-        !isFullSize && !isAtTop(contentTop)
     }
 
     /// Whether the page rests at its top or is pulled past it, give or take a rounding error.
@@ -916,8 +924,6 @@ struct BookDetailView: View {
     }
 
     private func updateHeaderHeight(for offset: CGFloat) {
-        guard !viewModel.isFullSize else { return }
-
         // At the top the header is open, however far the page was pulled past it.
         guard !Self.isAtTop(offset) else {
             expandHeader()

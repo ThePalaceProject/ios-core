@@ -41,6 +41,11 @@ enum BookDetailHeaderStyle {
         )
     }
 
+    /// The background that the header's buttons are drawn for, so that they match the text beside them.
+    static func buttonBackground(on headerColor: Color, _ colorScheme: ColorScheme) -> Color {
+        foreground(headerColor: UIColor(headerColor), colorScheme: colorScheme, opacities: collapsedHeaderOpacities) == .white ? .black : .white
+    }
+
     /// The SwiftUI form used by the header's views.
     static func foreground(on headerColor: Color, _ colorScheme: ColorScheme, _ opacities: [CGFloat]) -> Color {
         Color(foreground(headerColor: UIColor(headerColor), colorScheme: colorScheme, opacities: opacities))

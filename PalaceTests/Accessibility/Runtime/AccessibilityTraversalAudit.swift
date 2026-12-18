@@ -459,6 +459,30 @@ final class AccessibilityAuditHost {
         window.layoutIfNeeded()
     }
 
+    struct WindowDidNotRest: Error {}
+
+    /// Waits until the window looks the same in three pictures in a row, so a slow machine, or one running Thread
+    /// Sanitizer, gets the time it needs to finish an animation.
+    func waitUntilStill(_ place: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        let deadline = Date().addingTimeInterval(10)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        var last: Data?
+        var samePictures = 0
+        while samePictures < 2 {
+            guard Date() < deadline else {
+                XCTFail("the window did not come to rest \(place)", file: file, line: line)
+                throw WindowDidNotRest()
+            }
+            settle(0.04)
+            let picture = UIGraphicsImageRenderer(size: window.bounds.size, format: format)
+                .image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+                .pngData()
+            samePictures = picture == last ? samePictures + 1 : 0
+            last = picture
+        }
+    }
+
     func tearDown() {
         window.rootViewController?.presentedViewController?.dismiss(animated: false)
         window.isHidden = true
