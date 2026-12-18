@@ -37,6 +37,25 @@ final class AudiobookLoaderPositionTraceWiringTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    // MARK: - Library
+
+    /// The library the session opened the book from must reach the position
+    /// writes: a book keeps playing across a library switch, and its position
+    /// belongs to its own library.
+    func testMakePositionTrace_SavesThePositionUnderTheOpensLibrary() throws {
+        let registry = TPPBookRegistryMock()
+        registry.addBook(book, state: .downloadSuccessful)
+        loader.makePositionTrace(book: book, manager: host, registry: registry, accountID: "lib-a",
+                                 notificationCenter: center)
+        let tracks = host.audiobook.tableOfContents.tracks
+        let delegate = try XCTUnwrap(host.bookmarkDelegate)
+
+        delegate.saveListeningPosition(at: TrackPosition(track: tracks.tracks[0], timestamp: 12, tracks: tracks),
+                                       completion: nil)
+
+        XCTAssertEqual(registry.locationWriteAccounts, ["lib-a"])
+    }
+
     // MARK: - Ownership
 
     /// The recorder must be reachable from the manager for the whole session,

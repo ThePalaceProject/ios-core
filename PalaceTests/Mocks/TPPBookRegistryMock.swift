@@ -240,6 +240,17 @@ class TPPBookRegistryMock: NSObject, TPPBookRegistryProvider, @unchecked Sendabl
         lock.withLock { _registry[identifier]?.location = location }
     }
 
+    /// The library each `setLocation(_:forIdentifier:account:)` named, in order.
+    private var _locationWriteAccounts: [String?] = []
+    var locationWriteAccounts: [String?] { lock.withLock { _locationWriteAccounts } }
+
+    func setLocation(_ location: TPPBookLocation?, forIdentifier identifier: String, account: String?) {
+        lock.withLock {
+            _locationWriteAccounts.append(account)
+            _registry[identifier]?.location = location
+        }
+    }
+
     func location(forIdentifier identifier: String) -> TPPBookLocation? {
         lock.withLock { _registry[identifier]?.location }
     }

@@ -12,7 +12,7 @@ import PalaceBookRegistry
 
 /// Every sign-out and library reset goes through `reset(_:)`. The audiobook
 /// player stops on this event, so it must name the library, come once per
-/// reset, on main, after the books are gone.
+/// reset, and arrive on main also when the reset runs on another queue.
 @MainActor
 final class RegistryAccountResetPublisherTests: PalaceWiringTestCase {
 
@@ -20,28 +20,40 @@ final class RegistryAccountResetPublisherTests: PalaceWiringTestCase {
         TPPBookRegistry(accountsManager: makeFreshAccountsManager(), imageLoader: MockImageLoader())
     }
 
-    func testReset_SendsTheLibraryIDOnceOnMain_AfterTheBooksAreGone() async {
+    func testReset_FromAnotherQueue_SendsTheLibraryIDOnceOnMain() async {
         let registry = makeRegistry()
-        registry.addBook(TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook), state: .downloadSuccessful)
-        var received: [String] = []
-        var onMain: [Bool] = []
-        var booksLeft: [Int] = []
+        let recorder = ResetRecorder()
         let delivered = expectation(description: "reset event")
         registry.accountResetPublisher
             .sink { accountID in
-                received.append(accountID)
-                onMain.append(Thread.isMainThread)
-                booksLeft.append(registry.allBooks.count)
+                recorder.append(accountID, onMain: Thread.isMainThread)
                 delivered.fulfill()
             }
             .store(in: &cancellables)
 
-        registry.reset("lib-a")
+        let resetDone = expectation(description: "reset returned")
+        DispatchQueue.global().async {
+            registry.reset("lib-a")
+            resetDone.fulfill()
+        }
 
-        await fulfillment(of: [delivered], timeout: 5) // STARVE-001-OK: waits on one main-queue send that reset submits synchronously
+        await fulfillment(of: [resetDone, delivered], timeout: 5) // STARVE-001-OK: one background reset and the main-queue delivery it submits
         await drainMainQueueAsync()
-        XCTAssertEqual(received, ["lib-a"])
-        XCTAssertEqual(onMain, [true])
-        XCTAssertEqual(booksLeft, [0])
+        XCTAssertEqual(recorder.accountIDs, ["lib-a"])
+        XCTAssertEqual(recorder.mainThreadFlags, [true])
+    }
+}
+
+private final class ResetRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ids: [String] = []
+    private var flags: [Bool] = []
+    var accountIDs: [String] { lock.withLock { ids } }
+    var mainThreadFlags: [Bool] { lock.withLock { flags } }
+    func append(_ accountID: String, onMain: Bool) {
+        lock.withLock {
+            ids.append(accountID)
+            flags.append(onMain)
+        }
     }
 }

@@ -9,6 +9,7 @@ import XCTest
 import PalaceBookModel
 import PalaceBookRegistry
 import PalaceCatalog
+import PalaceAudiobookToolkit
 @testable import Palace
 
 /// Signing out of a library, or resetting it, removes its books; a book of
@@ -44,6 +45,34 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         }
         restoreSwitches.append(container.accountsManager._seedAccountForTesting(library))
         XCTAssertEqual(container.accountsManager.currentAccountId, uuid, "PRECONDITION: the other library is selected")
+    }
+
+    /// Opens `id` and binds its player.
+    private func bindPlayer(_ id: String = "book-a") async throws -> TPPBook {
+        let book = downloadedBook(id)
+        let index = adapters.count
+        await startParkedOpen(book)
+        adapters[index].complete(with: .success((json: Self.playableManifest(id: id), decryptor: nil)))
+        await awaitConditionAsync { self.sut.manager != nil }
+        XCTAssertEqual(sut.currentBook?.identifier, id, "PRECONDITION: the player is bound")
+        return book
+    }
+
+    private static func playableManifest(id: String) -> [String: Any] {
+        [
+            "@context": ["https://readium.org/webpub-manifest/context.jsonld"],
+            "id": id,
+            "metadata": [
+                "@type": "http://schema.org/Audiobook",
+                "identifier": id,
+                "title": "Library Reset Fixture",
+                "duration": 300
+            ],
+            "readingOrder": [
+                ["title": "One", "href": "https://example.com/one.mp3", "duration": 100, "type": "audio/mpeg"],
+                ["title": "Two", "href": "https://example.com/two.mp3", "duration": 200, "type": "audio/mpeg"]
+            ]
+        ]
     }
 
     // MARK: - Decisions
@@ -118,6 +147,53 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         registry.simulateAccountReset(account.uuid)
 
         await awaitConditionAsync(timeout: 5) { self.sut.currentBook == nil }
+        await finishOpens()
+    }
+
+    func testLibraryReset_WithABoundPlayer_StopsTheSession() async throws {
+        _ = try await bindPlayer()
+
+        registry.simulateAccountReset(account.uuid)
+
+        await awaitConditionAsync(timeout: 5) { self.sut.manager == nil && self.sut.currentBook == nil }
+        await finishOpens()
+    }
+
+    func testBookReturn_OfTheBoundBook_StopsTheSession() async throws {
+        let book = try await bindPlayer()
+
+        registry.setState(.unregistered, for: book.identifier)
+
+        await awaitConditionAsync(timeout: 5) { self.sut.manager == nil && self.sut.currentBook == nil }
+        await finishOpens()
+    }
+
+    /// The patron opens the book again from the newly selected library: it now
+    /// belongs to that library, and that library's sign-out stops it.
+    func testPatronOpen_OfTheBoundBookAfterASwitch_BelongsToTheNewLibrary() async throws {
+        let book = try await bindPlayer()
+        let other = "lib-b-\(UUID().uuidString)"
+        try switchLibrary(to: other, loaded: true)
+        let index = adapters.count
+        startOpen(book)
+        await awaitConditionAsync { self.adapters.count > index && self.adapters[index].resolveCallCount == 1 }
+
+        registry.simulateAccountReset(other)
+
+        await awaitConditionAsync(timeout: 5) { self.sut.currentBook == nil }
+        await finishOpens()
+    }
+
+    /// The bound player's bookmark logic keeps the library the book was opened
+    /// from after a switch, so its position and annotations stay there.
+    func testBoundBook_AfterALibrarySwitch_KeepsItsLibraryForPositions() async throws {
+        _ = try await bindPlayer()
+        try switchLibrary(to: "lib-b-\(UUID().uuidString)")
+
+        let logic = try XCTUnwrap(sut.manager?.bookmarkDelegate as? AudiobookBookmarkBusinessLogic)
+        let pinned = Mirror(reflecting: logic).children.first { $0.label == "accountId" }?.value as? String?
+
+        XCTAssertEqual(pinned, .some(account.uuid))
         await finishOpens()
     }
 
