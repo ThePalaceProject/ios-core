@@ -41,7 +41,7 @@ struct BookDetailView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var keepsTitleInPlace
     /// The bar lies on the colored area, except over a scrolled wide page without the small header.
     private var barNeedsBackground: Bool {
-        wideHeaderPosition == .underBar || (wideHeaderPosition == .gone && keepsTitleInPlace)
+        wideHeaderPosition.barNeedsBackground(keepsTitleInPlace: keepsTitleInPlace)
     }
     @State private var dragOffset: CGFloat = 0
     @State private var imageBottomPosition: CGFloat = 400
@@ -183,9 +183,9 @@ struct BookDetailView: View {
             }
             // The page stays scrolled when its layout changes, so the upright header starts as the scroll left it.
             .onChange(of: page.layout) { _, layout in
-                guard layout.collapsesHeader else { return }
-                wideHeaderPosition = .open
-                if Self.isAtTop(contentTop) { expandHeader() } else { collapseHeader() }
+                guard let header = layout.headerAfterChange(isAtTop: Self.isAtTop(contentTop)) else { return }
+                wideHeaderPosition = header.wideHeader
+                if header.isCollapsed { collapseHeader() } else { expandHeader() }
             }
             .onReceive(viewModel.book.dominantUIColorPublisher) { newColor in
                 // Don't update while half sheet is showing to prevent unnecessary re-renders

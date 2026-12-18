@@ -54,6 +54,30 @@ final class BookPageLayoutTests: XCTestCase {
         }
     }
 
+    /// The bar has a background over a cover under it. With VoiceOver on it keeps it after the header has gone,
+    /// because the title stays in place of the small header.
+    func testBarNeedsBackground_ForEveryHeaderPositionWithAndWithoutVoiceOver() {
+        let cells: [(WideHeaderPosition, keepsTitleInPlace: Bool, expected: Bool)] = [
+            (.open, false, false), (.open, true, false), (.underBar, false, true), (.underBar, true, true),
+            (.gone, false, false), (.gone, true, true)
+        ]
+        for (position, keepsTitleInPlace, expected) in cells {
+            XCTAssertEqual(position.barNeedsBackground(keepsTitleInPlace: keepsTitleInPlace), expected,
+                           "\(position), VoiceOver \(keepsTitleInPlace)")
+        }
+    }
+
+    /// A turn to the upright page drops the wide page's bar background. A page that stays scrolled keeps its header
+    /// collapsed, so the cover does not lie on the title. A turn to a wide page leaves the header to the wide page.
+    func testHeaderAfterChange_ForEveryLayoutAtTheTopAndScrolled() {
+        for isAtTop in [true, false] {
+            XCTAssertEqual(BookPageLayout.upright.headerAfterChange(isAtTop: isAtTop),
+                           HeaderAfterLayoutChange(wideHeader: .open, isCollapsed: !isAtTop), "at top \(isAtTop)")
+            XCTAssertNil(BookPageLayout.sideBySide.headerAfterChange(isAtTop: isAtTop), "at top \(isAtTop)")
+            XCTAssertNil(BookPageLayout.stackedSmallCover.headerAfterChange(isAtTop: isAtTop), "at top \(isAtTop)")
+        }
+    }
+
     /// A small cover above the title starts its own height and the space below it higher; a cover beside it, level.
     func testCoverAboveDetails_FollowsTheLayout() {
         let wide = BookPage(size: CGSize(width: 667, height: 375), safeArea: EdgeInsets(), dynamicTypeSize: .large)

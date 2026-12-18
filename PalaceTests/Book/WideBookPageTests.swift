@@ -45,7 +45,7 @@ final class WideBookPageTests: XCTestCase {
 
     func testPage_WhenItOpens_ShowsTheTitleAndBorrowButtonBesideTheCover() throws {
         for size in [smallPhoneOnItsSide, tabletUpright, tabletOnItsSide] {
-            let host = showPage(size)
+            let host = try showPage(size)
 
             let title = try title(host), borrow = try borrow(host)
             XCTAssertGreaterThan(title.minX, 150, "the title is not beside the cover at \(size)")
@@ -58,7 +58,7 @@ final class WideBookPageTests: XCTestCase {
     /// Beside a cover the largest text has room for a few letters in a line only.
     func testPage_AtTheLargestTextSize_StartsTheTitleAtTheLeftEdge() throws {
         for size in [smallPhoneOnItsSide, tabletUpright, tabletOnItsSide] {
-            let title = try title(showPage(size, textSize: .accessibility5))
+            let title = try title(try showPage(size, textSize: .accessibility5))
 
             XCTAssertLessThan(title.minX, 60, "\(size)")
         }
@@ -68,7 +68,7 @@ final class WideBookPageTests: XCTestCase {
     func testColoredArea_WithALongTitle_ReachesBelowTheButton() throws {
         book.title = longTitle
         for textSize in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
-            let host = showPage(tabletUpright, textSize: textSize)
+            let host = try showPage(tabletUpright, textSize: textSize)
 
             let borrow = try borrow(host)
             let colors = leftEdge(host)
@@ -86,7 +86,7 @@ final class WideBookPageTests: XCTestCase {
         let authors = try XCTUnwrap(book.authors)
         for size in [smallPhoneOnItsSide, tabletUpright, tabletOnItsSide] {
             for textSize in [DynamicTypeSize.large, .accessibility5] {
-                let host = showPage(size, textSize: textSize)
+                let host = try showPage(size, textSize: textSize)
                 for (text, font) in [(longTitle, Font.title3), (authors, .subheadline)] {
                     let shown = try onlyFrame(of: text, host)
                     let column = CGSize(width: size.width - 30 - shown.minX, height: .greatestFiniteMagnitude)
@@ -107,20 +107,16 @@ final class WideBookPageTests: XCTestCase {
     /// background, and its buttons the system's text color. At the end the bar lies on the small header again.
     func testBarButtons_OverAScrolledPage_ChangeToTheSystemTextColor() throws {
         for style in [UIUserInterfaceStyle.light, .dark] {
-            let host = showPage(smallPhoneOnItsSide, textSize: .accessibility5)
+            let host = try showPage(smallPhoneOnItsSide, textSize: .accessibility5)
             host.window.overrideUserInterfaceStyle = style
             let page = try XCTUnwrap(scrollView(in: host.window))
             let end = page.contentSize.height + page.adjustedContentInset.bottom - page.bounds.height
-            // No text of the page lies under the Help button. The back button has the same color.
-            let back = try onlyFrame(of: Strings.Generic.goBack, host)
-            let helpIcon = CGRect(x: smallPhoneOnItsSide.width - back.minX - 34, y: back.midY - 10, width: 20, height: 20)
             for (offset, isOverTheHeader) in [(0, false), (200, true), (end, false), (0, false)] {
                 page.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-                host.settle(0.6)
+                try host.waitUntilStill("offset \(offset), style \(style.rawValue)")
 
-                let seen = brightness(in: helpIcon, host)
-                let isSystemColor = style == .light ? seen.lowerBound < 0.2 : seen.upperBound > 0.8
-                XCTAssertEqual(isSystemColor, isOverTheHeader, "offset \(offset), style \(style.rawValue): \(seen)")
+                XCTAssertEqual(try barButtonsHaveTheSystemColor(host, style), isOverTheHeader,
+                               "offset \(offset), style \(style.rawValue)")
             }
         }
     }
@@ -128,14 +124,14 @@ final class WideBookPageTests: XCTestCase {
     /// Once its buttons have scrolled away, a wide page shows the small header too, so a patron can always borrow.
     func testSmallHeader_AfterTheButtonsScrolledAway_KeepsTitleAndBorrowOnScreen() throws {
         for textSize in [DynamicTypeSize.large, .accessibility5] {
-            let host = showPage(smallPhoneOnItsSide, textSize: textSize)
+            let host = try showPage(smallPhoneOnItsSide, textSize: textSize)
             let page = try XCTUnwrap(scrollView(in: host.window))
             let barBottom = try XCTUnwrap(navigationBarBottom(in: host.window))
             let buttonsAway = try borrow(host).maxY - barBottom
             let end = page.contentSize.height + page.adjustedContentInset.bottom - page.bounds.height
             for offset in [buttonsAway + 20, end, 0] {
                 page.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-                host.settle(0.8)
+                try host.waitUntilStill("offset \(offset), \(textSize)")
 
                 for label in [try XCTUnwrap(book.title), Strings.BookButton.borrow] {
                     let onScreen = AccessibilityTraversalAudit.traverse(host.window)
@@ -154,14 +150,14 @@ final class WideBookPageTests: XCTestCase {
         for (gray, isWhiteInLight, isWhiteInDark) in covers {
             for (style, isWhite) in [(UIUserInterfaceStyle.light, isWhiteInLight), (.dark, isWhiteInDark)] {
                 for size in [smallPhoneOnItsSide, CGSize(width: 375, height: 667)] {
-                    let host = showPage(size)
+                    let host = try showPage(size)
                     // After the page has loaded its cover, which sets the header color from the image.
                     book.dominantUIColor = UIColor(white: gray, alpha: 1)
                     host.window.overrideUserInterfaceStyle = style
                     if size.width < 600 {
                         try XCTUnwrap(scrollView(in: host.window)).setContentOffset(CGPoint(x: 0, y: 200), animated: false)
                     }
-                    host.settle(0.8)
+                    try host.waitUntilStill("cover \(gray), style \(style.rawValue), \(size)")
 
                     let button = try borrow(host)
                     let filling = brightness(in: CGRect(x: button.minX + 4, y: button.midY - 2, width: 4, height: 4), host)
@@ -172,21 +168,26 @@ final class WideBookPageTests: XCTestCase {
     }
 
     /// A turned device keeps its place on the page. Every layout must then show one title and one Borrow button,
-    /// at the top of the page as well as in a page that stays scrolled.
+    /// at the top of the page as well as in a page that stays scrolled. Back upright, a scrolled page has its header
+    /// collapsed, and the bar lies on the colored area without the wide page's background.
     func testTurningThePage_ThereAndBack_NeverLeavesAnEmptyHeader() throws {
         for scrolled: CGFloat in [0, 120] {
-            let host = showPage(CGSize(width: 375, height: 667))
+            let host = try showPage(CGSize(width: 375, height: 667))
+            host.window.overrideUserInterfaceStyle = .light
             let page = try XCTUnwrap(scrollView(in: host.window))
             page.setContentOffset(CGPoint(x: 0, y: scrolled), animated: false)
-            host.settle(0.6)
+            try host.waitUntilStill("scrolled \(scrolled)")
 
             for size in [smallPhoneOnItsSide, CGSize(width: 375, height: 667)] {
                 host.window.frame = CGRect(origin: .zero, size: size)
-                host.settle(0.8)
+                try host.waitUntilStill("scrolled \(scrolled), \(size)")
                 XCTAssertNoThrow(try title(host), "scrolled \(scrolled), \(size)")
                 XCTAssertNoThrow(try borrow(host), "scrolled \(scrolled), \(size)")
             }
-            XCTAssertGreaterThanOrEqual(try title(host).minY, 0, "the upright page lost its title")
+            let title = try title(host)
+            XCTAssertGreaterThanOrEqual(title.minY, 0, "the upright page lost its title")
+            XCTAssertEqual(title.minY < 150, scrolled > 0, "only a scrolled page has its header collapsed, scrolled \(scrolled)")
+            XCTAssertFalse(try barButtonsHaveTheSystemColor(host, .light), "the bar kept a background, scrolled \(scrolled)")
             host.tearDown()
         }
     }
@@ -196,14 +197,14 @@ final class WideBookPageTests: XCTestCase {
     private let longTitle = "The Remarkable and Entirely True History of the Harbor Pilots of the Northern Islands, "
         + "Volume Two: Storms, Shipwrecks and Extraordinarily Uncharacteristic Weather"
 
-    private func showPage(_ size: CGSize, textSize: DynamicTypeSize = .large) -> AccessibilityAuditHost {
+    private func showPage(_ size: CGSize, textSize: DynamicTypeSize = .large) throws -> AccessibilityAuditHost {
         self.host?.tearDown()
         let root = NavigationStack { BookDetailView(book: book) }
             .environment(\.appContainer, container)
             .environment(\.dynamicTypeSize, textSize)
         let host = AccessibilityAuditHost(UIHostingController(rootView: root), size: size)
-        host.settle(0.6)
         self.host = host
+        try host.waitUntilStill("after the page opened at \(size)")
         return host
     }
 
@@ -255,6 +256,15 @@ final class WideBookPageTests: XCTestCase {
               case _ = context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height)),
               let darkest = gray.min(), let brightest = gray.max() else { return 0.5...0.5 }
         return Double(darkest) / 255 ... Double(brightest) / 255
+    }
+
+    /// Whether the Help button has the system's text color, which the bar gives it over its own background. No text of
+    /// the page lies under the Help button, and the back button has the same color.
+    private func barButtonsHaveTheSystemColor(_ host: AccessibilityAuditHost, _ style: UIUserInterfaceStyle) throws -> Bool {
+        let back = try onlyFrame(of: Strings.Generic.goBack, host)
+        let helpIcon = CGRect(x: host.window.bounds.width - back.minX - 34, y: back.midY - 10, width: 20, height: 20)
+        let seen = brightness(in: helpIcon, host)
+        return style == .light ? seen.lowerBound < 0.2 : seen.upperBound > 0.8
     }
 
     /// Where the navigation bar ends in the window. The test window's safe area depends on the simulator it runs on.

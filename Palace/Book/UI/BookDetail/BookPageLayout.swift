@@ -23,6 +23,14 @@ enum BookPageLayout: Equatable {
     /// Whether the header shrinks while the page scrolls. A wide page's header scrolls away with the page.
     var collapsesHeader: Bool { self == .upright }
 
+    /// The header after the page changed to this layout, for example when the device turned. Nil for a wide page,
+    /// which measures its own header. An upright page drops the wide page's bar background, and a page that stays
+    /// scrolled keeps its header collapsed, so the open header's cover does not lie on the title.
+    func headerAfterChange(isAtTop: Bool) -> HeaderAfterLayoutChange? {
+        guard collapsesHeader else { return nil }
+        return HeaderAfterLayoutChange(wideHeader: .open, isCollapsed: !isAtTop)
+    }
+
     func coverHeight(pageHeight: CGFloat) -> CGFloat {
         switch self {
         case .upright: BookDetailView.expandedCoverHeight
@@ -30,6 +38,11 @@ enum BookPageLayout: Equatable {
         case .stackedSmallCover: 120
         }
     }
+}
+
+struct HeaderAfterLayoutChange: Equatable {
+    let wideHeader: WideHeaderPosition
+    let isCollapsed: Bool
 }
 
 /// How far a wide page's header has scrolled under the navigation bar.
@@ -44,6 +57,12 @@ enum WideHeaderPosition {
     static func at(coverTop: CGFloat, detailsBottom: CGFloat, barBottom: CGFloat) -> WideHeaderPosition {
         if detailsBottom <= barBottom { return .gone }
         return coverTop < barBottom ? .underBar : .open
+    }
+
+    /// Whether the bar needs its own background. With VoiceOver on the title stays in place of the small header, so
+    /// the bar keeps its background after the header has gone.
+    func barNeedsBackground(keepsTitleInPlace: Bool) -> Bool {
+        self == .underBar || (self == .gone && keepsTitleInPlace)
     }
 }
 
