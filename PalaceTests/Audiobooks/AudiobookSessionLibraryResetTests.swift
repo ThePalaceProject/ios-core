@@ -21,10 +21,14 @@ import PalaceAudiobookToolkit
 final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
 
     private var restoreSwitches: [() -> Void] = []
+    /// This test's own folder for silent tracks; removed in tearDown.
+    private var trackFolder: URL?
 
     override func tearDownWithError() throws {
         restoreSwitches.reversed().forEach { $0() }
         restoreSwitches.removeAll()
+        if let trackFolder { try? FileManager.default.removeItem(at: trackFolder) }
+        trackFolder = nil
         try super.tearDownWithError()
     }
 
@@ -53,16 +57,19 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         let book = downloadedBook(id)
         let index = adapters.count
         await startParkedOpen(book)
-        adapters[index].complete(with: .success((json: try Self.playableManifest(id: id), decryptor: nil)))
+        adapters[index].complete(with: .success((json: try playableManifest(id: id), decryptor: nil)))
         await awaitConditionAsync { self.sut.manager != nil }
         XCTAssertEqual(sut.currentBook?.identifier, id, "PRECONDITION: the player is bound")
         return book
     }
 
-    /// One second of silence in a temporary file.
-    private static func silentTrack(_ name: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("library-reset-\(name).caf")
-        if FileManager.default.fileExists(atPath: url.path) { return url }
+    /// One second of silence in a file of this test's own folder.
+    private func silentTrack(_ name: String) throws -> URL {
+        let folder = trackFolder ?? FileManager.default.temporaryDirectory
+            .appendingPathComponent("library-reset-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        trackFolder = folder
+        let url = folder.appendingPathComponent("\(name).caf")
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
         let file = try AVAudioFile(forWriting: url, settings: format.settings)
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_000))
@@ -71,7 +78,7 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         return url
     }
 
-    private static func playableManifest(id: String) throws -> [String: Any] {
+    private func playableManifest(id: String) throws -> [String: Any] {
         [
             "@context": ["https://readium.org/webpub-manifest/context.jsonld"],
             "id": id,
@@ -202,6 +209,24 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
     /// The player built at open gets the library the session read for that
     /// open, so its positions and annotations go to that library also after a
     /// later switch (the bookmark logic keeps it for its lifetime).
+    /// The patron switches library while the book still loads: the player
+    /// built when the load ends writes under the library the open read, not
+    /// under the library selected by then.
+    func testLibrarySwitchDuringTheLoad_PlayerKeepsTheLibraryTheOpenRead() async throws {
+        let book = downloadedBook("book-a")
+        let index = adapters.count
+        await startParkedOpen(book)
+        try switchLibrary(to: "lib-b-\(UUID().uuidString)")
+        adapters[index].complete(with: .success((json: try playableManifest(id: "book-a"), decryptor: nil)))
+        await awaitConditionAsync { self.sut.manager != nil }
+
+        let logic = try XCTUnwrap(sut.manager?.bookmarkDelegate as? AudiobookBookmarkBusinessLogic)
+        let pinned = Mirror(reflecting: logic).children.first { $0.label == "accountId" }?.value as? String?
+
+        XCTAssertEqual(pinned, .some(account.uuid))
+        await finishOpens()
+    }
+
     func testPlayerBuiltAtOpen_KeepsTheLibraryTheSessionOpenedFrom() async throws {
         _ = try await bindPlayer()
 
