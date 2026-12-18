@@ -30,7 +30,7 @@ final class AudiobookLoaderTests: XCTestCase {
 
         var seenError: AudiobookLoadError?
         loader.cancel()
-        if case .failure(let err) = await loader.load(book) { seenError = err }
+        if case .failure(let err) = await loader.load(book, accountID: nil) { seenError = err }
 
         guard case .cancelled = seenError else {
             XCTFail("expected .cancelled, got \(String(describing: seenError))")
@@ -56,7 +56,7 @@ final class AudiobookLoaderTests: XCTestCase {
         let book = TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook)
 
         var seenError: AudiobookLoadError?
-        if case .failure(let err) = await loader.load(book) { seenError = err }
+        if case .failure(let err) = await loader.load(book, accountID: nil) { seenError = err }
 
         XCTAssertNotNil(seenError, "loader must surface an error for unreachable manifest")
         if case .cancelled = seenError { XCTFail("unexpected .cancelled") }

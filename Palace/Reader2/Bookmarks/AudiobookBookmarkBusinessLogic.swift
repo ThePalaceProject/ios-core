@@ -83,7 +83,25 @@ import PalaceUtilities
         accountsManager: TPPLibraryAccountsProvider,
         debounceInterval: TimeInterval? = 1.0
     ) {
-        let accountId = accountsManager.currentAccountId
+        self.init(
+            book: book,
+            positionTrace: positionTrace,
+            registry: registry,
+            accountId: accountsManager.currentAccountId,
+            debounceInterval: debounceInterval
+        )
+    }
+
+    /// Pins the given library for the book's annotations and local position.
+    /// The audiobook session passes the library it opened the book from, the
+    /// same value it stops on when that library is signed out.
+    convenience init(
+        book: TPPBook,
+        positionTrace: AudiobookPositionTraceRecorder?,
+        registry: TPPBookRegistryProvider,
+        accountId: String?,
+        debounceInterval: TimeInterval? = 1.0
+    ) {
         self.init(
             book: book,
             registry: registry,

@@ -11,6 +11,7 @@ import XCTest
 @testable import Palace
 @testable import PalaceAudiobookToolkit
 import PalaceBookModel
+import PalaceBookRegistry
 
 @MainActor
 final class AudiobookLoaderPositionTraceWiringTests: XCTestCase {
@@ -148,6 +149,8 @@ final class AudiobookLoaderPositionTraceWiringTests: XCTestCase {
         loader.makePositionTrace(
             book: book,
             manager: host,
+            registry: TPPBookRegistryMock(),
+            accountID: nil,
             recorder: recorder,
             notificationCenter: center
         )

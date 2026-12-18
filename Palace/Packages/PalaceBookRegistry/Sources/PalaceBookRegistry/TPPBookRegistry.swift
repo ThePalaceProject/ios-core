@@ -745,6 +745,7 @@ public class TPPBookRegistry: @unchecked Sendable {
         state = .unloaded
         bookmarks.dropPendingPositions(for: account)
         syncEngine.reset(account)
+        accountResetSubject.send(account)
     }
 
     public func saveSync() {

@@ -118,7 +118,8 @@ public final class AudiobookSessionManager: ObservableObject {
 
     @Published public private(set) var state: AudiobookSessionState = .idle
     @Published public private(set) var currentBook: TPPBook?
-    /// The library the open book belongs to.
+    /// The library the open book belongs to, read once when it opens. Not
+    /// the selected library: playback continues across a library switch.
     private(set) var currentBookAccountID: String?
     @Published public private(set) var currentChapters: [Chapter] = []
     @Published public private(set) var currentChapter: Chapter?
@@ -372,7 +373,7 @@ public final class AudiobookSessionManager: ObservableObject {
         // This manager now owns the full audiobook lifecycle (load → bind → play)
         // directly via AudiobookLoader; no pub/sub handoff is needed.
         subscribeToPhoneSideErrorAlerts()
-        subscribeToBookReturn()
+        lifecycleCancellables.formUnion(registryStopSubscriptions())
         subscribeToAppLifecyclePositionPersistence()
         mediaServicesResetRecovery.host = self
     }
@@ -460,23 +461,6 @@ public final class AudiobookSessionManager: ObservableObject {
             .store(in: &lifecycleCancellables)
     }
 
-    /// Tear the player down when the CURRENTLY-PLAYING book is returned
-    /// (or otherwise removed → `.unregistered`). The return flow
-    /// (`BookReturnService`) deletes local content + purges caches but cannot
-    /// reach this in-memory session; without this, a returned audiobook keeps
-    /// playing from the already-loaded tracks (open file handles survive the
-    /// file deletion) until a new book is opened. Account-switch teardown is
-    /// handled separately (`cleanupActiveContentBeforeAccountSwitch` nils
-    /// `currentBook` first), so its mass `.unregistered` emissions no-op here.
-    private func subscribeToBookReturn() {
-        bookRegistry.bookStatePublisher
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] identifier, state in
-                self?.handleRegistryStateChange(identifier: identifier, state: state)
-            }
-            .store(in: &lifecycleCancellables)
-    }
-
     /// Best-effort position persistence on app background / termination.
     ///
     /// On background and on terminate,
@@ -500,18 +484,6 @@ public final class AudiobookSessionManager: ObservableObject {
                 }
                 .store(in: &lifecycleCancellables)
         }
-    }
-
-    private func handleRegistryStateChange(identifier: String, state: TPPBookState) {
-        guard Self.shouldStopPlaybackOnRegistryChange(
-            state: state,
-            changedIdentifier: identifier,
-            currentBookIdentifier: currentBook?.identifier
-        ) else { return }
-        Log.info(#file, "📕 Active book \(identifier) was returned/removed from the registry — stopping playback")
-        // persistFinalPosition: false — the book is gone; do not write a stale
-        // live position back into a (possibly re-borrowed) registry record.
-        Task { await stopPlayback(dismissPhoneUI: true, persistFinalPosition: false) }
     }
 
     // MARK: - Public API
@@ -658,6 +630,12 @@ public final class AudiobookSessionManager: ObservableObject {
         }
 
         let isSameBook = currentBook?.identifier == book.identifier
+        // Read before the teardown below clears the bound library.
+        let openAccountID = Self.libraryForOpen(
+            reopensBoundBook: !origin.isPatron && isSameBook,
+            boundLibrary: currentBookAccountID,
+            currentLibrary: accountsManager.currentAccountId
+        )
 
         if state.isActive {
             openMonitor.enter(.stoppingPreviousSession, for: openId)
@@ -684,6 +662,7 @@ public final class AudiobookSessionManager: ObservableObject {
 
         state = .loading(bookId: book.identifier)
         currentBook = book
+        currentBookAccountID = openAccountID
         AudiobookSessionSnapshots.setCurrentBookIdentifier(book.identifier)
         hasEverStartedPlayback = false
         playbackStatePublisher.send(state)
@@ -751,7 +730,7 @@ public final class AudiobookSessionManager: ObservableObject {
         // `load` is awaited rather than wrapped in a continuation plus a
         // `Task { @MainActor in }`. It resumes on this actor, so the
         // generation check and every branch below already run here.
-        let result = await loader.load(book)
+        let result = await loader.load(book, accountID: openAccountID)
 
         // If a newer openAudiobook has started, drop this outcome.
         guard loadGeneration == generation else {
@@ -1088,6 +1067,7 @@ public final class AudiobookSessionManager: ObservableObject {
         audiobook = nil
         playbackModel = nil
         currentBook = nil
+        currentBookAccountID = nil
         AudiobookSessionSnapshots.setCurrentBookIdentifier(nil)
         currentChapters = []
         currentChapter = nil

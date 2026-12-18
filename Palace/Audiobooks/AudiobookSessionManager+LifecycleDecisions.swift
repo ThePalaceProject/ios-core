@@ -47,15 +47,18 @@ extension AudiobookSessionManager {
         resetAccountID: String,
         playingAccountID: String?
     ) -> Bool {
-        false
+        playingAccountID != nil && playingAccountID == resetAccountID
     }
 
-    /// The library an open records for its book.
+    /// The library an open records for its book. A patron open takes the
+    /// selected library, the only one the session opens books for. A recovery
+    /// re-open of the bound book keeps the library it was opened from, because
+    /// playback continues across a library switch.
     nonisolated static func libraryForOpen(
         reopensBoundBook: Bool,
         boundLibrary: String?,
         currentLibrary: String?
     ) -> String? {
-        currentLibrary
+        reopensBoundBook ? boundLibrary : currentLibrary
     }
 }

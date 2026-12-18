@@ -27,15 +27,22 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
     }
 
     /// Selects another library, as the patron does from the library list.
-    private func switchLibrary(to uuid: String) {
+    /// `loaded`: its details are loaded and it needs no sign-in, so an open
+    /// from it passes the sign-in check.
+    private func switchLibrary(to uuid: String, loaded: Bool = false) throws {
         let publication = OPDS2Publication(
             links: [OPDS2Link(href: "https://example.com/\(uuid)/catalog", rel: "http://opds-spec.org/catalog")],
             metadata: OPDS2Publication.Metadata(id: uuid, title: "Library \(uuid)"),
             images: nil
         )
-        restoreSwitches.append(
-            container.accountsManager._seedAccountForTesting(Account(publication: publication, imageCache: MockImageCache()))
-        )
+        let library = Account(publication: publication, imageCache: MockImageCache())
+        if loaded {
+            let doc = try OPDS2AuthenticationDocument.fromData(
+                JSONSerialization.data(withJSONObject: ["id": uuid, "title": "No Auth"]))
+            library._setState(.detailsLoaded(AccountDetails(authenticationDocument: doc, uuid: uuid,
+                                                            defaults: Self.testUserDefaults())))
+        }
+        restoreSwitches.append(container.accountsManager._seedAccountForTesting(library))
         XCTAssertEqual(container.accountsManager.currentAccountId, uuid, "PRECONDITION: the other library is selected")
     }
 
@@ -78,9 +85,9 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         await finishOpens()
     }
 
-    func testLibraryReset_AfterALibrarySwitch_StopsTheEarlierLibrarysBook() async {
+    func testLibraryReset_AfterALibrarySwitch_StopsTheEarlierLibrarysBook() async throws {
         await startParkedOpen(downloadedBook("book-a"))
-        switchLibrary(to: "lib-b-\(UUID().uuidString)")
+        try switchLibrary(to: "lib-b-\(UUID().uuidString)")
 
         registry.simulateAccountReset(account.uuid)
 
@@ -88,10 +95,10 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         await finishOpens()
     }
 
-    func testLibraryReset_OfTheNewlySelectedLibrary_KeepsTheEarlierLibrarysBook() async {
+    func testLibraryReset_OfTheNewlySelectedLibrary_KeepsTheEarlierLibrarysBook() async throws {
         await startParkedOpen(downloadedBook("book-a"))
         let other = "lib-b-\(UUID().uuidString)"
-        switchLibrary(to: other)
+        try switchLibrary(to: other)
 
         registry.simulateAccountReset(other)
         await drainMainQueueAsync()
@@ -100,10 +107,10 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         await finishOpens()
     }
 
-    func testLibraryReset_AfterARecoveryReopenInTheNewLibrary_StillStopsTheBook() async {
+    func testLibraryReset_AfterARecoveryReopenInTheNewLibrary_StillStopsTheBook() async throws {
         let book = downloadedBook("book-a")
         await startParkedOpen(book)
-        switchLibrary(to: "lib-b-\(UUID().uuidString)")
+        try switchLibrary(to: "lib-b-\(UUID().uuidString)", loaded: true)
         let index = adapters.count
         Task { _ = await self.sut.reopen(book, because: .recovery) }
         await awaitConditionAsync { self.adapters.count > index && self.adapters[index].resolveCallCount == 1 }
