@@ -1,51 +1,17 @@
 ---
-purpose: How support turns on enhanced error logging for one device from Remote Config, and what it records.
-read_when: A patron's errors need more detail than the default logs, you change the enhanced-logging key or its consumers, or you add an identifier to a crash or analytics report.
+purpose: What enhanced error logging records for one enrolled device, and the privacy rules for identifiers in reports.
+read_when: You change the enhanced-logging key or its consumers, or you add an identifier to a crash or analytics report.
 related: [reset-account-stuck-state-workflow.md]
 ---
 
 # Enhanced error logging for one device
 
-Support can turn on extra error detail for a single patron's device from
-Firebase Remote Config, with no app update. The switch is a Remote Config
-parameter whose name holds that device's ID. This page says how to get the
-exact name, what turns on, and when.
-
-## Get the parameter name from the device
-
-1. On the patron's device: **Settings → Advanced → Send Error Logs**. The row
-   is always visible; no hidden gesture is needed.
-2. The "Device Info" alert shows the **Device ID** and the **Firebase Key**.
-3. Ask the patron to tap **Copy Firebase Key** and send it to support.
-
-The Firebase Key is the parameter name. It is the prefix
-`enhanced_error_logging_device_` plus the device ID **with the hyphens
-removed**: 32 upper-case hex characters.
-
-| Device ID (shown in the alert) | Parameter name |
-|---|---|
-| `12345678-90AB-CDEF-1234-567890ABCDEF` | `enhanced_error_logging_device_1234567890ABCDEF1234567890ABCDEF` |
-
-A name that keeps the hyphens never matches. Copy the key from the alert
-rather than typing it.
-
-## Turn it on
-
-1. Firebase Console → Remote Config → **Add parameter**.
-2. Name: the Firebase Key from the patron. Type: Boolean. Value: `true`.
-3. In the description, write the support ticket number and the date.
-4. **Publish changes.**
-
-The app fetches Remote Config at launch and each time it comes to the
-foreground, at most once an hour in release builds. A fetched value applies at
-once. So the change reaches the device on the next launch or foreground after
-the hour has passed.
-
-To turn it off, delete the parameter (or set it to `false`) and publish.
-
-The global parameter `enhanced_error_logging_enabled` turns the same logging on
-for every device. Its default is `false`. A per-device value wins over the
-global one.
+Engineering can turn on extra error detail for a single patron's device with a
+per-device Remote Config flag, with no app update. The key is
+`FirebaseManager.enhancedLoggingDeviceKey` for that device's ID, which the patron sees
+in **Settings → Advanced → Send Error Logs**. The steps to enroll a device are in the
+Palace Project's internal support wiki. This page says what the flag records and how
+reports keep identifiers private.
 
 ## What turns on
 
@@ -61,16 +27,6 @@ For each error the app records while the parameter is on:
 
 It does not change the log level on the device. Crashlytics records only on
 App Store builds, so on a TestFlight build only the Analytics events are sent.
-
-## Find the results
-
-- Analytics → Events → `enhanced_error_logged` (or the download and network
-  events), filtered on the `device_id` parameter.
-- Crashlytics → filter on the custom key `enhanced_logging_enabled = true`.
-
-Without enrollment, reports carry no device ID, so a crash cannot be matched to
-one patron's device. Use the issue's time window, app version, OS version and
-library, or enroll the device and ask the patron to repeat the steps.
 
 ## Privacy
 

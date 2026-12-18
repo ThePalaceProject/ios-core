@@ -196,7 +196,7 @@ final class AudiobookLoaderOPDSShapeMatrixTests: XCTestCase {
     /// care which adapter's `resolveManifest` is invoked.
     private func runLoad(book: TPPBook, chain: [AudiobookVendorAdapter]) async {
         let loader = AudiobookLoader(adapters: chain, currentUserAccount: { [account] in account! })
-        _ = await loader.load(book)
+        _ = await loader.load(book, accountID: nil)
     }
 
     // MARK: - The matrix

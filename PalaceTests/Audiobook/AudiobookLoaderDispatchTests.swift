@@ -92,7 +92,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
         loader: AudiobookLoader,
         book: TPPBook
     ) async -> Result<LoadedAudiobook, AudiobookLoadError> {
-        await loader.load(book)
+        await loader.load(book, accountID: nil)
     }
 
     // MARK: - Token gate reads the injected account
@@ -314,7 +314,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
 
         var seenError: AudiobookLoadError?
         loader.cancel()
-        if case .failure(let err) = await loader.load(makeBook()) { seenError = err }
+        if case .failure(let err) = await loader.load(makeBook(), accountID: nil) { seenError = err }
 
         guard case .cancelled = seenError else {
             XCTFail("expected .cancelled when loader is cancelled before dispatch, got \(String(describing: seenError))")
@@ -397,7 +397,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
             isTokenValid: { true }
         )
 
-        _ = await loader.load(makeBook())
+        _ = await loader.load(makeBook(), accountID: nil)
 
         XCTAssertEqual(probe.resolveCallCount, 1,
                        "a successful refresh must proceed to the adapter chain, reached on the main "
@@ -420,7 +420,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
             isTokenValid: { false }
         )
 
-        let result = await loader.load(makeBook())
+        let result = await loader.load(makeBook(), accountID: nil)
 
         guard case .failure(.tokenRefreshFailed(let underlying)) = result else {
             return XCTFail("expected .tokenRefreshFailed, got \(result)")
@@ -446,7 +446,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
             tokenReadyPolicy: .init(timeout: 1.0, pollInterval: 0.01)
         )
 
-        _ = await loader.load(makeBook())
+        _ = await loader.load(makeBook(), accountID: nil)
 
         XCTAssertEqual(probe.resolveCallCount, 1,
                        "an in-flight refresh that lands must let the load proceed")
@@ -467,7 +467,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
             tokenReadyPolicy: .init(timeout: 0.2, pollInterval: 0.01)
         )
 
-        let result = await loader.load(makeBook())
+        let result = await loader.load(makeBook(), accountID: nil)
 
         guard case .failure(.tokenRefreshFailed) = result else {
             return XCTFail("a timed-out in-flight wait must surface .tokenRefreshFailed, got \(result)")
@@ -499,7 +499,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
             tokenReadyPolicy: .init(timeout: 2.0, pollInterval: 0.01)
         )
 
-        _ = await loader.load(makeBook())
+        _ = await loader.load(makeBook(), accountID: nil)
 
         XCTAssertGreaterThanOrEqual(polls.count, 3,
                                     "the wait must keep polling until the token lands, not give up on "
@@ -538,7 +538,7 @@ final class AudiobookLoaderDispatchTests: XCTestCase {
             isTokenValid: { true }
         )
 
-        _ = await loader.load(makeBook())
+        _ = await loader.load(makeBook(), accountID: nil)
 
         XCTAssertEqual(seen.value, "library-under-test",
                        "the refresh must name the library the loader resolved, not nil")

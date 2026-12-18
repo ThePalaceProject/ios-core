@@ -508,7 +508,7 @@ final class OverdriveFulfillmentTests: XCTestCase {
         let account = TPPUserAccountTestFactory.makeIsolated()
         let loader = AudiobookLoader(adapters: [spy], currentUserAccount: { account })
         var url: String?
-        if case .success(let loaded) = await loader.load(makeOverdriveBook()) {
+        if case .success(let loaded) = await loader.load(makeOverdriveBook(), accountID: nil) {
             url = loaded.audiobook.tableOfContents.allTracks.first?.urls?.first?.absoluteString
         }
         return url

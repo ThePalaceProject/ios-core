@@ -264,9 +264,7 @@ final class AudiobookSessionStateTransitionTests: XCTestCase {
             state: .downloadSuccessful, changedIdentifier: "book-1", currentBookIdentifier: "book-1"))
     }
 
-    /// Nothing playing → never stop. (During account switch, currentBook is
-    /// already niled by cleanupActiveContentBeforeAccountSwitch, so the mass
-    /// `.unregistered` emissions must no-op here.)
+    /// Nothing playing → never stop.
     func testShouldStopPlayback_noCurrentBook_returnsFalse() {
         XCTAssertFalse(AudiobookSessionManager.shouldStopPlaybackOnRegistryChange(
             state: .unregistered, changedIdentifier: "book-1", currentBookIdentifier: nil))

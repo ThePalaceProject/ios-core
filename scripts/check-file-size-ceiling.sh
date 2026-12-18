@@ -88,8 +88,9 @@ read -r -d '' ALLOWLIST <<'EOF'
 # when PP-5302 moved the phone alert mapping to +ErrorMapping, then -> 1173
 # when the book-open tracker's recording call was removed, then -> 1168
 # when the open-failure alert moved to AudiobookOpenFailureAlert, then -> 1129
-# when the cover-art load moved to AudiobookSessionManager+CoverArt.
-1094 Palace/Audiobooks/AudiobookSessionManager.swift
+# when the cover-art load moved to AudiobookSessionManager+CoverArt, then
+# -> 1085 when the Return and library-reset stops moved to +RegistryStops.
+1085 Palace/Audiobooks/AudiobookSessionManager.swift
 # 1213 -> 1172 when the mid-download network-loss handler moved to
 # DownloadNetworkLossMonitor.swift; 1172 -> 1161 when the borrow-failed alert
 # moved to BorrowErrorAlert.swift; 1161 -> 1160 when the auth-retry handler's

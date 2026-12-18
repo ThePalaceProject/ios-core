@@ -414,7 +414,7 @@ final class AudiobookLoaderFinalizeBuildTests: XCTestCase {
             withJSONObject: zeroTrackOverdriveManifestJSON(id: bookId), options: []
         )
 
-        let received = loader.finalizeBuild(book: book, jsonData: jsonData, decryptor: nil)
+        let received = loader.finalizeBuild(book: book, jsonData: jsonData, decryptor: nil, accountID: nil)
 
         switch received {
         case .failure(.factoryFailed):
