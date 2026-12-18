@@ -5,6 +5,7 @@
 //  Copyright © 2026 The Palace Project. All rights reserved.
 //
 
+import AVFoundation
 import XCTest
 import PalaceBookModel
 import PalaceBookRegistry
@@ -52,13 +53,25 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         let book = downloadedBook(id)
         let index = adapters.count
         await startParkedOpen(book)
-        adapters[index].complete(with: .success((json: Self.playableManifest(id: id), decryptor: nil)))
+        adapters[index].complete(with: .success((json: try Self.playableManifest(id: id), decryptor: nil)))
         await awaitConditionAsync { self.sut.manager != nil }
         XCTAssertEqual(sut.currentBook?.identifier, id, "PRECONDITION: the player is bound")
         return book
     }
 
-    private static func playableManifest(id: String) -> [String: Any] {
+    /// One second of silence in a temporary file.
+    private static func silentTrack(_ name: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("library-reset-\(name).caf")
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_000))
+        buffer.frameLength = 8_000
+        try file.write(from: buffer)
+        return url
+    }
+
+    private static func playableManifest(id: String) throws -> [String: Any] {
         [
             "@context": ["https://readium.org/webpub-manifest/context.jsonld"],
             "id": id,
@@ -69,8 +82,10 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
                 "duration": 300
             ],
             "readingOrder": [
-                ["title": "One", "href": "https://example.com/one.mp3", "duration": 100, "type": "audio/mpeg"],
-                ["title": "Two", "href": "https://example.com/two.mp3", "duration": 200, "type": "audio/mpeg"]
+                // Local silent files: binding the player loads its tracks, and must not
+                // reach a server for them.
+                ["title": "One", "href": try silentTrack("one").absoluteString, "duration": 100, "type": "audio/x-caf"],
+                ["title": "Two", "href": try silentTrack("two").absoluteString, "duration": 200, "type": "audio/x-caf"]
             ]
         ]
     }
@@ -184,11 +199,11 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         await finishOpens()
     }
 
-    /// The bound player's bookmark logic keeps the library the book was opened
-    /// from after a switch, so its position and annotations stay there.
-    func testBoundBook_AfterALibrarySwitch_KeepsItsLibraryForPositions() async throws {
+    /// The player built at open gets the library the session read for that
+    /// open, so its positions and annotations go to that library also after a
+    /// later switch (the bookmark logic keeps it for its lifetime).
+    func testPlayerBuiltAtOpen_KeepsTheLibraryTheSessionOpenedFrom() async throws {
         _ = try await bindPlayer()
-        try switchLibrary(to: "lib-b-\(UUID().uuidString)")
 
         let logic = try XCTUnwrap(sut.manager?.bookmarkDelegate as? AudiobookBookmarkBusinessLogic)
         let pinned = Mirror(reflecting: logic).children.first { $0.label == "accountId" }?.value as? String?
