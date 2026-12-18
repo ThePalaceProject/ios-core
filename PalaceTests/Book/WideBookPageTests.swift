@@ -192,6 +192,38 @@ final class WideBookPageTests: XCTestCase {
         }
     }
 
+    /// The upright page has its colored area behind the cover at the top, and has all of it again after the
+    /// page was scrolled down and back to the top.
+    func testUprightPage_BackAtTheTop_ShowsTheWholeColoredArea() throws {
+        let host = try showPage(CGSize(width: 375, height: 667))
+        book.dominantUIColor = UIColor(white: 0.1, alpha: 1)
+        host.window.overrideUserInterfaceStyle = .light
+        try host.waitUntilStill("at the top")
+        let opened = coloredHeight(host)
+        XCTAssertGreaterThan(opened, 150, "the upright page has no colored area at the top")
+
+        let page = try XCTUnwrap(scrollView(in: host.window))
+        page.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
+        try host.waitUntilStill("scrolled")
+        page.setContentOffset(.zero, animated: false)
+        try host.waitUntilStill("back at the top")
+
+        XCTAssertEqual(coloredHeight(host), opened, accuracy: 2, "the colored area did not open again")
+    }
+
+    /// On the upright page the buttons lie on the page's own background: black in light mode, white in dark mode.
+    func testUprightPage_AtTheTop_ButtonsUseTheColorOfTheMode() throws {
+        for (style, isWhite) in [(UIUserInterfaceStyle.light, false), (.dark, true)] {
+            let host = try showPage(CGSize(width: 375, height: 667))
+            host.window.overrideUserInterfaceStyle = style
+            try host.waitUntilStill("style \(style.rawValue)")
+
+            let button = try borrow(host)
+            let filling = brightness(in: CGRect(x: button.minX + 4, y: button.midY - 2, width: 4, height: 4), host)
+            XCTAssertEqual(filling.lowerBound, isWhite ? 1 : 0, accuracy: 0.1, "style \(style.rawValue)")
+        }
+    }
+
     // MARK: - Helpers
 
     private let longTitle = "The Remarkable and Entirely True History of the Harbor Pilots of the Northern Islands, "
@@ -239,6 +271,13 @@ final class WideBookPageTests: XCTestCase {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
         context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: height))
         return (0..<height).map { Array(bytes[$0 * 4 ..< $0 * 4 + 4]) }
+    }
+
+    /// How many points down the window's left edge differ from the page's own background.
+    private func coloredHeight(_ host: AccessibilityAuditHost) -> CGFloat {
+        let colors = leftEdge(host)
+        guard let page = colors.last else { return 0 }
+        return CGFloat(colors.filter { zip($0, page).prefix(3).map { abs(Int($0) - Int($1)) }.reduce(0, +) > 30 }.count)
     }
 
     /// The brightness of the darkest and the brightest point of an area: 0 is black, 1 is white.
