@@ -16,6 +16,10 @@ import PalaceBookModel
 public protocol TPPBookRegistryProvider: Sendable {
     var registryPublisher: AnyPublisher<[String: TPPBookRegistryRecord], Never> { get }
     var bookStatePublisher: AnyPublisher<(String, TPPBookState), Never> { get }
+    /// The library ID of each `reset(_:)` (sign-out and every library reset),
+    /// delivered on the main queue. No per-book state is sent for a reset, so
+    /// a holder of one of those books (the audiobook player) learns of it here.
+    var accountResetPublisher: AnyPublisher<String, Never> { get }
     /// Sync lifecycle events, delivered on the main queue: `.began` and `.ended`
     /// on each change of `isSyncing`, `.failed` when a sync reports an error.
     var syncEventPublisher: AnyPublisher<RegistrySyncEvent, Never> { get }
@@ -499,6 +503,15 @@ public class TPPBookRegistry: @unchecked Sendable {
     /// because there is no meaningful "current" holds-change value to replay.
     private let holdsDidChangeSubject = PassthroughSubject<Void, Never>()
 
+    private let accountResetSubject = PassthroughSubject<String, Never>()
+
+    // PUBLIC_INTENT: witness for the public TPPBookRegistryProvider requirement the audiobook session observes.
+    public var accountResetPublisher: AnyPublisher<String, Never> {
+        accountResetSubject
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
+    }
+
     public var holdsDidChangePublisher: AnyPublisher<Void, Never> {
         holdsDidChangeSubject
             .receive(on: RunLoop.main)
@@ -731,6 +744,7 @@ public class TPPBookRegistry: @unchecked Sendable {
         state = .unloaded
         bookmarks.dropPendingPositions(for: account)
         syncEngine.reset(account)
+        accountResetSubject.send(account)
     }
 
     public func saveSync() {

@@ -16,6 +16,7 @@ import Foundation
 import PalaceLogging
 @preconcurrency import PalaceAudiobookToolkit
 import PalaceBookModel
+import PalaceBookRegistry
 import PalaceUtilities
 
 /// Errors produced by AudiobookLoader during audiobook preparation.
@@ -162,7 +163,9 @@ final class AudiobookLoader {
     /// inherited main-actor isolation while the executor delivered off it —
     /// a mismatch that traps at runtime. Each `await` below resumes here, on the main
     /// actor, so none of the hops this method used to need can be forgotten.
-    func load(_ book: TPPBook) async -> Result<LoadedAudiobook, AudiobookLoadError> {
+    /// - Parameter accountID: the library the session opened the book from;
+    ///   the book's position and annotations stay with it.
+    func load(_ book: TPPBook, accountID: String?) async -> Result<LoadedAudiobook, AudiobookLoadError> {
         func settle(_ result: Result<LoadedAudiobook, AudiobookLoadError>) -> Result<LoadedAudiobook, AudiobookLoadError> {
             isCancelled ? .failure(.cancelled) : result
         }
@@ -181,7 +184,7 @@ final class AudiobookLoader {
 
         switch await resolveSource(for: book) {
         case .success(let (json, decryptor)):
-            return settle(await build(book: book, json: json, decryptor: decryptor))
+            return settle(await build(book: book, json: json, decryptor: decryptor, accountID: accountID))
         case .failure(let err):
             return settle(.failure(err))
         }
@@ -341,7 +344,8 @@ final class AudiobookLoader {
     private func build(
         book: TPPBook,
         json: [String: Any],
-        decryptor: DRMDecryptor?
+        decryptor: DRMDecryptor?,
+        accountID: String?
     ) async -> Result<LoadedAudiobook, AudiobookLoadError> {
         Log.debug(#file, "🏗️ [AUDIOBOOK FACTORY] Building audiobook from manifest")
         Log.debug(#file, "  Book: \(book.title) (ID: \(book.identifier))")
@@ -371,7 +375,7 @@ final class AudiobookLoader {
             if isCancelled {
                 return .failure(.cancelled)
             }
-            return finalizeBuild(book: book, jsonData: jsonData, decryptor: decryptor)
+            return finalizeBuild(book: book, jsonData: jsonData, decryptor: decryptor, accountID: accountID)
         }
 
         // `updateDrmCertificate` is a completion-handler API that delivers off
@@ -391,7 +395,7 @@ final class AudiobookLoader {
             return .failure(.vendorKeyUpdateFailed(underlying: certificateError))
         }
 
-        return finalizeBuild(book: book, jsonData: jsonData, decryptor: decryptor)
+        return finalizeBuild(book: book, jsonData: jsonData, decryptor: decryptor, accountID: accountID)
     }
 
     // `internal` so tests can drive decode → factory → zero-track guard;
@@ -399,7 +403,8 @@ final class AudiobookLoader {
     func finalizeBuild(
         book: TPPBook,
         jsonData: Data,
-        decryptor: DRMDecryptor?
+        decryptor: DRMDecryptor?,
+        accountID: String?
     ) -> Result<LoadedAudiobook, AudiobookLoadError> {
         Log.debug(#file, "  Creating audiobook with bearerToken: '\(book.bearerToken ?? "nil")'")
         Log.debug(#file, "  JSON data size: \(jsonData.count) bytes")
@@ -475,7 +480,7 @@ final class AudiobookLoader {
 
         // Watch the save path against the playback clock, so a locked
         // listen that stops saving becomes an event instead of an absence.
-        let positionTrace = makePositionTrace(book: book, manager: manager)
+        let positionTrace = makePositionTrace(book: book, manager: manager, registry: container.bookRegistry, accountID: accountID)
 
         manager.playbackCompletionHandler = { [weak book, weak manager] in
             guard let book = book, let manager = manager else { return }
@@ -547,11 +552,14 @@ final class AudiobookLoader {
     func makePositionTrace(
         book: TPPBook,
         manager: AudiobookPositionTraceHost,
+        registry: TPPBookRegistryProvider,
+        accountID: String?,
         recorder: AudiobookPositionTraceRecorder? = nil,
         notificationCenter: NotificationCenter = .default
     ) -> AudiobookPositionTraceRecorder {
         let positionTrace = recorder ?? AudiobookPositionTraceRecorder(bookID: book.identifier)
-        let bookmarkLogic = AudiobookBookmarkBusinessLogic(book: book, positionTrace: positionTrace)
+        let bookmarkLogic = AudiobookBookmarkBusinessLogic(book: book, positionTrace: positionTrace,
+                                                           registry: registry, accountId: accountID)
         manager.bookmarkDelegate = bookmarkLogic
         // `observe(player:)` rather than the publisher form: the liveness
         // signal MUST be the playback clock's, and passing the player makes

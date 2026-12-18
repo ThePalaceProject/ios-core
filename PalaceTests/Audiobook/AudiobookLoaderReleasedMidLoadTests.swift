@@ -43,7 +43,7 @@ final class AudiobookLoaderReleasedMidLoadTests: XCTestCase {
     /// Starts a load whose manifest fetch is parked in `adapter`. The account
     /// mock has no token, so the token gate passes without a refresh.
     private func startLoad(_ loader: AudiobookLoader) async {
-        Task { self.deliveries.append(await loader.load(TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook))) }
+        Task { self.deliveries.append(await loader.load(TPPBookMocker.mockBook(distributorType: .OpenAccessAudiobook), accountID: nil)) }
         await awaitConditionAsync { self.adapter.resolveCallCount == 1 }
     }
 

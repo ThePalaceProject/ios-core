@@ -113,8 +113,10 @@ Book rows and detail views follow `TPPBookRegistry.bookStatePublisher`, not the
 shelf as a whole, so a writer that changes a visible book's state must send it
 there. A load sends every book; a loans sync sends each state it changes or adds
 (`TPPBookRegistrySyncContractTests.testSync_publishesTheStateOfEachBookItAdds`).
-Sign-out (`TPPBookRegistry.reset`), a sync that removes a book, and
-`TPPBookRegistry.validateDownloadedContent` send no per-book state.
+Sign-out and every library reset (`TPPBookRegistry.reset`), a sync that
+removes a book, and `TPPBookRegistry.validateDownloadedContent` send no per-book
+state. A reset sends the library's ID on `TPPBookRegistry.accountResetPublisher`
+instead; the audiobook session stops a book that belongs to that library.
 
 ### Library load state
 
@@ -501,7 +503,7 @@ member: BorrowOperation.borrowAsync BorrowReducerCore.responseState BorrowReduce
 member: MyBooksDownloadCenter.borrowAsync MyBooksDownloadCenter.startDownloadAsync MyBooksDownloadCenter.markDownloadSuccessful DownloadStartCoordinator.startDownloadAsync
 member: DownloadStartReducer.reduceRegular DownloadStartReducer.routeWithCredentials RightsManagementDispatcher.dispatch LCPFulfillmentHandler.fulfillLCPLicense
 member: BorrowAction.returnFinished ReturnReducer.startRoute ReturnReducer.classifyError ReturnReducer.cleanupEffects HoldsState.reservedBooks HoldsState.heldBooks
-member: BookRegistrySync.sync TPPBookRegistry.bookStatePublisher TPPBookRegistry.reset
+member: BookRegistrySync.sync TPPBookRegistry.bookStatePublisher TPPBookRegistry.reset TPPBookRegistry.accountResetPublisher
 member: BookRegistrySync.armDecision TPPBookRegistry.addBook TPPBookRegistry.updateAndRemoveBook TPPBookRegistry.validateDownloadedContent
 member: BorrowReducerCore.alreadyHasActiveLoan MyBooksDownloadCenter.fulfillLCPLicense MyBooksDownloadCenter.startDownload AudiobookPlaybackRecoveryReducer.decide TPPBookRegistryRecord.state TPPBookRegistryRecord.book
 cases: TPPBookState = unregistered downloadNeeded downloading downloadFailed downloadSuccessful returning holding used unsupported SAMLStarted

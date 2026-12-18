@@ -41,6 +41,7 @@ class TPPBookRegistryMock: NSObject, TPPBookRegistryProvider, @unchecked Sendabl
     // MARK: - Publishers
     private let registrySubject = CurrentValueSubject<[String: TPPBookRegistryRecord], Never>([:])
     private let bookStateSubject = CurrentValueSubject<(String, TPPBookState), Never>(("", .unregistered))
+    private let accountResetSubject = PassthroughSubject<String, Never>()
 
     private var _isSyncing: Bool = false
     var isSyncing: Bool {
@@ -80,6 +81,15 @@ class TPPBookRegistryMock: NSObject, TPPBookRegistryProvider, @unchecked Sendabl
 
     var bookStatePublisher: AnyPublisher<(String, TPPBookState), Never> {
         bookStateSubject.eraseToAnyPublisher()
+    }
+
+    var accountResetPublisher: AnyPublisher<String, Never> {
+        accountResetSubject.eraseToAnyPublisher()
+    }
+
+    /// Sends what `reset(_:)` sends for `accountID`, without clearing records.
+    func simulateAccountReset(_ accountID: String) {
+        accountResetSubject.send(accountID)
     }
 
     /// Delivered on the main queue after a hop, as production delivers: a test
@@ -228,6 +238,17 @@ class TPPBookRegistryMock: NSObject, TPPBookRegistryProvider, @unchecked Sendabl
 
     func setLocationDeferringSave(_ location: TPPBookLocation?, forIdentifier identifier: String) {
         lock.withLock { _registry[identifier]?.location = location }
+    }
+
+    /// The library each `setLocation(_:forIdentifier:account:)` named, in order.
+    private var _locationWriteAccounts: [String?] = []
+    var locationWriteAccounts: [String?] { lock.withLock { _locationWriteAccounts } }
+
+    /// Records the library, then writes through `setLocation(_:forIdentifier:)`,
+    /// which subclasses override to count or hold writes.
+    func setLocation(_ location: TPPBookLocation?, forIdentifier identifier: String, account: String?) {
+        lock.withLock { _locationWriteAccounts.append(account) }
+        setLocation(location, forIdentifier: identifier)
     }
 
     func location(forIdentifier identifier: String) -> TPPBookLocation? {

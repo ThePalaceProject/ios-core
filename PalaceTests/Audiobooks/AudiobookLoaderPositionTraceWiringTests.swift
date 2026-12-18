@@ -11,6 +11,7 @@ import XCTest
 @testable import Palace
 @testable import PalaceAudiobookToolkit
 import PalaceBookModel
+import PalaceBookRegistry
 
 @MainActor
 final class AudiobookLoaderPositionTraceWiringTests: XCTestCase {
@@ -34,6 +35,25 @@ final class AudiobookLoaderPositionTraceWiringTests: XCTestCase {
         book = nil
         loader = nil
         try super.tearDownWithError()
+    }
+
+    // MARK: - Library
+
+    /// The library the session opened the book from must reach the position
+    /// writes: a book keeps playing across a library switch, and its position
+    /// belongs to its own library.
+    func testMakePositionTrace_SavesThePositionUnderTheOpensLibrary() throws {
+        let registry = TPPBookRegistryMock()
+        registry.addBook(book, state: .downloadSuccessful)
+        loader.makePositionTrace(book: book, manager: host, registry: registry, accountID: "lib-a",
+                                 notificationCenter: center)
+        let tracks = host.audiobook.tableOfContents.tracks
+        let delegate = try XCTUnwrap(host.bookmarkDelegate)
+
+        delegate.saveListeningPosition(at: TrackPosition(track: tracks.tracks[0], timestamp: 12, tracks: tracks),
+                                       completion: nil)
+
+        XCTAssertEqual(registry.locationWriteAccounts, ["lib-a"])
     }
 
     // MARK: - Ownership
@@ -148,6 +168,8 @@ final class AudiobookLoaderPositionTraceWiringTests: XCTestCase {
         loader.makePositionTrace(
             book: book,
             manager: host,
+            registry: TPPBookRegistryMock(),
+            accountID: nil,
             recorder: recorder,
             notificationCenter: center
         )
