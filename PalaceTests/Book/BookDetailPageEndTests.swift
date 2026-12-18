@@ -60,6 +60,63 @@ final class BookDetailPageEndTests: XCTestCase {
         XCTAssertLessThanOrEqual(try lastLine(host).frame.maxY, phone.height - 83)
     }
 
+    /// A long author list at the largest text size: at the end of the page its last row sits just above the
+    /// tab bar. The page measured its full height but laid out shorter text, so the end showed only blank page.
+    func testPageEnd_WithALongAuthorListAtTheLargestTextSize_ShowsTheLastRowAboveTheTabBar() throws {
+        giveTheBookALongTitleAndFifteenAuthors()
+        let host = showPage(bottomSafeArea: 83, dynamicTypeSize: .accessibility5)
+
+        try scrollToEnd(host)
+
+        let lastRow = try XCTUnwrap(element(startingWith: Strings.BookDetailView.distributor.uppercased(), in: host))
+        let visibleBottom = phone.height - 83
+        XCTAssertLessThanOrEqual(lastRow.frame.maxY, visibleBottom)
+        XCTAssertGreaterThan(lastRow.frame.maxY, visibleBottom - 100, "blank page under the last row")
+    }
+
+    /// The common case: default text size and one author. The last row ends just above the tab bar, not
+    /// under it and not far above it.
+    func testPageEnd_AtTheDefaultTextSizeWithOneAuthor_ShowsTheLastRowJustAboveTheTabBar() throws {
+        let host = showPage(bottomSafeArea: 83)
+
+        try scrollToEnd(host)
+
+        let lastRow = try XCTUnwrap(element(startingWith: Strings.BookDetailView.distributor.uppercased(), in: host))
+        let visibleBottom = phone.height - 83
+        XCTAssertLessThanOrEqual(lastRow.frame.maxY, visibleBottom)
+        XCTAssertGreaterThan(lastRow.frame.maxY, visibleBottom - 100, "blank page under the last row")
+    }
+
+    /// The wide page (title beside the cover) at the largest text size that keeps it wide: at the end its last
+    /// row is above the tab bar, not under it. Laid out shorter than measured, the page stopped 34 pt short.
+    func testPageEnd_OnAWidePageWithALongAuthorList_ShowsTheLastRowAboveTheTabBar() throws {
+        giveTheBookALongTitleAndFifteenAuthors()
+        let phoneOnItsSide = CGSize(width: 667, height: 375)
+        let host = showPage(bottomSafeArea: 53, size: phoneOnItsSide, dynamicTypeSize: .xxxLarge)
+
+        try scrollToEnd(host)
+
+        let lastRow = try XCTUnwrap(element(startingWith: Strings.BookDetailView.distributor.uppercased(), in: host))
+        let visibleBottom = phoneOnItsSide.height - 53
+        XCTAssertLessThanOrEqual(lastRow.frame.maxY, visibleBottom)
+        XCTAssertGreaterThan(lastRow.frame.maxY, visibleBottom - 100, "blank page under the last row")
+    }
+
+    /// A long description opens folded to a few lines; More opens all of it and Less folds it again.
+    func testDescription_WhenLong_FoldsAndUnfoldsWithMoreAndLess() throws {
+        book.summary = Array(repeating: "A long description of the book that runs over many lines.", count: 30)
+            .joined(separator: " ")
+        let host = showPage(bottomSafeArea: 83)
+        let folded = try informationHeadingTop(host)
+
+        try activate(Strings.BookDetailView.more.capitalized, in: host)
+        awaitCondition { (try? self.informationHeadingTop(host)).map { $0 > folded + 300 } ?? false }
+        try activate(Strings.BookDetailView.less.capitalized, in: host)
+        awaitCondition { (try? self.informationHeadingTop(host)).map { abs($0 - folded) < 1 } ?? false }
+
+        XCTAssertEqual(try informationHeadingTop(host), folded, accuracy: 1)
+    }
+
     /// The sample bar covers the end of the page, so the page scrolls further by its height.
     func testPageEnd_WhileSampleBarShows_ScrollsFurtherByTheBarsHeight() throws {
         let host = showPage(bottomSafeArea: 0)
@@ -178,15 +235,40 @@ final class BookDetailPageEndTests: XCTestCase {
             .pngData()
     }
 
-    private func showPage(bottomSafeArea: CGFloat, size: CGSize? = nil) -> AccessibilityAuditHost {
+    private func showPage(
+        bottomSafeArea: CGFloat, size: CGSize? = nil, dynamicTypeSize: DynamicTypeSize = .large
+    ) -> AccessibilityAuditHost {
         let controller = UIHostingController(
-            rootView: NavigationStack { BookDetailView(book: book) }.environment(\.appContainer, container)
+            rootView: NavigationStack { BookDetailView(book: book) }
+                .environment(\.appContainer, container)
+                .environment(\.dynamicTypeSize, dynamicTypeSize)
         )
         let host = AccessibilityAuditHost(controller, size: size ?? phone)
         controller.additionalSafeAreaInsets.bottom = max(0, bottomSafeArea - controller.view.safeAreaInsets.bottom)
         host.settle(0.6)
         self.host = host
         return host
+    }
+
+    /// A real catalog title of this shape left a blank page end: a long title and fifteen authors.
+    private func giveTheBookALongTitleAndFifteenAuthors() {
+        book.title = "Gastric Cancer Risk Diagnosis and Prevention in the Era of Precision Medicine"
+        book.bookAuthors = (1...15).map { TPPBookAuthor(authorName: "Shotaro Author\($0)", relatedBooksURL: nil) }
+    }
+
+    private func element(startingWith prefix: String, in host: AccessibilityAuditHost) -> AXAuditElement? {
+        AccessibilityTraversalAudit.traverse(host.window).first { $0.label.hasPrefix(prefix) }
+    }
+
+    /// The INFORMATION heading's top on the page, which moves with the description's height.
+    private func informationHeadingTop(_ host: AccessibilityAuditHost) throws -> CGFloat {
+        let heading = try XCTUnwrap(element(startingWith: Strings.BookDetailView.information.uppercased(), in: host))
+        return heading.frame.minY + (scrollView(in: host.window)?.contentOffset.y ?? 0)
+    }
+
+    private func activate(_ label: String, in host: AccessibilityAuditHost) throws {
+        let button = try XCTUnwrap(AccessibilityTraversalAudit.traverse(host.window).first { $0.label == label }, label)
+        _ = AccessibilityTraversalAudit.activate(button, in: host.window)
     }
 
     private func scrollToEnd(_ host: AccessibilityAuditHost) throws {

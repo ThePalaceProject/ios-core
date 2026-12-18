@@ -128,7 +128,10 @@ struct BookDetailView: View {
                             page.layout.collapsesHeader ? height + 10 : 0
                         }
 
+                        // At its ideal height, so the scroll view lays the page out at the height it measured.
+                        // Without this, large text is set shorter than measured and the end is blank.
                         mainView(page)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.bottom, 20 + sampleBarHeight)
                             .background(GeometryReader { proxy in
                                 Color.clear
