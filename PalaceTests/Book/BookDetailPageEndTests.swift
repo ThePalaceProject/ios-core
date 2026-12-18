@@ -87,6 +87,21 @@ final class BookDetailPageEndTests: XCTestCase {
         XCTAssertGreaterThan(lastRow.frame.maxY, visibleBottom - 100, "blank page under the last row")
     }
 
+    /// The wide page (title beside the cover) at the largest text size that keeps it wide: at the end its last
+    /// row is above the tab bar, not under it. Laid out shorter than measured, the page stopped 34 pt short.
+    func testPageEnd_OnAWidePageWithALongAuthorList_ShowsTheLastRowAboveTheTabBar() throws {
+        giveTheBookALongTitleAndFifteenAuthors()
+        let phoneOnItsSide = CGSize(width: 667, height: 375)
+        let host = showPage(bottomSafeArea: 53, size: phoneOnItsSide, dynamicTypeSize: .xxxLarge)
+
+        try scrollToEnd(host)
+
+        let lastRow = try XCTUnwrap(element(startingWith: Strings.BookDetailView.distributor.uppercased(), in: host))
+        let visibleBottom = phoneOnItsSide.height - 53
+        XCTAssertLessThanOrEqual(lastRow.frame.maxY, visibleBottom)
+        XCTAssertGreaterThan(lastRow.frame.maxY, visibleBottom - 100, "blank page under the last row")
+    }
+
     /// A long description opens folded to a few lines; More opens all of it and Less folds it again.
     func testDescription_WhenLong_FoldsAndUnfoldsWithMoreAndLess() throws {
         book.summary = Array(repeating: "A long description of the book that runs over many lines.", count: 30)
