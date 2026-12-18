@@ -206,9 +206,6 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         await finishOpens()
     }
 
-    /// The player built at open gets the library the session read for that
-    /// open, so its positions and annotations go to that library also after a
-    /// later switch (the bookmark logic keeps it for its lifetime).
     /// The patron switches library while the book still loads: the player
     /// built when the load ends writes under the library the open read, not
     /// under the library selected by then.
@@ -227,6 +224,9 @@ final class AudiobookSessionLibraryResetTests: AudiobookSessionOpenTestCase {
         await finishOpens()
     }
 
+    /// The player built at open gets the library the session read for that
+    /// open, so its positions and annotations go to that library also after a
+    /// later switch (the bookmark logic keeps it for its lifetime).
     func testPlayerBuiltAtOpen_KeepsTheLibraryTheSessionOpenedFrom() async throws {
         _ = try await bindPlayer()
 
